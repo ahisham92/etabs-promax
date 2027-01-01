@@ -127,7 +127,6 @@ public static partial class SdbSave
             "Tee" when slice => "its shear area along the 2 axis, within about 3% of SAP2000's",
             "Box/Tube" => "its shear areas with a corner radius, within about 3.5% of SAP2000's, and further off where a corner ends on one of its 100 slices",
             "Channel" when slice => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to half less than between them",
-            "Channel" when Num(r, "tw") > Num(r, "tf") => "its torsion constant with a fillet radius and a web thicker than the flanges, within about 2% of SAP2000's",
             "Angle" => "its plastic modulus about the 2 axis with a fillet radius, within about 4.5% of SAP2000's" + (slice ? ", and its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices" : ""),
             _ => null,
         };

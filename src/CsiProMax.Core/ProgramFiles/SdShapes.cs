@@ -471,7 +471,7 @@ public sealed partial class SdShapes
     /// - in the middle of a part's first strip Q is half of Q at the part's start, and the width the start's.
     /// </summary>
     /// <param name="fromTop">The parts run from the bottom up for As2, and from the right to the left for As3.</param>
-    static double ShearArea(List<((double X, double Y)[] Outline, double Ratio)> shapes, bool fromTop)
+    internal static double ShearArea(List<((double X, double Y)[] Outline, double Ratio)> shapes, bool fromTop)
     {
         const int strips = 100;
         var heights = Heights(shapes);

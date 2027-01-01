@@ -59,7 +59,7 @@ public sealed class SolvedMembers
         public bool Layered => Layers is not null;
     }
 
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -79,6 +79,8 @@ public sealed class SolvedMembers
         public double[]? Springs { get; init; }
         public double[]? Modifiers { get; init; }
         public bool Let { get; init; }
+        /// <summary>Its section is mirrored about its own axis 2.</summary>
+        public bool Mirrored { get; init; }
         /// <summary>It has hinges and nothing else that is not known (<see cref="LetHinges"/>).</summary>
         public bool Hinged { get; init; }
         /// <summary>How far its ends are from its joints, along X, Y and Z, I and then J, where the program moves its stiffness there (an insertion point with "transform frame stiffness"); null for none.</summary>
@@ -87,6 +89,8 @@ public sealed class SolvedMembers
         internal SolvedVaried.Ends? Varies { get; init; }
         /// <summary>Its section goes from one material to another.</summary>
         internal bool TwoMaterials { get; init; }
+        /// <summary>How much it stretches for a degree where that is not its material's own (<see cref="WarmTwoMaterials"/>); null for its material's.</summary>
+        internal double? Warms { get; init; }
         /// <summary>How its mass at each end stands to half of an even member's with the section at its start.</summary>
         public double MassShare(Section s, int end) => Varies is not { } v ? 1 : (end == 0 ? 3 * v.I.MassPerLength + v.J.MassPerLength : v.I.MassPerLength + 3 * v.J.MassPerLength) / 4 / s.MassPerLength;
     }
@@ -405,10 +409,7 @@ public sealed class SolvedMembers
             var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
             if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
         }
-        // between rigid ends SAP2000 gives a piece of two materials another warmth than its two have (RS19's F2O: 1.085 of it, while the same frame without ends has its own)
-        for (var k = 0; k < Frames.Count; k++)
-            if (Frames[k].Frame is { Why: null, TwoMaterials: true } f && f.Loads.Any(l => l.Kind == LoadKind.Temperature) && _ended.Contains(Whole(f.Name)))
-                Frames[k] = (Frames[k].Index, f with { Why = "it is warmed, of two materials and has end offsets" });
+        WarmTwoMaterials();
         foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
         var plane = Of(TagPlaneSection);
         foreach (var (at, size) in Of(TagPlane)) Planes.Add(ReadPlane(b, at, size, plane));
@@ -418,6 +419,34 @@ public sealed class SolvedMembers
 
     /// <summary>The nonprismatic frames that have end offsets, whose pieces are elements of their own.</summary>
     private readonly HashSet<string> _ended = new(StringComparer.Ordinal);
+    /// <summary>
+    /// A frame of two materials with rigid ends, warmed. The section SAP2000 makes for itself where such an end begins to change is of no material of the model's, and stretches as
+    /// the first material in the model's list does, whatever the two are: RS19's F2O has concrete at both ends (1E-05) and A992Fy50 first in the list (1.17E-05), and its rigid end at J
+    /// stretches by 1.00085 of the concrete's (that section over half of its last 1%) and the piece between the ends by 1.085 (that section at its end J), to the last digit (26.3, 2027-01-01).
+    /// At I the area of F2O's section changed by less than 1 part in 1000 there, and both pieces kept the concrete's at I; at J by 4. A frame that is otherwise is left to SAP2000.
+    /// </summary>
+    private void WarmTwoMaterials()
+    {
+        static bool Warmed(Frame f) => f.Loads.Any(l => l.Kind == LoadKind.Temperature);
+        static bool Anew(Frame f) => f.Varies is { } v && v.I.A != v.J.A;
+        const string why = "it is warmed, of two materials and has end offsets";
+        var ends = Frames.Select(f => f.Frame).Where(f => f is { TwoMaterials: true, Varies.Kink: not 0 }).ToList();
+        for (var k = 0; k < Frames.Count; k++)
+        {
+            if (Frames[k].Frame is not { Why: null, TwoMaterials: true } f || !_ended.Contains(Whole(f.Name)) || !Warmed(f)) continue;
+            double own = Materials[Sections[f.Section].Material].Alpha, made = Materials[0].Alpha;
+            if (f.Varies is { Kink: not 0 } tip)
+            {
+                if (Anew(f) != tip.Kink < 0) Frames[k] = (Frames[k].Index, f with { Why = why });
+                else if (tip.Kink < 0) Frames[k] = (Frames[k].Index, f with { Warms = own + (made - own) * 0.5 * -tip.Kink });
+                continue;
+            }
+            var (before, after) = (ends.FirstOrDefault(e => e.J == f.I && Whole(e.Name) == Whole(f.Name)), ends.FirstOrDefault(e => e.I == f.J && Whole(e.Name) == Whole(f.Name)));
+            if (before is null || after is null || Anew(before) || !Anew(after)) Frames[k] = (Frames[k].Index, f with { Why = why });
+            else Frames[k] = (Frames[k].Index, f with { Warms = (own + made) / 2 });
+        }
+    }
+
     private static string Whole(string piece) => piece.LastIndexOf('-') is > 0 and var at ? piece[..at] : piece;
 
     private void ReadJoints(byte[] b, Dictionary<int, List<(int At, int Size)>> lists)
@@ -742,10 +771,9 @@ public sealed class SolvedMembers
             if ((code & 2) != 0) springs[6 + k] = 0;
         }
         // 1 where its section is mirrored about its own axis 2 (RX1's QC1, ETABS 23.2, 2027-01-01): the other way round along axis 3, which changes nothing but the
-        // sign of what couples its two axes. No file has shown that sign, so a mirrored section with coupled axes is the program's to give.
+        // sign of what couples its two axes.
         var mirrored = I32(b, r + 60) == 1;
         if (!mirrored && !Zero(b, r + 60, 4)) let = true;
-        if (mirrored && Sections[sec].I23 != 0) return No($"section {Sections[sec].Name} couples its axes and is mirrored");
         double oi = F64(b, r + 65), oj = F64(b, r + 73);
         // The rigid zone factor comes after the two offsets, as in the program's own form and its API (0 in every file seen
         // so far); anything else there is not known.
@@ -764,7 +792,7 @@ public sealed class SolvedMembers
                 // the frame's rigid ends are pieces of their own: the end's section, rigid in bending over 0.99 of what the zone factor says (RS19, SAP2000 26.3, 2027-01-01)
                 _ended.Add(Whole(name));
                 if (oi != 0 && oj != 0) return No($"it is rigid at both ends, and its section {Sections[sec].Name} is not a prismatic one");
-                if (Two(sec)) return No($"it is the rigid end of a frame of two materials, {Sections[sec].Name}");
+                two = Two(sec);
                 var parts = Sections[sec].Segments!; var beside = parts[oi != 0 ? 0 : ^1];
                 var long1 = beside.Shared ? (whole - parts.Where(g => !g.Shared).Sum(g => g.Length)) * beside.Length / parts.Where(g => g.Shared).Sum(g => g.Length) : beside.Length;
                 var (of, all, not) = Along(Sections[sec], oi != 0 ? 0 : whole - long1, long1, whole);
@@ -844,7 +872,7 @@ public sealed class SolvedMembers
                     if (c is < 2 or > 1000 || n != 28 + 16 * c || I32(b, t + 24 + 8 * c) != c) return No("it has a load of a kind not read yet");
                     var v = new double[c]; var x = new double[c];
                     for (var k = 0; k < c; k++) { v[k] = F64(b, t + 24 + 8 * k); x[k] = F64(b, t + 28 + 8 * c + 8 * k); }
-                    list.Add(new(dir == 14 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, dir == 14 ? 0 : dir % 10 - 1, v, x));
+                    list.Add(new(dir % 10 > 3 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, (dir % 10 - 1) % 3, v, x));
                     break;
                 default:
                     return No("it has a load of a kind not read yet");
@@ -857,7 +885,7 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, TwoMaterials = two };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, TwoMaterials = two, Mirrored = mirrored };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)
