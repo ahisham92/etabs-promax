@@ -603,6 +603,15 @@ public static class EditTools
     {
         var link = Offline(e);
         var objects = Find(a, link.Model);
+        var hinged = objects.Where(o => ModelOps.LosesHinges(link.Model, o)).ToList();
+        // Named only when the frame was divided: one that nothing crosses stays whole, hinges and all.
+        JsonNode Done(StructuralModel m, List<ModelOps.Obj> made)
+        {
+            var r = new JsonObject { ["parts"] = Names(made) };
+            var gone = hinged.Where(o => !m.LineAssigns.Exists(x => x.Label == o.Label && x.Story == o.Story) || made.Contains(o)).ToList();
+            if (gone.Count > 0) r["note"] = $"{e.Program.Name} takes the hinges off a frame that is divided, and so did this: {string.Join(", ", gone)}. Assign them again to the parts that need them.";
+            return r;
+        }
         if (a.TryGetProperty("levels", out var lv) && lv.ValueKind == JsonValueKind.True)
             return Core(() => link.Edit(m =>
             {
@@ -610,7 +619,7 @@ public static class EditTools
                 bool Many(ModelOps.Obj o) => o.Line ? Math.Abs(m.Line(o.Label)!.StoriesBelowI) > 1 : m.Area(o.Label)!.StoriesBelow is { Count: > 0 } b && b.Max() - b.Min() > 1;
                 var many = objects.Where(Many).ToList();
                 if (many.Count == 0) throw new ArgumentException("None of the selected objects spans more than one story: no story level lies between their ends.");
-                return (JsonNode)new JsonObject { ["parts"] = Names(many.SelectMany(o => o.Line ? ModelOps.DivideAtLevels(m, o) : ModelOps.DivideAreaAtLevels(m, o)).ToList()) };
+                return Done(m, many.SelectMany(o => o.Line ? ModelOps.DivideAtLevels(m, o) : ModelOps.DivideAreaAtLevels(m, o)).ToList());
             }));
         if (a.TryGetProperty("points", out var pv) && pv.ValueKind == JsonValueKind.Array)
         {
@@ -628,10 +637,10 @@ public static class EditTools
                     if (at.Any(t => t > 1e-6 && t < 1 - 1e-6)) made.AddRange(ModelOps.DivideAt(m, o, at));
                 }
                 if (made.Count == 0) throw new ArgumentException("Nothing crosses the selected beams between their ends: they stay whole.");
-                return (JsonNode)new JsonObject { ["parts"] = Names(made) };
+                return Done(m, made);
             }));
         }
         var parts = a.Whole("parts", 2);
-        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["parts"] = Names(objects.SelectMany(o => ModelOps.Divide(m, o, parts)).ToList()) }));
+        return Core(() => link.Edit(m => Done(m, objects.SelectMany(o => ModelOps.Divide(m, o, parts)).ToList())));
     }
 }

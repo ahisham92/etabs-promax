@@ -62,7 +62,7 @@ internal static class EarlySolids
                     }
                 });
                 // the elements' own masses, pushed along with the ground, are in the forces at their joints: when those are not known, a time history's are the program's own
-                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) || solved.StartsUpright(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
+                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
             }
         }
         if (rows[0].Count == 0) return [];

@@ -5,11 +5,16 @@ namespace CsiProMax.Model;
 /// <summary>SAP2000's own rows of a frame (its automatic and user hinges, its end offsets) when it is divided, joined or reversed: they stand
 /// beside the words ETABS has for the same things, so each goes to its place on the new frame as well. Found by comparing with SAP2000 26.3's own
 /// divide and join of the same frames (N1 and N2 of refusals-sap, 2027-01-01): a joined beam's hinge at 0.1 of its half stands at 0.05, and a
-/// part keeps the end offset of its own end only. SAP2000 itself takes the hinges of a divided frame off; here each stays at its place.</summary>
+/// part keeps the end offset of its own end only. SAP2000 takes the hinges of a divided frame off, so here they go too, and the
+/// answer names the frames (LosesHinges).</summary>
 public static partial class ModelOps
 {
     const string OffsetRows = "Frame Offset Along Length Assignments";
     static bool HingeTable(string table) => table.StartsWith("Frame Hinge Assigns ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether dividing the frame takes hinges off it, as SAP2000's own divide does (N1, 2027-01-01).</summary>
+    public static bool LosesHinges(StructuralModel m, Obj o) => m.Target == ProgramOptions.Sap2000 && o.Line
+        && (PropertyDefs.HingesOf(m, o.Label, o.Story).Count > 0 || m.LineAssigns.Exists(a => a.Label == o.Label && a.Story == o.Story && (a.Tables ?? []).Any(t => HingeTable(t.Key) && t.Value.Count > 0)));
 
     /// <summary>The end offsets in the frame's own row: 0 at an end that is not the whole frame's.</summary>
     static void RowOffsets(LineAssign a, bool first, bool last)

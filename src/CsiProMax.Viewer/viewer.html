@@ -21245,7 +21245,7 @@ async function eteApply(d, tool, args, close, after) {
   if (d) formError(d, "");
   const j = await hmRun(tool, args, true);
   if (!j.ok) { if (d) formError(d, j.error); else hmSay(j.error, true); return false; }
-  hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back.");
+  hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back." + (tool === "divide_frames" && j.result && j.result.note ? " " + j.result.note : ""));
   if (after) after(j); if (close && d) d.close(); return true;
 }
 function eteSelCenter() {
@@ -48588,7 +48588,7 @@ function sapDivide() {
 const sapFilePicture = [["Entire Screen", "m:sapf:c:screen", "Ctrl+Shift+5"], ["SAP2000 Main Window", "m:sapf:c:main", "Ctrl+Shift+6"], ["Current Window w/ Titlebar", "m:sapf:c:win", "Ctrl+Shift+7"], ["Current Window w/o Titlebar", "m:sapf:c:winNo", "Ctrl+Shift+8"]];
 const sapFileImport = [["SAP2000 MS Access Database .mdb File...", "m:sapf:i:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:i:xls"], ["SAP2000 .s2k Text File...", "m:sapf:i:s2k"], ["SAP2000 .XML File...", "m:sapf:i:xml"], 0,
   ["CIS/2 STEP File...", "m:etf:i:cis2"], ["Steel Detailing Neutral File...", "m:etf:i:sdnf"], ["FrameWorks Plus File...", "m:sapf:i:fwp"], 0,
-  ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:etf:i:dxf3d"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
+  ["Revit .exr File...", "m:etf:i:exr"], ["AutoCAD .dxf File...", "m:sapf:i:dxf"], ["IFC .ifc File...", "m:etf:i:ifc"], ["IGES .igs File...", "m:etf:i:iges"], 0,
   ["NASTRAN .dat File...", "m:sapf:i:nastran"], ["STAAD/GTSTRUDL .std/.gti File...", "m:etf:i:std"], ["Modify STRUDL Section Cuts...", "m:sapf:i:strudlCuts"], ["StruCAD*3D File...", "m:sapf:i:strucad"], ["SACS File...", "m:sapf:i:sacs"]];
 const sapFileExport = [["SAP2000 MS Access Database .mdb File...", "m:etf:x:mdb"], ["SAP2000 MS Excel Spreadsheet .xls File...", "m:sapf:x:xls"], ["SAP2000 .s2k Text File...", "m:sapf:x:s2k"], ["SAP2000 .XML File...", "m:etf:xXml"], 0,
   ["SAFE .F2k Text File...", "m:sapf:x:safe"], 0,
@@ -48635,6 +48635,7 @@ async function sapFileAct(a) {
     case "i:nastran": return sapNastran();
     case "i:strudlCuts": return sapStrudlCuts();
     case "x:dxf": return sapDxf();
+    case "i:dxf": { const f = await etiOpen("Import DXF File", [["DXF Files (*.DXF)", "*.DXF"], ["DWG Files (*.DWG)", "*.DWG"]]); if (f) sapDxfIn(f.path); return; }
     case "writer": return sapReportWriter();
     case "emf": return etfCapture("emf", "Open File for Saving Enhanced Metafile");
     case "c:screen": case "c:main": case "c:win": case "c:winNo": return etfCapture(a.slice(2), "Open File for Saving Picture");
@@ -48661,6 +48662,54 @@ function sapStrudlCuts() {
 }
 // The objects selected, by SAP2000's object types: a joint, a frame and an area can all be named 1 there.
 const sapSelection = () => { const S = {Joint: [...selJ].map(String), Frame: hmSelected("f").map(etsLabel), Area: hmSelected("a").map(etsLabel), Cable: sapOtherSelected("cable"), Tendon: sapOtherSelected("tendon"), Link: sapOtherSelected("link"), Solid: sapOtherSelected("solid")}; Object.keys(S).forEach(k => { if (!S[k].length) delete S[k]; }); return S; };
+// Import > AutoCAD .dxf File: SAP2000's two forms, Import Information and DXF Import with its five lists of layers, all unticked
+// (L418-dxf-form-1, -2-as-offered and -2-ticked, 2026-12-31). A line's layer is offered under Frames and NL Links, a closed polyline's
+// under Frames and Shells. Its own import of L418-frames.dxf: frames and areas with the first section, no supports, a group for each layer.
+async function sapDxfIn(path) {
+  const j = await hmPost({tool: "read_text_file", args: {path}}).catch(e => ({ok: false, error: String(e && e.message || e)}));
+  if (!j || !j.ok || !j.result || typeof j.result.text !== "string") return hmSay(`${path} could not be read${j && j.error ? ": " + j.error : ""}.`, true);
+  const dx = etDxfParse(j.result.text), defs = await hmDefs(), u = hmU(), lu = (u.l || "m").toLowerCase();
+  const units = ["lb, in, F", "lb, ft, F", "Kip, in, F", "Kip, ft, F", "KN, mm, C", "KN, m, C", "Kgf, mm, C", "Kgf, m, C", "N, mm, C", "N, m, C", "Tonf, mm, C", "Tonf, m, C", "KN, cm, C", "Kgf, cm, C", "N, cm, C", "Tonf, cm, C"];
+  const own = units.find(x => x.toLowerCase().split(", ").slice(0, 2).join() === `${u.f || "kn"},${lu}`.toLowerCase()) || units.find(x => x.split(", ")[1] === lu) || "KN, m, C";
+  const up = n => `<label style="white-space:nowrap"><input type="radio" name="sxG" value="${n}"${n === "Z" ? " checked" : ""}> ${n.replace("-", "- ")}</label>`, per = k => (uLen[k] || 1) / uLen.m, short = v => +v.toPrecision(4);
+  const first = dialog("Import Information", `<fieldset><legend>Global Up Direction</legend><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px 24px;padding:2px 14px">${["X", "Y", "Z", "-X", "-Y", "-Z"].map(up).join("")}</div></fieldset>
+      <fieldset style="margin-top:10px"><div class="g2"><span>Units</span><select id="sxU">${opts(units, own)}</select><span>Length Tolerance</span><input id="sxT" value="${short(0.001 * per(own.split(", ")[1]))}"><span>Max Arc Segment Length</span><input id="sxA" value="${short(0.3 * per(own.split(", ")[1]))}"></div></fieldset>`,
+    [["OK", d => {
+      const o = {up: q(d, "[name=sxG]:checked").value, len: q(d, "#sxU").value.split(", ")[1], near: +q(d, "#sxT").value, arc: +q(d, "#sxA").value};
+      if (!(o.near >= 0) || !(o.arc > 0)) { formError(d, "Length Tolerance is a number, Max Arc Segment Length one more than zero."); return false; }
+      d.close(); layers(o); return false; }, true], ["Cancel"]], {width: 300});
+  q(first, "#sxU").onchange = () => { const k = per(q(first, "#sxU").value.split(", ")[1]); q(first, "#sxT").value = short(0.001 * k); q(first, "#sxA").value = short(0.3 * k); };
+  function layers(o) {
+    const of = list => [...new Set(list.map(x => x.layer))].sort((a, b) => a.localeCompare(b, "en", {numeric: true})), lines = dx.lines.filter(l => !l.poly);
+    // Which layers each list offers, as SAP2000 26.3 offered D7.dxf's (2027-01-01): a point can be a joint or a link of one joint, a face or a polyline
+    // frames or a shell, a mesh frames, shells or solids, an arc frames; a circle and a block are in no list.
+    const shells = dx.polys.filter(p => p.pts.length >= 3), bent = dx.polys, arcs = (dx.arcs || []).filter(c => c.sweep < 2 * Math.PI - 1e-9), dots = dx.marks.filter(m => m.type === "POINT"), meshes = dx.meshes || [];
+    const lists = [["Special Joints", "sxJ", of(dots)], ["Frames", "sxF", of([...lines, ...bent, ...arcs, ...meshes])], ["NL Links", "sxL", of([...lines, ...dots])], ["Shells", "sxS", of([...shells, ...meshes])], ["Solids", "sxO", of(meshes)]];
+    const box = (id, l) => `<div id="${id}" class="sxB" style="height:150px;overflow:auto;border:1px solid #666;background:#fff">${l.map((n, i) => `<label style="display:flex;gap:3px;margin:0"${i ? "" : ' class="on"'}><input type="checkbox" value="${esc(n)}"><span style="flex:1">${esc(n)}</span></label>`).join("")}</div>`;
+    const d = dialog("DXF Import", `<fieldset><legend>Assign Layers</legend><div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px 12px">${lists.map(l => `<span>${l[0]}</span>`).join("")}${lists.map(l => box(l[1], l[2])).join("")}</div></fieldset>`, [["OK", x => {
+      const ticked = id => [...x.querySelectorAll(`#${id} input:checked`)].map(i => i.value), k = (uLen[lu] || 1) / (uLen[o.len] || 1), near = o.near * k;
+      const turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[o.up];
+      // Joints nearer than the tolerance are one.
+      const seen = [], P = (a, b, c) => { const v = turn(a * k, b * k, c * k), had = seen.find(s => Math.hypot(s[0] - v[0], s[1] - v[1], s[2] - v[2]) <= near); if (had) return had; seen.push(v); return v; };
+      const frames = [], frame_layers = [], add = (l, a, b) => { const [i, e] = [P(...a), P(...b)]; if (i !== e) { frames.push([...i, ...e]); frame_layers.push(l); } };
+      const fl = ticked("sxF"); for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
+      for (const p of bent) if (fl.includes(p.layer)) for (let i = 1; i < p.pts.length + (p.closed ? 1 : 0); i++) { const a = p.pts[i - 1], b = p.pts[i % p.pts.length]; add(p.layer, [a[0], a[1], a[2] ?? p.z], [b[0], b[1], b[2] ?? p.z]); }
+      for (const c of arcs) if (fl.includes(c.layer)) { const n = Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9)), at = i => [c.x + c.r * Math.cos(c.from + c.sweep * i / n), c.y + c.r * Math.sin(c.from + c.sweep * i / n), c.z]; for (let i = 0; i < n; i++) add(c.layer, at(i), at(i + 1)); }
+      const links = [], link_layers = []; for (const l of lines) if (ticked("sxL").includes(l.layer)) { links.push([...P(l.x1, l.y1, l.z1), ...P(l.x2, l.y2, l.z2)]); link_layers.push(l.layer); }
+      const areas = [], area_layers = []; for (const p of shells) if (ticked("sxS").includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
+      if (ticked("sxJ").length) { formError(x, "The Engine does not take special joints from a drawing yet: untick Special Joints, and draw them with Draw > Draw Special Joint."); return false; }
+      if (!frames.length && !areas.length && !links.length) { formError(x, "Tick the layers to import."); return false; }
+      const fs = (defs.frame_sections || []).map(s => s.name || s), ss = (defs.shell_sections || []).map(s => s.name || s);
+      if (frames.length && !fs.length || areas.length && !ss.length) { formError(x, `The model has no ${frames.length && !fs.length ? "frame" : "area"} section yet: define one first.`); return false; }
+      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers});
+      if (fs.length) args.beam = args.column = args.brace = fs[0]; if (ss.length) args.floor = args.wall = ss[0];
+      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? ` and ${links.length} links` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.`)) : formError(x, r.error));
+      return false; }, true], ["Cancel"]], {width: 560});
+    d.querySelectorAll(".sxB").forEach(bx => { const paint = () => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); }); paint(); bx.onclick = e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(y => y.classList.remove("on")); l.classList.add("on"); paint(); }; });
+    return d;
+  }
+  return first;
+}
 // Export > AutoCAD .dxf File, in its help's order: the file, the question on layer names, then DXF Export with its Assign
 // Layers (pictured 2026-12-22, C9-export-dxf-*), where NONE leaves an object type out. The objects selected only, when any
 // are; with a 2D view active that view, flat, with the labels it shows. Written by the Engine (SapDxf in the core).
@@ -49373,18 +49422,19 @@ const etiTypes = types => types.map(t => `${t[0]}|${t[1]}`).join("|");
 function etDxfParse(text) {
   const t = String(text).replace(/\r/g, "").split("\n").map(x => x.trim()), lines = [], layers = new Set(), points = new Set();
   let ent = null, poly = null;
-  const polys = [], marks = [], count = {}, blockLayers = new Set();
+  const polys = [], marks = [], arcs = [], meshes = [], count = {}, blockLayers = new Set();
   let section = "", kind0 = "";
   const flush = () => { if (ent && ent.type === "LINE" && ent[10] != null && ent[11] != null) lines.push({layer: ent[8] || "0", x1: +ent[10], y1: +ent[20], x2: +ent[11], y2: +ent[21], z1: +(ent[30] || 0), z2: +(ent[31] || 0)});
-    if (poly && poly.old) { if (poly.pts.length > 1 && !(poly.flag & 80)) polys.push(poly); else count[poly.layer] = (count[poly.layer] || 0) + 1; }
+    if (poly && poly.old) { if (poly.pts.length > 1 && !(poly.flag & 80)) polys.push(poly); else if (poly.flag & 16) meshes.push(poly); if (!(poly.pts.length > 1) || poly.flag & 80) count[poly.layer] = (count[poly.layer] || 0) + 1; }
     else if (poly && poly.pts.length > 1) { polys.push(poly); for (let i = 1; i < poly.pts.length + (poly.closed ? 1 : 0); i++) { const a = poly.pts[i - 1], b = poly.pts[i % poly.pts.length]; lines.push({layer: poly.layer, x1: a[0], y1: a[1], x2: b[0], y2: b[1], z1: poly.z, z2: poly.z, poly: true}); } }
     if (other) { count[other.layer] = (count[other.layer] || 0) + 1; if (other.type === "POINT" || other.type === "INSERT") marks.push({type: other.type, layer: other.layer, x: other[10] || 0, y: other[20] || 0, z: other[30] || 0, turn: other[50] || 0}); }
     if (face) { const at = [0, 1, 2, 3].filter(n => face[10 + n] != null).map(n => [face[10 + n], face[20 + n] || 0, face[30 + n] || 0]), pts = at.filter((c, n) => !at.slice(0, n).some(b => b.every((v, m) => v === c[m])));
-      if (pts.length > 2) polys.push({layer: face.layer, pts, closed: true, z: pts[0][2]}); }
-    ent = null; poly = null; other = null; face = null; };
+      if (pts.length > 2) polys.push({layer: face.layer, pts, closed: true, face: true, z: pts[0][2]}); }
+    if (arc && arc[40] > 0) { const a0 = arc.type === "ARC" ? (arc[50] || 0) * Math.PI / 180 : 0, a1 = arc.type === "ARC" ? (arc[51] || 0) * Math.PI / 180 : 2 * Math.PI; arcs.push({layer: arc.layer, x: arc[10] || 0, y: arc[20] || 0, z: arc[30] || 0, r: arc[40], from: a0, sweep: a1 > a0 ? a1 - a0 : a1 - a0 + 2 * Math.PI}); }
+    ent = null; poly = null; other = null; face = null; arc = null; };
   // An older POLYLINE keeps its corners in the VERTEX entities after it (its flag 8: a 3D one, each corner at its own height; 16 and
   // 64: a mesh, which is not read), and a 3DFACE its three or four in itself. They count as floors, not as grid lines.
-  let other = null, face = null;
+  let other = null, face = null, arc = null; // an arc or a circle counts with the other things too, as before
   let inEnt = false;
   for (let i = 0; i + 1 < t.length; i += 2) { const c = +t[i], v = t[i + 1];
     // The layers that take part in a block: a block's own and what is drawn in it, and where one is inserted.
@@ -49392,7 +49442,8 @@ function etDxfParse(text) {
     if (c === 0 && v === "SECTION") { flush(); continue; }
     if (c === 2 && t[i - 1] === "SECTION") inEnt = v === "ENTITIES";
     if (c === 0 && inEnt && poly && poly.old && v === "VERTEX") { poly.corner = [0, 0, 0]; poly.pts.push(poly.corner); continue; }
-    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v === "POLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0, old: true, flag: 0}; else if (v === "3DFACE") face = {layer: "0"}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") other = {type: v, layer: "0"}; continue; }
+    if (c === 0) { flush(); if (!inEnt) { ent = v === "LAYER" ? {type: "LAYERDEF"} : null; continue; } if (v === "LINE") ent = {type: "LINE"}; else if (v === "LWPOLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0}; else if (v === "POLYLINE") poly = {layer: "0", pts: [], closed: false, z: 0, old: true, flag: 0}; else if (v === "3DFACE") face = {layer: "0"}; else if (v !== "ENDSEC" && v !== "EOF" && v !== "SEQEND") { other = {type: v, layer: "0"}; if (v === "ARC" || v === "CIRCLE") arc = {type: v, layer: "0"}; } continue; }
+    if (arc) { if (c === 8) arc.layer = v; else if ([10, 20, 30, 40, 50, 51].includes(c)) arc[c] = +v; }
     if (other) { if (c === 8) { other.layer = v; layers.add(v); } else if ([10, 20, 30, 50].includes(c)) other[c] = +v; continue; }
     if (ent && ent.type === "LAYERDEF" && c === 2) { layers.add(v); continue; }
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
@@ -49402,7 +49453,7 @@ function etDxfParse(text) {
       else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 8 ? +v : poly.z; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
-  return {lines, polys, marks, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
+  return {lines, polys, marks, arcs, meshes, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};
 }
 // The DXF's faces for Import User Mesh: closed LWPOLYLINEs of 3 or 4 vertices (at their elevation, code 38) and 3DFACEs,
 // in the file's numbers (UM1, ETABS 23.2 Ultimate 2026-12-14: cpm-test.dxf's 6 x 5 polyline came in as 6 x 5 model units).
