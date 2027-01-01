@@ -944,3 +944,9 @@ with one, as the program keeps no model without.
 Seen in ETABS 23.2 on 2027-01-01: it stops reading ETABS.ini at a recent model that is no longer on the disk, and leaves out the plug-ins. Such a model is taken out of
 the list. Seen for the fifth recent model. Not seen: another place in the list, SAFE, SAP2000 and other versions of ETABS. A model on a network drive or a stick that is
 not connected is left in the list, so there the Tools menu may still miss CSI ProMax. Writing the plug-ins before the recent models was tried: ETABS then reads neither.
+
+## CSI ProMax in SAP2000 26's Tools menu
+
+SAP2000 26.3 takes no file from our line in its .ini, and then cannot open CSI ProMax. The repair gives the entry SAP2000 wrote in SAP2000v26.settings its file. The entry it
+writes is, character for character, the one SAP2000 26.3 wrote itself on 2027-01-01 and opened CSI ProMax from; a start of SAP2000 after the repair itself is not seen yet.
+With no entry there at all the .ini names CSI ProMax, and it opens only once SAP2000 was closed normally and started again. Other versions of SAP2000 were not tried.
