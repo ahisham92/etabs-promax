@@ -84,7 +84,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var n = el.Joints.Length;
         var xyz = members.Xyz;
         Span<double> p = stackalloc double[12];
-        for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) p[3 * k + a] = xyz[3 * el.Joints[k] + a];
+        for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) p[3 * k + a] = xyz[3 * el.Joints[k] + a] + (el.Away?[3 * k + a] ?? 0);
         Span<double> e2 = stackalloc double[3], d1 = stackalloc double[3], d2 = stackalloc double[3];
         for (var a = 0; a < 3; a++)
         {
@@ -122,7 +122,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var n = el.Joints.Length;
         for (var k = 0; k < n; k++)
         {
-            var j = u[el.Joints[k]];
+            var j = Corner(el, u, k);
             um[3 * k] = r[0] * j[0] + r[1] * j[1] + r[2] * j[2];
             um[3 * k + 1] = r[3] * j[0] + r[4] * j[1] + r[5] * j[2];
             um[3 * k + 2] = r[6] * j[3] + r[7] * j[4] + r[8] * j[5];
@@ -149,6 +149,9 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
         return true;
     }
+
+    /// <summary>How a corner of an element moves: as its joint, or as the place its joint holds rigidly where the element is offset from it.</summary>
+    private static double[] Corner(SolvedMembers.Shell el, double[][] u, int k) => el.Away is { } away ? SolvedMembers.Carried(u[el.Joints[k]], away.AsSpan(3 * k, 3)) : u[el.Joints[k]];
 
     /// <summary>ETABS's stiffness of the corners' mean rotation about the normal against the plate's own turn at its centre, as a part of G t A.</summary>
     private const double Drill = 0.4;
@@ -320,6 +323,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             }
         for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) rows[6 * k + a] -= face[a] * share[k];
         // the membrane force of the case it starts from
+        var ends = start is null ? [] : Enumerable.Range(0, n).Select(k => Corner(el, u, k)).ToArray();
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
@@ -328,12 +332,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 for (var a = 0; a < 3; a++)
                 {
                     double x = 0, y = 0;
-                    for (var k = 0; k < n; k++) { var d = u[el.Joints[k]][a]; x += lx[4 * g + k] * d; y += ly[4 * g + k] * d; }
+                    for (var k = 0; k < n; k++) { var d = ends[k][a]; x += lx[4 * g + k] * d; y += ly[4 * g + k] * d; }
                     double much = n == 3 ? 0.75 * w[g] : w[g], fx = much * (o3[0] * x + o3[2] * y), fy = much * (o3[2] * x + o3[1] * y);
                     for (var k = 0; k < n; k++) rows[6 * k + a] += lx[4 * g + k] * fx + ly[4 * g + k] * fy;
                 }
             }
         if (ties && n == 4 && Tied(Math.Abs(r[8])) != false) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
+        if (el.Away is { } away) for (var k = 0; k < n; k++) SolvedMembers.OnJoint(rows.Slice(6 * k, 6), away.AsSpan(3 * k, 3));
         return true;
     }
 
@@ -372,7 +377,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             int p = back ? prev : next, side = back ? prev : c;
             double s = length[side], k = et * TieOver(length, c, back);
             double ex = xy[2 * p] - xy[2 * c], ey = xy[2 * p + 1] - xy[2 * c + 1], turn = 0;
-            double[] uc = u[el.Joints[c]], up = u[el.Joints[p]];
+            double[] uc = Corner(el, u, c), up = Corner(el, u, p);
             for (var a = 0; a < 3; a++)
             {
                 pn[a] = (r[3 + a] * ex - r[a] * ey) / (s * s);

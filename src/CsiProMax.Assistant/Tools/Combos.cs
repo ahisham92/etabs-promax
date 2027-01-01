@@ -40,10 +40,12 @@ public static class Combos
     /// </summary>
     internal static Dictionary<string, Def> Mark(IReadOnlyDictionary<string, Def> defs, StructuralModel model, ICsiLink? link = null)
     {
-        var all = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).StartsWith("Nonlinear Static", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        // time histories are added up the same way (SAP2000 26.3, our model RS17, 2027-01-01): two in one combination gave the sum of each one's largest until 0.5.1
+        var histories = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("History", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var all = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).StartsWith("Nonlinear Static", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).Concat(histories).ToHashSet(StringComparer.Ordinal);
         var marked = defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = all }, StringComparer.Ordinal);
         if (link is null || all.Count < 2 || Whole(marked).Count == 0) return marked;
-        var many = all.Where(c => !(CsiTools.Try(link, "read which steps a nonlinear case keeps", "LoadCases.StaticNonlinear.GetResultsSaved", CsiTools.D(("Name", c))) is { } saved
+        var many = all.Where(c => histories.Contains(c) || !(CsiTools.Try(link, "read which steps a nonlinear case keeps", "LoadCases.StaticNonlinear.GetResultsSaved", CsiTools.D(("Name", c))) is { } saved
             && ApiCall.Value(saved, "SaveMultipleSteps")?.ToString().Equals("false", StringComparison.OrdinalIgnoreCase) == true)).ToHashSet(StringComparer.Ordinal);
         return defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = many }, StringComparer.Ordinal);
     }
@@ -209,12 +211,74 @@ public static class Combos
     /// with a maximum and a minimum gives two rows for each object, StepType "Max" then "Min"). <paramref name="load"/>
     /// gives a load case's results by its name (NumericResults.Load).
     /// </summary>
-    internal static NumericResults.Read Build(string call, string combo, IReadOnlyDictionary<string, Def> defs, Func<string, NumericResults.Read> load)
+    /// <param name="steps">Gives the steps of a load case of several by its name, for the combinations that add two of them (<see cref="ByStep"/>); null when it has none here.</param>
+    internal static NumericResults.Read Build(string call, string combo, IReadOnlyDictionary<string, Def> defs, Func<string, NumericResults.Read> load, Func<string, Steps?>? steps = null)
     {
-        var shape = new Shape(call, load);
+        var shape = new Shape(call, load) { StepsOf = steps };
         shape.Nonlinear = NonlinearOf(defs);
         var part = Eval(combo, defs, shape, 1.0, []);
         return shape.Write(part, combo);
+    }
+
+    /// <summary>A load case's steps for one call: how many, and the rows of one of them (0 for the first).</summary>
+    internal sealed record Steps(int Count, Func<int, NumericResults.Read> At);
+
+    /// <summary>The most rows of all steps together that are added up for one combination when it is shown; above it, it is left to the program's own.</summary>
+    private const long MostStepRows = 20_000_000;
+
+    /// <summary>
+    /// A linear combination of two or more load cases of several steps, added up step by step. The rule is SAP2000 26.3's (our model RS17, 2027-01-01: nonlinear cases of
+    /// 6, 3 and 9 steps, time histories of 8 and 12, combinations in combinations): the first step of each with the first of the others, and so on, as far as the longest
+    /// goes; one that has ended adds nothing any more, a load case without steps is in all of them. Null when its steps are not here or it is not of that kind.
+    /// </summary>
+    private static Part? ByStep(string name, IReadOnlyDictionary<string, Def> defs, Shape shape)
+    {
+        if (shape.StepsOf is not { } stepsOf) return null;
+        var cases = new Dictionary<string, double>(StringComparer.Ordinal);
+        var rest = new List<(double Factor, Part Part)>();
+        bool Take(string of, double factor, int deep)
+        {
+            if (deep > 20) return false;
+            foreach (var (part, _, f) in defs[of].Parts)
+            {
+                if (defs.TryGetValue(part, out var inner) && inner.Type == "linear") { if (!Take(part, factor * f, deep + 1)) return false; continue; }
+                var p = inner is null ? shape.Of(part) : Eval(part, defs, shape, 1, []);
+                if (!p.Stepped) rest.Add((factor * f, p));
+                else if (inner is null) cases[part] = cases.GetValueOrDefault(part) + factor * f;
+                else return false; // an envelope of stepped cases beside another: how the program adds it has not been seen
+            }
+            return true;
+        }
+        if (defs[name].Type != "linear" || !Take(name, 1, 0)) return null;
+        var all = new List<(double Factor, Steps Steps)>();
+        foreach (var (c, f) in cases) { if (stepsOf(c) is not { Count: > 1 } s) return null; all.Add((f, s)); }
+        if (all.Count == 0 || all.Sum(s => (long)s.Steps.Count) * shape.Rows > MostStepRows) return null;
+        int rows = shape.Rows, fields = shape.Fields.Length;
+        var o = new Part(fields) { Multi = true, Stepped = true };
+        var here = new double[fields][];
+        for (var f = 0; f < fields; f++) if (!shape.After.Contains(shape.Fields[f])) (o.Max[f], o.Min[f], here[f]) = (new double[rows], new double[rows], new double[rows]);
+        for (var s = 0; s < all.Max(x => x.Steps.Count); s++)
+        {
+            foreach (var h in here) if (h is not null) Array.Clear(h);
+            foreach (var (factor, steps) in all)
+            {
+                if (s >= steps.Count) continue;
+                if (shape.Values(steps.At(s)) is not { } v) return null;
+                Parallel.For(0, fields, f => { if (here[f] is { } sum && v[f] is { } its) for (var j = 0; j < rows; j++) sum[j] += factor * its[j]; });
+            }
+            var first = s == 0;
+            Parallel.For(0, fields, f =>
+            {
+                if (here[f] is not { } sum) return;
+                double[] max = o.Max[f]!, min = o.Min[f]!;
+                for (var j = 0; j < rows; j++) { if (first || sum[j] > max[j]) max[j] = sum[j]; if (first || sum[j] < min[j]) min[j] = sum[j]; }
+            });
+        }
+        foreach (var (factor, p) in rest)
+            for (var f = 0; f < fields; f++)
+                if (o.Max[f] is { } max && o.Min[f] is { } min && p.Max[f] is { } most && p.Min[f] is { } least)
+                    for (var j = 0; j < rows; j++) { max[j] += Math.Max(factor * most[j], factor * least[j]); min[j] += Math.Min(factor * most[j], factor * least[j]); }
+        return o;
     }
 
     /// <summary>The rows a combination is built on: the names and stations of a load case with one value a row.</summary>
@@ -230,6 +294,26 @@ public static class Combos
         public int Rows;
         /// <summary>The load cases that are nonlinear, as the combinations say (<see cref="Def.Nonlinear"/>).</summary>
         public IReadOnlySet<string> Nonlinear = NoCases;
+        /// <summary>Gives a load case's steps, when they can be had here.</summary>
+        public Func<string, Steps?>? StepsOf;
+
+        /// <summary>One step's values on the combination's rows, by field; null when it has not got every row.</summary>
+        public double[]?[]? Values(NumericResults.Read r)
+        {
+            var (tk, sk) = KeyFields(r);
+            var to = Places(r, tk, sk);
+            var seen = new bool[Rows];
+            foreach (var j in to) if (j >= 0) seen[j] = true;
+            if (Array.IndexOf(seen, false) >= 0) return null;
+            var made = new double[]?[Fields.Length];
+            for (var f = 0; f < made.Length; f++)
+            {
+                if (After.Contains(Fields[f]) || r.Numbers.FindIndex(n => n.Name == Fields[f]) is not (>= 0 and var at)) continue;
+                double[] from = r.Numbers[at].Values, o = made[f] = new double[Rows];
+                for (var i = 0; i < to.Length; i++) if (to[i] >= 0) o[to[i]] = from[i];
+            }
+            return made;
+        }
 
         public NumericResults.Read Case(string name)
         {
@@ -424,7 +508,7 @@ public static class Combos
         {
             Part own;
             try { own = shape.Of(name); }
-            catch (NotBuilt) { throw new NotBuilt($"the program adds the nonlinear load cases of {name} step by step, and its own values are not in these results"); }
+            catch (NotBuilt) { own = ByStep(name, defs, shape) ?? throw new NotBuilt($"the program adds the nonlinear load cases of {name} step by step, and its own values are not in these results"); }
             own.Stepped = true;
             for (var f = 0; scale != 1 && f < fields; f++) if (own.Max[f] is { } most && own.Min[f] is { } least) (own.Max[f], own.Min[f]) = ([.. most.Select(v => scale * v)], [.. least.Select(v => scale * v)]);
             return own;

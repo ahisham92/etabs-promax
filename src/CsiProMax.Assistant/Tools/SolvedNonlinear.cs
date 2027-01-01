@@ -119,27 +119,36 @@ internal sealed partial class SolvedResults
         lock (_lock) return (FramesOf(n, n.Geometric ? _y.GetFrameEndForces(n.Case, step)! : []), ShellsOf(n, _y.GetDisplacements(n.Case, step)!));
     }
 
+    /// <summary>A step of a nonlinear case for the solids and planes, and whether their stresses pull them sideways there (P-delta).</summary>
+    internal sealed record NonlinearState(double[][] U, double[] Factors, bool Bent);
+
     /// <summary>
-    /// The joints' movements and the load patterns' factors of each step of a nonlinear case, for the solids and planes (SAP2000 26.3: RS14's five cases, 2027-01-01). With
-    /// <paramref name="only"/> the one step. Null when it is no such case, when it is not known which rows the program's tables have of it, or when its frames say that it is
-    /// one that is not worked out (a model without frames can't say so, and is left to the program).
+    /// Each step of a nonlinear case, for the solids and planes (SAP2000 26.3: RS14's five cases, two of them with P-delta, 2027-01-01). With <paramref name="only"/> the one
+    /// step. Null when it is no such case, when it is not known which rows the program's tables have of it, or when its frames say that it is one that is not worked out (a model
+    /// without frames can't say so, and is left to the program).
     /// </summary>
-    internal List<(double[][] U, double[] Factors)>? NonlinearStates(string loadCase, int only = 0)
+    internal List<NonlinearState>? NonlinearStates(string loadCase, int only = 0)
     {
         if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || NonlinearOf(loadCase) is not { } n || _m.Frames.Count == 0 || !MostAre(n)) return null;
         // without a step: the last one, or all of them for the largest and smallest, as the model's tables show such a case
         var rows = RowsOfNonlinear(c);
         if (only == 0 && rows is not (1 or 3) || only > c.Steps) return null;
         if (only == 0 && rows == 3) only = c.Steps;
-        try { return [.. Enumerable.Range(only > 0 ? only - 1 : 0, only > 0 ? 1 : c.Steps).Select(s => (Joints("JointDispl", c, s), n.Factors[s]))]; }
+        // where a case with P-delta goes on from one without it, its start is as that one ended: without the pull (RS14's NQ)
+        var late = n.Geometric && _y.Case(c.After) is { } first && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "");
+        try { return [.. Enumerable.Range(only > 0 ? only - 1 : 0, only > 0 ? 1 : c.Steps).Select(s => new NonlinearState(Joints("JointDispl", c, s), n.Factors[s], n.Geometric && !(late && s == 0)))]; }
         finally { lock (_lock) _y.Dispose(); }
     }
 
     /// <summary>
-    /// Whether a case is a nonlinear one with P-delta. The stresses and strains of solids and planes in it are worked out, their joint forces are not: those hold what the
-    /// stresses pull sideways with, which SAP2000 has to its own convergence only (within 0.01 % of ours in RS14, 2027-01-01), so they are left to the program.
+    /// Whether a linear case or modes start from a nonlinear case with P-delta. The joint forces of solids and planes then hold what that case's stresses pull sideways
+    /// with, which has not been held against the program's own yet: they are left to it, the stresses and strains are not.
     /// </summary>
-    internal bool Pulls(string loadCase) => _y.Case(loadCase)?.Code is 502 or 509 && _bends.Contains(loadCase);
+    internal bool LeansFrom(string loadCase)
+    {
+        var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
+        return c is { Code: not (502 or 509), From.Length: > 0 } && StartOf(c)?.Start is not null;
+    }
 
     /// <summary>How many steps of a load case can be shown one by one for a call: of a load case of several, a time history, a nonlinear case. 0 for another.</summary>
     internal int StepsShown(string call, string loadCase)
@@ -228,7 +237,7 @@ internal sealed partial class SolvedResults
                 if (!n.Differ.Contains(frames[f])) continue;
                 var (index, frame) = _m.Frames[frames[f]];
                 SolvedFrames.Axes(_m, frame, r);
-                var on = OnJoints(kept[index], r);
+                var on = OnJoints(kept[index], r, frame.Away);
                 for (var k = 0; k < 12; k++) on[k] *= k % 6 < 3 ? _force : _force * _length;
                 made[f] = on;
             }
@@ -238,13 +247,14 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>A frame's forces at its two ends as the ones it takes from its joints, in the building's axes.</summary>
-    private static double[] OnJoints((double[] I, double[] J) ends, ReadOnlySpan<double> r)
+    private static double[] OnJoints((double[] I, double[] J) ends, ReadOnlySpan<double> r, double[]? away)
     {
         var (i, j) = ends;
         double[] local = [-i[0], -i[1], -i[2], -i[3], i[4], -i[5], j[0], j[1], j[2], j[3], -j[4], j[5]], on = new double[12];
         for (var part = 0; part < 4; part++)
             for (var a = 0; a < 3; a++)
                 on[3 * part + a] = r[a] * local[3 * part] + r[3 + a] * local[3 * part + 1] + r[6 + a] * local[3 * part + 2];
+        if (away is not null) { SolvedMembers.OnJoint(on.AsSpan(0, 6), away.AsSpan(0, 3)); SolvedMembers.OnJoint(on.AsSpan(6, 6), away.AsSpan(3, 3)); }
         return on;
     }
 
@@ -253,7 +263,7 @@ internal sealed partial class SolvedResults
     {
         Span<double> r = stackalloc double[9];
         var l = SolvedFrames.Axes(_m, _m.Frames[at].Frame, r);
-        if (joints) { OnJoints(ends, r).CopyTo(rows); return true; }
+        if (joints) { OnJoints(ends, r, _m.Frames[at].Frame.Away).CopyTo(rows); return true; }
         if (stations.Length != 2 || Math.Abs(stations[0]) > 1e-6 * l || Math.Abs(stations[1] - l) > 1e-6 * l) { n.Left[_m.Frames[at].Frame.Name] = true; return false; }
         ends.I.CopyTo(rows); ends.J.CopyTo(rows[6..]);
         return true;

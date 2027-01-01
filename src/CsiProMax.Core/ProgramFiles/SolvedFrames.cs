@@ -46,6 +46,16 @@ public sealed class SolvedFrames
         r[0] = dx; r[1] = dy; r[2] = dz;
         r[3] = ax * c + bx * s; r[4] = ay * c + by * s; r[5] = az * c + bz * s;
         r[6] = bx * c - ax * s; r[7] = by * c - ay * s; r[8] = bz * c - az * s;
+        if (f.Away is not { } o) return l;
+        // between its ends that are away from the joints: axis 2 stays as the joints give it, square to the new axis 1
+        Span<double> one = [dx * l + o[3] - o[0], dy * l + o[4] - o[1], dz * l + o[5] - o[2]];
+        l = Math.Sqrt(Dot(one, one));
+        for (var k = 0; k < 3; k++) r[k] = one[k] / l;
+        var along = Dot(r.Slice(3, 3), r[..3]);
+        for (var k = 0; k < 3; k++) r[3 + k] -= along * r[k];
+        var size = Math.Sqrt(Dot(r.Slice(3, 3), r.Slice(3, 3)));
+        for (var k = 0; k < 3; k++) r[3 + k] /= size;
+        r[6] = r[1] * r[5] - r[2] * r[4]; r[7] = r[2] * r[3] - r[0] * r[5]; r[8] = r[0] * r[4] - r[1] * r[3];
         return l;
     }
 
@@ -147,7 +157,8 @@ public sealed class SolvedFrames
         if (el.Why is not null) return false;
         var s = _m.Sections[el.Section];
         // SAP2000 writes the modifiers of an aluminum or cold formed member on the member (model RM, 2026-12-30)
-        if (el.Modifiers is { } f8) s = s with { A = s.A * f8[0], As2 = s.As2 * f8[1], As3 = s.As3 * f8[2], J = s.J * f8[3], I22 = s.I22 * f8[4], I33 = s.I33 * f8[5], WeightPerLength = s.WeightPerLength * f8[7] };
+        // a shear area that is modified to nothing is one that does not shear at all (RS16, SAP2000 26.3, 2027-01-01)
+        if (el.Modifiers is { } f8) s = s with { A = s.A * f8[0], As2 = f8[1] > 0 ? s.As2 * f8[1] : double.PositiveInfinity, As3 = f8[2] > 0 ? s.As3 * f8[2] : double.PositiveInfinity, J = s.J * f8[3], I22 = s.I22 * f8[4], I33 = s.I33 * f8[5], WeightPerLength = s.WeightPerLength * f8[7] };
         var mat = _m.Materials[s.Material];
         Span<double> r = stackalloc double[9];
         var l = Axes(_m, el, r);
@@ -171,6 +182,7 @@ public sealed class SolvedFrames
 
         Span<double> e = stackalloc double[12]; // end displacements in local axes
         double[] ui = u[el.I], uj = u[el.J];
+        if (el.Away is { } o6) { ui = SolvedMembers.Carried(ui, o6.AsSpan(0, 3)); uj = SolvedMembers.Carried(uj, o6.AsSpan(3, 3)); }
         for (var k = 0; k < 3; k++)
         {
             var axis = r.Slice(3 * k, 3);
@@ -309,6 +321,7 @@ public sealed class SolvedFrames
         for (var part = 0; part < 4; part++)
             for (var a = 0; a < 3; a++)
                 joints[3 * part + a] = r[a] * local[3 * part] + r[3 + a] * local[3 * part + 1] + r[6 + a] * local[3 * part + 2];
+        if (el.Away is { } from) { SolvedMembers.OnJoint(joints[..6], from.AsSpan(0, 3)); SolvedMembers.OnJoint(joints.Slice(6, 6), from.AsSpan(3, 3)); }
         return true;
     }
 
