@@ -191,7 +191,7 @@ public sealed class SolvedFrames
             }
         double l2 = l - stiff[0] - stiff[1], l3 = l - stiff[2] - stiff[3];
         if (!(l2 > 0 && l3 > 0)) return false;
-        double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G * s.As3 * l3 * l3);
+        double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G13 * s.As3 * l3 * l3);
         // one that is not alike all along, or whose two bendings go together, has its own stiffness and shapes
         var varied = el.Varies is null && s.I23 == 0 ? null : Varied(at, el, s, mat, l, stiff, l2, l3);
         var flex = new Flex(varied?.Axial ?? mat.E * s.A / l, varied?.Twist ?? mat.G * s.J / l, mat.E * s.I33, mat.E * s.I22, phi2, phi3, l2, l3, n, varied);

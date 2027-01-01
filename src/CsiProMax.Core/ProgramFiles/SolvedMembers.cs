@@ -27,10 +27,20 @@ public sealed class SolvedMembers
     {
         /// <summary>It works along one direction only, as a tendon's.</summary>
         public bool Uniaxial { get; init; }
-        /// <summary>One unlike along its three axes: E1 to E3, Poisson's ratios 12, 13 and 23, G12, G13 and G23, and what a degree makes it grow along each; null for another.</summary>
-        public double[]? Three { get; init; }
         /// <summary>Its mass per volume, which stands beside its weight (RS8 of SAP2000 26.3, 2027-01-01).</summary>
         public double Mass { get; init; }
+        /// <summary>What it does in the plane of a shell where it is not the same all ways, along the shell's axes; null for an isotropic one.</summary>
+        internal SolvedSheet? Sheet { get; init; }
+        /// <summary>What each stress (11, 22, 33, 12, 13, 23) strains one by that is not the same all ways, six by six, and what a degree does; null for an isotropic or uniaxial one.</summary>
+        internal (double[,] Strain, double[] Warmth)? Ways { get; init; }
+        /// <summary>Its shear stiffness along axis 3 of a frame, where that is not <see cref="G"/>.</summary>
+        internal double G13 => Across ?? G;
+        internal double? Across { get; init; }
+        /// <summary>What a shell's stiffness is a share of: E over 1 less the square of Poisson's ratio, or 1 where <see cref="Sheet"/> holds the stiffness itself.</summary>
+        internal double Flat => Sheet is null ? E / (1 - Nu * Nu) : 1;
+        internal double Skew => Sheet?.C33 ?? (1 - Nu) / 2;
+        internal double Alpha2 => Sheet?.Alpha2 ?? Alpha;
+        internal double AlphaS => Sheet?.AlphaS ?? 0;
     }
 
     /// <summary>A frame section with its modifiers applied (<c>Weight</c>: per length, of its material).</summary>
@@ -531,12 +541,32 @@ public sealed class SolvedMembers
         // of each and the G of the record are older values (capture model m5's C30, 2026-12-23; a ratio changed to 0, 0.3
         // and 0.4 in ES3, 2027-01-01, whose walls were left to ETABS until then). The record's kind says which it is: 0 isotropic.
         if (!(e > 0) || BitConverter.ToInt32(b, q + 1) != 0) why = $"material {name.Trim()} is not isotropic";
-        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why)
+        var made = new Material(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
+        return BitConverter.ToInt32(b, q + 1) is 1 or 2 ? OtherWays(made, b, q) : made;
+    }
+
+    /// <summary>An orthotropic or anisotropic material: its three E, three G, fifteen ratios and six stretches of a degree (RX7 of ETABS 23.2 and RS22, RS23 of SAP2000 26.3, 2027-01-01).</summary>
+    private static Material OtherWays(Material made, byte[] b, int q)
+    {
+        if (I32(b, q + 74) != 3 || I32(b, q + 102) != 3 || I32(b, q + 130) != 15 || I32(b, q + 254) != 6) return made;
+        double[] by = [F64(b, q + 78), F64(b, q + 86), F64(b, q + 94), F64(b, q + 106), F64(b, q + 114), F64(b, q + 122)];
+        if (by.Any(x => !(x > 0))) return made;
+        var s = new double[6, 6];
+        for (int to = 0, k = 0; to < 6; to++)
         {
-            Mass = F64(b, q + 58),
-            // one unlike along its three axes has all twelve numbers of its own (RS24, SAP2000 26.3, 2027-01-01)
-            Three = why is not null && BitConverter.ToInt32(b, q + 1) == 1 && q + 282 <= at + size ? [.. new[] { 78, 86, 94, 134, 142, 150, 106, 114, 122, 258, 266, 274 }.Select(o => F64(b, q + o))] : null,
-        };
+            s[to, to] = 1 / by[to];
+            for (var from = 0; from < to; from++, k++) s[from, to] = s[to, from] = -F64(b, q + 134 + 8 * k) / by[RowWay ? from : to];
+        }
+        return made with { G = by[3], Across = by[4], Ways = (s, [.. Enumerable.Range(0, 6).Select(k => F64(b, q + 258 + 8 * k))]) };
+    }
+    internal static bool RowWay = Environment.GetEnvironmentVariable("ROW") != "0";
+
+    /// <summary>The place of a material as a shell has it: one that is not the same all ways turned by the section's material angle, an isotropic one as it is.</summary>
+    private int AsSheet(int mat, double angle)
+    {
+        if (Materials[mat].Ways is not { } ways || SolvedSheet.Of(ways.Strain, ways.Warmth, angle) is not { } sheet) return mat;
+        Materials.Add(Materials[mat] with { Sheet = sheet, Alpha = sheet.Alpha1, Why = null });
+        return Materials.Count - 1;
     }
 
     private Section ReadSection(byte[] b, int at, int size)
@@ -649,6 +679,9 @@ public sealed class SolvedMembers
             return No($"shell section {name} is not a single plate");
         if (type is not (1 or 2)) return No($"shell section {name} is neither a thin nor a thick shell");
         if (mat < 0 || mat >= Materials.Count) return No($"shell section {name} has no material");
+        var angle = F64(b, p + 36);
+        if (angle != 0 && Materials[mat].Ways is null) angle = 0;
+        mat = AsSheet(mat, angle);
         var mods = new double[] { 1, 1, 1, 1, 1, 1 };
         if (n == 10) for (var k = 0; k < 6; k++) mods[k] = F64(b, p + 48 + 8 * k);
         // a membrane does not bend, a plate does nothing but
@@ -685,6 +718,7 @@ public sealed class SolvedMembers
             if (mat < 0 || mat >= Materials.Count || !(t > 0) || points is < 1 or > 100 || kind is < 0 or > 2) return No(odd);
             // one that only bends says so twice, and weighs nothing (RS18, SAP2000 26.3, 2027-01-01)
             if (linear != 1 || I32(b, p + 48) != 1 || I32(b, p + 52) != 2 || b[p + 57] != (kind == 2 ? 0 : 1) || b[p + 58] != b[p + 57] || I32(b, p + 59) != 6 || I32(b, p + 71) != 2) return No($"shell section {name} has a layer that is not linear");
+            mat = AsSheet(mat, angle);
             if (Materials[mat] is { Why: { } why, Uniaxial: false }) return No($"shell section {name} has a layer whose {why}");
             // how each of its five stresses goes: 0 straight, 1 along the material's curve, 2 idle
             var bent = new[] { 63, 67, 75, 79, 83 }.Any(at => I32(b, p + at) != 0);
@@ -938,7 +972,7 @@ public sealed class SolvedMembers
             if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             list.Add(OnBody(b, tag, t, n, pattern) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
         }
-        var law = MaterialLaw.Of(Materials[material].Three, F64(b, p + 17), 0, 0);
+        var law = MaterialLaw.Of(Materials[material].Ways, F64(b, p + 17), 0, 0);
         return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], law is null ? Materials[material].Why : null) { Law = law };
     }
 
@@ -955,7 +989,7 @@ public sealed class SolvedMembers
         var material = I32(b, q + 1) - 1;
         if (b[q] != 1 || material < 0 || material >= Materials.Count || b[q + 5] > 1 || I32(b, q + 6) != 3) return (-1, true, null, "its property is not laid out as expected");
         // the three angles of its material: about its axis 3, then about its axis 2 where that turned it, then about its axis 1
-        var law = MaterialLaw.Of(Materials[material].Three, F64(b, q + 10), F64(b, q + 18), F64(b, q + 26));
+        var law = MaterialLaw.Of(Materials[material].Ways, F64(b, q + 10), F64(b, q + 18), F64(b, q + 26));
         return (material, b[q + 5] == 1, law, law is null ? Materials[material].Why : null);
     }
 

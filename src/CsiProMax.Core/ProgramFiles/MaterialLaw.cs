@@ -16,18 +16,21 @@ public sealed class MaterialLaw
 
     private MaterialLaw(double[] c, double[] grows) { _c = c; Grows = grows; }
 
-    /// <summary>The law of twelve numbers (<see cref="SolvedMembers.Material.Three"/>) turned by the angles in degrees about axis 3, then 2, then 1; null where there are none.</summary>
-    public static MaterialLaw? Of(double[]? t, double about3, double about2, double about1)
+    /// <summary>The law of a material (<see cref="SolvedMembers.Material.Ways"/>) turned by the angles in degrees about axis 3, then 2, then 1; null where there is none.</summary>
+    internal static MaterialLaw? Of((double[,] Strain, double[] Warmth)? ways, double about3, double about2, double about1)
     {
-        if (t is null || !(t[0] > 0 && t[1] > 0 && t[2] > 0 && t[6] > 0 && t[7] > 0 && t[8] > 0)) return null;
-        double a = 1 / t[0], b = 1 / t[1], c = 1 / t[2], f = -t[3] / t[0], g = -t[4] / t[0], h = -t[5] / t[1];
-        var det = a * (b * c - h * h) - f * (f * c - h * g) + g * (f * h - b * g);
-        if (!(det > 0)) return null;
+        if (ways is not { } way) return null;
         var k = new double[36];
-        k[0] = (b * c - h * h) / det; k[7] = (a * c - g * g) / det; k[14] = (a * b - f * f) / det;
-        k[1] = k[6] = (g * h - f * c) / det; k[2] = k[12] = (f * h - b * g) / det; k[8] = k[13] = (f * g - a * h) / det;
-        k[21] = t[6]; k[28] = t[7]; k[35] = t[8];
-        var law = new MaterialLaw(k, [t[9], t[10], t[11], 0, 0, 0]);
+        Span<double> row = stackalloc double[42], one = stackalloc double[6];
+        for (var c = 0; c < 6; c++)
+        {
+            for (var i = 0; i < 6; i++) { for (var j = 0; j < 6; j++) row[7 * i + j] = way.Strain[i, j]; row[7 * i + 6] = i == c ? 1 : 0; }
+            one.Clear();
+            SolvedSolids.Solve(row, one);
+            for (var i = 0; i < 6; i++) k[6 * i + c] = one[i];
+        }
+        if (k.Any(x => !double.IsFinite(x)) || Enumerable.Range(0, 6).Any(i => !(k[7 * i] > 0))) return null;
+        var law = new MaterialLaw(k, [.. way.Warmth]);
         if (about3 == 0 && about2 == 0 && about1 == 0) return law;
         double[] own = [1, 0, 0, 0, 1, 0, 0, 0, 1];
         void Turn(int i, int j, double angle)

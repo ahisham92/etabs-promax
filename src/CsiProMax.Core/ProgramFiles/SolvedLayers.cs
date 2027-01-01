@@ -22,6 +22,12 @@ internal static class SolvedLayers
     /// <summary>The stiffness of a layer's material in its plane (three by three), turned to the element's axes, what a degree makes of it, and its shear stiffness across.</summary>
     internal static double Plane(SolvedMembers.Material mat, double angle, Span<double> c, Span<double> hot)
     {
+        if (mat.Sheet is { } p)
+        {
+            c[0] = p.C11; c[4] = p.C22; c[8] = p.C33; c[1] = c[3] = p.C12; c[2] = c[6] = p.C13; c[5] = c[7] = p.C23;
+            for (var i = 0; i < 3; i++) hot[i] = c[3 * i] * p.Alpha1 + c[3 * i + 1] * p.Alpha2 + c[3 * i + 2] * p.AlphaS;
+            return p.G13;
+        }
         if (!mat.Uniaxial)
         {
             double q = mat.E / (1 - mat.Nu * mat.Nu), h = q * (1 + mat.Nu) * mat.Alpha;
