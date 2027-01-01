@@ -28,8 +28,58 @@ static class SteppedResultsTests
         ("Element Joint Forces - Shells", "AreaJointForceShell", "F1", "ShellElm", "Joint", 5.1e-5),
     ];
 
+    /// <summary>The same of SAP2000, whose tables have fields of other names and every digit.</summary>
+    static readonly (string Table, string Call, string First, string Element, string Place, double Half)[] SapCalls =
+    [
+        ("Joint Displacements", "JointDispl", "U1", "Joint", "", 1e-12),
+        ("Joint Reactions", "JointReact", "F1", "Joint", "", 1e-9),
+        ("Element Forces - Frames", "FrameForce", "P", "FrameElem", "ElemStation", 1e-9),
+        ("Element Joint Forces - Frames", "FrameJointForce", "F1", "FrameElem", "Joint", 1e-9),
+        ("Element Forces - Area Shells", "AreaForceShell", "F11", "AreaElem", "Joint", 1e-9),
+        ("Element Stresses - Area Shells", "AreaStressShell", "S11Top", "AreaElem", "Joint", 1e-7),
+        ("Element Strains - Area Shells", "AreaStrainShell", "E11Top", "AreaElem", "Joint", 1e-14),
+        ("Element Joint Forces - Areas", "AreaJointForceShell", "F1", "AreaElem", "Joint", 1e-9),
+    ];
+
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("stepped load cases of SAP2000: every value of every step is its own, in every table, with its word for a step (RS7, SAP2000 26.3, 2027-01-01)", () => Sap((tables, model, solved) =>
+        {
+            var wrong = new List<string>();
+            foreach (var t in SapCalls) if (solved.Take(t.Call) is { } not) wrong.Add($"{t.Call}: {not}"); else try { Console.WriteLine("      " + Compare(tables, t, solved)); } catch (Exception e) { wrong.Add(e.Message); }
+            // what a run reads: the plain load cases, and the largest and smallest of those of several steps
+            var read = new JsonObject(); var own = new Dictionary<string, (List<string> Fields, List<string[]> Rows)>();
+            foreach (var name in new[] { "Base Reactions", "Section Cut Forces - Analysis" })
+            {
+                var lines = File.ReadAllLines(Path.Combine(tables, name + ".txt")).Select(l => l.Split('\t')).ToList();
+                var f = lines[0].ToList(); int st = f.IndexOf("StepType"), from = f.IndexOf("StepLabel") + 1;
+                lines = lines.Skip(1).Select(l => l.Length < f.Count ? [.. l, .. Enumerable.Repeat("", f.Count - l.Length)] : l).ToList();
+                own[name] = (f, lines);
+                var rows = lines.Where(r => r[st] != "Step").ToList();
+                foreach (var g in lines.Where(r => r[st] == "Step").GroupBy(r => string.Join("|", r.Take(st))))
+                    foreach (var (type, pick) in new (string, Func<IEnumerable<double>, double>)[] { ("Max", v => v.Max()), ("Min", v => v.Min()) })
+                    {
+                        var r = (string[])g.First().Clone(); (r[st], r[st + 1], r[st + 2]) = (type, "", "");
+                        for (var i = from; i < r.Length; i++) r[i] = pick(g.Select(x => Number(x[i]))).ToString("R", CultureInfo.InvariantCulture);
+                        rows.Add(r);
+                    }
+                read[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray(f.Select(x => (JsonNode)x).ToArray()), ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonArray(r.Select(x => (JsonNode)x).ToArray())).ToArray()) };
+            }
+            var said = StepRows.Add(model, CsiProgram.Sap2000, solved, read);
+            if (said.Count != 1 || !own.Keys.All(n => said[0].Contains(n, StringComparison.Ordinal))) wrong.Add(string.Join(" / ", said));
+            foreach (var (name, (f, rows)) in own)
+            {
+                if (read[name + PackTables.StepSuffix] is not JsonObject t) { wrong.Add($"{name} has no steps"); continue; }
+                // a cut by a drawn area is left to the program
+                rows.RemoveAll(r => r[0] == "SCQ");
+                var g = t["fields"]!.AsArray().Select(x => x!.ToString()).ToList();
+                wrong.AddRange(Against(name, f, rows.Where(r => r[f.IndexOf("StepType")] == "Step" && r[f.IndexOf("CaseType")] == "LinMSStat"), g, t["rows"]!.AsArray().Select(r => r!.AsArray().Select(x => x!.ToString()).ToArray())));
+            }
+            // and with the combinations: one that adds the case to another, and one of the largest and smallest of two
+            foreach (var (name, data) in EarlyResults.Tables(model, CsiProgram.Sap2000, solved.ModelFile, []).Concat(EarlyResults.Cuts(solved, model, CsiProgram.Sap2000, [])).Where(t => own.ContainsKey(t.Name)))
+                wrong.AddRange(Against(name, own[name].Fields, own[name].Rows.Where(r => r[own[name].Fields.IndexOf("CaseType")] == "Combination" && r[own[name].Fields.IndexOf("OutputCase")].StartsWith("MS", StringComparison.Ordinal)), [.. data.Fields], data.Rows.Where(r => r[data.Fields.ToList().IndexOf("OutputCase")] is "MSADD" or "MSENV")));
+            Check(wrong.Count == 0, string.Join("\n        ", wrong));
+        }));
         yield return ("stepped load cases: every joint, frame and shell value of every step is the program's own (CPM_STEPS)", () => Each((edb, tables, model, solved) =>
         {
             foreach (var t in Calls) Console.WriteLine("      " + Compare(tables, t, solved));
@@ -177,6 +227,47 @@ static class SteppedResultsTests
         return 1.1 * Math.Pow(10, power - (e < 0 ? digits : digits));
     }
 
+    /// <summary>SAP2000's rows against the ones made: every one there, every word the same, every value to the digits the made ones are written with.</summary>
+    static List<string> Against(string name, List<string> f, IEnumerable<string[]> theirs, List<string> g, IEnumerable<string[]> made)
+    {
+        string[] keys = [.. new[] { "SectionCut", "OutputCase", "StepType", "StepNum" }.Where(k => f.Contains(k) && g.Contains(k))];
+        string Key(string[] r, List<string> of) => string.Join("|", keys.Select(k => r[of.IndexOf(k)]));
+        var ours = made.ToDictionary(r => Key(r, g)); var odd = new List<string>(); int rows = 0, values = 0;
+        foreach (var r in theirs)
+        {
+            rows++;
+            if (!ours.Remove(Key(r, f), out var m)) { odd.Add($"{name}: only SAP2000's {Key(r, f)}"); continue; }
+            foreach (var n in g.Where(n => f.Contains(n) && !keys.Contains(n)))
+            {
+                string a = m[g.IndexOf(n)], b = r[f.IndexOf(n)]; values++;
+                if (a == b || double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= Math.Max(1e-9, StepRows.LastDigit(a) + 2e-6 * Math.Abs(y))) continue;
+                odd.Add($"{name} {Key(r, f)} {n}: {a}, SAP2000 gave {b}");
+            }
+        }
+        odd.AddRange(ours.Keys.Select(k => $"{name}: only ours {k}"));
+        if (rows == 0) odd.Add(name + ": nothing to compare");
+        Console.WriteLine($"      {name}: {rows} rows, {values} values, {odd.Count} differ");
+        return odd.Count > 12 ? [.. odd.Take(12), $"... {odd.Count}"] : odd;
+    }
+
+    /// <summary>RS7, our own small model of SAP2000 26.3: two multi-step static load cases of four steps and two, and two combinations of them.</summary>
+    static void Sap(Action<string, OfflineEtabs, SolvedResults> run)
+    {
+        var here = Path.Combine(Path.GetTempPath(), "cpm-stepped-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-steps.zip"), here);
+            var file = Path.Combine(here, "run", "RS7.sdb");
+            var model = new OfflineEtabs(CsiProMax.ProgramFiles.SdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(File.ReadAllBytes(file))));
+            model.ShowIn(new() { Force = "kN", Length = "m" });
+            var solved = SolvedResults.Early(file, Directory.CreateDirectory(Path.Combine(here, "results")).FullName, SolvedResults.CasesOf(model.Model), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why) ?? throw new Exception(why);
+            solved.Give(model.Model);
+            Check(solved.StepsOfCase("MS1") == 4 && solved.StepsOfCase("MS2") == 2, "MS1 has four steps and MS2 two");
+            run(Path.Combine(here, "tables"), model, solved);
+        }
+        finally { try { if (Directory.Exists(here)) Directory.Delete(here, true); } catch (IOException) { } }
+    }
+
     private static string _results = "";
 
     static void Each(Action<string, string, OfflineEtabs, SolvedResults> run)
@@ -218,10 +309,10 @@ static class SteppedResultsTests
     {
         var lines = File.ReadAllLines(Path.Combine(tables, t.Table + ".txt")).Select(l => l.Split('\t')).ToList();
         var f = lines[0].ToList();
-        int first = f.IndexOf(t.First), element = f.IndexOf(t.Element), place = t.Place.Length > 0 ? f.IndexOf(t.Place) : -1, at = f.IndexOf("OutputCase"), number = f.IndexOf("StepNumber");
+        int first = f.IndexOf(t.First), element = f.IndexOf(t.Element), place = t.Place.Length > 0 ? f.IndexOf(t.Place) : -1, at = f.IndexOf("OutputCase"), number = Math.Max(f.IndexOf("StepNumber"), f.IndexOf("StepNum"));
         // the centres of mass get new names in every run: a joint whose place is another in the program's list is found by its place
         var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (t.Call == "JointDispl")
+        if (t.Call == "JointDispl" && File.Exists(Path.Combine(tables, "Objects and Elements - Joints.txt")))
         {
             var m = solved.Members;
             string At(double x, double y, double z) => FormattableString.Invariant($"{Math.Round(x, 2) + 0.0:F2} {Math.Round(y, 2) + 0.0:F2} {Math.Round(z, 2) + 0.0:F2}");

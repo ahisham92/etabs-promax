@@ -86,7 +86,7 @@ internal sealed class MadeTables
             {
                 var watch = Stopwatch.StartNew();
                 var info = new OfflineEtabs(model.Model).Info();
-                var cases = model.Model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
+                var cases = SolvedResults.CasesOf(model.Model);
                 var loads = model.Model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf, StringComparer.Ordinal);
                 if (SolvedResults.Early(files, Path.GetDirectoryName(files)!, cases, loads, info.Force, info.Length, out var why) is not { } solved) { say($"The {what} come with {program.Name}'s own tables ({why})."); return; }
                 var made = EarlyResults.Cuts(solved, model, program, designing ? EarlyResults.Automatic(model.Model) : [], () => _stop);
