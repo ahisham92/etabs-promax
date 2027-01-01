@@ -1781,7 +1781,9 @@ public static class EngineRun
         {
             model.Model.WorkPlanes = null;
             var text = string.Join("\n", File.ReadLines(textFile).Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)));
-            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model)
+                // the copy of an earlier run, and its results, had the file's wrong design sections: never taken again
+                + model.Model.OpenedFrom?.Mended);
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
@@ -1859,7 +1861,7 @@ public static class EngineRun
     /// </summary>
     internal static string? SourceToRunFrom(StructuralModel model, CsiProgram program)
     {
-        if (model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        if (model.OpenedFrom is not { Path.Length: > 0, Mended: null } from) return null; // one with something put right is written anew
         try
         {
             if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
@@ -1893,7 +1895,7 @@ public static class EngineRun
         {
             if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
             if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return null;
-            return ModelFile.Stamp(model) == from.Stamp ? null : from.Path;
+            return from.Mended is null && ModelFile.Stamp(model) == from.Stamp ? null : from.Path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
@@ -2030,7 +2032,7 @@ public static class EngineRun
     public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp)
     {
         var none = new JsonObject { ["ok"] = true };
-        if (model.Path.Length == 0) return none;
+        if (model.Path.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
         lock (Gate) if (_running) return none;
         var (pack, page) = PackFiles(model);
         if (!File.Exists(pack)) return none;
@@ -2047,6 +2049,20 @@ public static class EngineRun
             _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = made; _packInput = model.History.AsItStands();
         }
         return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
+    }
+
+    /// <summary>
+    /// A file whose design sections were put right (<see cref="OpenedFromFile.Mended"/>) is being saved: the results kept of it from before, and the copy
+    /// they came from, had the wrong sections, and the saved model has their stamp. They go; a run made since the file was opened stays (2027-01-01).
+    /// </summary>
+    internal static void DropBeforeMend(OfflineEtabs model)
+    {
+        bool own;
+        lock (Gate) own = ReferenceEquals(_packModel, model) || _running && ReferenceEquals(_model, model);
+        if (own) return;
+        Unlock(model, "they were of the file with its design sections on the wrong place");
+        try { File.Delete(MeshStampFile(RunFolder(model), ScratchProgram.RunCopyName(RunName(model)))); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The model_stamp in a pack's manifest (null for a pack that has none), read without the rest of the pack.</summary>

@@ -461,6 +461,9 @@ public sealed class OpenedFromFile
     public string Stamp { get; set; } = "";
     /// <summary>A SAFE model's stamp without the rows the Engine keeps beside the .FDB (SafeKept); "" when not known.</summary>
     public string Rest { get; set; } = "";
+    /// <summary>What was wrong in the file and is right in the model, in words (a SAP2000 file's design sections, 2027-01-01); null for none.
+    /// The file itself is never run as it is then, and a save writes it even when nothing else changed.</summary>
+    public string? Mended { get; set; }
 }
 
 /// <summary>The program file a model was opened from, kept packed (gzip, base64): the original tables, and the

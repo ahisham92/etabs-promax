@@ -232,6 +232,20 @@ public static class Combos
         return shape.Write(part, combo);
     }
 
+    /// <summary>The load cases a combination is built from, those of the combinations in it too.</summary>
+    internal static IReadOnlyCollection<string> Cases(string combo, IReadOnlyDictionary<string, Def> defs)
+    {
+        var cases = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Take(string name)
+        {
+            if (!defs.TryGetValue(name, out var d)) { cases.Add(name); return; }
+            if (seen.Add(name)) foreach (var (part, _, _) in d.Parts) Take(part);
+        }
+        Take(combo);
+        return cases;
+    }
+
     /// <summary>A load case's steps for one call: how many, and the rows of one of them (0 for the first).</summary>
     internal sealed record Steps(int Count, Func<int, NumericResults.Read> At);
 

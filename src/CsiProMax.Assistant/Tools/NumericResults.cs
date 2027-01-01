@@ -1554,6 +1554,9 @@ internal static class NumericResults
                 }
                 else if (combos is not null && combos.TryGetValue(c, out var def))
                 {
+                    // one of its load cases is not in yet: said as of a load case, and asked for again once it is (C4, 2027-01-01: it read as if the combination could not be made)
+                    if (!complete && Combos.Cases(c, combos).FirstOrDefault(lc => index.Cases.IndexOf(lc) is var i && i >= 0 && !Have(folder, g.Key, i)) is { } late)
+                    { notes.Add($"{name} for {c} waits for its load case {late}, which is still being read; shown when it is in."); continue; }
                     string? waits = null;
                     try
                     {
