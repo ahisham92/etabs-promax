@@ -75,6 +75,12 @@ internal static class ModelView
             var model = await App.Dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false);
             answer = model is null ? new JsonObject { ["ok"] = false, ["error"] = "No Engine model is open." } : await Task.Run(() => EngineRun.DrawnCut(model, cut)).ConfigureAwait(false);
         }
+        else if (Flag("bending"))
+        {
+            // How stiff each member was in the run, for the deformed shape's bending between the joints (EngineRun.Bending).
+            var model = await App.Dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false);
+            answer = model is null ? new JsonObject { ["ok"] = false, ["error"] = "No Engine model is open." } : await Task.Run(() => EngineRun.Bending(model)).ConfigureAwait(false);
+        }
         else if (Flag("saved"))
         {
             // The model opened (or the page started) with no results on it: the results kept with it, when they are of this

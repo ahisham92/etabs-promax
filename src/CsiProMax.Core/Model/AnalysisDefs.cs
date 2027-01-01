@@ -25,6 +25,10 @@ public sealed record CaseDef(string Name, string Type, IReadOnlyList<CaseLoad> L
     public int Steps { get; init; } = 100;
     public double StepSize { get; init; } = 0.01;
     public string Geometric { get; init; } = "None";
+    /// <summary>A Modal - Eigen case's frequency shift, cut-off and tolerance.</summary>
+    public double EigenShift { get; init; }
+    public double EigenCutoff { get; init; }
+    public double EigenTolerance { get; init; } = 1e-9;
 }
 
 /// <summary>
@@ -168,6 +172,7 @@ public static class AnalysisDefs
         if (c.InitialCase is { } init && init.Length > 0 && !(cases.Contains(init) && init != c.Name && CaseType(m.LoadCases.First(x => x.Name == init)).StartsWith("Nonlinear")))
             throw new ArgumentException($"The initial conditions come from a nonlinear case: '{init}' is not one.");
         if (modal && (c.MaxModes < 1 || c.MinModes < 1 || c.MinModes > c.MaxModes)) throw new ArgumentException("The modes: 1 at least, and the minimum not above the maximum.");
+        if (modal && (c.EigenCutoff < 0 || c.EigenTolerance <= 0)) throw new ArgumentException("The cut-off frequency is 0 or more, and the tolerance above 0.");
         if (spectrum && !ModalCombos.Contains(c.ModalCombo)) throw new ArgumentException($"The modal combination is one of {string.Join(", ", ModalCombos)}.");
         if (spectrum && !DirCombos.Contains(c.DirCombo)) throw new ArgumentException($"The directional combination is one of {string.Join(", ", DirCombos)}.");
         if (history && (c.Steps < 1 || c.StepSize <= 0)) throw new ArgumentException("A history needs steps (1 at least) and a step size above 0.");
@@ -178,7 +183,7 @@ public static class AnalysisDefs
         {
             new() { "TYPE", Quote(type), "INITCOND", c.InitialCase is { Length: > 0 } ? Quote(c.InitialCase) : Quote("PRESET") },
         };
-        if (modal) lines.Add(["MAXMODES", c.MaxModes.ToString(), "MINMODES", c.MinModes.ToString(), "EIGENSHIFTFREQ", "0", "EIGENCUTOFF", "0", "EIGENTOL", "1E-09"]);
+        if (modal) lines.Add(["MAXMODES", c.MaxModes.ToString(), "MINMODES", c.MinModes.ToString(), "EIGENSHIFTFREQ", Number(c.EigenShift), "EIGENCUTOFF", Number(c.EigenCutoff), "EIGENTOL", c.EigenTolerance == 1e-9 ? "1E-09" : Number(c.EigenTolerance)]);
         if (spectrum) lines.Add(["MODALCASE", Quote(c.ModalCase), "MODALCOMBO", Quote(c.ModalCombo), "DIRCOMBO", Quote(c.DirCombo), "DAMPING", Number(c.Damping), "ECCRATIO", Number(c.Eccentricity)]);
         if (history)
         {
@@ -251,7 +256,7 @@ public static class AnalysisDefs
             // "NONE" is how ETABS 23.2 writes a nonlinear case that starts from zero (Convert Combos to Nonlinear Cases), as
             // "PRESET" is for a linear one: no case to start from either way. Taken as a case's name, SAP2000's file named a
             // case "NONE" that does not exist and the case was lost (ETABS objects thread, 2026-12-04).
-            InitialCase = init is null or "PRESET" or "NONE" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1),
+            InitialCase = init is null or "PRESET" or "NONE" ? null : init, MaxModes = I("MAXMODES", I("NUMMODES", I("NUMBUCKLINGMODES", 12))), MinModes = I("MINMODES", 1), EigenShift = D("EIGENSHIFTFREQ", 0), EigenCutoff = D("EIGENCUTOFF", 0), EigenTolerance = D("EIGENTOL", 1e-9),
             ModalCase = V("MODALCASE") ?? "Modal", ModalCombo = V("MODALCOMBO") ?? V("MODECOMBO") switch { null => "CQC", "NRC10" => "NRC 10 Percent", "DoubleSum" => "Double Sum", var own => own }, DirCombo = V("DIRCOMBO") ?? "SRSS",
             Damping = D("DAMPING", D("CONSTDAMP", V("MODALDAMPTYPE") == "None" ? 0 : 0.05)), Eccentricity = D("ECCRATIO", D("ECCENRATIOTYPICAL", 0)),
             Steps = I("NUMSTEPS", I("NUMBEROUTPUTSTEPS", 100)), StepSize = D("STEPSIZE", D("OUTPUTSTEPSIZE", 0.01)),

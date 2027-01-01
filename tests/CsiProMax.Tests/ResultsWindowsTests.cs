@@ -69,6 +69,9 @@ static class ResultsWindowsTests
                     var with = "const table = " + System.Text.Json.JsonSerializer.Serialize(Path.Combine(root, "tests/fixtures/pushover-sap2000-rs2w.txt")) + ";\n";
                     if (SpectrumFormCurveTests.Node(html[a..b] + "\n" + with + File.ReadAllText(Path.Combine(root, "tests/fixtures/pushover-sap2000-points-check.js")), json) is { } told) Check(told == "ok", told);
                     Check(PushoverPack.From(run, "kN", "m", Bases(["PUSHX", "-9000", "0.1711"]), null) is null, "a shear nothing proves is not given");
+                    // After gravity with P-delta the table's largest holds what stood there too (RS28: 451.765 against a push of 450.646).
+                    double[] pushed = [0, 155.1, 450.64605];
+                    Check(CsiProMax.ProgramFiles.PushoverSteps.FromStart(451.765, 451.765, pushed) == 450.64605 && CsiProMax.ProgramFiles.PushoverSteps.FromStart(9000, 451.765, pushed) == 9000, "the largest shear counted from the push's start");
                 }
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }

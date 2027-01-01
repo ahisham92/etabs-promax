@@ -298,7 +298,9 @@ public static partial class EdbModel
         {
             if (c.Items!.FirstOrDefault(v => v.Class == "SolutionControl") is not { Items.Count: > 48 } control) return;
             var saved = control.Items![44].Bytes is { Length: >= 4 } b ? BitConverter.ToInt32(b, 0) : -1;
-            string? results = saved switch { 0 => "FinalStageEnd", 1 => "EachStageEnd", 2 => "StartAndEndEachStage", _ => null };
+            string? results = saved switch { 0 => "FinalStageEnd", 1 => "EachStageEnd", 2 => "StartAndEndEachStage",
+                // Two or more times in each stage (SAP2000's number): no text file shows its word, so SAFE's own row says it (EdbCaseMore).
+                3 when program.Trim() == "SAFE" => "FinalStageEnd", _ => null };
             if (results is not null) Line("LOADCASE", name, "RESULTSSAVEDSTAGED", Q(results));
             string? scheme = I(control, 48) switch { 1 => "Iterative Events", 0 => "Events Only", _ => null };
             if (scheme is not null)

@@ -1407,7 +1407,7 @@ public static partial class SdbSave
                     }
                     return c;
                 })];
-        // SAP2000 itself ends a general reference line whose last elevation is not at the plan line's end: it writes a short one's last elevation twice (GR2,
+        // SAP2000 itself ends a general reference line whose last elevation is not at the plan line's end: it writes a short one's last length twice (GR2,
         // GR3) and takes the plan line straight on to a longer one's (GR1, GR6). Those rows are the file's own, not a difference (2026-12-30).
         if (readBack)
             foreach (var table in new[] { "GENERAL REFERENCE LINE 02 - PLAN POINTS", "GENERAL REFERENCE LINE 03 - ELEVATION POINTS" })
@@ -1415,7 +1415,7 @@ public static partial class SdbSave
                 {
                     if (engine.GetValueOrDefault(table) is not { } all || all.FindLastIndex(r => S(r, "GRLName") == S(made[0], "GRLName")) is not (>= 0 and var last)
                         || all.Count(r => S(r, "GRLName") == S(made[0], "GRLName")) != made.Count - 1) continue;
-                    var twice = table.EndsWith("PLAN POINTS", StringComparison.Ordinal) || Row(made[^1]) == Row(made[^2]);
+                    var twice = table.EndsWith("PLAN POINTS", StringComparison.Ordinal) || S(made[^1], "S") == S(made[^2], "S");
                     if (twice) all.Insert(last + 1, new(made[^1], StringComparer.OrdinalIgnoreCase));
                 }
         // A joint of the file that only objects now deleted or moved away stood on goes with its support, as SAP2000 takes off a joint made

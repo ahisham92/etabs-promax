@@ -144,6 +144,18 @@ public sealed partial class SdbEdits
         return Math.Max(1, (int)Math.Ceiling(Math.Max(over * radius / discLength, over * 180 / Math.PI / discAngle) - 1e-9));
     }
 
+    /// <summary>A Highway Curve's points in plan as SAP2000 26.3 saves them: the point before the curve once more, then the arc from there on, along the side that leads to the corner
+    /// (learn-curve-highway: a corner at 30, 0 whose arc runs from 0, 0 to 10.811, 1.754).</summary>
+    public static IEnumerable<(double X, double Y, double S)> HighwayPoints((double X, double Y, double S) from, double ux, double uy, int side, double radius, double turn, int steps)
+    {
+        yield return from;
+        for (var n = 1; n <= steps; n++)
+        {
+            var (along, off) = (radius * Math.Sin(turn * n / steps), side * radius * (1 - Math.Cos(turn * n / steps)));
+            yield return (from.X + along * ux - off * uy, from.Y + along * uy + off * ux, from.S + radius * turn * n / steps);
+        }
+    }
+
     /// <summary>An elevation point of a general reference line: its length along the plan line and its Z, and the curve there.</summary>
     public sealed record ReferenceElevationPoint(double S, double Z, ReferenceCurve? Curve = null);
 
@@ -162,8 +174,8 @@ public sealed partial class SdbEdits
     /// elevation's, and both are built again.</item>
     /// </list>
     /// A curve's points are SAP2000's to 1e-12, not to the last bit. A Highway Curve in plan turns with the radius SAP2000 works out for it, its length over the
-    /// angle (learn-curve-highway, 2026-12-31: 11 at 18.4 degrees is 34.19); SAP2000's own points for it start at the line's first point, off the corner, so the
-    /// Engine draws it at the corner and the save says not proven. In elevation SAP2000 rounds a Circular Curve alone (B-sets-5, 2026-12-31). SAP2000 opened a hidden line and saved it hidden (NP4 C11).</summary>
+    /// angle (learn-curve-highway, 2026-12-31: 11 at 18.4 degrees is 34.19). SAP2000 starts it at the point before, off the corner, and the Engine keeps those very points: Ahmed wants
+    /// no difference left by choice (2027-01-01); the form says so. In elevation SAP2000 rounds a Circular Curve alone (B-sets-5, 2026-12-31). SAP2000 opened a hidden line and saved it hidden (NP4 C11).</summary>
     public void SetReferenceLine(string name, string system, IReadOnlyList<ReferencePlanPoint> plan, IReadOnlyList<ReferenceElevationPoint> elevation,
         double discLength, double discAngle, long? color, bool visible)
     {
@@ -182,7 +194,7 @@ public sealed partial class SdbEdits
         if (at < 0 && elevations.Any(x => x.Field("Name")?.Text == name)) throw Refused($"a general reference line named as the developed elevation {name}");
 
         // The plan line: the points, each rounded corner as its arc.
-        foreach (var p in plan.Where(p => p.Curve is { Kind: 2 })) NotProven($"general reference line {name}'s Highway Curve at ({N(p.X)}, {N(p.Y)}): drawn as an arc at the corner");
+        if (plan.Skip(2).Any(p => p.Curve is { Kind: 2 })) NotProven($"general reference line {name}'s Highway Curve after its second point: where SAP2000 starts it");
         var planPoints = plan.ToList();
         var elevationPoints = elevation.ToList();
         List<(double X, double Y, double S)> Walk()
@@ -204,6 +216,12 @@ public sealed partial class SdbEdits
                 var cross = ux * vy - uy * vx;
                 var turn = Math.Atan2(Math.Abs(cross), ux * vx + uy * vy);
                 if (turn < 1e-12) { To(p.X, p.Y); continue; }
+                if (p.Curve!.Kind == 2)
+                {
+                    // SAP2000's own points for a Highway Curve, wrong as they are: it starts at the point before, not ahead of the corner, and the line goes from its end to the next point.
+                    walk.AddRange(HighwayPoints(walk[^1], ux, uy, cross > 0 ? 1 : -1, p.Radius, turn, ArcSteps(turn, p.Radius, discLength, discAngle, highway: true)));
+                    continue;
+                }
                 // The tangent length, as SAP2000 has it (GR6: 4 / tan 45 = 4.000000000000001, the curve starting at 5.999999999999999).
                 var tangent = p.Radius / Math.Tan((Math.PI - turn) / 2);
                 if (tangent > l1 * (1 + 1e-9) || tangent > l2 * (1 + 1e-9)) throw new InvalidDataException($"General reference line {name}'s curve of radius {N(p.Radius)} does not fit between its points.");
@@ -213,7 +231,7 @@ public sealed partial class SdbEdits
                 var (rx, ry) = (side * uy, -side * ux); // from the centre to the curve's start
                 To(sx, sy);
                 var start = walk[^1].S;
-                var steps = ArcSteps(turn, p.Radius, discLength, discAngle, p.Curve!.Kind == 2);
+                var steps = ArcSteps(turn, p.Radius, discLength, discAngle, highway: false);
                 for (var n = 1; n <= steps; n++)
                 {
                     var angle = turn * n / steps;
@@ -235,8 +253,9 @@ public sealed partial class SdbEdits
             line = Walk();
             line[^1] = (line[^1].X, line[^1].Y, last.S);
         }
-        else if (last.S < length * (1 - 1e-9) && !(elevationPoints[^2].S == last.S && elevationPoints[^2].Z == last.Z))
-            elevationPoints.Add(new(last.S, last.Z)); // GR2, GR3: the last point twice
+        else if (last.S < length * (1 - 1e-9) && elevationPoints[^2].S != last.S)
+            elevationPoints.Add(new(last.S, last.Z == 0 ? 0 : -(length - last.S) / last.S * last.Z)); // GR2, GR3 (height 0) and three lines of height 1: the last length once more, its height turned over by what is left of the plan line
+        var falls = last.S < length * (1 - 1e-9);
         length = line[^1].S;
 
         // The elevation line: the points, with the arc of a Circular Curve between the two grades (B-sets-5, 2026-12-31: radius 41 at S 30, from its tangent point 27.955 on). SAP2000's own
@@ -295,6 +314,10 @@ public sealed partial class SdbEdits
             if (lengths.Count == 0 || v - lengths[^1] > 1e-9 * Math.Max(1, length)) lengths.Add(v);
         lengths[^1] = length;
         var drawing = lengths.Select(v => (X: X(v, false), Y: X(v, true), Z: Z(v), S: v)).ToList();
+        // A line that starts with a Highway Curve has its first point twice, and SAP2000 divides by the length between them: its first drawing point is not a number.
+        // Where the plan line runs on past the last elevation, SAP2000 draws its end at height 0 (the same three lines; Ahmed 2027-01-01: no difference left by choice).
+        if (falls) drawing[^1] = (drawing[^1].X, drawing[^1].Y, 0, drawing[^1].S);
+        if (line[0].S == line[1].S) drawing[0] = (double.NaN, double.NaN, double.NaN, drawing[0].S);
 
         var fresh = at < 0;
         Value e2;

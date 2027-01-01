@@ -1127,7 +1127,20 @@ public static class EngineRun
             mon.Report = Report(mon, program);
             mon.Finish();
             lock (Gate) { _running = false; _done = true; _phase = _error.Length > 0 ? (_cancel ? "Cancelled" : "Stopped") : "Done"; }
+            GiveBack(folder);
         }
+    }
+
+    /// <summary>
+    /// The memory a large Run read its tables in, given back to Windows once it is over: the Engine still had 11.3 GB after a Run of S1
+    /// (7,292 joints, a shell design of 144,648 rows; the PC's test, 2027-01-01). The trace says what was held before and what is really in use.
+    /// </summary>
+    private static void GiveBack(string folder)
+    {
+        var held = GC.GetGCMemoryInfo().TotalCommittedBytes;
+        if (held < 2L << 30) return;
+        CsiProMax.Assistant.OutOfMemory.Free();
+        Trace(folder, $"memory after the Run: {held / 1048576.0:N0} MB held, {GC.GetTotalMemory(false) / 1048576.0:N0} MB in use, {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:N0} MB held now");
     }
 
     /// <summary>
@@ -1168,7 +1181,7 @@ public static class EngineRun
 
     /// <summary>
     /// A large model's joint and member results made ready once the program has answered its analysis, while it designs
-    /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model, SAFE (nothing of it is shown before it is proven).
+    /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model.
     /// <paramref name="kept"/>: the analysis is an earlier Run's, so its files are whole already.
     /// </summary>
     private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp, bool designing, bool kept = false)
@@ -1591,8 +1604,46 @@ public static class EngineRun
     /// </summary>
     internal static JsonObject DrawnCut(OfflineEtabs model, System.Text.Json.JsonElement asked)
     {
-        static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
         double[] Three(string key) => asked.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Array && v.GetArrayLength() == 3 ? [.. v.EnumerateArray().Select(x => x.GetDouble())] : throw new ArgumentException($"{key} is a place of three numbers.");
+        return OfRun(model, (solved, program) =>
+        {
+            var name = asked.GetProperty("case").GetString() ?? "";
+            return EarlyCuts.Spectrum(solved, model, program, name, Three("a"), Three("b"), Three("up"), Three("at"), asked.GetProperty("angle").GetDouble(),
+                    asked.TryGetProperty("kinds", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.Array ? k.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null);
+        });
+    }
+
+    /// <summary>
+    /// How stiff each member was in the analysis, E x I33 and E x I22 with their modifiers in the units shown: {"ok", "ei": {member's unique name: [3-3, 2-2]}}. The deformed
+    /// shape bends a member by its moments with it, as ETABS draws it. From the run's own files, so a member with an auto select list or a library's size has
+    /// the section the program analysed it with (the small models AS0 to AS4, Ahmed's PC, 2027-01-01). A member whose section changes along it is left out.
+    /// </summary>
+    internal static JsonObject Bending(OfflineEtabs model) => OfRun(model, (solved, program) =>
+        new() { ["ok"] = true, ["ei"] = new JsonObject(BendingOf(solved.Members, program == CsiProgram.Sap2000, solved.ForceScale * solved.LengthScale * solved.LengthScale).Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Three, x.Value.Two)))) });
+
+    /// <summary>The same from the members themselves, times <paramref name="unit"/>.</summary>
+    internal static Dictionary<string, (double Three, double Two)> BendingOf(CsiProMax.ProgramFiles.SolvedMembers members, bool numbered, double unit)
+    {
+        var of = SolvedResults.ObjectsOf(members.Frames.Select(f => f.Frame.Name).ToList(), always: numbered);
+        Dictionary<string, (double, double)> all = new(StringComparer.Ordinal); HashSet<string> uneven = new(StringComparer.Ordinal);
+        for (var k = 0; k < of.Length; k++)
+        {
+            var f = members.Frames[k].Frame;
+            if (f.Section < 0 || f.Section >= members.Sections.Count || !f.Even) { uneven.Add(of[k]); continue; }
+            var s = members.Sections[f.Section];
+            if (s.Material < 0 || s.Material >= members.Materials.Count) { uneven.Add(of[k]); continue; }
+            double e = members.Materials[s.Material].E * unit, by2 = f.Modifiers is { Length: > 5 } m ? m[4] : 1, by3 = f.Modifiers is { Length: > 5 } n ? n[5] : 1;
+            var own = (e * s.I33 * by3, e * s.I22 * by2);
+            if (!(own.Item1 > 0) || all.TryGetValue(of[k], out var had) && had != own) uneven.Add(of[k]); else all[of[k]] = own;
+        }
+        foreach (var n in uneven) all.Remove(n);
+        return all;
+    }
+
+    /// <summary>What is read straight from the files of the run on the model, or why it can't be.</summary>
+    private static JsonObject OfRun(OfflineEtabs model, Func<SolvedResults, CsiProgram, JsonObject> read)
+    {
+        static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
         lock (Gate)
         {
             if (_running) return No("A run is going: this comes once it is done.");
@@ -1603,18 +1654,14 @@ public static class EngineRun
         if (AnalysedStampOf(folder, copyName) is not { } stamp) return No("The analysed copy of the model is no longer beside its results: run the model again.");
         try
         {
-            var name = asked.GetProperty("case").GetString() ?? "";
-            SolvedResults solved;
             lock (CutGate)
             {
                 if (_cut is not { } had || had.Stamp != copyName + stamp)
                 {
-                    if (EarlyCuts.Open(Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)), model, out var why) is not { } open) return No($"The run's own files could not be read for this cut: {why}.");
+                    if (EarlyCuts.Open(Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)), model, out var why) is not { } open) return No($"The run's own files could not be read for this: {why}.");
                     _cut = had = (copyName + stamp, open);
                 }
-                solved = had.Solved;
-                return EarlyCuts.Spectrum(solved, model, program, name, Three("a"), Three("b"), Three("up"), Three("at"), asked.GetProperty("angle").GetDouble(),
-                    asked.TryGetProperty("kinds", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.Array ? k.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null);
+                return read(had.Solved, program);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException or AggregateException) { return No(ex.Message); }

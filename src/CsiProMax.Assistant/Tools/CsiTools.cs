@@ -129,8 +129,8 @@ public static class CsiTools
             """{"type":"object","properties":{}}""", Ask.Always, (_, e) => Unlock(e), _ => "Unlock the model (its results are deleted)"),
 
         new("design_codes",
-            "The design code of each design the program has (steel frame, concrete frame, composite beam, shear wall, concrete slab), and sets one when 'set' gives it, by the code's name as the program lists it (e.g. \"ACI 318-19\", \"AISC 360-16\", \"Eurocode 2-2004\").",
-            """{"type":"object","properties":{"set":{"type":"object","description":"Kind to code name, e.g. {\"concrete\":\"ACI 318-19\"}. Kinds: steel, concrete, composite, shear_wall, slab.","additionalProperties":{"type":"string"}}}}""",
+            "The design code of each design the program has (steel frame, concrete frame, composite beam, shear wall, concrete slab; SAP2000 also aluminum and cold formed steel), and sets one when 'set' gives it, by the code's name as the program lists it (e.g. \"ACI 318-19\", \"AISC 360-16\", \"Eurocode 2-2004\").",
+            """{"type":"object","properties":{"set":{"type":"object","description":"Kind to code name, e.g. {\"concrete\":\"ACI 318-19\"}. Kinds: steel, concrete, composite, shear_wall, slab; SAP2000 also aluminum, cold_formed.","additionalProperties":{"type":"string"}}}}""",
             Ask.Changes, DesignCodes, a => a.TryGetProperty("set", out _) ? "Set the design codes" : "Read the design codes"),
 
         new("assign_group",
@@ -979,20 +979,24 @@ public static class CsiTools
     private static readonly (string Kind, string Api)[] DesignKinds =
         [("steel", "DesignSteel"), ("concrete", "DesignConcrete"), ("composite", "DesignCompositeBeam"), ("shear_wall", "DesignShearWall"), ("slab", "DesignConcreteSlab")];
 
+    /// <summary>The designs only SAP2000 has. Its Run sets their codes too; until 2027-01-01 that was refused ("'aluminum' is not a design kind", S1 on the PC).</summary>
+    private static readonly (string Kind, string Api)[] SapDesignKinds = [("aluminum", "DesignAluminum"), ("cold_formed", "DesignColdFormed")];
+
     private static JsonNode DesignCodes(JsonElement a, ICsiLink e)
     {
         var set = Args(a, "set");
+        var kinds = e.Program.Key == CsiProgram.Sap2000.Key ? DesignKinds.Concat(SapDesignKinds).ToArray() : DesignKinds;
         var result = new JsonObject();
         var changes = new JsonArray();
         foreach (var (key, value) in set)
         {
-            var api = DesignKinds.FirstOrDefault(k => k.Kind.Equals(key, StringComparison.OrdinalIgnoreCase)).Api
-                ?? throw new ToolInputException($"'{key}' is not a design kind: {string.Join(", ", DesignKinds.Select(k => k.Kind))}.");
+            var api = kinds.FirstOrDefault(k => k.Kind.Equals(key, StringComparison.OrdinalIgnoreCase)).Api
+                ?? throw new ToolInputException($"'{key}' is not a design kind: {string.Join(", ", kinds.Select(k => k.Kind))}.");
             var code = value is JsonElement je ? je.ToString() : value?.ToString() ?? "";
             Call(e, $"set the {key} design code to {code}", api + ".SetCode", D(("CodeName", code)));
             changes.Add($"{key}: {code}");
         }
-        foreach (var (kind, api) in DesignKinds)
+        foreach (var (kind, api) in kinds)
             result[kind] = Try(e, $"read the {kind} design code", api + ".GetCode") is { } got ? ApiCall.Value(got, "CodeName")?.DeepClone() : "not in this program";
         var answer = new JsonObject { ["codes"] = result };
         if (changes.Count > 0) answer["set"] = changes;
