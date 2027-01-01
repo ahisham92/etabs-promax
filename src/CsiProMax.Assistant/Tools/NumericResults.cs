@@ -254,6 +254,12 @@ internal static class NumericResults
         private int _done, _total, _windows = 1;
         private const string Feeder = "CSI ProMax numeric results helpers";
 
+        /// <summary>
+        /// Those of the load cases that are combinations, at the end of them: the ones the program is asked for whole, as they are not
+        /// built from their load cases here (<see cref="Combos.Whole"/>). They are kept and shown as a load case is (Ahmed 2027-01-01).
+        /// </summary>
+        public IReadOnlySet<string> Combinations { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
         /// <summary>The first load case of each call, on the window that ran the model; the calls that worked.</summary>
         public HashSet<string> Probe(ICsiLink main, IEnumerable<string> calls)
         {
@@ -306,6 +312,14 @@ internal static class NumericResults
             if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["units"] = "set again", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            // A combination may have other factors than in the run before of this same analysis: read again, with what was made from it.
+            if (keep && Combinations.Count > 0)
+            {
+                foreach (var call in Directory.GetDirectories(folder).Select(d => Path.GetFileName(d)).ToList())
+                    for (var i = 0; i < cases.Count; i++) if (Combinations.Contains(cases[i]) && File.Exists(CaseFile(folder, call, i))) File.Delete(CaseFile(folder, call, i));
+                FrameStresses.Forget(folder);
+                JointTables.Forget(folder);
+            }
             _keep = keep;
             return keep;
         }
@@ -331,7 +345,7 @@ internal static class NumericResults
             string? why = null;
             Solved = keep ? SolvedResults.Of(folder) : null;
             var anew = Solved is null;
-            if (Solved is null) { Solved = SolvedResults.Make(main, YModel, folder, cases, out why); if (Spectra is not null) Solved?.Give(Spectra, Histories ?? new Dictionary<string, SolvedResults.Timed>(), StepLoads, Bends); }
+            if (Solved is null) { Solved = SolvedResults.Make(main, YModel, folder, cases.Where(c => !Combinations.Contains(c)).ToList(), out why); if (Spectra is not null) Solved?.Give(Spectra, Histories ?? new Dictionary<string, SolvedResults.Timed>(), StepLoads, Bends); }
             if (Solved is null) { SolvedNotes.Add($"The joint and member results are read from {main.Program.Name}: its result files could not be used ({why})."); TraceLine(SolvedNotes[^1]); return []; }
             var strains = Path.Combine(folder, "AreaStrainShell");
             foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
@@ -953,7 +967,7 @@ internal static class NumericResults
                     TraceLine($"{call} for {string.Join(", ", names)}: not read, {_diskFull}");
                     return true;
                 }
-                var read = Call(link, call, names);
+                var read = Call(link, call, names.Where(n => !Combinations.Contains(n)).ToList(), names.Where(Combinations.Contains).ToList(), "All", 2);
                 // the size of ETABS's own table, as the load cases worked out beside it have
                 if (Solved?.Times(call) is { } times && times != 1)
                     foreach (var (name, v) in read.Numbers)

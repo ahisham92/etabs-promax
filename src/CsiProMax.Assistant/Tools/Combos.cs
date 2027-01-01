@@ -23,7 +23,52 @@ namespace CsiProMax.Assistant.Tools;
 public static class Combos
 {
     /// <summary>One combination as the model defines it.</summary>
-    public sealed record Def(string Name, string Type, List<(string Name, bool IsCombo, double Factor)> Parts);
+    public sealed record Def(string Name, string Type, List<(string Name, bool IsCombo, double Factor)> Parts)
+    {
+        /// <summary>The model's nonlinear static load cases that may keep several steps (<see cref="Mark"/>); the same set for all its combinations.</summary>
+        internal IReadOnlySet<string> Nonlinear { get; init; } = NoCases;
+    }
+
+    private static readonly IReadOnlySet<string> NoCases = new HashSet<string>(StringComparer.Ordinal);
+
+    private static IReadOnlySet<string> NonlinearOf(IReadOnlyDictionary<string, Def> defs) => defs.Values.FirstOrDefault()?.Nonlinear ?? NoCases;
+
+    /// <summary>
+    /// The combinations with the model's nonlinear static load cases named on them. The program adds two of those up step by step and then
+    /// takes the largest and smallest, which the largest and smallest of each do not give: ours was too wide (Ahmed 2027-01-01). A case that
+    /// keeps its final state only has one value and is added as any other, so with <paramref name="link"/> the program is asked which those are.
+    /// </summary>
+    internal static Dictionary<string, Def> Mark(IReadOnlyDictionary<string, Def> defs, StructuralModel model, ICsiLink? link = null)
+    {
+        var all = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).StartsWith("Nonlinear Static", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+        var marked = defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = all }, StringComparer.Ordinal);
+        if (link is null || all.Count < 2 || Whole(marked).Count == 0) return marked;
+        var many = all.Where(c => !(CsiTools.Try(link, "read which steps a nonlinear case keeps", "LoadCases.StaticNonlinear.GetResultsSaved", CsiTools.D(("Name", c))) is { } saved
+            && ApiCall.Value(saved, "SaveMultipleSteps")?.ToString().Equals("false", StringComparison.OrdinalIgnoreCase) == true)).ToHashSet(StringComparer.Ordinal);
+        return defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = many }, StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// The combinations that are read from the program whole, as they are not built here: those that add two or more nonlinear static load cases
+    /// of several steps, themselves or through other combinations (<see cref="Mark"/>). One that only envelopes them is built from them.
+    /// </summary>
+    internal static List<string> Whole(IReadOnlyDictionary<string, Def> defs)
+    {
+        var nonlinear = NonlinearOf(defs);
+        if (nonlinear.Count < 2) return [];
+        var stepped = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool Stepped(string name, int deep)
+        {
+            if (!defs.TryGetValue(name, out var d)) return nonlinear.Contains(name);
+            if (stepped.TryGetValue(name, out var had)) return had;
+            return stepped[name] = deep < 20 && d.Parts.Any(p => Stepped(p.Name, deep + 1));
+        }
+        return defs.Values.Where(d => d.Type != "envelope" && !nonlinear.Contains(d.Name) && d.Parts.Count(p => Stepped(p.Name, 0)) > 1).Select(d => d.Name).ToList();
+    }
+
+    /// <summary>Whether a combination is one of <paramref name="whole"/> or has one of them in it.</summary>
+    private static bool Has(string combo, IReadOnlyDictionary<string, Def> defs, ICollection<string> whole, int deep = 0) =>
+        whole.Count > 0 && deep < 20 && (whole.Contains(combo) || defs.TryGetValue(combo, out var d) && d.Parts.Any(p => Has(p.Name, defs, whole, deep + 1)));
 
     /// <summary>The model's combinations by name, from their COMBO lines (TYPE; LOADCASE or LOADCOMBO with SF).</summary>
     internal static Dictionary<string, Def> Of(IEnumerable<LoadCombo> combos)
@@ -70,7 +115,7 @@ public static class Combos
             var kinds = ApiCall.Value(list, "CNameType") as System.Text.Json.Nodes.JsonArray;
             if (names.Count == 0 || factors.Count < names.Count) continue;
             // CNameType 1 is a combination, 0 a load case
-            read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList());
+            read[name] = new Def(name, kind, names.Select((n, i) => (n, kinds is not null && i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo", double.Parse(factors[i]!.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture))).ToList()) { Nonlinear = NonlinearOf(defs) };
         }
         if (read.Count == 0) return defs;
         // one the program would not tell of stays as the file has it
@@ -88,6 +133,7 @@ public static class Combos
             System.IO.File.WriteAllText(KeptFile(folder, copyName), new System.Text.Json.Nodes.JsonObject
             {
                 ["stamp"] = stamp,
+                ["nonlinear"] = new System.Text.Json.Nodes.JsonArray(NonlinearOf(defs).Select(c => (System.Text.Json.Nodes.JsonNode)c).ToArray()),
                 ["combinations"] = new System.Text.Json.Nodes.JsonArray(defs.Values.Select(d => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
                 {
                     ["name"] = d.Name, ["type"] = d.Type,
@@ -98,14 +144,16 @@ public static class Combos
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
     }
 
-    /// <summary>The combinations <see cref="Keep"/> kept for the run with this stamp; null when there are none of it.</summary>
-    internal static Dictionary<string, Def>? Kept(string folder, string copyName, string stamp)
+    /// <summary>The combinations <see cref="Keep"/> kept for the run with this stamp; null when there are none of it. A run before 0.5.2 kept no word of its nonlinear cases: they are the <paramref name="model"/>'s.</summary>
+    internal static Dictionary<string, Def>? Kept(string folder, string copyName, string stamp, StructuralModel? model = null)
     {
         try
         {
             if (!System.IO.File.Exists(KeptFile(folder, copyName)) || System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(KeptFile(folder, copyName))) is not { } o || o["stamp"]?.ToString() != stamp) return null;
-            return o["combinations"]!.AsArray().Select(d => new Def(d!["name"]!.ToString(), d["type"]!.ToString(),
-                d["parts"]!.AsArray().Select(p => (p![0]!.ToString(), p[1]!.GetValue<bool>(), p[2]!.GetValue<double>())).ToList())).ToDictionary(d => d.Name, StringComparer.Ordinal);
+            var nonlinear = (o["nonlinear"] as System.Text.Json.Nodes.JsonArray)?.Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal);
+            var kept = o["combinations"]!.AsArray().Select(d => new Def(d!["name"]!.ToString(), d["type"]!.ToString(),
+                d["parts"]!.AsArray().Select(p => (p![0]!.ToString(), p[1]!.GetValue<bool>(), p[2]!.GetValue<double>())).ToList()) { Nonlinear = nonlinear ?? NoCases }).ToDictionary(d => d.Name, StringComparer.Ordinal);
+            return nonlinear is null && model is not null ? Mark(kept, model) : kept;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or NullReferenceException or ArgumentException or FormatException) { return null; }
     }
@@ -164,6 +212,7 @@ public static class Combos
     internal static NumericResults.Read Build(string call, string combo, IReadOnlyDictionary<string, Def> defs, Func<string, NumericResults.Read> load)
     {
         var shape = new Shape(call, load);
+        shape.Nonlinear = NonlinearOf(defs);
         var part = Eval(combo, defs, shape, 1.0, []);
         return shape.Write(part, combo);
     }
@@ -179,6 +228,8 @@ public static class Combos
         public HashSet<string> After = [];
         public Dictionary<string, int> Row = new(StringComparer.Ordinal);
         public int Rows;
+        /// <summary>The load cases that are nonlinear, as the combinations say (<see cref="Def.Nonlinear"/>).</summary>
+        public IReadOnlySet<string> Nonlinear = NoCases;
 
         public NumericResults.Read Case(string name)
         {
@@ -294,7 +345,7 @@ public static class Combos
                 _first = (r, take, tk, sk);
             }
             var to = Places(r, tk, sk);
-            var part = new Part(Fields.Length) { Multi = steps.Count > 0, Stepped = steps.Count > 0 && r.Nonlinear };
+            var part = new Part(Fields.Length) { Multi = steps.Count > 0 };
             var at = Fields.Select(f => After.Contains(f) ? -1 : values.FindIndex(v => v.Name == f)).ToArray();
             // one value a row, in the combination's own order: the load case's own columns
             var own = steps.Count == 0 && to.Length == Rows;
@@ -331,6 +382,8 @@ public static class Combos
                 // A spectrum gives its maximum only: it is plus or minus that.
                 for (var j = 0; j < Rows; j++) if (seenMax[j] && !seenMin[j]) min[j] = -max[j];
             });
+            // one whose largest and smallest are the same everywhere kept one state, and is added as a linear one
+            part.Stepped = steps.Count > 0 && (r.Nonlinear || Nonlinear.Contains(name)) && part.Max.Zip(part.Min).Any(p => p.First is not null && !p.First.AsSpan().SequenceEqual(p.Second));
             return part;
         }
 
@@ -366,8 +419,16 @@ public static class Combos
         var rows = shape.Rows;
         var fields = shape.Fields.Length;
         // Two nonlinear cases are added step by step: the largest of the sums at the steps, not the sum of each one's largest (SAP2000 26.3: 1.2 NS1 + 0.5 NP + EX of RS14,
-        // stresses, strains and joint forces, 2027-01-01). Their largest and smallest alone do not give that, so the program's own rows are shown.
-        if (def.Type != "envelope" && parts.Count(p => p.Part.Stepped) > 1) throw new NotBuilt("the program adds its nonlinear cases step by step");
+        // stresses, strains and joint forces, 2027-01-01). Their largest and smallest alone do not give that, so the program's own rows are taken, which the run reads beside the load cases' (Whole).
+        if (def.Type != "envelope" && parts.Count(p => p.Part.Stepped) > 1)
+        {
+            Part own;
+            try { own = shape.Of(name); }
+            catch (NotBuilt) { throw new NotBuilt($"the program adds the nonlinear load cases of {name} step by step, and its own values are not in these results"); }
+            own.Stepped = true;
+            for (var f = 0; scale != 1 && f < fields; f++) if (own.Max[f] is { } most && own.Min[f] is { } least) (own.Max[f], own.Min[f]) = ([.. most.Select(v => scale * v)], [.. least.Select(v => scale * v)]);
+            return own;
+        }
         var o = new Part(fields) { Multi = def.Type != "linear" || parts.Any(p => p.Part.Multi), Stepped = parts.Any(p => p.Part.Stepped) };
         for (var f = 0; f < fields; f++)
         {
@@ -498,10 +559,11 @@ public static class Combos
         NumericResults.Read Loader(string call, string lc) =>
             index.Cases.IndexOf(lc) is var i && i >= 0 && NumericResults.Have(folder, call, i) ? NumericResults.Load(folder, call, i) : throw new KeyNotFoundException("not read in the run");
         var file = new System.Text.Json.Nodes.JsonObject();
+        var whole = Whole(defs); // the program's own already
         foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
         {
             var (tried, compared) = (0, false);
-            foreach (var def in defs.Values.Where(d => d.Type == kind))
+            foreach (var def in defs.Values.Where(d => d.Type == kind && !whole.Contains(d.Name)))
             {
                 if (++tried > 3) break;
                 var parts = new List<string>();
@@ -658,6 +720,7 @@ public static class Combos
             together[id] = union;
             return (id, union);
         }
+        var turned = TurnedRound(table);
         // A load case is in most combinations of a building (109 load cases, 497 combinations): its rows are made into numbers once.
         var loaded = new System.Collections.Concurrent.ConcurrentDictionary<(string Case, string Union), Lazy<NumericResults.Read>>();
         NumericResults.Read Load(string c, (string Id, Dictionary<string, string[]>? Rows) whole) => loaded.GetOrAdd((c, whole.Id), _ => new(() => Loaded(c, whole.Rows))).Value;
@@ -675,23 +738,26 @@ public static class Combos
                 rows = [.. rows, .. whole.Where(w => own?.ContainsKey(w.Key) != true).Select(w => { var x = new string[f.Count]; Array.Fill(x, ""); foreach (var k in keys) x[k] = k < w.Value.Length ? w.Value[k] : ""; return x; })];
             }
             var r = new NumericResults.Read { Rows = rows.Count, Nonlinear = ct >= 0 && rows.Exists(x => ct < x.Length && x[ct] is "NonStatic" or "Nonlinear Static") };
+            // ETABS's own rows of a combination read whole, which has its largest and smallest the other way round here
+            var round = turned && defs.ContainsKey(c);
             foreach (var k in keys) r.Texts.Add((f[k], rows.Select(x => k < x.Length ? x[k] : "").ToArray()));
             r.Texts.Add(("LoadCase", rows.Select(_ => c).ToArray()));
-            r.Texts.Add(("StepType", rows.Select(x => st >= 0 && st < x.Length ? x[st] : "").ToArray()));
+            r.Texts.Add(("StepType", rows.Select(x => st >= 0 && st < x.Length ? round ? x[st] switch { "Max" => "Min", "Min" => "Max", var step => step } : x[st] : "").ToArray()));
             foreach (var v in values) r.Numbers.Add((f[v], rows.Select(x => v < x.Length && double.TryParse(x[v], NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0).ToArray()));
             return r;
         }
         var all = cases.Rows.ToList();
-        var turned = TurnedRound(table);
+        var read = Whole(defs);
         var strips = ResultTools.Norm(table) == "stripforces";
         var notBuilt = new List<string>();
         var noRoom = new List<string>();
         // Several combinations at once, a few at a time so the memory holds them, and put in their own order (Ahmed 2027-01-01:
         // what comes after the program's analysis must not be felt; the piers' 294,002 rows of the large building took most of 10 s).
         var most = Math.Max(4, 2 * Environment.ProcessorCount);
-        for (var from = 0; from < combos.Count; from += most)
+        var toBuild = combos.Where(c => !(byCase.ContainsKey(c) && read.Contains(c))).ToList(); // of the others the program's own rows are in the table
+        for (var from = 0; from < toBuild.Count; from += most)
         {
-            var some = combos.Skip(from).Take(most).Select(c => (Name: c, Whole: strips && !Linear(c, defs) ? default : Ready(c))).ToArray();
+            var some = toBuild.Skip(from).Take(most).Select(c => (Name: c, Whole: strips && !Linear(c, defs) ? default : Ready(c))).ToArray();
             var built = new NumericResults.Read?[some.Length];
             var why = new string?[some.Length];
             Parallel.For(0, some.Length, c =>
@@ -748,10 +814,11 @@ public static class Combos
         var lines = new List<string>();
         var tables = content["tables"] as System.Text.Json.Nodes.JsonObject ?? [];
         known ??= link.Tables();
+        var whole = Whole(defs);
         foreach (var t in known.Where(t => !t.Empty && IsSumTable(t.Name) && tables.ContainsKey(t.Name)).DistinctBy(t => t.Key))
             foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
             {
-                if (defs.Values.FirstOrDefault(d => d.Type == kind) is not { } def) continue;
+                if (defs.Values.FirstOrDefault(d => d.Type == kind && !Has(d.Name, defs, whole)) is not { } def) continue;
                 var held = tables[t.Name]!;
                 var fields = (held["fields"] as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToList();
                 var mine = (held["rows"] as System.Text.Json.Nodes.JsonArray ?? []).Select(r => (r as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToArray()).ToList();

@@ -335,7 +335,7 @@ internal sealed partial class SolvedResults
                 var loads = (o["cases"] as JsonObject ?? []).ToDictionary(c => c.Key, c => (c.Value as JsonArray)?.Select(x => (x![0]!.GetValue<string>(), x[1]!.GetValue<double>())).ToList(), StringComparer.Ordinal);
                 // beside the results folder, where the run left the analysed copy
                 var edb = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(folder))!, o["model"]!.GetValue<string>());
-                if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
+                if (Open(edb, folder, NumericResults.Index(folder)?.Cases.Where(loads.ContainsKey).ToList() ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
                 made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject), StepLoadsFrom(o["step_loads"] as JsonObject), (o["bends"] as JsonArray)?.Select(b => b!.GetValue<string>()).ToList());

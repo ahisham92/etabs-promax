@@ -665,6 +665,8 @@ public static class EngineRun
             IReadOnlyDictionary<string, Combos.Def> ranCombos = Combos.Of(_model!.Model.Combos);
             try { if (!CheckLoss) ranCombos = Combos.AsRan(window.Link, ranCombos, window.Link.Combos(), designed: kinds.Count > 0 || !mustAnalyse); }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) Lines.Add("The combinations could not be read again after the design: " + ex.Message); }
+            try { ranCombos = Combos.Mark(ranCombos, _model!.Model, CheckLoss ? null : window.Link); }
+            catch (InvalidOperationException) { ranCombos = Combos.Mark(ranCombos, _model!.Model); }
             if (copyName is not null && stamp is not null) Combos.Keep(folder, copyName, stamp, ranCombos);
             var sinceResults = System.Diagnostics.Stopwatch.StartNew();
             Say("Reading every result and design table");
@@ -711,10 +713,13 @@ public static class EngineRun
                     lock (Gate) Lines.Add($"Not analysed in {program.Name}, so without results: {string.Join(", ", caseNames.Where(off.Contains))}.");
                     caseNames = ran;
                 }
+                // The combinations that add nonlinear load cases step by step: the program's own, read and kept beside the load cases (Ahmed 2027-01-01).
+                var whole = Combos.Whole(ranCombos).Where(c => !caseNames.Contains(c)).ToList();
+                if (whole.Count > 0) lock (Gate) Lines.Add($"Read from {program.Name} whole, as they add two or more nonlinear load cases step by step: {string.Join(", ", whole.Take(8))}{(whole.Count > 8 ? $" and {whole.Count - 8} more" : "")}.");
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
-                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt"));
+                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, [.. caseNames, .. whole], what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt")) { Combinations = whole.ToHashSet(StringComparer.Ordinal) };
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
@@ -1459,7 +1464,7 @@ public static class EngineRun
             if (!live && NumericResults.Thousandth(from, model.Frames().Select(f => Math.Sqrt((f.X2 - f.X1) * (f.X2 - f.X1) + (f.Y2 - f.Y1) * (f.Y2 - f.Y1) + (f.Z2 - f.Z1) * (f.Z2 - f.Z1))).DefaultIfEmpty(0).Max()))
                 return No($"These results were read by an earlier version of CSI ProMax while {program.Name} gave them in the wrong units, a thousand times too small or too large, so they are not shown. Run the model again (Analyze > Run): the finished analysis is kept, only the results are read again.");
             // The combinations are built from the load cases (Ahmed 2026-11-29), as the model defines them, or as the program had them after its designs.
-            var defs = Combos.Kept(folder, copyName, stamp) ?? Combos.Of(model.Model.Combos);
+            var defs = Combos.Kept(folder, copyName, stamp, model.Model) ?? Combos.Mark(Combos.Of(model.Model.Combos), model.Model);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var notes = new List<string>();
             JsonObject? tables;
