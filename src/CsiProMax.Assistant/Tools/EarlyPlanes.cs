@@ -33,7 +33,7 @@ internal static class EarlyPlanes
         {
             if (stop?.Invoke() == true) return null;
             if (EarlySolids.Worked(solved, name, four.Count, 4 * SolvedPlanes.PerJoint, (i, u, f, v) => work.Work(four[i], u, f, v), k => k % SolvedPlanes.PerJoint < 4 ? stress : force) is not { } all) continue;
-            var type = solved.IsModes(name) ? "LinModal" : solved.IsSpectrum(name) ? "LinRespSpec" : solved.HistoryOf(name) is not null ? "LinModHist" : "LinStatic";
+            var type = solved.TypeOf(name, EarlySolids.Ritz);
             foreach (var (step, number, values) in all)
             {
                 if (rows.Count + 4L * four.Count > EarlySolids.Most) return null;

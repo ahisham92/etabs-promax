@@ -745,10 +745,12 @@ internal sealed partial class SolvedResults
         var stepped = _stepLoads.GetValueOrDefault(loadCase);
         if ((stepped is null ? _loads.GetValueOrDefault(loadCase) : LoadsAt(stepped, step)) is not { } loads) return null;
         var f = new double[_m.Patterns.Count];
+        // the files keep 32 characters of a name: two that start alike cannot be told apart
+        int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
+        // a pattern of several steps of its own is there under other names: when it acts is not known, also where a range leaves it out
+        if (stepped?.Exists(l => Find(l.Pattern) < 0) == true) return null;
         foreach (var (pattern, factor) in loads)
         {
-            // the files keep 32 characters of a name: two that start alike cannot be told apart
-            int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
             int at;
             if (c.Kind == RunCaseKind.LinearMultiStep && stepped is null)
             {
