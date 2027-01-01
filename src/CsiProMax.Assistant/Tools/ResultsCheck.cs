@@ -49,7 +49,7 @@ internal static class ResultsCheck
                 if (given[t.Name] is not null) continue;
                 // Read when it is shown, from the analysed copy (a large model with the numeric reads off).
                 if (deferred.Contains(t.Name)) continue;
-                gaps.Add($"'{t.Name}': not in the results" + (cut.Contains(t.Name) ? ", ended by the results time limit" : full.Contains(t.Name) ? ", over the pack's rows" : said is not null ? ": " + said : "."));
+                gaps.Add($"'{t.Name}': not in the results" + (cut.Contains(t.Name) && IsFrameDesignForces(t.Name) ? NotAsked(e.Program.Name) : cut.Contains(t.Name) ? ", ended by the results time limit" : full.Contains(t.Name) ? ", over the pack's rows" : said is not null ? ": " + said : "."));
                 continue;
             }
             if (held["left_out"] is { } lost) { gaps.Add($"'{t.Name}': {lost} rows left out"); continue; }
@@ -95,7 +95,7 @@ internal static class ResultsCheck
             .Where(n => slow is null || slow == SlowTurn(n) > 0)
             .OrderBy(SlowTurn).ThenBy(n => Pack.ModalTurn(new TableName(n, n, false), tables)).ToList())
         {
-            if (tables.ContainsKey(name)) continue;
+            if (tables.ContainsKey(name) || IsFrameDesignForces(name)) continue; // those stay named as not read
             // The forces the walls are designed for are of the design's combinations: asked for the load cases, ETABS took 143 s for no row at all.
             var forces = IsDesignForces(name);
             say?.Invoke($"Reading {name} for the {(forces ? "combinations" : "load cases")}");
@@ -280,6 +280,17 @@ internal static class ResultsCheck
 
     /// <summary>"Design Forces - Piers" and the like: rows of the design's combinations, none of a load case. A large model's are slow, so they are read last (2026-12-31).</summary>
     internal static bool IsDesignForces(string name) => name.StartsWith("Design Forces - ", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The forces the beams, columns and braces are designed for. A large model's are never asked for in a Run: ETABS did not come back
+    /// from the beams' in over 5 minutes (2027-01-01), nor in 3 when asked for the load cases alone, for which it has no row (2026-12-31),
+    /// so asking for fewer at a time does not help, and no table after it is answered until it is done. The design's own results are read.
+    /// </summary>
+    internal static bool IsFrameDesignForces(string name) => IsDesignForces(name) && name["Design Forces - ".Length..].Trim() is { } of &&
+        (of.Equals("Beams", StringComparison.OrdinalIgnoreCase) || of.Equals("Columns", StringComparison.OrdinalIgnoreCase) || of.Equals("Braces", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>What is said of them, with the way to see them.</summary>
+    internal static string NotAsked(string program) => $", as {program} takes many minutes for it on a model of this size: open the run copy in {program} to see it";
 
     /// <summary>
     /// How long one table of <see cref="SlowTurn"/> may take; the load cases it had no time for are named. The joint and

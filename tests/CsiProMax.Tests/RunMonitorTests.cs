@@ -1211,6 +1211,32 @@ static class RunMonitorTests
             content["tables"]!["Diaphragm Forces"] = new JsonObject { ["rows"] = new JsonArray() };
             Check(ResultsCheck.Run(link, content, [], [], new HashSet<string> { "JointDispl" }).Whole, "whole: " + string.Join(" / ", ResultsCheck.Run(link, content, [], [], new HashSet<string> { "JointDispl" }).Lines));
         });
+
+        yield return ("results check: a large model's Run never asks for the forces its beams, columns and braces are designed for, and says so (large Run of 2027-01-01)", () =>
+        {
+            string[] slow = ["Design Forces - Beams", "Design Forces - Columns", "Design Forces - Braces"];
+            TableName[] list = [.. slow.Append("Design Forces - Piers").Append("Story Forces").Select(n => new TableName(n, n, false, 0))];
+            var link = new AskedFor(new Listing(new MemoryEtabs(), list));
+            JsonObject Content() => new() { ["tables"] = new JsonObject { ["Base Reactions"] = new JsonObject { ["rows"] = new JsonArray(new JsonArray("a")) } }, ["manifest"] = new JsonObject { ["left_out_for_time"] = new JsonArray([.. list.Select(t => (JsonNode)t.Name)]) } };
+            var content = Content();
+            ResultsCheck.ReadCutForCases(link, content);
+            Check(link.Asked.ContainsKey("Design Forces - Piers") && link.Asked.ContainsKey("Story Forces") && !slow.Any(link.Asked.ContainsKey), "asked: " + string.Join(", ", link.Asked.Keys));
+            var lines = ResultsCheck.Run(link, content, [], [], new HashSet<string>()).Lines;
+            Check(slow.All(n => lines.Any(l => l.Contains($"'{n}'") && l.Contains("open the run copy"))), "each is named: " + string.Join(" / ", lines));
+            // The first read of the same Run leaves them too, with time left; a Run without a time limit (a small model) reads them.
+            var was = Pack.ResultsBudget;
+            try
+            {
+                foreach (var limit in new TimeSpan?[] { TimeSpan.FromMinutes(6), null })
+                {
+                    Pack.ResultsBudget = limit;
+                    link.Asked.Clear();
+                    Pack.Build(link, [], [], [], null, null, zip: false);
+                    Check(slow.All(n => link.Asked.ContainsKey(n) == (limit is null)) && link.Asked.ContainsKey("Design Forces - Piers"), $"{limit}: {string.Join(", ", link.Asked.Keys)}");
+                }
+            }
+            finally { Pack.ResultsBudget = was; }
+        });
     }
 }
 
