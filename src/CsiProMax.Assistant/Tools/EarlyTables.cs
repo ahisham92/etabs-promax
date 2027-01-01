@@ -285,11 +285,13 @@ internal static class EarlyTables
             string? On(CsiProMax.ProgramFiles.RunJoint j) => diaphragm?.Invoke(j.X * length, j.Y * length, j.Z * length);
             var floors = diaphragm is null ? [] : flat.Select((j, n) => (j.Level, At: n, On: On(j.Joint))).Where(j => j.On is not null).GroupBy(j => (j.Level, j.On)).Select(g => (Story: g.Key.Level, On: g.Key.On!, Joints: g.Select(j => j.At).ToList())).ToList();
             // ETABS's "Story Max Over Avg Displacements": every joint on a floor with a diaphragm whose label, its place in plan, is at the base too. All
-            // 190 rows of the large building's dead load and 12 modes are found this way, and no other rule tried gave them all (2026-12-31). So does the
-            // top of a member that leans a little from a joint of the base, whose label is another: 3 more values of that building (2027-01-01).
+            // 190 rows of the large building's dead load and 12 modes are found this way, and no other rule tried gave them all (2026-12-31).
             var atBase = own.Where(j => j.Level == stories.Count - 1).Select(j => PlanKey(j.Joint, length)).ToHashSet();
-            var footed = flat.Where(j => Math.Abs(j.Below.Z * length - stories[^1].Z) <= 1e-3 * Math.Max(1, length)).Select(j => j.Joint.Index).ToHashSet();
-            var stand = diaphragm is null ? [] : own.Where(j => j.Level < stories.Count - 1 && (atBase.Contains(PlanKey(j.Joint, length)) || footed.Contains(j.Joint.Index)) && On(j.Joint) is not null).OrderBy(j => j.Level).ToList();
+            // So does one on a member that leans from a joint at the base, which has a label of its own (a pile 4 cm out of plumb at the large building's Tunnel
+            // ROOF: the one row of 168 that was not ETABS's, its Run 12 of 2027-01-01; every row is found with it).
+            var feet = own.Where(j => j.Level == stories.Count - 1).Select(j => j.Joint.Index).ToHashSet();
+            var leans = flat.Where(j => feet.Contains(j.Below.Index)).Select(j => j.Joint.Index).ToHashSet();
+            var stand = diaphragm is null ? [] : own.Where(j => j.Level < stories.Count - 1 && (atBase.Contains(PlanKey(j.Joint, length)) || leans.Contains(j.Joint.Index)) && On(j.Joint) is not null).OrderBy(j => j.Level).ToList();
             var placed = stand.Select((j, n) => (j.Level, At: n)).GroupBy(j => j.Level).Select(g => (Story: g.Key, From: flat.Count + g.First().At, Count: g.Count())).ToList();
             List<(int Story, int Case, int Step, int Direction, string[] Row)> ofFloors = [], ofPlaces = [];
             // One step's rows (Ahmed 2026-12-30, the rule read from ETABS 23.2's own tables of five models): at each story the largest drift each way
