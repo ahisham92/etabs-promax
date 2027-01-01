@@ -172,12 +172,12 @@ public static partial class SdbSave
         }
         // Where two corners' arcs meet, or the inside has none, their ends are one corner.
         (double X, double Y)[] Once(IEnumerable<(double X, double Y)> o) => o.Aggregate(new List<(double X, double Y)>(), (kept, p) => { if (!kept.Any(q => Math.Abs(q.X - p.X) + Math.Abs(q.Y - p.Y) < 1e-9 * depth)) kept.Add(p); return kept; }).ToArray();
-        (double X, double Y)[] outer = Once(outlines[0]), inner = Once(outlines[1].Reverse());
+        (double X, double Y)[] outer = Once(outlines[0]), inner = Once(Enumerable.Reverse(outlines[1]));
         double left = inner.Min(p => p.X), right = inner.Max(p => p.X);
         (double X, double Y)[][] halves =
         [
-            [(0, mid), .. Half(outer, true), (width, mid), (right, mid), .. Half(inner, true).Reverse(), (left, mid)],
-            [(0, mid), (left, mid), .. Half(inner, false).Reverse(), (right, mid), (width, mid), .. Half(outer, false)],
+            [(0, mid), .. Half(outer, true), (width, mid), (right, mid), .. Enumerable.Reverse(Half(inner, true)), (left, mid)],
+            [(0, mid), (left, mid), .. Enumerable.Reverse(Half(inner, false)), (right, mid), (width, mid), .. Half(outer, false)],
         ];
         var lines = new double[101];
         for (var k = 1; k <= 100; k++) lines[k] = lines[k - 1] + h;
