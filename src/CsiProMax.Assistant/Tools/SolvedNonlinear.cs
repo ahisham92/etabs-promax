@@ -128,9 +128,14 @@ internal sealed partial class SolvedResults
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;
-        // those that could be held against the kept ends at all: a frame with a hinge inside (SAP2000's way) is not worked out
+        return Follows(n1) ? c.Steps : 0;
+    }
+
+    /// <summary>Whether most frames' ends are the kept ones, of those that could be held against them at all: a frame with a hinge inside (SAP2000's way) is not worked out.</summary>
+    private bool Follows(Nonlinear n)
+    {
         var known = Enumerable.Range(0, _m.Frames.Count).Where(f => _m.Frames[f].Frame is { Why: null, Hinged: false }).ToList();
-        return known.Count > 0 && 2 * known.Count(n1.Differ.Contains) < known.Count ? c.Steps : 0;
+        return known.Count > 0 && 2 * known.Count(n.Differ.Contains) < known.Count;
     }
 
     /// <summary>The frames left out of a nonlinear case's steps (<see cref="OfEnds"/>); null for any other.</summary>
