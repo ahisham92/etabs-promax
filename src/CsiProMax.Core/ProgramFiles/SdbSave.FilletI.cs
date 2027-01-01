@@ -125,7 +125,7 @@ public static partial class SdbSave
             "I/Wide Flange" when Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf") => "its shear area along the 2 axis with a fillet radius and flanges of two sizes, within about 1.2% of SAP2000's",
             "I/Wide Flange" when slice => "its shear area along the 2 axis, within about 1.7% of SAP2000's",
             "Tee" when slice => "its shear area along the 2 axis, within about 3% of SAP2000's",
-            "Box/Tube" => "its shear areas with a corner radius, within about 3.5% of SAP2000's, and further off where a corner ends on one of its 100 slices",
+            "Box/Tube" => "its shear areas with a corner radius, the same as SAP2000's or within 0.1% on most sizes, and up to about 1% off (3% with wholly round sides) where a corner ends on one of its 100 slices",
             "Channel" when slice => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to half less than between them",
             "Angle" => "its plastic modulus about the 2 axis with a fillet radius, within about 4.5% of SAP2000's" + (slice ? ", and its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices" : ""),
             _ => null,

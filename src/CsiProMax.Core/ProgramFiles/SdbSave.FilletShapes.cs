@@ -89,7 +89,7 @@ public static partial class SdbSave
         if (code == 2) f["J"] = 2 * 0.07 * joint + (tw > tf ? 2 * (Plate(d / 2, tw, true) + Plate(b - tw, tf, false)) : 2 * Plate(b, tf, true) + Plate(d - 2 * tf, tw, true));
         if (code == 4) f["J"] = (tw >= tf ? Plate(d, tw, true) + Plate(b - tw, tf, false) : Plate(b, tf, true) + Plate(d - tf, tw, false)) + 0.07 * joint;
         if (code == 3) f["J"] = Plate(b, tf, true) + Plate(d - tf, tw, false) + 0.15 * min / max * Math.Pow(((tf + radius) * (tf + radius) + radius * tw + tw * tw / 4) / (2 * radius + tf), 4);
-        if (code == 6) { f["As2"] = SlicedShearArea(outlines, false, i33); f["As3"] = SlicedShearArea(outlines, true, i22); }
+        if (code == 6) { f["As2"] = TubeShearArea(outlines, false, i33); f["As3"] = TubeShearArea(outlines, true, i22); }
         else
         {
             var rounded = outlines[0].Select(p => (Math.Round(p.X, 10), Math.Round(p.Y, 10))).ToArray();
@@ -154,7 +154,100 @@ public static partial class SdbSave
         });
     }
 
-    /// <summary>The energy shear area I² / ∫(Q²/b) over 100 slices.</summary>
+    /// <summary>SAP2000's shear area of a tube with round corners (SECVAL and SECVAL3, 2027-01-01). The tube is cut at mid depth into an upper and a lower half,
+    /// each cut into triangles from its left cut on, and its 100 slices are added up. As with the other outlines (EdbEdits.OutlineShearArea) a slice that holds a
+    /// triangle's middle corner, the triangle going on past both its lines, counts it too wide. Whether it goes past a line is told to the last digit: where the
+    /// running sum of the lines ends just short of the edge, the last slice counts its corners so too, which is up to half of a thin tube's shear area.
+    /// Equal to SAP2000 to the last digit on most sizes; where the corner radius ends on one of the slices it can be half a percent off, seldom 1%, and up to 2.7% with wholly round sides.</summary>
+    static double TubeShearArea((double X, double Y)[][] outlines, bool acrossWidth, double inertia)
+    {
+        const double close = 1e-10; // of a slice: how far a corner on a line is taken to stand past it
+        double depth = outlines[0].Max(p => p.Y), width = outlines[0].Max(p => p.X), size = acrossWidth ? width : depth, h = size / 100, mid = depth / 2;
+        // The outer corners clockwise from the left cut, and the inner ones the same way round.
+        (double X, double Y)[] Half((double X, double Y)[] o, bool upper)
+        {
+            var at = Enumerable.Range(0, o.Length).First(i => o[i].Y > mid && o[(i + o.Length - 1) % o.Length].Y <= mid);
+            var turned = Enumerable.Range(0, o.Length).Select(i => o[(at + i) % o.Length]);
+            return turned.Where(p => Math.Abs(p.Y - mid) > 1e-9 * depth && p.Y > mid == upper).ToArray(); // a round side's end at mid depth is the cut's own corner
+        }
+        // Where two corners' arcs meet, or the inside has none, their ends are one corner.
+        (double X, double Y)[] Once(IEnumerable<(double X, double Y)> o) => o.Aggregate(new List<(double X, double Y)>(), (kept, p) => { if (!kept.Any(q => Math.Abs(q.X - p.X) + Math.Abs(q.Y - p.Y) < 1e-9 * depth)) kept.Add(p); return kept; }).ToArray();
+        (double X, double Y)[] outer = Once(outlines[0]), inner = Once(outlines[1].Reverse());
+        double left = inner.Min(p => p.X), right = inner.Max(p => p.X);
+        (double X, double Y)[][] halves =
+        [
+            [(0, mid), .. Half(outer, true), (width, mid), (right, mid), .. Half(inner, true).Reverse(), (left, mid)],
+            [(0, mid), (left, mid), .. Half(inner, false).Reverse(), (right, mid), (width, mid), .. Half(outer, false)],
+        ];
+        var lines = new double[101];
+        for (var k = 1; k <= 100; k++) lines[k] = lines[k - 1] + h;
+        // s runs across the slices, in slices; t is the other direction.
+        (double S, double T) Turned((double X, double Y) p)
+        {
+            double at = acrossWidth ? p.X : p.Y, s = at / h;
+            var k = (int)Math.Round(s);
+            if (Math.Abs(s - k) < 1e-6) s = k + close * Math.Sign(at - lines[k]);
+            return (s, acrossWidth ? p.Y : -p.X);
+        }
+        var area = new double[100];
+        var moment = new double[100];
+        foreach (var half in halves)
+            for (var i = 0; i < half.Length; i++)
+            {
+                var (p, q) = (Turned(half[i]), Turned(half[(i + 1) % half.Length]));
+                double from = Math.Min(p.S, q.S), to = Math.Max(p.S, q.S), sign = q.S > p.S ? 1 : -1;
+                if (to - from < 1e-5) continue;
+                double rise = (q.T - p.T) / (q.S - p.S), start = p.T - rise * p.S;
+                for (var k = Math.Max(0, (int)Math.Floor(from)); k < 100 && k < to; k++)
+                {
+                    double u = Math.Max(k, from), v = Math.Min(k + 1, to);
+                    if (v <= u) continue;
+                    area[k] += sign * (start * (v - u) + rise * (v * v - u * u) / 2);
+                    moment[k] += sign * (start * (v * v - u * u) / 2 + rise * (v * v * v - u * u * u) / 3);
+                }
+            }
+        var centroid = moment.Sum() / area.Sum();
+        List<(double X, double Y)[]> triangles;
+        try { triangles = [.. halves.SelectMany(EdbEdits.OutlineTriangles)]; }
+        catch (InvalidOperationException) { return SlicedShearArea(outlines, acrossWidth, inertia); }
+        foreach (var triangle in triangles)
+        {
+            var corners = triangle.Select(Turned).OrderBy(c => c.S).ToArray();
+            var (first, middle, last) = (corners[0], corners[1], corners[2]);
+            double before = middle.S - first.S, after = last.S - middle.S, p = middle.S;
+            if (before + after < 1e-5) continue;
+            // The triangle's width at its middle corner, positive when the corner is on the side where the pieces overlap.
+            var w = middle.T - (first.T + (last.T - first.T) * before / (before + after));
+            var k = (int)Math.Floor(p);
+            if (w <= 0 || k is < 0 or > 99) continue;
+            if (p == k)
+            {
+                // Just on a line: where the triangle starts at that corner, the slice before is counted as two pieces of its narrow end.
+                if (before <= 1 + 1e-6 || after < 1e-5 || Turned(triangle[0]).S != p) continue;
+                var narrow = w * (1 - 1 / before);
+                area[k - 1] += narrow - w * (1 - 0.5 / before);
+                moment[k - 1] += narrow * (p - 2 / 3.0) - w * (p - 0.5 - (p / 2 - 1 / 3.0) / before);
+                continue;
+            }
+            if (first.S >= k || last.S <= k + 1) continue;
+            double x = p - k, y = 1 - x, counted = w * (1 + x * y * (1 / before + 1 / after) / 2);
+            area[k] += counted - w * (1 - (x * x / before + y * y / after) / 2);
+            moment[k] += counted * (p + (y - x) / 3)
+                - w * (p * x - x * x / 2 - (p * x * x / 2 - x * x * x / 3) / before)
+                - w * (p * y + y * y / 2 - (p * y * y / 2 + y * y * y / 3) / after);
+        }
+        double energy = 0, areaBeyond = 0, momentBeyond = 0;
+        for (var strip = 49; strip >= 0; strip--)
+        {
+            areaBeyond += area[2 * strip + 1]; momentBeyond += moment[2 * strip + 1];
+            double q = momentBeyond - centroid * areaBeyond, w = (area[2 * strip] + area[2 * strip + 1]) / 2;
+            if (Math.Abs(w) > 0) energy += q * q / Math.Abs(w) * 2;
+            areaBeyond += area[2 * strip]; momentBeyond += moment[2 * strip];
+        }
+        return inertia * inertia / (energy * h * h * h * h * h);
+    }
+
+    /// <summary>The energy shear area I² / ∫(Q²/b) over 100 slices: for a tube whose halves do not cut into triangles.</summary>
     static double SlicedShearArea((double X, double Y)[][] outlines, bool acrossWidth, double inertia)
     {
         var strips = OutlineStrips(outlines, !acrossWidth);

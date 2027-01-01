@@ -827,13 +827,12 @@ public sealed class SolvedMembers
     /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
     /// </summary>
     /// <param name="safe">Of a SAFE run, whose own numbers of these have not been seen.</param>
-    /// <param name="masses">For the masses, whose share at each end of a frame that changes along its length ETABS has not shown yet.</param>
-    public void LeaveAway(bool safe = false, bool masses = false)
+    public void LeaveAway(bool safe = false)
     {
         // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes, a frame that changes along its length and a material unlike along its axes are ETABS's
         // own numbers too (RX7L and RX7N, 23.2, 2027-01-01)
         bool Other(int material) => Materials[material] is var m && (m.Aslant || safe && m.Ways is not null);
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && ((masses || safe) && g.Varies is not null || safe && Sections[g.Section].I23 != 0 || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (safe && (g.Varies is not null || Sections[g.Section].I23 != 0) || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
         // one warmed with nothing of f11 or of f22 alone: ETABS lists shears of it beside ours that come to nothing together (XM0SA to XM1WB of RX7L, 23.2, 2027-01-01)
         for (var k = 0; k < Shells.Count; k++)
