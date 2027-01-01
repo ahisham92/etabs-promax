@@ -14,10 +14,9 @@ internal static class SolvedLayers
 {
     /// <summary>
     /// A layer: its material's place, thickness, how far its middle lies from the element's along axis 3, whether it does all (0), only stretches (1) or only
-    /// bends (2), at how many points across it the stress is worked out, and how far its own axis 1 is turned from the element's, in degrees;
-    /// <c>Alike</c>: in every direction, as bars are not.
+    /// bends (2), at how many points across it the stress is worked out, and how far its own axis 1 is turned from the element's, in degrees.
     /// </summary>
-    internal readonly record struct Layer(int Material, double Thickness, double At, int Kind = 0, int Points = 2, double Angle = 0, bool Alike = true);
+    internal readonly record struct Layer(int Material, double Thickness, double At, int Kind = 0, int Points = 2, double Angle = 0);
 
     /// <summary>The stiffness of a layer's material in its plane (three by three), turned to the element's axes, what a degree makes of it, and its shear stiffness across.</summary>
     internal static double Plane(SolvedMembers.Material mat, double angle, Span<double> c, Span<double> hot)
@@ -83,13 +82,34 @@ internal static class SolvedLayers
         }
     }
 
+    /// <summary>What one degree stretches and bends the section by when nothing holds it (six); false where nothing in it bends or stretches.</summary>
+    public static bool Freely(SolvedMembers m, Layer[] layers, Span<double> free)
+    {
+        Span<double> d = stackalloc double[64], warm = stackalloc double[8], a = stackalloc double[42];
+        Stiffness(m, layers, d, warm);
+        for (var i = 0; i < 6; i++) { for (var j = 0; j < 6; j++) a[7 * i + j] = d[8 * i + j]; a[7 * i + 6] = warm[i]; }
+        for (var i = 0; i < 6; i++)
+        {
+            if (!(a[8 * i] > 1e-12 * d[9 * i])) return false;
+            for (var r = 0; r < 6; r++)
+            {
+                if (r == i) continue;
+                var by = a[7 * r + i] / a[8 * i];
+                for (var j = i; j < 7; j++) a[7 * r + j] -= by * a[7 * i + j];
+            }
+        }
+        for (var i = 0; i < 6; i++) free[i] = a[7 * i + 6] / a[8 * i];
+        return true;
+    }
+
     /// <summary>
     /// What each corner's movements (in the plane u, v and the turn about the normal, twelve; across it w and the two slopes, twelve) strain each of the four points by
     /// (<see cref="SolvedShells.QuadX"/>), [point, part, movement]; the turn held at each point, [point, movement]; the change of the shears held, [movement]; and the points' areas.
     /// </summary>
-    public static bool Strains(ReadOnlySpan<double> xy, Span<double> b, Span<double> turn, Span<double> change, Span<double> w)
+    public static bool Strains(int corners, ReadOnlySpan<double> xy, Span<double> b, Span<double> turn, Span<double> change, Span<double> w)
     {
         b.Clear(); turn.Clear(); change.Clear();
+        if (corners == 3) return Three(xy, b, turn, change, w);
         Span<double> lx = stackalloc double[4], ly = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], mid = stackalloc double[5], jac = stackalloc double[5];
         SolvedShells.Slopes(4, 0, 0, lx, ly, cx, cy);
         SolvedShells.Jacobian(4, xy, lx, ly, mid);
@@ -149,11 +169,54 @@ internal static class SolvedLayers
         return true;
     }
 
+    /// <summary>
+    /// The same of three corners: every strain is one and the same all over it, the shears from the three sides' middles as they are at its own middle; the turns about the normal are
+    /// held at three points, and how the sides' shears go round is held with 6 times the shear stiffness (RS18's triangle and its warped wall, SAP2000 26.3, to the last digit, 2027-01-01).
+    /// </summary>
+    private static bool Three(ReadOnlySpan<double> xy, Span<double> b, Span<double> turn, Span<double> change, Span<double> w)
+    {
+        double x1 = xy[2] - xy[0], y1 = xy[3] - xy[1], x2 = xy[4] - xy[0], y2 = xy[5] - xy[1], twice = x1 * y2 - x2 * y1;
+        if (!(twice > 0)) return false;
+        w.Clear();
+        ReadOnlySpan<double> dx = [(y1 - y2) / twice, y2 / twice, -y1 / twice], dy = [(x2 - x1) / twice, -x2 / twice, x1 / twice];
+        // the shear along each side's middle, times the side: 1 to 2, 1 to 3, 2 to 3
+        Span<double> side = stackalloc double[3 * Moves];
+        side.Clear();
+        ReadOnlySpan<int> from = [0, 0, 1], to = [1, 2, 2];
+        for (var s = 0; s < 3; s++)
+        {
+            int i = from[s], j = to[s]; var o = side.Slice(s * Moves, Moves);
+            o[12 + 3 * i] = -1; o[12 + 3 * j] = 1;
+            o[13 + 3 * i] = o[13 + 3 * j] = -(xy[2 * j] - xy[2 * i]) / 2; o[14 + 3 * i] = o[14 + 3 * j] = -(xy[2 * j + 1] - xy[2 * i + 1]) / 2;
+        }
+        var held = Math.Sqrt(6.0 / Shearing);
+        for (var g = 0; g < 3; g++)
+        {
+            w[g] = twice / 6;
+            var o = b.Slice(g * Parts * Moves, Parts * Moves); var spin = turn.Slice(g * Moves, Moves);
+            for (var k = 0; k < 3; k++)
+            {
+                int u = 3 * k, v = u + 1, f = 12 + 3 * k + 1;
+                o[u] = dx[k]; o[Moves + v] = dy[k]; o[2 * Moves + u] = dy[k]; o[2 * Moves + v] = dx[k];
+                o[3 * Moves + f] = dx[k]; o[4 * Moves + f + 1] = dy[k]; o[5 * Moves + f] = dy[k]; o[5 * Moves + f + 1] = dx[k];
+                spin[u] = dy[k] / 2; spin[v] = -dx[k] / 2; spin[u + 2] = k == g ? 2.0 / 3 : 1.0 / 6;
+            }
+            for (var i = 12; i < Moves; i++)
+            {
+                var round = side[Moves + i] - side[i] - side[2 * Moves + i];
+                double one = side[i] + round / 3, two = side[Moves + i] - round / 3;
+                o[6 * Moves + i] = (y2 * one - y1 * two) / twice; o[7 * Moves + i] = (x1 * two - x2 * one) / twice;
+                change[i] = held * round;
+            }
+        }
+        return true;
+    }
+
     /// <summary>The eight forces at each of the four points, less what warmth alone would give; <paramref name="strain"/>, when asked for, the eight strains that make them.</summary>
-    public static bool Forces(SolvedMembers m, Layer[] layers, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false)
+    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false)
     {
         Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8], e = stackalloc double[32];
-        if (!Strains(xy, b, turn, change, w)) return false;
+        if (!Strains(corners, xy, b, turn, change, w)) return false;
         Stiffness(m, layers, d, warm, listed);
         Strained(b, um, ub, e);
         for (var g = 0; g < 4; g++)
@@ -180,10 +243,10 @@ internal static class SolvedLayers
     }
 
     /// <summary>The force and moment on each corner's movements: in the plane (twelve) and across it (twelve).</summary>
-    public static bool Joints(SolvedMembers m, Layer[] layers, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> fm, Span<double> fb)
+    public static bool Joints(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> fm, Span<double> fb)
     {
         Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8], e = stackalloc double[32], all = stackalloc double[Moves];
-        if (!Strains(xy, b, turn, change, w)) return false;
+        if (!Strains(corners, xy, b, turn, change, w)) return false;
         Stiffness(m, layers, d, warm);
         Strained(b, um, ub, e);
         var hold = Turning * (d[0] + d[9] + d[18] + Idle(m, layers));

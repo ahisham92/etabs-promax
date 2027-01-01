@@ -302,7 +302,7 @@ static class SapRunTests
         yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
         {
             var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
-            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell" })
             {
                 if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
                 var (f, rows) = Table(folder, call); var left = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
@@ -314,7 +314,7 @@ static class SapRunTests
                     if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                     var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
                     var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
-                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle")))
+                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle" or "EAngleTop" or "EAngleBot" or "GAngleAvg")))
                     {
                         var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
                         foreach (var who in g.GroupBy(r => string.Join("|", names.Select(n => Plain(r[Array.IndexOf(f, n)]))) + At(place < 0 ? null : Num(r[place]))))
@@ -330,9 +330,9 @@ static class SapRunTests
             Console.WriteLine($"      RS18: {same:N0} values, {odd.Count} differ");
             if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
             Check(odd.Count == 0, $"{odd.Count} differ{Few(odd)}");
-            var wanted = new[] { "FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE" }.Where(w => !met.Contains(w)).ToList();
+            var wanted = new[] { "FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE", "WTWO", "WLTRI", "WLWRP-1", "WLWRP-2", "WLWRP-3", "WLWRP-4" }.Where(w => !met.Contains(w)).ToList();
             Check(wanted.Count == 0, $"not compared: {string.Join(" ", wanted)}");
-            Check(solved.Odd("FrameJointForce").Count == 4 && solved.Odd("AreaForceShell").Count == 5, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
+            Check(solved.Odd("FrameJointForce").Count == 4 && solved.Odd("AreaForceShell").Count == 0, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
         }, "solved-sap-special"));
     }
 
@@ -533,11 +533,11 @@ static class SapRunTests
             var cut = EarlyCuts.Make(solved, model, CsiProgram.Sap2000, cases, new HashSet<string>(), design: true) ?? throw new Exception("no cut was made");
             made.Add((EarlyCuts.Design, cut));
             var tables = Path.Combine(folder, "../tables");
-            // left to SAP2000: where the ground goes when its function turns between two steps, and the cuts in nonlinear cases of a model that is nearly all shells
+            // left to SAP2000: the cuts in nonlinear cases of a model that is nearly all shells
             foreach (var (name, data) in made)
             {
                 int oc = Array.IndexOf(Table(tables, name).Fields, "OutputCase"), type = Array.IndexOf(Table(tables, name).Fields, "CaseType");
-                Same("RS15", tables, name, data, r => name == EarlyCuts.Design ? r[type] is not ("NonStatic" or "Combination") : name is not ("Joint Displacements - Absolute" or "Joint Velocities - Absolute") || r[oc] is not ("LH3" or "ENV"));
+                Same("RS15", tables, name, data, r => name != EarlyCuts.Design || r[type] is not ("NonStatic" or "Combination"));
             }
         }, "solved-sap-springs"));
 
