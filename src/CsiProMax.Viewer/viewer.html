@@ -18787,18 +18787,37 @@ function stpWarnings(j) {
 const etoBarNames = ["Draw", "Select", "Snap", "Assign Joint", "Assign Frame", "Assign Shell", "Edit", "View", "Define", "Standard", "Design"];
 const etoBarDefault = {Draw: true, Select: true, Snap: true, Standard: true, Design: true};
 function etoBarsOn() { try { return etoLocal.toolbars || etoBarDefault; } catch (e) { return {Draw: true, Select: true, Snap: true, Standard: true, Design: true}; } } // read before the options are, at the first drawing
-// The toolbars that start off: each menu's own commands, in the menu's order. They stand in a row under the toolbar.
-const etoMenuBars = {"Assign Joint": ["Assign", "Joint"], "Assign Frame": ["Assign", "Frame"], "Assign Shell": ["Assign", "Shell"], Edit: ["Edit"], View: ["View"], Define: ["Define"]};
+// The toolbars that start off stand in a row under the toolbar, in ETABS 23.2's order and with its own buttons, groups and tips
+// (read off ETABS on the PC, Ahmed 2026-12-31): each button is [command, tip], 0 a line between groups. The last three of Assign
+// Frame and all of Assign Shell showed no tip there: they are named by the same pictures in ETABS's own menus. View and Define,
+// and SAFE where a command is not in its menus, have the menu's own commands.
+const etoMenuBars = {"Assign Joint": ["Assign", "Joint"], Edit: ["Edit"], "Assign Frame": ["Assign", "Frame"], "Assign Shell": ["Assign", "Shell"], View: ["View"], Define: ["Define"]};
+const etoBarButtons = {
+  "Assign Joint": [["m:eta:jDiaphragms", "Assign Diaphragm..."], ["m:eta:jPanelZone", "Assign Panel Zone..."], ["m:eta:jRestraints", "Assign Restraints (Supports)..."], ["m:eta:jSprings", "Assign Point Springs..."], ["m:eta:jMass", "Assign Additional Point Mass..."], 0,
+    ["m:eta:jlForce", "Assign Force..."], ["m:eta:jlDispl", "Assign Ground Displacement..."], ["m:eta:jlTemp", "Assign Temperature..."]],
+  Edit: [["m:ete:cut", "Cut"], ["m:ete:copy", "Copy"], ["m:ete:paste", "Paste..."], ["m:delete", "Delete"], 0, ["m:storyGrid", "Edit Stories and Grid Systems..."], 0, ["m:ete:replicate", "Replicate..."], 0,
+    ["m:ete:extJ", "Extrude Joints to Frames..."], ["m:ete:extF", "Extrude Frames to Shells..."], 0, ["m:ete:merge", "Merge Joints..."], ["m:ete:align", "Align Joints/Frames/Edges..."], ["m:ete:move", "Move Joints/Frames/Shells..."], 0,
+    ["m:ete:divide", "Divide Frames..."], ["m:ete:join", "Join Frames"], ["m:ete:reverse", "Reverse Frame Connectivity"], 0, ["m:ete:divShells", "Divide Shells..."], ["m:ete:mergeShells", "Merge Shells"], ["m:ete:expand", "Expand/Shrink Shells..."],
+    ["m:ete:splitEdges", "Split Shell Edges"], ["m:ete:removeJoints", "Remove Joints from Shells"], ["m:ete:chamfer", "Chamfer Slab Corners..."], ["m:ete:reverseWall", "Reverse Wall Local 3 Axis"], ["m:ete:wallOpenings", "Divide Walls for Openings"]],
+  "Assign Frame": [["m:eta:fSection", "Assign Frame Section..."], ["m:eta:fReleases", "Assign Frame Releases/Partial Fixity..."], ["m:eta:fOffsets", "Assign Frame End (Length) Offsets..."], ["m:eta:fStations", "Assign Frame Output Stations..."], ["m:eta:fAxes", "Assign Frame Local Axes..."], 0,
+    ["m:eta:fSprings", "Assign Line Springs..."], ["m:eta:fMass", "Assign Additional Line Mass..."], 0, ["m:eta:flPoint"], ["m:eta:flDistributed"], ["m:eta:flTemp"]],
+  "Assign Shell": [["m:eta:aSlab"], ["m:eta:aDeck"], ["m:eta:aWall"], ["m:eta:aOpenings"], ["m:eta:aDiaphragms"], ["m:eta:aAxes"], 0, ["m:eta:aPier"], ["m:eta:aSpandrel"], 0, ["m:eta:aSprings"], ["m:eta:aMass"], 0,
+    ["m:eta:alLoadSets"], ["m:eta:alUniform"], ["m:eta:alNonUniform"], ["m:eta:alTemp"]],
+};
+// The menu command a button stands for, with its place in the menus, which gives its icon.
+function etoFindItem(act) { let hit = null; const walk = (list, at) => { for (const i of list || []) { if (hit) return; if (!i) continue; if (Array.isArray(i[1])) walk(i[1], at + ">" + i[0]); else if (i[1] === act) hit = [i, at]; } }, m = menus(); for (const k in m) walk(m[k], k); return hit; }
 function etoBars() {
   const on = etoBarsOn(), own = program !== "sap2000", side = document.getElementById("strip"), top = document.getElementById("icons"), more = document.getElementById("iconsMore");
   if (side) side.hidden = own && !on.Draw && !on.Select && !on.Snap;
   if (top) top.hidden = own && !on.Standard && !on.Design;
   if (!more) return;
-  const m = menus(), html = own ? etoBarNames.filter(n => on[n] && etoMenuBars[n]).map(n => {
+  const m = menus(), line = `<span class="sep"></span>`, html = own ? Object.keys(etoMenuBars).filter(n => on[n]).map(n => {
     const [menu, sub] = etoMenuBars[n]; let list = m[menu] || []; if (sub) list = (list.find(i => i && i[0] === sub) || [0, []])[1];
-    const path = sub ? menu + ">" + sub : menu, out = list.filter(i => i && !Array.isArray(i[1]) && i[1]).map(i => `<button class="ib" data-act="${esc(i[1])}" title="${esc(i[0] + (kbShown(i) ? " (" + kbShown(i) + ")" : ""))}">${menuPic(i, path) || esc(i[0].slice(0, 2))}</button>`).join("");
+    const pic = (i, path, tip) => `<button class="ib" data-act="${esc(i[1])}" title="${esc((tip || i[0]) + (kbShown(i) ? " (" + kbShown(i) + ")" : ""))}">${menuPic(i, path) || esc(i[0].slice(0, 2))}</button>`;
+    const own = (etoBarButtons[n] || []).map(x => { if (!x) return line; const at = etoFindItem(x[0]); return at ? pic(at[0], at[1], x[1] || (at[1].endsWith(" Loads") ? at[1].slice(7) + ": " : "") + at[0][0]) : ""; }).filter(Boolean).filter((x, i, all) => x !== line || (i && i < all.length - 1 && all[i - 1] !== line));
+    const path = sub ? menu + ">" + sub : menu, out = own.some(x => x && x !== line) ? own.join("") : list.filter(i => i && !Array.isArray(i[1]) && i[1]).map(i => pic(i, path)).join("");
     return out && `<span class="set" data-bar="${esc(n)}">${out}</span>`;
-  }).filter(Boolean).join(`<span class="sep"></span>`) : "";
+  }).filter(Boolean).join(line) : "";
   const kept = [...more.querySelectorAll(".tset:not(.set)")]; document.querySelectorAll(".tset.set").forEach(x => x.remove());
   more.innerHTML = html; more.append(...kept); more.hidden = !html && !kept.length;
   more.querySelectorAll("[data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); kbRun(b.dataset.act, b.title); });

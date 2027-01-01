@@ -192,6 +192,11 @@ static class EngineLookTests
             if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
             foreach (var bar in Regex.Matches(Regex.Match(page, @"const etoBarNames = \[(.*?)\];").Groups[1].Value, "\"(.*?)\"").Select(m => m.Groups[1].Value))
                 Check(Regex.IsMatch(page, $@"shown\.{bar}\b|const etoMenuBars = \{{.*""?{bar}""?: \["), "ticking " + bar + " shows nothing");
+            // The buttons read off ETABS's own toolbars: each stands for a command that is in a menu.
+            var own = page[page.IndexOf("const etoBarButtons = {", StringComparison.Ordinal)..page.IndexOf("function etoFindItem", StringComparison.Ordinal)];
+            var acts = Regex.Matches(own, @"\[""(m:[\w:]+)""").Select(m => m.Groups[1].Value).ToList();
+            Check(acts.Count == 54 && acts.Distinct().Count() == 54, acts.Count + " buttons, not ETABS's 8, 22, 10 and 14");
+            foreach (var act in acts) Check(page.Replace(own, "").Contains($"\"{act}\"", StringComparison.Ordinal) || page.Replace(own, "").Contains($"\"{act[(act.LastIndexOf(':') + 1)..]}\"", StringComparison.Ordinal), act + " is in no menu");
         });
 
         // Checklist 3.16 (2026-12-31): the words of a form are drawn by the browser at any scale; its plots and pictures are canvases.
