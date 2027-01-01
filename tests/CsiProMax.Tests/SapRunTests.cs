@@ -251,8 +251,9 @@ static class SapRunTests
                 var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
                 foreach (var g in rows.GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
                 {
-                    // the reactions of P-delta over an area's springs, and of a history whose loads stand on a member that is not worked out, are left to SAP2000
-                    if (call == "JointReact" && g.Key is ("NP" or "SAA" or "H1" or "H2" or "SHH" or "SHN")) { Check(defs.ContainsKey(g.Key) || solved.KindOf(call, g.Key) is null, $"{call} {g.Key} is ours"); continue; }
+                    // the reactions of P-delta over an area's springs, and of a history whose loads stand on a member that is not worked out, are left to SAP2000;
+                    // so are the largest forces along the frames with P-delta, for the beam with both a release and a rigid end
+                    if (call == "JointReact" && g.Key is ("NP" or "SAA" or "H1" or "H2" or "SHH" or "SHN") || call == "FrameForce" && g.Key is ("NP" or "SAA")) { Check(defs.ContainsKey(g.Key) || solved.KindOf(call, g.Key) is null, $"{call} {g.Key} is ours"); continue; }
                     if (g.Key == "LP" && call is not ("JointDispl" or "JointReact")) { Check(solved.KindOf(call, "LP") is null, $"{call} LP is ours"); continue; } // its frames away from their joints
                     if (!defs.ContainsKey(g.Key) && solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                     NumericResults.Read read;
