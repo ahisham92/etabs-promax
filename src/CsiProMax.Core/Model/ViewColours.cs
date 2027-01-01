@@ -41,9 +41,39 @@ public static class ViewColours
         foreach (var s in m.FrameSections)
             if (types.GetValueOrDefault(s.Material) is { } t && (t.Equals("Steel", StringComparison.OrdinalIgnoreCase) ? "Steel" : t.Equals("Concrete", StringComparison.OrdinalIgnoreCase) ? "Concrete" : null) is { } type) sections[s.Name] = type;
         var frames = new Dictionary<string, string>(StringComparer.Ordinal);
+        // The filled decks of each story, and the beams by name: looked up once, for a tower has tens of thousands.
+        var decks = m.ShellSections.Where(s => s.IsDeck && s.Get("DECKTYPE")?.Trim('"').Equals("Filled", StringComparison.OrdinalIgnoreCase) == true).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+        var floors = decks.Count == 0 ? null : m.AreaAssigns.Where(f => f.Section is { } s && decks.Contains(s)).ToLookup(f => f.Story, f => f.Label, StringComparer.OrdinalIgnoreCase);
+        var lines = floors is null ? null : m.Lines.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
+        var areas = floors is null ? null : m.Areas.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
         foreach (var a in m.LineAssigns)
             if (DesignSelections.ProcedureOf(m, a) is var own && own != "Program Determined") frames[a.Label + "@" + a.Story] = own;
+            else if (m.Target == ProgramOptions.Etabs && sections.GetValueOrDefault(a.Section ?? "") == "Steel" && floors is not null && lines!.TryGetValue(a.Label, out var line) && OnDeck(m, a, line, floors[a.Story].Select(f => areas!.GetValueOrDefault(f)).OfType<AreaObject>())) frames[a.Label + "@" + a.Story] = "Composite Beam Design";
         return (sections, frames);
+    }
+
+    /// <summary>Whether ETABS 23.2 takes a steel beam with no procedure of its own for a composite one: both its ends are free to turn (M3) and it lies in or along
+    /// a filled deck. Its picture of a floor (views-last 4, 2027-01-01) has the pinned beam along the deck's edge in the composite colour, and the beam with fixed ends across the same deck in the steel one.</summary>
+    static bool OnDeck(StructuralModel m, LineAssign a, LineObject line, IEnumerable<AreaObject> decks)
+    {
+        var words = PropertyDefs.Value(a.Extra, "RELEASE") ?? "";
+        var (i, j) = PropertyDefs.ReleasesOf(a);
+        if (!words.Trim('"').Equals("PINNED", StringComparison.OrdinalIgnoreCase) && !(i.Contains("M3") && j.Contains("M3"))) return false;
+        if (line.Kind != LineKind.Beam || m.Point(line.PointI) is not { } p || m.Point(line.PointJ) is not { } q) return false;
+        double x = (p.X + q.X) / 2, y = (p.Y + q.Y) / 2, near = 1e-3 * Math.Max(1e-9, Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Y - q.Y) * (p.Y - q.Y)));
+        foreach (var area in decks)
+        {
+            var c = area.PointNames.Select(m.Point).OfType<PlanPoint>().ToList();
+            var inside = false;
+            for (int k = 0, b = c.Count - 1; k < c.Count; b = k++)
+            {
+                double dx = c[k].X - c[b].X, dy = c[k].Y - c[b].Y, l2 = dx * dx + dy * dy, t = l2 > 0 ? Math.Clamp(((x - c[b].X) * dx + (y - c[b].Y) * dy) / l2, 0, 1) : 0;
+                if (Math.Sqrt(Math.Pow(c[b].X + t * dx - x, 2) + Math.Pow(c[b].Y + t * dy - y, 2)) <= near) return true;
+                if (c[k].Y > y != c[b].Y > y && x < (c[b].X - c[k].X) * (y - c[k].Y) / (c[b].Y - c[k].Y) + c[k].X) inside = !inside;
+            }
+            if (inside) return true;
+        }
+        return false;
     }
 
     /// <summary>The rows of "Options - Colors - Display", one per device: the model's own where it has them, else the file's.</summary>

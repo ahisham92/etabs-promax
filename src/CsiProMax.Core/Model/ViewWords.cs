@@ -33,7 +33,22 @@ public static class ViewWords
             all ??= new(StringComparer.Ordinal);
             all[key] = all.TryGetValue(key, out var had) ? had + "; " + text : text;
         }
+        foreach (var (key, text) in Marks(tables)) (all ??= new(StringComparer.Ordinal))[key] = text;
         return all;
+    }
+
+    /// <summary>What ETABS 23.2 draws at a place of the object and not at its middle (its pictures views-last 1a to 1h, 2027-01-01), for the page to place:
+    /// "~thick" = "point value" of each thickness overwrite, "~edges" = "edge released directions" of each released edge, "~splice" = the height of a column's splice. Parts by ";".</summary>
+    static IEnumerable<(string Key, string Text)> Marks(IReadOnlyDictionary<string, List<Dictionary<string, string>>> tables)
+    {
+        static double N(Dictionary<string, string> r, string k) => double.TryParse(r.GetValueOrDefault(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+        static string S(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+        string[] thick = tables.GetValueOrDefault("Area Assignments - Thickness Overwrites")?.Where(r => N(r, "PointNumber") > 0 && N(r, "Thickness") > 0).Select(r => S(N(r, "PointNumber")) + " " + S(N(r, "Thickness"))).ToArray() ?? [];
+        if (thick.Length > 0) yield return ("~thick", string.Join(";", thick));
+        var edges = tables.GetValueOrDefault(AssignTables.EdgeReleases)?.Select(r => (Edge: N(r, "EdgeNumber"), Free: string.Join(",", new[] { "InShear", "DirForce", "OutShear", "Bending", "Twisting" }.Where(k => r.GetValueOrDefault("R" + k)?.StartsWith("Y", StringComparison.OrdinalIgnoreCase) == true))))
+            .Where(x => x.Edge > 0 && x.Free.Length > 0).Select(x => S(x.Edge) + " " + x.Free).ToArray() ?? [];
+        if (edges.Length > 0) yield return ("~edges", string.Join(";", edges));
+        if (tables.GetValueOrDefault("Frame Assignments - Column Splice Overwrites") is [var splice, ..] && N(splice, "SpliceHt") is > 0 and var height) yield return ("~splice", S(height));
     }
 
     static string Row(Dictionary<string, string> row, Dictionary<string, string> labels)

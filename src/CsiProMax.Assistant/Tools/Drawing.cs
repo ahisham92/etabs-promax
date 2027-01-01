@@ -211,13 +211,16 @@ public static class Drawing
     internal sealed class AssignRows
     {
         private readonly Dictionary<(string, string, string), List<string>> _groups = [];
-        private readonly Dictionary<string, JsonArray> _hinges;
+        private readonly Dictionary<string, JsonArray> _hinges, _hingeWords;
+        private readonly HashSet<string> _tapered; // the nonprismatic sections
         private readonly HashSet<string> _ramps;
         private readonly Dictionary<(string Label, string Story), string> _sets;
 
         public AssignRows(CsiProMax.Model.StructuralModel m)
         {
             foreach (var g in CsiProMax.Model.GroupDefs.Groups(m)) foreach (var k in g.Members) { if (!_groups.TryGetValue(k, out var gl)) _groups[k] = gl = []; gl.Add(g.Name); }
+            _tapered = m.FrameSections.Where(s => s.Shape.Contains("nonprismatic", StringComparison.OrdinalIgnoreCase)).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
+            _hingeWords = CsiProMax.Model.PropertyDefs.Hinges(m).GroupBy(h => N(h.Label, h.Story)).ToDictionary(g => g.Key, g => new JsonArray(g.Select(h => (JsonNode)JsonValue.Create(h.Hinge.Dof)!).ToArray()));
             _hinges = CsiProMax.Model.PropertyDefs.Hinges(m).GroupBy(h => N(h.Label, h.Story)).ToDictionary(g => g.Key, g => new JsonArray(g.Select(h => (JsonNode)JsonValue.Create(R(h.Hinge.At))).ToArray()));
             _sets = CsiProMax.Model.ViewWords.LoadSetsOn(m);
             _ramps = m.Areas.GroupBy(x => x.Label).Where(g => g.First().Kind == CsiProMax.Model.AreaKind.Ramp).Select(g => g.Key).ToHashSet();
@@ -267,12 +270,13 @@ public static class Drawing
             Put(o, "mod", Mods(CsiProMax.Model.PropertyDefs.Modifiers(l.Extra, CsiProMax.Model.PropertyDefs.FrameModifiers)));
             double oi = D(CsiProMax.Model.PropertyDefs.Value(l.Extra, "LENGTHOFFI")), oj = D(CsiProMax.Model.PropertyDefs.Value(l.Extra, "LENGTHOFFJ"));
             if (oi != 0 || oj != 0) o["off"] = new JsonArray(R(oi), R(oj));
-            if (_hinges.TryGetValue(N(l.Label, l.Story), out var h)) o["hin"] = h.DeepClone();
+            if (_hinges.TryGetValue(N(l.Label, l.Story), out var h)) { o["hin"] = h.DeepClone(); o["hinW"] = _hingeWords[N(l.Label, l.Story)].DeepClone(); }
             if (Q(CsiProMax.Model.PropertyDefs.Value(l.Extra, "SPRINGPROP")) is { } sp) o["spr"] = sp;
             if (Q(CsiProMax.Model.PropertyDefs.Value(l.Extra, "PIER")) is { } pier) o["pier"] = pier;
             if (Q(CsiProMax.Model.PropertyDefs.Value(l.Extra, "SPANDREL")) is { } span) o["span"] = span;
             var pf = CsiProMax.Model.PropertyDefs.PartialFixity(l);
             if (pf.Count > 0) o["pf"] = new JsonObject(pf.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(R(kv.Value)))));
+            if (l.Section is { } own && _tapered.Contains(own)) o["np"] = 1;
             Put(o, "x", Words(l.Extra)); Put(o, "w", DisplayTexts(l)); Put(o, "grp", Groups("LINE", l.Label, l.Story));
             return o;
         }
