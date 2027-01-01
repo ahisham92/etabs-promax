@@ -361,6 +361,28 @@ static partial class SolvedResultsTests
             Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((4, 0), (9, 0))], touching: false, 1e-3) is null, "and members over each other");
         });
 
+        yield return ("results before the program answers: two walls that hold each other's joints share their forces as ties do, with what comes round (2027-01-01)", () =>
+        {
+            // ES1's walls: a joint 2/3 of the way up the side of the one that stops, whose top is half way up an element of the one that goes through
+            double[] up = [0, 0, 3.5], other = [0, 0, 7.0 / 3];
+            double[] f = [3, -2, 5, 1, 4, -6];
+            double[] To(double[] way) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * f[c]))];
+            // both ends together carry the place's forces, and its moments about the place
+            var (top, foot) = (To(EarlyMembers.Carried(up, 2.0 / 3)), To(EarlyMembers.Carried([0, 0, -3.5], 1.0 / 3)));
+            double a = 3.5 / 3, b = -7.0 / 3; // from the place up to the top, and down to the foot
+            double[] all = [top[0] + foot[0], top[1] + foot[1], top[2] + foot[2], top[3] + foot[3] - a * top[1] - b * foot[1], top[4] + foot[4] + a * top[0] + b * foot[0], top[5] + foot[5]];
+            Check(all.Zip(f).All(p => Math.Abs(p.First - p.Second) < 1e-12), "in balance: " + string.Join(" ", all));
+            // the place gives the top 2/3 of an upright force, and the top gives half of what it has back: 1 / (1 - 2/3 x 1/2) = 1.5
+            var ways = EarlyMembers.Together(2, [(1, 0, EarlyMembers.Carried(other, 0.5)), (0, 1, EarlyMembers.Carried(up, 2.0 / 3))])!;
+            Check(Math.Abs(ways[0][14] - 1.5) < 1e-12 && Math.Abs(ways[1][14] - 0.75) < 1e-12, $"upright: {ways[0][14]} and {ways[1][14]}");
+            // and the same as going round it again and again
+            double[] had = [.. f], once = [.. f];
+            double[] By(double[] way, double[] v) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * v[c]))];
+            for (var i = 0; i < 200; i++) { once = By(EarlyMembers.Carried(other, 0.5), By(EarlyMembers.Carried(up, 2.0 / 3), once)); had = [.. had.Zip(once, (x, y) => x + y)]; }
+            Check(To(ways[0]).Zip(had).All(p => Math.Abs(p.First - p.Second) < 1e-9), "all six: " + string.Join(" ", To(ways[0])) + " / " + string.Join(" ", had));
+            Check(EarlyMembers.Together(2, [(1, 0, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)]), (0, 1, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)])]) is null, "joints that only hand it back have no answer");
+        });
+
         yield return ("results before the program answers: pier, spandrel, wall and story forces are the program's own tables' in every run we have both of (CPM_CUTS)", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_CUTS") is not { Length: > 0 } root) return;
