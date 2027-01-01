@@ -135,13 +135,14 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         what.Equals("start", StringComparison.OrdinalIgnoreCase) ||
         new[] { "run ", "start ", "open ", "save ", "import " }.Any(w => what.StartsWith(w, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>When the units were last set over themselves (<see cref="Environment.TickCount64"/>); 0 for not since a design.</summary>
+    /// <summary>When the units were last set over themselves (<see cref="Environment.TickCount64"/>); 0 for not since a model was opened.</summary>
     private long _unitsSet;
 
     /// <summary>
-    /// Every number the API gives or takes goes by the present units, and a design leaves them wrong inside the program
-    /// (<see cref="EditableTables.SetUnitsAgain"/>), one started by hand in its window too. So they are set over themselves
-    /// after a design and before the first call of a tool: once a second at most, as some tools make thousands of calls.
+    /// Every number the API gives or takes goes by the present units, and a model opened after another can leave them wrong
+    /// inside the program (<see cref="EditableTables.SetUnitsAgain"/>), one opened by hand in its window too. So they are set
+    /// over themselves after an opening and before the first call of a tool: once a second at most, as some tools make
+    /// thousands of calls.
     /// </summary>
     private void UnitsAgain(object m)
     {
@@ -183,7 +184,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
                 done.SetException(new EtabsException($"{app} did not answer ({what}). Is {app} still open? {ex.Message}"));
             }
             catch (Exception ex) { done.SetException(new EtabsException($"{app} could not {what}: {ex.Message}")); }
-            finally { if (what.Contains("design", StringComparison.OrdinalIgnoreCase)) _unitsSet = 0; if (generation == Volatile.Read(ref _generation)) _stuck = ""; }
+            finally { if (IsLong(what) || what.Contains("new", StringComparison.OrdinalIgnoreCase) || what.Contains("model", StringComparison.OrdinalIgnoreCase)) _unitsSet = 0; if (generation == Volatile.Read(ref _generation)) _stuck = ""; }
         }
         var limit = IsLong(what) ? AnalysisLimit : CallLimit;
         // Waits without throwing: a call that failed must come out as its own EtabsException below, never wrapped
