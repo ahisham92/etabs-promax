@@ -959,6 +959,9 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return at >= 0 && page.Rows.Count > 0 && page.Rows.All(r => at < r.Length && r[at].StartsWith(NoReinforcement, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Whether the pieces left of a table are read within <see cref="PagedTableBudget"/>, at the pace of those read.</summary>
+    internal static bool InTime(TimeSpan taken, int read, int left) => taken + taken / Math.Max(read, 1) * left <= PagedTableBudget;
+
     private TableData ReadParts(string key, List<(string Name, bool IsCase)> parts, TableData? first = null, int atOnce = 1)
     {
         var all = new TablePieces();
@@ -988,10 +991,13 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             }
             all.Add(page);
             read += some.Count;
-            if (page.Rows.Count > 0 && NothingDesigned(page) && ++empty > 1 && read < parts.Count)
+            // Only when the rest would not be read in time. The rows also hold the forces of each combination: of SAP2000's 7 combinations
+            // in model P01 only 2 came back, and the Run did not say so (since 0.5.0, found 2027-01-01).
+            if (page.Rows.Count > 0 && NothingDesigned(page) && ++empty > 1 && read < parts.Count && !InTime(watch.Elapsed, read - 1, parts.Count - read))
             {
+                var left = parts.Skip(read).Select(p => p.Name).ToList();
                 _cuts.Enqueue($"'{key}': {Program.Name} designed no shell joint, because it found no reinforcement (\"{NoReinforcement}\"), so there is no design result in it for any load case or combination. " +
-                              $"It was asked for {read} of {parts.Count}, which all say so. Give the shells' sections their rebar in the model, then run again.");
+                              $"It was read for {read} of {parts.Count}, which all say so, as the others would take longer than one table may; left out: {string.Join(", ", left.Take(12))}{(left.Count > 12 ? $" and {left.Count - 12} more" : "")}. Give the shells' sections their rebar in the model, then run again.");
                 break;
             }
         }
