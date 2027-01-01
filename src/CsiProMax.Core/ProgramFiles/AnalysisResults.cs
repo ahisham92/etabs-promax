@@ -56,24 +56,29 @@ public static class AnalysisResults
         // 2026-12-04: "we just need the definition and etabs will handle the generation"). The program builds them again
         // on the next run, so the writer never works them out.
         done.AddRange(Enumerable.Range(1, model.SectionCount).SelectMany(s => DropWalking(model.Section(s))).ToList()); // first: they stand after ~LLRF
+        if (model.File.Program.StartsWith("ETABS", StringComparison.Ordinal) && DropRunForces(model, _ => true) is > 0 and var forces) done.Add($"{forces} joint forces of automatic wind loads removed"); // ETABS itself
         done.AddRange(DropGenerated(model));
-        foreach (var section in Enumerable.Range(1, model.SectionCount).Select(model.Section))
-            foreach (var list in Lists(section))
+        done.AddRange(Enumerable.Range(1, model.SectionCount).SelectMany(s => DropWalking(model.Section(s))).ToList()); // again: generated patterns can stand after them
+        // The cases first: a case names its pattern by its place.
+        foreach (var cls in new[] { "LoadCase", "LoadPattern" })
+            foreach (var list in Enumerable.Range(1, model.SectionCount).Select(model.Section).SelectMany(Lists).ToList())
                 foreach (var name in new[] { LiveLoadReduction, PDelta })
                 {
-                    var hits = list.Items!.Select((v, i) => (v, i)).Where(x => x.v.Class is "LoadPattern" or "LoadCase" && x.v.Field("Name")?.Text == name).Select(x => x.i).ToList();
+                    var hits = list.Items!.Select((v, i) => (v, i)).Where(x => x.v.Class == cls && x.v.Field("Name")?.Text == name).Select(x => x.i).ToList();
                     if (hits.Count == 0) continue;
                     // A SAFE model keeps a ~LLRF pattern of its own, and the run adds a second one at the end: only that
                     // one goes, as SAFE 20.1 cleared it in safe20-edits3/13 to 14. Ahmed's analysed SAFE 22.7 file 2 has its own first
                     // and the run's last; every save into it was refused for the first (Ahmed 2026-12-17).
                     var at = hits.Count > 1 && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? hits[^1] : hits[0];
-                    // Others refer to patterns and cases by their place in the list, so only the last one is removed
-                    // the way the file showed; anywhere else would need renumbering that no file has shown yet.
-                    if (at != list.Items!.Count - 1)
-                        throw new InvalidDataException($"{name} is not the last {list.Items[at].Class}; clearing results here is not learnt yet, and the file was not changed.");
-                    done.Add($"{name} {list.Items[at].Class} removed");
-                    list.Items.RemoveAt(at);
-                    Resize(list);
+                    done.Add($"{name} {cls} removed");
+                    if (at == list.Items!.Count - 1) { list.Items.RemoveAt(at); Resize(list); continue; }
+                    // Others name patterns and cases by their place in the list. A pattern added to a model saved with its
+                    // results stands after ~LLRF, and ETABS 23.2 brought it and its places down one on unlocking (U3 to U4,
+                    // 2027-01-01), the same as deleting a pattern does. SAFE has no save that shows it.
+                    if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+                        throw new InvalidDataException($"{name} is not the last {cls}; clearing results here is not learnt yet, and the file was not changed.");
+                    var edits = new EdbEdits(model);
+                    if (cls == "LoadCase") edits.DeleteLoadCase(name); else edits.DeleteLoadPattern(name);
                 }
         done.AddRange(ZeroComputed(model));
         // The slab design settings the window keeps get four bytes of 255 when the model is analysed; unlocking puts 0.
@@ -172,9 +177,11 @@ public static class AnalysisResults
         return done;
     }
 
-    /// <summary>Removes the load patterns an auto seismic pattern generates for each lateral set (EQX(1/6) .. EQX(6/6))
-    /// with their auto seismic records, as the program does on unlocking. The parent keeps its list of them (field 19)
-    /// but its count goes to 0, and a load case that applied them keeps the count with each pattern number set to 0.</summary>
+    /// <summary>Removes the load patterns an auto seismic or wind pattern generates for each lateral set (EQX(1/6) .. EQX(6/6))
+    /// with their auto seismic and wind records, as the program does on unlocking. The parent keeps its list of them (field 19)
+    /// but its count goes to 0, and a load case that applied them keeps the count with each pattern number set to 0. A
+    /// pattern with one direction only lists itself as its one generated pattern: it stays, and its count goes to 0 too
+    /// (EQ1 of R1 to R2, ETABS 23.2, 2027-01-01; every save into such a file was refused until then).</summary>
     static IEnumerable<string> DropGenerated(ProgramModel model)
     {
         var done = new List<string>();
@@ -182,38 +189,65 @@ public static class AnalysisResults
         {
             var patterns = Lists(section).FirstOrDefault(l => l.Items!.Count > 0 && l.Items.All(v => v.Class == "LoadPattern"));
             if (patterns is null) continue;
+            var items = patterns.Items!;
             var generated = new HashSet<int>(); // pattern numbers, counted from 1
-            foreach (var p in patterns.Items!)
+            foreach (var p in items)
                 if (p.Field("NUserLateral") is { Number: > 0 } count && p.Items!.Count > PatternChildren && p.Items[PatternChildren].Items is { } children)
                 {
-                    foreach (var c in children) generated.Add((int)c.Number);
+                    var own = p.Field("Name")?.Text + "(";
+                    foreach (var n in children.Select(c => c.Number).Where(n => n >= 1 && n <= items.Count))
+                        if (items[(int)n - 1].Field("Name")?.Text is { } part && part.StartsWith(own, StringComparison.Ordinal) && part.EndsWith(')')) generated.Add((int)n);
                     count.Number = 0;
                 }
             if (generated.Count == 0) continue;
-            var items = patterns.Items!;
-            // Only patterns at the end of the list (before ~LLRF) are removed, as the file showed: anywhere else others
-            // would need renumbering that no file has shown yet.
-            var tail = items.Count(p => p.Field("Name")?.Text == LiveLoadReduction && items.IndexOf(p) == items.Count - 1);
-            var first = items.Count - tail - generated.Count + 1;
-            if (generated.Min() != first || generated.Max() != items.Count - tail)
-                throw new InvalidDataException("The generated load patterns are not the last ones in the list; clearing results here is not learnt yet, and the file was not changed.");
-            var seismic = generated.Select(n => items[n - 1].Field("AutoSeismic")?.Number ?? 0).Where(n => n > 0).Select(n => (int)n).ToHashSet();
-            var records = Lists(section).FirstOrDefault(l => l.Items!.Count > 0 && l.Items.All(v => v.Class == "AutoSeismicLoad"));
-            if (seismic.Count > 0)
-            {
-                if (records is null || seismic.Min() != records.Items!.Count - seismic.Count + 1 || seismic.Max() != records.Items.Count)
-                    throw new InvalidDataException("The generated auto seismic records are not the last ones; clearing results here is not learnt yet, and the file was not changed.");
-                records.Items.RemoveRange(seismic.Min() - 1, seismic.Count);
-                Resize(records);
-            }
-            items.RemoveRange(first - 1, generated.Count);
-            Resize(patterns);
+            var (seismic, wind) = (DropRecords("AutoSeismicLoad", "AutoSeismic"), DropRecords("AutoWindLoad", "AutoWind"));
             foreach (var a in section.All("LoadAssignment"))
                 if (a.Items!.Count > AssignmentPatterns && a.Items[AssignmentPatterns].Items is { } used)
                     foreach (var u in used) if (generated.Contains((int)u.Number)) u.Number = 0;
-            done.Add($"{generated.Count} generated load patterns and {seismic.Count} auto seismic records removed");
+            // ETABS makes them at the end of the list on every run, before or after its own ~ patterns. Should one of the
+            // engineer's stand after them, its places come down as they do when a pattern is deleted.
+            if (items.Skip(generated.Min()).Where((_, i) => !generated.Contains(generated.Min() + i + 1)).All(p => p.Field("Name")?.Text.StartsWith('~') == true))
+            {
+                foreach (var n in generated.OrderDescending()) items.RemoveAt(n - 1);
+                Resize(patterns);
+            }
+            else
+            {
+                var edits = new EdbEdits(model);
+                foreach (var name in generated.OrderDescending().Select(n => items[n - 1].Field("Name")!.Text).ToList()) edits.DeleteLoadPattern(name);
+            }
+            done.Add($"{generated.Count} generated load patterns, {seismic} auto seismic and {wind} auto wind records removed");
+
+            // The records of the generated patterns; a later record's place in the patterns that stay comes down.
+            int DropRecords(string cls, string field)
+            {
+                var gone = generated.Select(n => (int)(items[n - 1].Field(field)?.Number ?? 0)).Where(n => n > 0).ToHashSet();
+                var records = Lists(section).FirstOrDefault(l => l.Items!.Count > 0 && l.Items.All(v => v.Class == cls));
+                if (gone.Count == 0 || records is null || gone.Max() > records.Items!.Count) return 0;
+                foreach (var n in gone.OrderDescending()) records.Items.RemoveAt(n - 1);
+                Resize(records);
+                foreach (var p in items.Where((_, i) => !generated.Contains(i + 1)))
+                    if (p.Field(field) is { Number: > 0 } place) place.Number -= gone.Count(n => n < place.Number);
+                return gone.Count;
+            }
         }
         return done;
+    }
+
+    /// <summary>Takes off the joint forces the run itself made from automatic wind loads (JointForceLoad's field 5 is 1; 0 on
+    /// the engineer's own), for the pattern numbers asked. ETABS 23.2 takes them all off on unlocking (R1 to R2, 2027-01-01).</summary>
+    static int DropRunForces(ProgramModel model, Func<long, bool> gone)
+    {
+        var count = 0;
+        foreach (var joint in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("Joint")))
+        {
+            if (joint.Items!.Count <= EdbEdits.JForces || joint.Items[EdbEdits.JForces] is not { Items: { } forces } list) continue;
+            var off = forces.RemoveAll(f => f is { Class: "JointForceLoad", Items.Count: > 5 } && f.Items![5].Number != 0 && gone(f.Items[2].Number));
+            if (off == 0) continue;
+            count += off;
+            if (forces.Count > 0) Resize(list); else { list.Items = null; list.Rows = list.Columns = 0; }
+        }
+        return count;
     }
 
     /// <summary>
@@ -230,6 +264,14 @@ public static class AnalysisResults
         var done = new List<string>();
         var shells = Enumerable.Range(1, model.SectionCount).Sum(n => DropShellMesh(model.Section(n)));
         if (shells > 0) done.Add($"{shells} floor and wall meshes to be made again");
+        // The Engine up to 0.5.1 left a run's own wind forces at the joints when it took the generated patterns off, so a
+        // pattern added later could stand at their number: those of a pattern that has no automatic wind load go (2027-01-01).
+        if (model.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
+        {
+            var patterns = Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All("LoadPattern")).ToList();
+            var stale = DropRunForces(model, n => n < 1 || n > patterns.Count || patterns[(int)n - 1].Field("AutoWind") is not { Number: > 0 });
+            if (stale > 0) done.Add($"{stale} joint forces of automatic wind loads that are gone removed");
+        }
         var pieces = 0;
         foreach (var piece in Enumerable.Range(1, model.SectionCount).SelectMany(s => model.Section(s).All(FrameMeshPieceClass)))
             if (piece.Format == 3 && piece.Items!.Count > 95 && piece.Items[95] is { Kind: RecordLayouts.Kind.Byte } flag && flag.Number != 0)

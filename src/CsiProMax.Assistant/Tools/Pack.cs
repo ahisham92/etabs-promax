@@ -277,7 +277,8 @@ public static class Pack
         var cutForTime = new ConcurrentQueue<string>();
         var info = e.Info();
         var notes = new List<string>();
-        var file = info.File.Replace('\\', '/').Split('/').Last();
+        // A model opened from a program's own file (.EDB, .SDB, .FDB) has that file's name, not "Unsaved model" (2027-01-01).
+        var file = (info.File.Length == 0 && e is OfflineEtabs { FilePath: var opened } ? opened : info.File).Replace('\\', '/').Split('/').Last();
         var manifest = new JsonObject
         {
             ["format"] = "cpmx", ["version"] = Version,
