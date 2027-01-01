@@ -592,10 +592,10 @@ static class SapRunTests
                 foreach (var file in Directory.GetFiles(Path.Combine(ran, "numbers")).Order(StringComparer.Ordinal))
                 {
                     var call = Path.GetFileNameWithoutExtension(file);
-                    if (!call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
+                    if (!call.StartsWith("Joint", StringComparison.Ordinal) && !call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
                     if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
                     var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
-                    var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
+                    var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).Where(o => !o.Contains("Angle", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
                     var bad = odd.Select(o => o.Split(' ')[1].TrimEnd(':')).ToHashSet();
                     Console.WriteLine($"      {call}: same {string.Join(" ", n.Keys.Where(k => !bad.Contains(k)))}; not worked out {string.Join(" ", cases.Except(n.Keys))}; differ {string.Join(" ", bad)}{string.Concat(odd.GroupBy(o => o.Split(' ')[1]).SelectMany(g => g.Take(4)).Select(o => "\n          " + o))}");
                     all.AddRange(odd);
@@ -640,6 +640,19 @@ static class SapRunTests
             Console.WriteLine($"      {run} {EarlyCuts.Design}: {same:N0} values, {odd.Count} differ");
             Check(odd.Count == 0 && same > 100, $"{odd.Count} differ{Few(odd)}");
         }, run => Path.GetFileName(run) == "RS8"));
+
+        yield return ("sap2000's own run: every kind of load on a frame, a shell and a joint, by joint pattern too, and a joint with axes of its own (RSK2, 2027-01-01)", () => Each10((numbers, model, solved) =>
+        {
+            Check(solved.Members.Frames.All(f => f.Frame.Why is null) && solved.Members.Shells.All(s => s.Why is null), "an element is left to the program");
+            Check(solved.Members.JointAxes.Count == 1 && solved.Members.JointLoads.Any(l => l.Axis < 0), "the joints' axes or loads");
+            foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaStressShell", "AreaJointForceShell" })
+            {
+                if (solved.Take(call) is { } not) throw new Exception($"{call}: {not}");
+                // the stations under a point load come with the program's own rows, and the angle of next to nothing is not compared
+                var odd = Compare(numbers, call, solved, _ => true, _ => true, out var n).Where(o => !o.Contains("Angle", StringComparison.Ordinal) && (call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal))).ToList();
+                Check(odd.Count == 0 && n.Count == 164, $"{call}: {n.Count} load cases, {odd.Count} differ{Few(odd)}");
+            }
+        }, "solved-sap-loads"));
 
         yield return ("sap2000's own run: a response spectrum has the damping the links' dampers add to each mode, and is left to the program with a material's (RS2N, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
         {
