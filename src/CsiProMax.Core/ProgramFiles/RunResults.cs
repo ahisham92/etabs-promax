@@ -419,10 +419,12 @@ public sealed class RunResults : IDisposable
     /// of 101 steps to the last digit (RS2U, 2026-12-31). Null when it is another kind of case or is not whole.
     /// </summary>
     /// <param name="steps">How many steps the load case keeps, its start included.</param>
-    public (RunCase Modal, double[][] Of, double[][] Given)? GetHistory(RunCase c, int steps)
+    /// <param name="of">"DisplHist", or how fast each mode moves ("VelocHist") and how its speed changes ("AccelHist"), which have the same lines
+    /// (each joint's relative velocities and accelerations of RS2N are the modes' so added, SAP2000 26.3, 2027-01-01).</param>
+    public (RunCase Modal, double[][] Of, double[][] Given)? GetHistory(RunCase c, int steps, string of = "DisplHist")
     {
         if (c.Code is not (505 or 506) || c.After.Length > 0 || steps < 1 || Case(c.From) is not { Kind: RunCaseKind.Modal, HasResults: true } modal) return null;
-        if (!c.Results.TryGetValue("DisplHist", out var blocks) || blocks.Count != 1 || FileOf("DisplHist") is not { } f) return null;
+        if (!c.Results.TryGetValue(of, out var blocks) || blocks.Count != 1 || FileOf(of) is not { } f) return null;
         var (start, end) = blocks[0];
         var lines = (end - start) / 8 / steps;
         if (end > f.Length || (end - start) != 8 * steps * lines || lines < modal.Steps || c.Code == 506 && lines != modal.Steps) return null;
@@ -581,12 +583,37 @@ public sealed class RunResults : IDisposable
     }
 
     /// <summary>
+    /// The damping that the links' dampers add to each mode, as a part of critical: the first numbers of a modal case's first "Case" block, one a mode
+    /// (SAP2000 26.3: with a spectrum's own damping they are the table "Response Spectrum Modal Information" of RS2N, 2027-01-01). Null when they are not there.
+    /// </summary>
+    public double[]? AddedDamping(RunCase c)
+    {
+        if (c.Kind != RunCaseKind.Modal || !c.Results.TryGetValue("Case", out var blocks) || blocks.Count < 2 || FileOf("Case") is not { } f) return null;
+        var (start, end) = blocks[0];
+        if (end - start < 8L * c.Steps || end > f.Length) return null;
+        var z = Doubles(f, start, c.Steps);
+        return z.All(v => double.IsFinite(v) && v is >= 0 and < 10) ? z : null;
+    }
+
+    /// <summary>
+    /// A modal case's participation as the program's two tables of it have it: each mode's eigenvalue (that of a Ritz vector without mass is the program's largest),
+    /// its factor each way, and of each ground acceleration (1 to 6 the way) how much of it the modes take, static and dynamic, as a part of the whole. Null when
+    /// the case has another kind of starting load, or is laid out in a way not met yet. From RS2N, RS6 and RS10 (SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    public (double[] Eigenvalues, double[][] Factor, List<(int Way, double Static, double Dynamic)> Taken)? GetParticipation(RunCase c)
+    {
+        if (c.Kind != RunCaseKind.Modal || !c.HasResults || Participation(c) is not { } own) return null;
+        if ((SolverResults.EigenvaluesAt(_index, (int)c.RecordOffset, c.Steps) ?? SolverResults.EigenvaluesAt(_index, (int)c.RecordOffset, c.Steps, mark: 1002)) is not { } ev) return null;
+        return (ev, own.Factor, own.Taken);
+    }
+
+    /// <summary>
     /// The program's own participation of a modal case, in its "Case" file: a block of a count and that many pairs (102,
     /// the direction 1 to 6), then a block for each direction of 4 values a mode and 2 more: the factors first, the mass
     /// ratios third. Found again from the files alone (2026-12-31): ETABS's own table of mass ratios of five small models was
     /// looked for in every place of their files, and each direction's column stands once in each larger one, at these places.
     /// </summary>
-    private (double[][] Factor, double[][] Ratio)? Participation(RunCase c)
+    private (double[][] Factor, double[][] Ratio, List<(int Way, double Static, double Dynamic)> Taken)? Participation(RunCase c)
     {
         if (!c.Results.TryGetValue("Case", out var blocks) || FileOf("Case") is not { } f) return null;
         var n = c.Steps;
@@ -601,6 +628,7 @@ public sealed class RunResults : IDisposable
             var directions = Enumerable.Range(0, (int)count).Select(i => (Mark: BitConverter.ToInt32(head, 4 + 8 * i), Of: BitConverter.ToInt32(head, 8 + 8 * i))).ToList();
             if (BitConverter.ToInt32(head, 0) != count || directions.Any(d => d.Mark != 102 || d.Of is < 1 or > 6)) continue;
             double[][] factor = [.. Enumerable.Range(0, 6).Select(_ => new double[n])], ratio = [.. Enumerable.Range(0, 6).Select(_ => new double[n])];
+            var taken = new List<(int, double, double)>();
             for (var i = 0; i < count; i++)
             {
                 var (from, to) = blocks[b + 1 + i];
@@ -608,8 +636,9 @@ public sealed class RunResults : IDisposable
                 var v = Doubles(f, from, 4 * n + 2);
                 v.AsSpan(0, n).CopyTo(factor[directions[i].Of - 1]);
                 v.AsSpan(2 * n, n).CopyTo(ratio[directions[i].Of - 1]);
+                taken.Add((directions[i].Of, v[(3 * n)..(4 * n)].Sum(), v[(2 * n)..(3 * n)].Sum()));
             }
-            return (factor, ratio);
+            return (factor, ratio, taken);
         }
         return null;
     }

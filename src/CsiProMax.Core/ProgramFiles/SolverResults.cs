@@ -233,12 +233,12 @@ public sealed class SolverResults
         throw new InvalidDataException($"The modes of {caseName} are not in the run's index as learnt.");
     }
 
-    /// <summary>The stored eigenvalues of the modal case whose record starts at <paramref name="from"/> (see <see cref="Modes"/>), or null when they are not there as learnt.</summary>
-    public static double[]? EigenvaluesAt(byte[] y, int from, int count, int to = int.MaxValue)
+    /// <summary>The stored eigenvalues of the modal case whose record starts at <paramref name="from"/> (see <see cref="Modes"/>), or null when they are not there as learnt. Those of Ritz vectors stand behind a <paramref name="mark"/> of 1002 (RS2N, 2027-01-01).</summary>
+    public static double[]? EigenvaluesAt(byte[] y, int from, int count, int to = int.MaxValue, int mark = 1001)
     {
         for (var p = from; p + 8 <= Math.Min(to, y.Length); p++)
         {
-            if (BitConverter.ToInt32(y, p) != 1001) continue;
+            if (BitConverter.ToInt32(y, p) != mark) continue;
             var sought = BitConverter.ToInt32(y, p + 4);
             if (sought < count || p + 44 + 20 * count > y.Length) continue; // the last mode of the last case ends the file
             var ev = new double[count];
