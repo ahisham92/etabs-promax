@@ -20,6 +20,40 @@ static class EngineLookTests
             Check(page.Contains(".pane.drawing canvas{cursor:url("), "Draw mode does not change the pointer");
         });
 
+        yield return ("engine look: the stress-strain plot has ETABS 23.2's own points for concrete, rebar, steel, round columns and tied ones", () =>
+        {
+            // Read point by point off ETABS's plot on Ahmed's PC, 2027-01-01 (strain to 6 decimals, stress in lb/in2 to 2).
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            int from = html.IndexOf("function matCurvePoints(", StringComparison.Ordinal), to = html.IndexOf("function hmCurvePlot(", StringComparison.Ordinal);
+            Check(from > 0 && to > from, "the plot's curves are not in viewer.html");
+            var js = html[from..to] + """
+                const conc = {E: 3604996.5, FC: 4000}, cv = {STRAINATFC: 0.002219, STRAINATULTIMATE: 0.005, FINALSLOPE: -0.1, SSTYPE: "Mander"}, bar = {E: 29e6, FY: 60000, FU: 90000, FYE: 66000, FUE: 99000}, bv = {STRAINATHARDENING: 0.01, STRAINATULTIMATE: 0.09, FINALSLOPE: -0.1, SSTYPE: "Simple"};
+                const steel = {E: 29e6, FY: 50000, FU: 65000, FYE: 55000, FUE: 71500}, sv = {STRAINATHARDENING: 0.015, STRAINATMAXSTRESS: 0.11, STRAINATRUPTURE: 0.17, FINALSLOPE: -0.1, SSTYPE: "Simple"}, of = o => k => o[k] ?? "", bad = [];
+                delete cv.STRAINATFC; // the form shows 0.002219, the program works with 2f'c/E
+                const same = (what, pts, want, sg) => { const w = want.trim().split(/\s+/).map(x => x.split(",").map(Number)); if (!pts || pts.length !== w.length) return bad.push(`${what}: ${pts && pts.length} points, not ${w.length}`);
+                  pts.forEach((p, i) => { if (Math.abs(p[0] * sg - w[i][0]) > 1.01e-6 || Math.abs(p[1] * sg - w[i][1]) > 0.06) bad.push(`${what} ${i}: ${p[0] * sg}, ${p[1] * sg}, not ${w[i]}`); }); };
+                same("concrete", matCurvePoints("Concrete", conc, of(cv), [], 1), "0.006,2605.81 0.005,2966.31 0.00361,3569.27 0.002219,4000 0.001553,3758.39 0.000888,2758.62 0.000222,800 0,0 -0.000132,-474.34 -0.001447,0", -1);
+                const ties = matCurvePoints("Rebar", bar, of(bv), [], 1);
+                same("rebar", ties, "-0.108,-46800 -0.09,-99000 -0.045556,-88000 -0.018889,-77000 -0.002276,-66000 0,0 0.002276,66000 0.018889,77000 0.045556,88000 0.09,99000 0.108,46800", 1);
+                same("steel", matCurvePoints("Steel", steel, of(sv), [], 1), "-0.193902,0 -0.17,-69315.31 -0.11,-71500 -0.03875,-63732.63 -0.001897,-55000 0,0 0.001897,55000 0.03875,63732.63 0.11,71500 0.17,69315.31 0.193902,0", 1);
+                same("C24", matConfined(conc, of(cv), {D: 24, cover: 1.5, bars: 8, barArea: 1, spiral: true, tieArea: 0.2, spacing: 3}, {fy: 60000, pts: ties}, 1), "0.025452,4017.42 0.02121,5546.66 0.016103,5784.82 0.008051,6102.53 0.005368,5957.67 0.002684,5001.14 0.001342,3483.89 0,0 -0.000132,-474.34 -0.001447,0", -1);
+                same("R24", matConfined(conc, of(cv), {D: 24, B: 24, cover: 1.5, n3: 2, n2: 2, tieArea: 0.2, spacing: 6}, {fy: 60000, pts: ties}, 1), "0.02728,376.61 0.022733,2015.66 0.022018,2050.44 0.018873,2239.22 0.015727,2478.58 0.012582,2792.38 0.009436,3218.8 0.006291,3802.72 0.003145,4333.94 0.002097,4111.74 0.001048,2969.06 0.000524,1735.57 0,0 -0.000132,-474.34 -0.001447,0", -1);
+                // Peak, ultimate and end of R24 with one thing changed: [change, tie steel], and of C24 with ties.
+                const g40 = {fy: 40000, pts: matCurvePoints("Rebar", {E: 29e6, FY: 40000, FU: 60000, FYE: 44000, FUE: 66000}, of({...bv, STRAINATHARDENING: 0.02, STRAINATULTIMATE: 0.12}), [], 1)}, g60 = {fy: 60000, pts: ties};
+                for (const [what, ch, want, steel2] of [["ties at 3", {spacing: 3}, "0.004629,4868.79 0.030242,3087.3 0.036291,906.84"], ["ties #5", {tieArea: 0.31}, "0.003897,4604.95 0.027502,2574.22 0.033003,591.31"], ["3 and 3 legs", {n3: 3, n2: 3}, "0.004924,4975.27 0.021817,3698.06 0.02618,2125.05"],
+                  ["3 and 2 legs", {n2: 3}, "0.004105,4679.93 0.021145,3080.86 0.025375,1556.28"], ["cover 2.5", {cover: 2.5}, "0.003293,4387.07 0.023671,2137.11 0.028405,430.45"], ["depth 36", {D: 36}, "0.002771,4198.96 0.022773,1545.13 0.027328,0"], ["grade 40", {}, "0.002706,4175.66 0.026343,1313.47 0.031611,0", g40],
+                  ["C24 with ties", {bars: 8, barArea: 1, spacing: 3}, "0.007758,5996.83 0.021587,5380.95 0.025905,3824.53"]]) {
+                  const p = matConfined(conc, of(cv), {D: 24, B: 24, cover: 1.5, n3: 2, n2: 2, tieArea: 0.2, spacing: 6, ...ch}, steel2 || g60, 1); same(what, Array.isArray(p) && [p.reduce((a, b) => b[1] < a[1] ? b : a), p[1], p[0]], want, -1);
+                }
+                // The same column in kip and in metres gives the same curve: the one psi of the formulas follows the units.
+                const k = 6.894757293168361, m = 0.0254, si = matConfined({E: conc.E * k, FC: conc.FC * k}, of(cv), {D: 24 * m, cover: 1.5 * m, bars: 8, barArea: m * m, spiral: true, tieArea: 0.2 * m * m, spacing: 3 * m}, {fy: 60000 * k, pts: ties.map(p => [p[0], p[1] * k])}, k);
+                same("C24 in kN, m", si.map(p => [p[0], p[1] / k]), "0.025452,4017.42 0.02121,5546.66 0.016103,5784.82 0.008051,6102.53 0.005368,5957.67 0.002684,5001.14 0.001342,3483.89 0,0 -0.000132,-474.34 -0.001447,0", -1);
+                for (const [lo, hi, want] of [[-0.001447, 0.025452, "-0.003,0.027"], [-474.34, 6102.53, "-800,7200"], [-0.108, 0.108, "-0.125,0.125"], [-99000, 99000, "-100000,100000"]]) { const a = matAxis(lo, hi), t = [a.lo, a.hi].map(x => +x.toPrecision(6)).join(); if (t !== want) bad.push(`axis ${t}, not ${want}`); }
+                console.log(bad.join("\n") || "same");
+                """;
+            if (SpectrumFormCurveTests.Node(js) is not { } said) return; // a PC without node; GitHub's runners have it
+            Check(said == "same", said);
+        });
         yield return ("engine look: forms that stay open have a red close button, SAP2000's Assign forms their grey buttons", () =>
         {
             var tool = new Regex(Regex.Match(page, @"const toolForm = /(.+)/i;").Groups[1].Value.Replace("\\/", "/"), RegexOptions.IgnoreCase);
