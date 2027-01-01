@@ -334,11 +334,10 @@ public static class ModelEdit
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)
     {
         // An area drawn with Property None is ETABS's null area: AREA "A1" AREA, its own labels, MIDDLE and no mesh words
-        // (W13 of 2026-12-17 and F6 of refused-3, level; N2 of refused-4, an upright one from a story to the next).
+        // (W13 of 2026-12-17 and F6 of refused-3, level; N2 of refused-4, an upright one from a story to the next;
+        // any other shape the same way, 2027-01-01).
         if (section == "None" && m.Target is "" or "etabs" or "safe")
         {
-            var upright = kind == AreaKind.Wall && below.SequenceEqual([1, 1, 0, 0]) && names[0] == names[3] && names[1] == names[2];
-            if (!upright && (kind != AreaKind.Floor || below.Any(b => b != 0))) throw new ArgumentException("An area with no section is level, or an upright rectangle from one story to the next.");
             (kind, prefix, diaphragm) = (AreaKind.Null, "A", null);
         }
         var area = m.Areas.Find(a => a.Kind == kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below));
@@ -469,7 +468,11 @@ public static class ModelEdit
     /// SAP2000 file, 2026-12-31: a frame at a height without a level was refused, drawn or imported.)</summary>
     internal static (int Level, double Below)[] PlacesOf(this StructuralModel m, IReadOnlyList<double> heights)
     {
-        if (m.Target != ProgramOptions.Sap2000 || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
+        // ETABS has joints between its levels too: each hangs under the lowest level above it (the release after 0.5.2, Ahmed 2027-01-01). Not
+        // above the top story or under the base, where it has no story to hang from, and not where towers' levels differ.
+        var between = m.Target is "" or ProgramOptions.Etabs && m.Stories.Count > 1 && m.BaseOf(m.Stories.Count - 1) == 0 && m.LevelsAt(heights, 1e-4) is null
+            && heights.All(z => z >= m.Elevation(0) - 1e-4 && z <= m.Elevation(m.Stories.Count - 1) + 1e-4);
+        if (m.Target != ProgramOptions.Sap2000 && !between || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
         return [.. heights.Select(z =>
         {
             var at = Enumerable.Range(0, m.Stories.Count).FirstOrDefault(i => m.Elevation(i) >= z - 1e-4, m.Stories.Count - 1);

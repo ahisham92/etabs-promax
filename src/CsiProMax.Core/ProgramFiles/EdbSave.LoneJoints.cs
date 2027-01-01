@@ -39,9 +39,9 @@ public static partial class EdbSave
     static void LoneJointRemovals(StructuralModel was, StructuralModel now, EdbModel.ObjectNames names, Action<string, Action<EdbEdits>> step)
     {
         var ends = DeletedEnds(was, now);
-        // A link's end moved in plan takes its joint along (G08a, EdbEdits.MoveLinkEnd): not a lone joint to take out.
-        var kept = (now.Links ?? []).Select(k => InFile(k, was)).ToHashSet();
-        ends.UnionWith((was.Links ?? []).Where(k => kept.Contains(k.Label)).SelectMany(k => new[] { k.PointI, k.PointJ }));
+        // A link's end moved in plan takes its joint along (G08a, EdbEdits.MoveLinkEnd), and a deleted link its joints (K02 of refused-5,
+        // 2027-01-01, EdbEdits.DeleteLink): not a lone joint to take out.
+        ends.UnionWith((was.Links ?? []).SelectMany(k => new[] { k.PointI, k.PointJ }));
         // The joints of a deleted story go with it (EdbEdits.DeleteStory, S05).
         foreach (var ((point, story), unique) in names.Joints.Where(j => was.Point(j.Key.Point) is not null && now.Point(j.Key.Point) is null && !ends.Contains(j.Key.Point) && now.Stories.Exists(s => s.Name == j.Key.Story)).OrderBy(j => j.Key.Point, StringComparer.Ordinal).ThenBy(j => j.Key.Story, StringComparer.Ordinal).ToList())
         {
