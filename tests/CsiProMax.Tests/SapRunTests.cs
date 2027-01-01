@@ -381,9 +381,16 @@ static class SapRunTests
             root => { var log = Directory.GetFiles(root, "*.LOG").Single(); File.WriteAllText(log, File.ReadAllText(log).Replace(" Plus 64-bit", " Ultimate 64-bit")); }));
     }
 
+    /// <summary>Half of the last digit a number is written with, a little more for one that stood just between two.</summary>
+    static double Half(string number)
+    {
+        var at = number.IndexOfAny(['e', 'E']); var digits = at < 0 ? number : number[..at]; var point = digits.IndexOf('.');
+        return 0.502 * Math.Pow(10, (at < 0 ? 0 : int.Parse(number[(at + 1)..], System.Globalization.CultureInfo.InvariantCulture)) - (point < 0 ? 0 : digits.Length - point - 1));
+    }
+
     /// <summary>A run's frames and shells against the program's own rows of every case: all equal but those left to it, which are named.</summary>
     /// <param name="rows">Which rows its nonlinear cases have: 1 the largest and smallest, 2 every step.</param>
-    static void Rarer(string run, string folder, SolvedResults solved, string[] wanted, string[]? left, int rows = 1)
+    static void Rarer(string run, string folder, SolvedResults solved, string[] wanted, string[]? left, int rows = 1, bool rounded = false)
     {
         var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(rows, rows);
         foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell", "JointReact" })
@@ -413,7 +420,7 @@ static class SapRunTests
                     {
                         // the places under a point load are known once SAP2000 has answered
                         if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place < 0) odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
-                        foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + none + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + none + 2e-6 * most + (rounded ? Half(r[c]) : 0)) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
                     }
                 }
             }
@@ -713,6 +720,8 @@ static class SapRunTests
             Console.WriteLine($"      RS25 joint forces of planes: {same:N0} same, {odd.Count} differ");
             Check(odd.Count == 0 && same > 0, $"planes' joint forces: {odd.Count} differ\n" + string.Join("\n", odd.Take(12)));
         }, "solved-sap-pattern"));
+        yield return ("sap2000's own run: layered, thick and thin shells warmed, strained and bent by a joint pattern at one corner, in linear and nonlinear cases, are SAP2000's own (RS27, 26.3, 2027-01-01)", () =>
+            Each10((folder, model, solved) => Rarer("RS27", folder, solved, ["W1", "W1H", "W2", "W3", "W3A", "W3H", "W3T", "W3TH", "WB", "WM", "WP", "WPT", "WS", "WST"], null, rounded: true), "solved-sap-bent"));
         yield return ("etabs's own run: spectrum cases with another damping than their function's, in two directions and with none, are ETABS's own (RX8, 23.2, 2027-01-01)", () =>
         {
             var here = Path.Combine(Path.GetTempPath(), "cpm-rx8-" + Guid.NewGuid().ToString("N")[..8]);
@@ -831,7 +840,7 @@ static class SapRunTests
                     foreach (var r in g) { for (var k = 0; k < each; k++) if (Math.Abs(ours[(force ? 8 : 6) * q + from + k] - Num(r[first + k])) <= 1e-7 * Math.Max(1, most)) same++; else odd.Add($"{g.Key.Element} {g.Key.Case} {f[first + k]}: {ours[(force ? 8 : 6) * q + from + k]}, SAP2000 gave {r[first + k]}"); q++; }
                 }
                 Console.WriteLine($"      {call} {head}: {same:N0} values, {odd.Count} differ; left to SAP2000 in some load cases: {string.Join(" ", left)}");
-                Check(odd.Count == 0 && same > 4000 && left.SetEquals(["LQ", "LQH"]), $"{call} {head}: {same} same, {odd.Count} differ{Few(odd)}");
+                Check(odd.Count == 0 && same > 4000 && left.Count == 0, $"{call} {head}: {same} same, {odd.Count} differ{Few(odd)}");
             }
         }, "solved-sap-warped"));
 
