@@ -2717,7 +2717,7 @@ function readForces(only) {
   // case -> member -> stations along it, each with P V2 V3 T M2 M3 as the program reported them.
   if (!only) forces = new Map();
   for (const t of tablesLike(n => /(element|frame|beam|column|brace)forces/.test(n), only)) {
-    const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num");
+    const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     if (u < 0 || c < 0 || st < 0) continue;
     const idx = {}; for (const k of ["P", "V2", "V3", "T", "M2", "M3"]) idx[k] = col(t.fields, k);
     for (const r of t.rows) {
@@ -2734,7 +2734,7 @@ function readForces(only) {
 function readReactions(only) {
   if (!only) reacts = new Map();
   for (const t of tablesLike(n => n === "jointreactions", only)) {
-    const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num");
+    const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     if (u < 0 || c < 0) continue;
     const idx = [["FX", "F1"], ["FY", "F2"], ["FZ", "F3"], ["MX", "M1"], ["MY", "M2"], ["MZ", "M3"]].map(k => col(t.fields, ...k)); // SAP2000: F1..M3
     const nm = jointNamer(t, u);
