@@ -981,8 +981,9 @@ with one, as the program keeps no model without.
 ## CSI ProMax in the Tools menu, a recent model that is gone
 
 Seen in ETABS 23.2 on 2027-01-01: it stops reading ETABS.ini at a recent model that is no longer on the disk, and leaves out the plug-ins. Such a model is taken out of
-the list. Seen for the fifth recent model. Not seen: another place in the list, SAFE, SAP2000 and other versions of ETABS. A model on a network drive or a stick that is
-not connected is left in the list, so there the Tools menu may still miss CSI ProMax. Writing the plug-ins before the recent models was tried: ETABS then reads neither.
+the list. Seen for the fifth recent model. Not seen: another place in the list, SAFE, SAP2000 and other versions of ETABS. A model on a network drive or a stick
+(a drive letter) that is not connected is taken out too, and comes back at the end of the list with its drive: that ETABS stops there as well was not seen, and only our part is tested here.
+One named by its server (\\server\...) is left in the list, so there the Tools menu may still miss CSI ProMax. Writing the plug-ins before the recent models was tried: ETABS then reads neither.
 
 ## CSI ProMax in SAP2000 26's Tools menu
 

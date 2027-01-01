@@ -14,7 +14,7 @@
 # from the .ini afresh. SAP2000 26 takes no file from the .ini, so there our entry is kept in that list, with its file,
 # and out of the .ini (2027-01-01). Every other plug-in stays. ETABS 23.2 also stops reading its .ini at a
 # recent model that is gone, and then leaves out every plug-in the user added: such a model is taken out of the list of
-# recent files (2027-01-01). What it does goes in %LOCALAPPDATA%\CsiProMax\keep-plugins.log.
+# recent files (2027-01-01), and one on a drive that is not connected comes back with its drive. What it does goes in %LOCALAPPDATA%\CsiProMax\keep-plugins.log.
 #
 #   keep-plugins.ps1                 one look now, and say what was found
 #   keep-plugins.ps1 -Watch          keep looking, once a minute (what the sign-in task runs; one copy at a time)
@@ -192,12 +192,36 @@ function Test-Gone([string]$file) {
     try { $drive = New-Object IO.DriveInfo($file.Substring(0, 1)); ($drive.DriveType -eq 'Fixed') -and $drive.IsReady -and -not [IO.File]::Exists($file) } catch { $false }
 }
 
+# True for a file named by a drive letter that is not there now, as its drive (a stick, a network drive) is not connected.
+# A drive that is not there is asked for once a look: a network drive can take seconds to say no. A file named by its
+# server (\\server\...) is left, as asking for it could wait long. The same rule as ToolsMenu.cs.
+function Test-Away([string]$file) {
+    if (-not $onWindows -or $file -notmatch '^[A-Za-z]:\\[ -~]+$' -or (Test-Gone $file)) { return $false }
+    $root = $file.Substring(0, 3)
+    if (-not $script:drives.ContainsKey($root)) { $script:drives[$root] = [IO.Directory]::Exists($root) }
+    -not ($script:drives[$root] -and [IO.File]::Exists($file))
+}
+$script:drives = @{}
+
+# The .ini's text with these files in the first empty places of the recent list; one that is listed already, or finds no
+# place, is passed over.
+function Add-Recent([string]$text, [string[]]$files) {
+    foreach ($file in $files) {
+        $lines = @([regex]::Matches($text, '(?im)^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)'))
+        if (@($lines | Where-Object { $_.Groups[2].Value -eq $file }).Count) { continue }
+        $empty = @($lines | Where-Object { $_.Groups[2].Length -eq 0 })
+        if (-not $empty.Count) { continue }
+        $text = $text.Substring(0, $empty[0].Index) + $empty[0].Groups[1].Value + $file + $text.Substring($empty[0].Index + $empty[0].Length)
+    }
+    $text
+}
+
 # The .ini without the recent models that are gone: the ones that are there move up and the rest is empty, as the
 # program writes the list itself. Nothing is returned when none is gone. The same rule as ToolsMenu.cs.
 function Edit-Recent([string]$text) {
     $lines = @([regex]::Matches($text, '(?im)^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)'))
     $named = @($lines | ForEach-Object { $_.Groups[2].Value } | Where-Object { $_ })
-    $kept = @($named | Where-Object { -not (Test-Gone $_) })
+    $kept = @($named | Where-Object { -not ((Test-Gone $_) -or (Test-Away $_)) })
     if ($kept.Count -eq $named.Count) { return $null }
     for ($i = $lines.Count - 1; $i -ge 0; $i--) {
         $value = ''; if ($i -lt $kept.Count) { $value = $kept[$i] }
@@ -388,13 +412,30 @@ function Invoke-Look {
                 }
             }
             $read = Read-Settings $item.Ini
+            # A recent model on a drive that is not connected is taken out as well, its name is kept beside the .ini, and it
+            # is put back once it is there again.
+            $script:drives = @{}
+            $awayFile = $item.Ini + '.recent-away'
+            $keptAway = @(); if ([IO.File]::Exists($awayFile)) { $keptAway = @([IO.File]::ReadAllLines($awayFile) | Where-Object { $_ }) }
+            $listed = @([regex]::Matches($read.Text, '(?im)^[ \t]*InputFilePath\d+[ \t]*=[ \t]*([^\r\n]+?)[ \t]*(?=\r?$)') | ForEach-Object { $_.Groups[1].Value })
+            $nowAway = @($listed | Where-Object { Test-Away $_ })
+            $back = @($keptAway | Where-Object { -not (Test-Gone $_) -and -not (Test-Away $_) })
+            $stillAway = @(@($nowAway) + @($keptAway | Where-Object { Test-Away $_ }) | Select-Object -Unique | Select-Object -First 10)
+            if ($back.Count -and $status -ne 'open' -and $status -ne 'unknown' -and -not (Test-Busy $item $item.Ini)) {
+                $again = Add-Recent $read.Text $back
+                if ($again -cne $read.Text) { Write-Settings $item.Ini $read $again; $read = Read-Settings $item.Ini }
+                if ($stillAway.Count) { [IO.File]::WriteAllLines($awayFile, [string[]]$stillAway) } else { [IO.File]::Delete($awayFile) }
+                Note "$($item.Label): a recent model on a drive that was not connected is there again and is back in its list of recent models: $($back -join '; ')"
+            }
             $recent = Edit-Recent $read.Text
             if ($recent -and $status -ne 'open' -and $status -ne 'unknown') {
                 if ($status -ne 'added' -and $status -ne 'moved' -and $status -ne 'shown' -and (Test-Busy $item $item.Ini)) { if ($status -eq 'already') { $status = 'open' } }
                 else {
+                    # The names first: a model is never out of both lists.
+                    if ($nowAway.Count) { [IO.File]::WriteAllLines($awayFile, [string[]]$stillAway) }
                     Write-Settings $item.Ini $read $recent
                     if ($status -eq 'already') { $status = 'shown' }
-                    Note "$($item.Label): its list of recent models named a file that is gone, which can keep CSI ProMax out of the Tools menu; that file is taken out of the list: $(@([regex]::Matches($read.Text, '(?im)^[ \t]*InputFilePath\d+[ \t]*=[ \t]*([^\r\n]+?)[ \t]*(?=\r?$)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { Test-Gone $_ }) -join '; ')"
+                    Note "$($item.Label): its list of recent models named a file that is gone or on a drive that is not connected, which can keep CSI ProMax out of the Tools menu; that file is taken out of the list (one on a drive comes back with its drive): $(@($listed | Where-Object { (Test-Gone $_) -or (Test-Away $_) }) -join '; ')"
                 }
             }
         } catch { $status = 'unknown' }
@@ -722,7 +763,7 @@ function Show($results, [bool]$removing) {
         switch ($r.Status) {
             'added'   { Say "  $label CSI ProMax was missing from the Tools menu and is added back." }
             'moved'   { Say "  $label CSI ProMax in the Tools menu now names $Folder (once)." }
-            'shown'   { Say "  $label Something in the program's own settings could keep CSI ProMax out (a second entry of it, or a recent model that is gone); it is put right, and it is in the Tools menu again at the next start." }
+            'shown'   { Say "  $label Something in the program's own settings could keep CSI ProMax out (a second entry of it, or a recent model that is gone or on a drive that is not connected); it is put right, and it is in the Tools menu again at the next start." }
             'already' { Say "  $label CSI ProMax is in the Tools menu." }
             'removed' { Say "  $label CSI ProMax is taken out of the Tools menu." }
             'absent'  { Say "  $label CSI ProMax is not in the Tools menu." }
