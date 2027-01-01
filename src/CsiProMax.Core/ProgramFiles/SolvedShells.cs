@@ -359,7 +359,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (z == 0) continue;
             if (t.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strained) continue;
             var into = t.Kind == SolvedMembers.LoadKind.Corners ? corners : face;
-            for (var k = 0; k < n; k++) into[3 * k + t.Axis] += z * t.Values[t.Values.Length > 1 ? k : 0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear ? 1 : el.Weight) : 1);
+            for (var k = 0; k < n; k++) into[3 * k + t.Axis] += z * t.Values[t.Values.Length > 1 ? k : 0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear && sec.Layers is not null ? 1 : el.Weight) : 1);
         }
 
         double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
@@ -470,7 +470,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             }
         }
         if (sec.Thick) plate[..(3 * n)].CopyTo(fb);
-        if (sec.Layers is { } layers && !SolvedLayers.Joints(members, layers, xy, um, ub, degrees, fm, fb)) return false;
+        if (sec.Layers is { } layers && !SolvedLayers.Joints(members, layers, n, xy, um, ub, degrees, fm, fb)) return false;
         for (var k = 0; k < n; k++) { fb[3 * k + 1] += off[k] * fm[3 * k]; fb[3 * k + 2] += off[k] * fm[3 * k + 1]; }
         for (var k = 0; k < n; k++)
             for (var a = 0; a < 3; a++)
@@ -484,7 +484,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var ends = new double[start is null ? 0 : n][]; Span<double> pulls = stackalloc double[6], to = stackalloc double[3], pulled = stackalloc double[12];
         for (var k = 0; k < ends.Length; k++) { for (var a = 0; a < 3; a++) to[a] = -off[k] * r[6 + a]; ends[k] = SolvedMembers.Carried(Corner(el, u, k), to); }
         Span<double> pushed = stackalloc double[32];
-        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, xy, tm, tb, degreesThen, pushed)) return false;
+        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed)) return false;
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
@@ -590,26 +590,31 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     public bool Work(int at, double[][] u, double[] factors, Span<double> rows) => Work(at, u, factors, rows, -1, 0);
 
     /// <summary>
-    /// A layered element's stresses at the top face of its uppermost layer and the bottom face of its lowest (11, 22, 12 each), then its two shears across it, at each corner;
-    /// false where it is not one, or where the two outer layers are of two materials, whose shears the program gives of one of them (which, is not known).
+    /// A layered element's stresses (or strains) at the top face of its uppermost layer and the bottom face of its lowest (11, 22, 12 each), then its two shears across it,
+    /// which are the lowest's, at each corner; false where it is not one.
     /// </summary>
-    public bool Faces(int at, double[][] u, double[] factors, Span<double> rows)
+    public bool Faces(int at, double[][] u, double[] factors, Span<double> rows, bool strains = false)
     {
         if (members.Shells[at] is not { Why: null } el || members.ShellSections[el.Section].Layers is not { } layers) return false;
-        var (top, low) = (layers.MaxBy(l => l.At + l.Thickness / 2), layers.MinBy(l => l.At - l.Thickness / 2));
-        if (top.Material != low.Material) return false;
-        Span<double> one = stackalloc double[32];
-        if (!Work(at, u, factors, rows, top.Material, top.At + top.Thickness / 2) || !Work(at, u, factors, one, low.Material, low.At - low.Thickness / 2)) return false;
-        for (var k = 0; k < 4; k++)
+        int top = 0, low = 0;
+        for (var k = 1; k < layers.Length; k++)
         {
-            double a = rows[8 * k + 6], b = rows[8 * k + 7];
-            one.Slice(8 * k, 3).CopyTo(rows[(8 * k + 3)..]);
-            rows[8 * k + 6] = a; rows[8 * k + 7] = b;
+            if (layers[k].At + layers[k].Thickness / 2 > layers[top].At + layers[top].Thickness / 2) top = k;
+            if (layers[k].At - layers[k].Thickness / 2 < layers[low].At - layers[low].Thickness / 2) low = k;
+        }
+        Span<double> one = stackalloc double[32];
+        // a nonlinear case has one value of a layer worked out at one point, its middle's (WONE of RS18)
+        double Out(int k) => Nonlinear && layers[k].Points == 1 ? 0 : layers[k].Thickness / 2;
+        if (!Work(at, u, factors, one, top, layers[top].At + Out(top), strains) || !Work(at, u, factors, rows, low, layers[low].At - Out(low), strains)) return false;
+        for (var k = 0; k < el.Joints.Length; k++)
+        {
+            rows.Slice(8 * k, 3).CopyTo(rows[(8 * k + 3)..]);
+            one.Slice(8 * k, 3).CopyTo(rows[(8 * k)..]);
         }
         return true;
     }
 
-    private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z)
+    private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z, bool strains = false)
     {
         var el = members.Shells[at];
         if (el.Why is not null) return false;
@@ -657,19 +662,21 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         if (sec.Layers is { } layers)
         {
             Span<double> e = stackalloc double[32];
-            if (!SolvedLayers.Forces(members, layers, xy, um, ub, degrees, f, e, Nonlinear)) return false;
-            if (face < 0) SolvedLayers.Listed(f);
+            if (!SolvedLayers.Forces(members, layers, n, xy, um, ub, degrees, f, e, Nonlinear)) return false;
+            if (face < 0) { if (n == 4) SolvedLayers.Listed(f); }
             else
             {
-                // the stress at one layer's outer face, and its own shear
-                var m = members.Materials[face];
-                double full = m.E / (1 - m.Nu * m.Nu);
+                // the strains at one outer layer's outer face, less what the warmth alone would stretch the whole section by, and the stresses they make: a layer that only
+                // stretches knows nothing of the bending, one that only bends nothing of the plane (RS18, SAP2000 26.3, 2027-01-01)
+                Span<double> loose = stackalloc double[6], d3 = stackalloc double[9], hot3 = stackalloc double[3];
+                if (!SolvedLayers.Freely(members, layers, loose)) return false;
+                var l = layers[face]; var across = SolvedLayers.Plane(members.Materials[l.Material], l.Angle, d3, hot3);
                 f.Clear();
-                for (var g = 0; g < 4; g++)
+                for (var g = 0; g < n; g++)
                 {
-                    double a = e[8 * g] - z * e[8 * g + 3] - degrees * m.Alpha, b = e[8 * g + 1] - z * e[8 * g + 4] - degrees * m.Alpha, c = e[8 * g + 2] - z * e[8 * g + 5];
-                    f[8 * g] = full * (a + m.Nu * b); f[8 * g + 1] = full * (m.Nu * a + b); f[8 * g + 2] = m.G * c;
-                    f[8 * g + 6] = m.G * e[8 * g + 6] * 5 / 6; f[8 * g + 7] = m.G * e[8 * g + 7] * 5 / 6;
+                    for (var k = 0; k < 3; k++) one[k] = (l.Kind == 2 ? 0 : e[8 * g + k] - degrees * loose[k]) - (l.Kind == 1 ? 0 : z * (e[8 * g + 3 + k] - degrees * loose[3 + k]));
+                    for (var k = 0; k < 3; k++) f[8 * g + k] = strains ? one[k] : d3[3 * k] * one[0] + d3[3 * k + 1] * one[1] + d3[3 * k + 2] * one[2];
+                    for (var k = 6; k < 8; k++) f[8 * g + k] = l.Kind == 1 ? 0 : strains ? e[8 * g + k] : across * e[8 * g + k] * 5 / 6;
                 }
             }
         }

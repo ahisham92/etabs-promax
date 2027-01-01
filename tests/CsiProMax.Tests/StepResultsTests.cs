@@ -88,6 +88,24 @@ static class StepResultsTests
             console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "EQ", "SPX"].map(show).join());
             """, "7/-7,1/-1,5,no,no"));
 
+        // SAP2000's Load Functions and the output location inside a shell (its forms of RS4 and RS2N, 2027-01-01): numbers worked by hand.
+        yield return ("plot functions: SAP2000's load functions and a place inside a shell", () => Same("""
+            const R = {"Case - Modal History 1 - General": [{Case: "LMH", OutSteps: "4", StepSize: "0.5"}, {Case: "FNC", OutSteps: "2", StepSize: "1"}], "Case - Modal History 2 - Load Assignments": [{Case: "LMH", LoadType: "Accel", LoadName: "Accel U1", Function: "R", TransAccSF: "3", TimeFactor: "1", ArrivalTime: "0.5"}, {Case: "FNC", LoadType: "Load pattern", LoadName: "EX", Function: "R", LoadSF: "2", TimeFactor: "2"}]};
+            const P = {tables: {T: {fields: ["Area", "AreaElem", "Joint", "C", "S", "M11", "M22", "M12"], rows: [["1", "1", "a", "L", 0, 0, 0, 3], ["1", "1", "b", "L", 0, 8, 0, 3], ["1", "1", "c", "L", 0, 8, 0, 3], ["1", "1", "d", "L", 0, 0, 0, 3]]}}}, col = (f, n) => f.indexOf(n), sapFnTableRw = () => "T", caseCol = () => 3, stepCol = () => 4, fnIsStep = () => true, rwStepOf = () => r => r[4], lenM = () => 1, hmU = () => ({}), modelU = () => ({}), assign = {a: {}}, areas = [{name: "1"}], shellAxes = () => [[1, 0, 0], [0, 1, 0], [0, 0, 1]], meshPts = new Map(), pointXyz = new Map(Object.entries({a: [0, 0, 0], b: [4, 0, 0], c: [4, 2, 0], d: [0, 2, 0]}));
+            """ + "\n" + Cut(html, "let sapFnLoads = new Map();", "\n// A function's [step, value] in a case;") + """
+            sapFnLoads = sapFnLoadsOf(n => R[n] || [], {R: [[0, 0], [1, 1], [4, 1]]});
+            const at = (o, near, c) => sapFnShellPts({re: "T", cols: [c || "M11"], where: {Area: "1", Joint: "a"}, off: {o, near}}, "L").map(p => +p[1].toFixed(6)).join("/") || "out";
+            console.log([[...sapFnLoads.keys()].join("+"), sapFnLoadPts("acc dir 1", "LMH").map(p => p.join(":")).join("/"), sapFnLoadPts("EX", "FNC").map(p => p.join(":")).join("/"), at([1, 1, 0]), at([3, 1, 0], true), at([5, 1, 0]), at([2, 1, 0], false, "MMAX")].join());
+            """, "acc dir 1+EX,0:0/0.5:0/1:1.5/1.5:3/2:3,0:0/1:1/2:2,2,8,out,5.605551"));
+
+        // An area's virtual work (2027-01-01): shell forces times the other case's strains over the volume; worked by hand.
+        yield return ("virtual work of areas: shell forces times strains over the volume, none for a case of steps", () => Same("""
+            const col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf("C"), row = (a, j, c, n, m) => [a, a, j, c, n, 0, 0, m, 0, 0, 0, 0];
+            """ + "\n" + Cut(html, "function sapVwAreas(", "\nconst sapVwTables") + """
+            const t = {fields: ["Area", "AreaElem", "Joint", "C", "F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23"], rows: [..."abcd"].flatMap(j => [row("7", j, "D", 2, 1), row("7", j, "L", 3, 2), row("8", j, "D", j === "a" || j === "d" ? 0 : 3, 0), row("9", j, "D", 1, 0)]).concat([row("7", "a", "S", 1, 0), row("7", "a", "S", 2, 0)])};
+            const say = (f, d) => [...sapVwAreas(t, f, d, n => n === "9" ? null : {E: 100, nu: 0.2, t: 0.5, tb: 1}, () => 4)].map(x => x[0] + ":" + +x[1].toFixed(6)).join("/") || "none"; console.log([say("D", "L"), say("D", "D"), say("S", "L")].join());
+            """, "7:0.72,7:0.4/8:0.12,none"));
+
         // A combination's largest and smallest at a cut: each case's own sum first, then the combination (Ahmed 2027-01-01; what ETABS's form shows is not proven yet).
         yield return ("section cut: a combination's largest and smallest are put together from each case's own forces at the cut", () => Same("""
             const E = {Dead: 10, Live: 4, "EQ \u00B7 Step 1": 3, "EQ \u00B7 Step 2": -5}, etsCutElements = k => k === "SPX" ? {why: "no"} : k === "Wind" ? {ask: ["T"]} : {els: E[k]}, sumsOf = v => ({count: 1, along: false, Left: [v, 0, 0, 0, 0, 0], Right: [-v, 0, 0, 0, 0, 0]});
@@ -132,6 +150,21 @@ static class StepResultsTests
             console.log([etfKinds.filter(k => k && etfHas(k)).map(k => k[0]).join(), R({type: "Joint Velocity", id: {}, way: "Relative Velocity", comp: "Uy", sf: "2"}), R({type: "Joint Velocity", id: {Story: "S1"}, way: "Relative Velocity", comp: "Ux", sf: "1"}), R({type: "Joint Velocity", id: {}, way: "Absolute Velocity", comp: "Ux", sf: "1"}),
               R({type: "Beam Force", id: {st: "6"}, comp: "Shear 2-2", sf: "1"}), R({type: "Story Force", id: {Location: "Bottom"}, comp: "Shear X", sf: "-1"}), R({type: "Nonlinear Energy by Group", id: {}, way: "Internal", comp: "Nonlinear Hysteretic Damping", sf: "1"})].join("\n"));
             """, "Joint Velocity,Beam Force,Story Force,Nonlinear Energy by Group\n[[0,0],[0.1,8]]m/sec\n[[0.1,5]]m/sec\n[[0.1,30]]m/sec\n[[0.1,8]]kN\n[[0.1,-4]]kN\n[[0.1,2]]kN-m"));
+
+        yield return ("plot functions: ETABS's Input Load is the case's function by its scale, time factor and arrival time, every load of the same name added", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"}), P = {tables: {}};
+            """ + "\n" + Columns(html) + Cut(html, "const fnIsStep = v =>", "let fnState = null;") + Cut(html, "const etfForces = ", "const etfKept = ") + Cut(html, "let sapFnLoads = new Map();", "async function sapFnLoadsRead()") + """
+            etfLoads = etfLoadsOf({"Load Case Definitions - Time History - Linear Modal": {rows: [{Name: "TH", LoadType: "Acceleration", LoadName: "U1", Function: "R", TransAccSF: "2", TimeFactor: "1", ArrivalTime: "0", NumSteps: "3", StepSize: "0.5"}, {Name: "TH", LoadType: "Load Pattern", LoadName: "Live", Function: "R", LoadSF: "1", TimeFactor: "2", ArrivalTime: "0.5"}]}, "Load Case Definitions - Linear Static": {rows: [{Name: "Dead"}]}}, {R: [[0, 0], [1, 10]]});
+            const R = (comp, sf) => { const f = {type: "Input Load", id: {}, comp, sf}; return f.comp + JSON.stringify(etfRead(f, "TH").pts); };
+            console.log([etfKinds.filter(k => k && etfHas(k)).map(k => k[0]).join(), [...etfLoads.keys()].join(), R("Acceleration U1", "1"), R("Live", "-1"), JSON.stringify(etfRead({type: "Input Load", id: {}, comp: "Live", sf: "1"}, "Other").pts)].join("\n"));
+            """, "Input Load\nAcceleration U1,Live\nAcceleration U1[[0,0],[0.5,10],[1,20],[1.5,20]]\nLive[[0,0],[0.5,0],[1,-2.5],[1.5,-5]]\n[]"));
+
+        yield return ("views: ETABS's words for assignments on the model are those of its own plan (LABELS, 2027-01-01)", () => Same(
+            "const isNum = v => String(v).trim() !== '' && isFinite(+v), modelU = () => ({force: 'kN', length: 'm'}), lenM = () => 1, uForce = {kN: 1, N: 1000};\n" + Cut(html, "const asgEtabsIns = ", "function asgText(") + """
+            const t = (k, x, s = {}, o = {}) => asgEtabs(k, o, x, s);
+            console.log([t("fMods", {}, {mod: {AMOD: 0.9}}), t("aMods", {}), t("fPF", {}, {pf: {M3I: 1}}), t("fTC", {TCLIMIT: "Yes", TENSIONLIMIT: "22", COMPLIMIT: "-11"}), t("fMat", {MATERIALOVERWRITE: "S355"}), t("fIns", {CARDINALPT: "8"}), t("fIns", {CARDINALPT: "2", OFFSETXI: "0.01", OFFSETYI: "0.02", OFFSETZI: "0.03", OFFSETXJ: "0.04", OFFSETYJ: "0.05", OFFSETZJ: "0.06"}),
+              t("aMesh", {OBJMESHTYPE: "DEFAULT"}), t("aMesh", {OBJMESHTYPE: "AUTOMESH", MESHAT: "BEAMS"}), t("aEdge", {}), t("aMass", {MASSPERAREA: "0.4"}), t("fSta", {})].join("|"));
+            """, "PM*||FIX|22.0000  -11.0000|S355|8|2  2 Offsets <3>|Default|Cookie Cut|EC|400|"));
 
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {

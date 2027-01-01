@@ -275,6 +275,7 @@ public static class Pack
         var timing = new Timing();
         Interlocked.Exchange(ref _resultsUntil, ResultsBudget is { } most ? DateTime.UtcNow.Add(most).Ticks : 0);
         var cutForTime = new ConcurrentQueue<string>();
+        var fewer = new List<(string Name, string Said)>();
         var info = e.Info();
         var notes = new List<string>();
         // A model opened from a program's own file (.EDB, .SDB, .FDB) has that file's name, not "Unsaved model" (2027-01-01).
@@ -392,6 +393,7 @@ public static class Pack
                 : shellDesign is not null && IsSapShellDesign(t.Name) ? timing.Read(e, t, [], shellDesign) : timing.Read(e, t, cases, combos); }
             catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
             if (data.Rows.Count == 0) continue;
+            if (shellDesign is not null && IsSapShellDesign(t.Name) && WithoutCombos(t.Name, data, shellDesign, e.Program.Name) is { } few) fewer.Add((t.Name, few));
             tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
         }
         timing.Step("usual tables");
@@ -408,6 +410,7 @@ public static class Pack
         Interlocked.Exchange(ref _resultsUntil, 0);
         // Tables read a load case at a time that took longer than one table may (ComEtabs.PagedTableBudget): named.
         notes.AddRange(Etabs.ComEtabs.TakeCuts());
+        notes.AddRange(fewer.Where(f => !notes.Any(n => n.Contains($"'{f.Name}'", StringComparison.Ordinal) && n.Contains("left out", StringComparison.Ordinal))).Select(f => f.Said).ToList());
         if (withTables && tables.Count + (given?.Tables ?? 0) <= 1 && !info.Locked) notes.Add("The analysis has not been run, so the pack holds the model without results.");
         if (withTables) manifest["design"] = AddDesign(e, info, known, tables, designFiles ?? [], Math.Max(mostRows, DesignMostRows), notes,
             savedConnections: info.Locked && by != "CSI ProMax Engine"); // a run reads them itself, from the copy it saves after its own design: before that the copy can hold an older design's
@@ -486,6 +489,19 @@ public static class Pack
         return lost;
     }
 
+    /// <summary>
+    /// What is said of a design table that came back with fewer combinations than it was asked for; null when all are in it. The results check
+    /// (<see cref="ResultsCheck"/>) takes it into the Run's report: model P01's shell design held 2 of 7 and nothing was said (2027-01-01).
+    /// </summary>
+    internal static string? WithoutCombos(string table, TableData data, IReadOnlyList<string> asked, string program)
+    {
+        var at = data.Fields.ToList().FindIndex(f => ResultTools.Norm(f) == "outputcase");
+        if (at < 0) return null;
+        var have = data.Rows.Where(r => at < r.Length).Select(r => r[at]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var not = asked.Where(c => !have.Contains(c)).ToList();
+        return not.Count == 0 ? null : $"'{table}' is without {string.Join(", ", not.Take(12))}{(not.Count > 12 ? $" and {not.Count - 12} more" : "")} ({asked.Count - not.Count} of {asked.Count} combinations came back): show them in {program}.";
+    }
+
     internal static bool IsSapShellDesign(string table) => table.StartsWith("Concrete Shell Design ", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
@@ -545,7 +561,16 @@ public static class Pack
         if (!known.Any(t => DesignResults.IsDesignTable(t.Name))) yield break;
         IReadOnlyList<string> cases = e.LoadCases(), combos = e.Combos();
         var timing = new Timing();
-        foreach (var some in known.GroupBy(t => DesignResults.IsWallTable(t.Name) || t.Name.Contains("Summary", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("Envelope", StringComparison.OrdinalIgnoreCase) ? 0 : 1).OrderBy(g => g.Key))
+        // The quick ones first: on the large building the walls' summary took ETABS 0.3 s, the joints' 0.5, the columns' 1.2 and the beams' (24,581 rows) 4.8,
+        // and nothing was on the model before the beams' were here (Run of 2027-01-01, 7 s). The labels' and sections' own definitions wait for the rest.
+        static int Turn(string name)
+        {
+            bool Has(string word) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
+            if (DesignResults.IsWallTable(name)) return Has("Assign") ? 0 : 9;
+            if (!Has("Summary") && !Has("Envelope")) return 10;
+            return (Has("Wall") || Has("Pier") || Has("Spandrel") ? 1 : Has("Joint") ? 2 : Has("Column") ? 3 : 4) + (Has("Summary") ? 0 : 4);
+        }
+        foreach (var some in known.OrderBy(t => Turn(t.Name)).GroupBy(t => Turn(t.Name) is 0 or 1 ? 1 : Turn(t.Name)))
         {
             // What is read is shown every 2 seconds, not when the last one is here.
             var (read, since) = (new List<(string, TableData)>(), System.Diagnostics.Stopwatch.StartNew());

@@ -549,7 +549,7 @@ public static class EditTools
                     break;
                 default:
                 {
-                    var t = ModelerTools.Quick(a, m.Title, kind);
+                    var t = ModelerTools.Quick(a, m.Title, kind, m.Target);
                     if (a.TryGetProperty("use", out var u) && u.ValueKind == JsonValueKind.Object)
                         foreach (var p in u.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } v) t.Use[p.Name] = v;
                     var areas = m.AreaAssigns.Count; var frames = m.LineAssigns.Count;

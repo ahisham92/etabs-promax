@@ -200,14 +200,22 @@ public static class ThickPlate
         return sum;
     }
 
-    /// <summary>Solves for a few unknowns in place, the largest pivot first; false when they are not held.</summary>
+    /// <summary>Solves for a few unknowns in place, the largest pivot first. One that nothing holds, as in an element whose bending is modified to nothing, stays where it is (RS22, SAP2000 26.3, 2027-01-01).</summary>
     private static bool Solve(int n, Span<double> k, Span<double> f)
     {
+        double most = 0;
+        for (var i = 0; i < n; i++) most = Math.Max(most, Math.Abs(k[Inner * i + i]));
+        if (double.IsNaN(most)) return false;
         for (var c = 0; c < n; c++)
         {
             var p = c;
             for (var r = c + 1; r < n; r++) if (Math.Abs(k[Inner * r + c]) > Math.Abs(k[Inner * p + c])) p = r;
-            if (!(Math.Abs(k[Inner * p + c]) > 0)) return false;
+            if (!(Math.Abs(k[Inner * p + c]) > 1e-12 * most))
+            {
+                for (var j = 0; j < n; j++) k[Inner * c + j] = k[Inner * j + c] = 0;
+                k[Inner * c + c] = 1; f[c] = 0;
+                continue;
+            }
             if (p != c) { for (var j = 0; j < n; j++) (k[Inner * c + j], k[Inner * p + j]) = (k[Inner * p + j], k[Inner * c + j]); (f[c], f[p]) = (f[p], f[c]); }
             for (var r = c + 1; r < n; r++)
             {

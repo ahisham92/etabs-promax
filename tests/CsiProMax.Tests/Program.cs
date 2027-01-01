@@ -780,6 +780,7 @@ Test("modeler: a building is modelled with no ETABS and saved as an ETABS text f
         Call(mcp, "add_section", """{"name":"S180","kind":"slab","thickness":0.18}""");
         Call(mcp, "add_section", """{"name":"W200","kind":"wall","thickness":0.2}""");
         Check(Refused(mcp, "add_section", """{"name":"X","kind":"slab","thickness":0.2,"material":"Gold"}""").Contains("C30/37"), "an unknown material lists the real ones");
+        Check(Refused(mcp, "add_section", """{"name":" ","kind":"wall","thickness":0.2}""").Contains("needs a name"), "a section named with a blank, which the text files lose");
         Equal(8, (int)Call(mcp, "add_columns", """{"points":[[0,0],[6,0],[6,5],[0,5]],"section":"C400"}""")["added"]!, "columns on both stories");
         var beams = Call(mcp, "add_beams", """{"lines":[[0,0,6,0],[6,0,6,5],[6,5,0,5],[0,5,0,0]],"section":"B250x500"}""");
         Equal(8, (int)beams["added"]!, "beams"); Equal("B1@L1", (string)beams["names"]![0]!, "names carry the story");
@@ -2217,7 +2218,14 @@ Test("field test: the modelling-only test runs the Modeler and the scratch model
     finally { ResultTools.SnapshotRoot = snapshots; try { Directory.Delete(root, true); } catch (IOException) { } }
 });
 
-Test("field test: the full test runs every part, closes its window, and leaves the open model as it was", () =>
+// Nine runs of the full test took 14 minutes one after another, so they are four tests that several machines share (2027-01-01).
+foreach (var (share, what) in new[]
+{
+    (1, "the full test runs every part, closes its window, and leaves the open model as it was"),
+    (2, "the full test goes on when letting go of the window throws, and when the window stops answering"),
+    (3, "the full test on a link that answers nothing, and without the review pack"),
+    (4, "the full test gives up on a window that never comes back, and checks the open model on a hidden one"),
+}) Test("field test: " + what, () =>
 {
     var root = Path.Combine(Path.GetTempPath(), "cpm-full-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(root);
@@ -2245,6 +2253,8 @@ Test("field test: the full test runs every part, closes its window, and leaves t
         };
         var resultsFile = Path.Combine(root, "last-results.json");
         options = options with { ResultsFile = resultsFile, Print = _ => "same" };
+        if (share == 1)
+        {
         var outcome = FieldTest.Run(open, options);
         // Only what changed or failed: with every part passed and unchanged, no scratch window is reopened again.
         {
@@ -2321,6 +2331,10 @@ Test("field test: the full test runs every part, closes its window, and leaves t
         Check(Directory.Exists(Path.Combine(root, "work")) && outcome.WorkFolder == Path.Combine(root, "work"), "the test's own folder");
         Check(!FieldTest.IsRunning, "it is not running any more");
         Check(CsiProMax.Bugs.BugLog.RootOverride is null, "the bug folder is put back");
+        }
+
+        if (share == 2)
+        {
 
         // Seen on a real SAP2000 on 2026-11-25: letting go of the scratch window threw (a faulted call, wrapped), the test
         // ended there and no report was written. Whatever closing throws, the report is written and says so.
@@ -2353,6 +2367,10 @@ Test("field test: the full test runs every part, closes its window, and leaves t
         var own = dead.Steps.Where(s => s.Section == PanelFieldSteps.Section).ToList();
         Check(own.Count > 20 && own.All(s => !s.Detail.Contains("stopped answering")), "CSI ProMax's own features ran on a link that answers: " + string.Join("; ", own.Where(s => s.Detail.Contains("stopped answering")).Take(3).Select(s => s.Name)));
 
+        }
+
+        if (share == 3)
+        {
         // 0.4.60 full test (2026-11-27 05:07 Cairo): the company had closed ETABS, the scratch windows stopped, and CSI
         // ProMax's own features ran on the engineer's link, which answered nothing: 8 failures "ETABS is not open". With
         // no answering link they run on a hidden scratch window started for them alone, never on a dead link.
@@ -2381,6 +2399,23 @@ Test("field test: the full test runs every part, closes its window, and leaves t
             Check(quick.Steps.Any(s => s.Section == PanelFieldSteps.Section && s.Name == "every tool of the panel was run, or is listed as not tested" && s.Ok), "the rest of CSI ProMax's own features still ran");
         }
 
+        }
+
+        if (share == 4)
+        {
+        // A program window that never comes back is given up on; the rest of the test still runs and the report is saved.
+        using var hold = new ManualResetEventSlim(false);
+        var stuck = FieldTest.Run(open, options with
+        {
+            At = at.AddMinutes(1), Programs = [CsiProgram.Sap2000], ScratchLimit = TimeSpan.FromSeconds(1),
+            StartScratch = (_, _, _) => { hold.Wait(TimeSpan.FromSeconds(30)); return null; },
+        });
+        hold.Set();
+        var given = stuck.Steps.SingleOrDefault(s => s.Name == "SAP2000 on a scratch model");
+        Check(given is { Ok: false } && given.Detail.Contains("given up on"), "the part that did not come back is a failure that says so");
+        Check(stuck.Steps.Any(s => s.Name == "every tool of the panel was run, or is listed as not tested"), "the panel's part still ran, on the open model");
+        Check(File.Exists(stuck.File) && stuck.Zip is not null, "the report is still saved");
+
         // And the open model's checks themselves, with no program open on the PC: run on a hidden scratch window too.
         {
             var standCtx = new FieldContext(CsiProgram.Etabs, Path.Combine(root, "stand"), System.Reflection.DispatchProxy.Create<ICsiLink, CsiProMax.Tests.DeadLink>());
@@ -2397,19 +2432,7 @@ Test("field test: the full test runs every part, closes its window, and leaves t
             Check(!standCtx.Steps.Any(s => s.Detail.Contains("is not open") || s.Detail.Contains("could not be read")), "nothing of the open model is left out for want of a program: " + string.Join("; ", standCtx.Steps.Where(s => s.Skipped || !s.Ok).Select(s => s.Name)));
             Check(w2 is { Closed: true, Disposed: true }, "the hidden window is closed after them");
         }
-
-        // A program window that never comes back is given up on; the rest of the test still runs and the report is saved.
-        using var hold = new ManualResetEventSlim(false);
-        var stuck = FieldTest.Run(open, options with
-        {
-            At = at.AddMinutes(1), Programs = [CsiProgram.Sap2000], ScratchLimit = TimeSpan.FromSeconds(1),
-            StartScratch = (_, _, _) => { hold.Wait(TimeSpan.FromSeconds(30)); return null; },
-        });
-        hold.Set();
-        var given = stuck.Steps.SingleOrDefault(s => s.Name == "SAP2000 on a scratch model");
-        Check(given is { Ok: false } && given.Detail.Contains("given up on"), "the part that did not come back is a failure that says so");
-        Check(stuck.Steps.Any(s => s.Name == "every tool of the panel was run, or is listed as not tested"), "the panel's part still ran, on the open model");
-        Check(File.Exists(stuck.File) && stuck.Zip is not null, "the report is still saved");
+        }
         Equal(frames, open.Frames().Count, "the open model is still as it was");
     }
     finally { ResultTools.SnapshotRoot = snapshots; Directory.Delete(root, true); }

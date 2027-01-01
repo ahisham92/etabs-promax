@@ -28,6 +28,8 @@ internal sealed partial class SolvedResults
 
     /// <summary>The cases the model has with P-delta.</summary>
     private readonly HashSet<string> _bends = new(StringComparer.Ordinal);
+    /// <summary>Whether <see cref="_bends"/> was told at all: a case it does not name is without P-delta only then.</summary>
+    private bool _bendsKnown;
 
     private readonly Dictionary<string, Nonlinear?> _nonlinear = new(StringComparer.Ordinal);
 
@@ -153,13 +155,6 @@ internal sealed partial class SolvedResults
     {
         var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
         return c is { Code: not (502 or 509), From.Length: > 0 } && StartOf(c) is { Start: { } u } start ? (u, start.On ?? new double[_m.Patterns.Count]) : null;
-    }
-
-    /// <summary>Whether a linear case or modes start from a nonlinear case without P-delta: whether stresses pull sideways then has not been seen, so those joint forces of solids and planes are left to the program.</summary>
-    internal bool StartsUpright(string loadCase)
-    {
-        var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
-        return c is { Code: not (502 or 509), From.Length: > 0 } && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) is { } y && y == _y.Case(c.From)) ?? "");
     }
 
     /// <summary>How many steps of a load case can be shown one by one for a call: of a load case of several, a time history, a nonlinear case. 0 for another.</summary>
