@@ -1263,8 +1263,9 @@ internal sealed partial class SolvedResults
         lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
         all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
         // with P-delta a spring under an area leans with its joint: where that is held sideways, half of what stands on it times the joint's turn is held there, which the
-        // files do not have (RS2U's pushover, all 20 values, SAP2000 26.3, 2027-01-01); a joint that is not held moves for it, and its displacements have it (RS17's NP)
-        if (IsReaction(call) && _sap && _bends.Contains(c.Name) && (_grounds ??= Grounds()).Count > 0)
+        // files do not have (RS2U's pushover, all 20 values, SAP2000 26.3, 2027-01-01); a joint that is not held moves for it, and its displacements have it (RS17's NP),
+        // nor at the start of one that goes on from a case without P-delta
+        if (IsReaction(call) && _sap && _bends.Contains(c.Name) && !(step == 0 && Late(c)) && (_grounds ??= Grounds()).Count > 0)
         {
             double[]? moved; lock (_lock) moved = _y.JointValues("Displ", c, step);
             if (moved is not null)

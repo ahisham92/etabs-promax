@@ -137,10 +137,13 @@ internal sealed partial class SolvedResults
         if (only == 0 && rows is not (1 or 3) || only > c.Steps) return null;
         if (only == 0 && rows == 3) only = c.Steps;
         // where a case with P-delta goes on from one without it, its start is as that one ended: without the pull (RS14's NQ)
-        var late = n.Geometric && _y.Case(c.After) is { } first && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "");
+        var late = n.Geometric && Late(c);
         try { return [.. Enumerable.Range(only > 0 ? only - 1 : 0, only > 0 ? 1 : c.Steps).Select(s => new NonlinearState(Joints("JointDispl", c, s), n.Factors[s], n.Geometric && !(late && s == 0)))]; }
         finally { lock (_lock) _y.Dispose(); }
     }
+
+    /// <summary>Whether a nonlinear case goes on from one without P-delta.</summary>
+    private bool Late(RunCase c) => _y.Case(c.After) is { } first && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "");
 
     /// <summary>
     /// Whether a linear case or modes start from a nonlinear case with P-delta. The joint forces of solids and planes then hold what that case's stresses pull sideways
