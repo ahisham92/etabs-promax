@@ -146,3 +146,27 @@ main { flex: 1; display: flex; min-height: 0; }
 .drop { position: fixed; inset: 0; background: rgba(51,153,255,.12); border: 3px dashed var(--blue); display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .drop[hidden] { display: none; }
 .drop div { background: #fff; border: 1px solid var(--blue); padding: 14px 26px; font-size: 18px; font-weight: 600; color: var(--blue); }
+
+/* ---------- dark: the Engine's own dark theme (Ahmed 2026-12-31: his front end in both), told by the page round it (stpDark) ---------- */
+html.dark {
+  color-scheme: dark;
+  --chrome: #1f2329; --strip: #2a2f37; --edge: #414853; --edgeDark: #59616e; --ink: #e6e9ee; --muted: #a3abb7;
+  --blue: #6db3ff; --halo: #24405f; --panel: #272c34; --ok: #63c48c; --warn: #f0b04a; --bad: #ff8a80;
+}
+.dark .top { background: linear-gradient(#2d323a, #252a31); }
+.dark .tab { color: #c3c9d2; }
+.dark .tab:hover:not(.active) { background: #343a44; }
+.dark .tab.active, .dark .card, .dark .tpl, .dark .checks, .dark #search, .dark .drop div { background: var(--panel); color: var(--ink); }
+.dark .drop div { color: var(--blue); }
+.dark .continue:hover, .dark .action:hover { background: #303845; }
+.dark .thumb { border-bottom-color: var(--edge); }
+.dark .badge.ok { border-color: #3c7a57; background: #1f3529; }
+.dark .badge.warn, .dark .checks { border-color: #7d5f2b; }
+.dark .checks { border-left-color: var(--warn); }
+.dark .badge.warn { background: #3a2f1b; }
+.dark .badge.gone, .dark .hbook kbd { background: #323842; }
+.dark .badge.pin { border-color: #3b6796; background: #203247; }
+.dark .tools button { background: #323842; }
+.dark .tools [stroke="#333"] { stroke: #d5dae2; }
+.dark .checks ul, .dark .news p { color: #c9cfd8; }
+.dark .news article { border-bottom-color: var(--edge); }

@@ -31,6 +31,9 @@ static class SdbShapeValuesTests
             ("CPM-YT12", "Trapezoidal", "t3=1.119; t2=0.5363; t2b=0.8887", "Area=0.7972875; TorsConst=0.08077635216567505; AS2=0.5821944912026575; AS3=0.6848339425500631"),
             ("CPM-YT13", "Trapezoidal", "t3=0.739; t2=0.8931; t2b=0.4936", "Area=0.51238565; TorsConst=0.03582557477356787; AS2=0.48813660838374395; AS3=0.4410679527795756"),
             ("DC-Z1", "Trapezoidal", "t3=0.6; t2=0.5; t2b=0.3", "Area=0.24; TorsConst=0.007434118435912958; AS2=0.22488818041370978; AS3=0.20619446852925508; I33=0.007049999999999999; Z33=0.035443226187000014"),
+            // Two of SAP2000 26.3's own pairs back to back (2026-12-31); 23, 25 and 40 are the fields of the angle pair's centre and shear centre.
+            ("C-DBLANGLE", "Double Angle", "t3=0.1016; t2=0.2159; tf=0.00635; tw=0.00635; dis=0.0127", "Area=0.002499995; TorsConst=3.2805323166104175E-08; I33=2.530125169209711E-06; I22=5.438106932904168E-06; AS2=0.00129032; AS3=0.00129032; Z33=6.169953637890624E-05; Z22=8.526394237499999E-05; CGOffset2=0.023044354838709674; EccV3=0.024560363959377315; 40=0.027755645161290324; Cw=2.7126573351019945E-11"),
+            ("S-2C", "Double Channel", "t3=0.3; t2=0.22; tf=0.014; tw=0.01; dis=0.02", "Area=0.01104; TorsConst=5.1073056E-07; I33=0.00014814528; I22=2.6096E-05; AS2=0.006; AS3=0.0056; Z33=0.00117072; Z22=0.0004176; Cw=1.470272357909898E-07; Notional=0.01126530612244898"),
             ("FSEC2", "Trapezoidal", "t3=0.4572; t2=0.4064; t2b=0.3048", "Area=0.16258032; TorsConst=0.003595054158162638; AS2=0.14514389536013514; AS3=0.13768419774862858"),
     ];
 
@@ -58,7 +61,7 @@ static class SdbShapeValuesTests
                 double V(string k) => double.Parse(row[k], CultureInfo.InvariantCulture);
                 Dictionary<string, double> made;
                 if (shape == "Trapezoidal") { var (j, a2, a3) = SdbSave.SapTrapezoid(V("t3"), V("t2"), V("t2b")); var p = CsiProMax.S2k.S2kWriter.Trapezoid(V("t3"), V("t2"), V("t2b")); made = new() { ["Area"] = p.A, ["I33"] = p.I33, ["Z33"] = p.Z33, ["J"] = j, ["As2"] = a2, ["As3"] = a3 }; }
-                else made = SdbSave.ShapedFields(1, row) ?? throw new Exception(name + " is refused");
+                else made = SdbSave.ShapedFields(shape switch { "Double Angle" => 5, "Double Channel" => 11, _ => 1 }, row) ?? throw new Exception(name + " is refused");
                 foreach (var (key, text) in Row(values))
                 {
                     double want = double.Parse(text, CultureInfo.InvariantCulture), got = made.GetValueOrDefault(field.GetValueOrDefault(key, key));
@@ -66,6 +69,21 @@ static class SdbShapeValuesTests
                 }
             }
             if (wrong.Count > 0) throw new Exception(string.Join("; ", wrong));
+        });
+        yield return ("sdb section values: a channel or a pair of angles given another size gets every value of the new size, as a new section of that size has", () =>
+        {
+            foreach (var (shape, code, sizes, other) in new[] { ("Channel", 2L, "t3=0.3; t2=0.1; tf=0.014; tw=0.01", "t3=0.33; t2=0.1; tf=0.014; tw=0.01"), ("Double Angle", 5L, "t3=0.1; t2=0.21; tf=0.006; tw=0.006; dis=0.01", "t3=0.1; t2=0.22; tf=0.006; tw=0.006; dis=0.02") })
+            {
+                static Dictionary<string, List<Dictionary<string, string>>> Of(Dictionary<string, string> r) => new() { ["FRAME SECTION PROPERTIES 01 - GENERAL"] = [r] };
+                Dictionary<string, string> Section(string s) => new(Row(s + $"; SectionName=A; Material=S; Shape={shape}; Area=1; TorsConst=1; I33=1; AS2=1; Cw=1"), StringComparer.OrdinalIgnoreCase);
+                var now = Section(other);
+                var steps = SdbSave.Resized(Of(Section(sizes)), Of(now));
+                var f = SdbSave.ShapedFields(code, now)!;
+                if (steps.Count != 1 || steps[0].Refusal is not null) throw new Exception($"{shape}: {steps.Count} steps");
+                foreach (var (k, field) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("AS2", "As2"), ("Cw", "Cw") })
+                    if (Math.Abs(double.Parse(now[k], CultureInfo.InvariantCulture) / f[field] - 1) > 1e-9) throw new Exception($"{shape} {k}: {now[k]}, not {f[field]:R}");
+                if (SdbSave.Resized(Of(Section(sizes)), Of(Section(sizes))).Count != 0) throw new Exception(shape + ": a section left alone is changed");
+            }
         });
         yield return ("sdb section values: what no save shows of a fillet I or a trapezoid is said", () =>
         {

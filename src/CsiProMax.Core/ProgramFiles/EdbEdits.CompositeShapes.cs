@@ -358,7 +358,7 @@ public sealed partial class EdbEdits
             }
             else if (number == DoubleAngleShape)
             {
-                shear = d / 2 - tf / 2 - d / 2 * (d * Cube(tw) / 12) / i22;
+                shear = d / 2 - SdbSave.DoubleAngleShear(d, b, tf, tw);
                 warping = Cube(tw) * (Cube(leg - tw / 2) + Cube(d - tf / 2)) / 18;
             }
             else
