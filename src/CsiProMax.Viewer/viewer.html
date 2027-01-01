@@ -39274,7 +39274,8 @@ function etsCutElements(key) {
     if (c < 0 || j < 0 || o < 0 || v.includes(-1)) continue;
     for (const r of t.rows) {
       if (caseKey(t, r, c, st, sn) !== key) continue;
-      if (st >= 0 && r[st] && !/mode/i.test(r[st])) return {why: `${key} gives the largest and smallest values or steps, whose forces are not of one moment and cannot be added up along a cut.`};
+      // One step of a linear static case of several (EQ of DF1, each direction of its eccentricity) is one moment and adds up; its largest and smallest do not (2027-01-01).
+      if (st >= 0 && r[st] && !/mode/i.test(r[st]) && key === String(r[c])) return {why: `${key} gives the largest and smallest values or every step, whose forces are not of one moment and cannot be added up along a cut. Show one of its steps, if it has them, or define the cut (Define > Section Cuts) and run.`};
       const at = place(String(r[j])); if (!at) continue;
       const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: runName(/shell|area/.test(norm(n)) ? "a" : "f", r[o]), link: /links?$/.test(norm(n)), at: [], f: []});
       x.at.push(at); x.f.push(v.map(i => parseFloat(r[i]) || 0));
