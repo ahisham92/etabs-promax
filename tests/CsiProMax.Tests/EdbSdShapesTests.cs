@@ -241,6 +241,28 @@ static class EdbSdShapesTests
                 foreach (var (name, text) in Sections(allLines)) Same(m, name, text);
             });
 
+        // SDTURN, ETABS 23.2, 2027-01-01: each steel shape turned in Section Designer, and the torsion constant ETABS gives it.
+        yield return ("edb section designer: a turned steel shape's torsion constant is by ETABS's own mesh of it as it stands", () =>
+        {
+            static (double X, double Y)[] I(double d, double b, double tf, double tw) => [(-b / 2, d / 2), (b / 2, d / 2), (b / 2, d / 2 - tf), (tw / 2, d / 2 - tf), (tw / 2, tf - d / 2), (b / 2, tf - d / 2), (b / 2, -d / 2), (-b / 2, -d / 2), (-b / 2, tf - d / 2), (-tw / 2, tf - d / 2), (-tw / 2, d / 2 - tf), (-b / 2, d / 2 - tf)];
+            (double X, double Y)[] tee = [(-100, 125), (100, 125), (100, 109), (5, 109), (5, -125), (-5, -125), (-5, 109), (-100, 109)], channel = [(-50, 150), (50, 150), (50, 134), (-40, 134), (-40, -134), (50, -134), (50, -150), (-50, -150)],
+                angle = [(-50, 75), (-38, 75), (-38, -63), (50, -63), (50, -75), (-50, -75)], plate = [(-150, 10), (150, 10), (150, -10), (-150, -10)];
+            foreach (var (kind, size, about, turn, theirs, within) in new (SdShapes.Kind, double[], (double X, double Y)[], double, double, double)[]
+            {
+                (SdShapes.Kind.Plate, [300, 20], plate, 30, 773864.9405064597, 1e-9), (SdShapes.Kind.SteelI, [500, 200, 16, 10], I(500, 200, 16, 10), 15, 697599.3275250575, 1e-9),
+                (SdShapes.Kind.Angle, [150, 100, 12, 12], angle, 30, 135771.9456860065, 3e-6), (SdShapes.Kind.Channel, [300, 100, 16, 10], channel, 30, 347007.3631357917, 3e-6),
+                // Lines near each other, which ETABS joins by a rule not found.
+                (SdShapes.Kind.SteelI, [500, 200, 16, 10], I(500, 200, 16, 10), 20, 700571.8126595896, 1e-4), (SdShapes.Kind.SteelI, [500, 200, 16, 10], I(500, 200, 16, 10), 45, 720385.6575056743, 1e-4),
+                (SdShapes.Kind.SteelTee, [250, 200, 16, 10], tee, 30, 348840.8683067774, 2e-4), (SdShapes.Kind.SteelI, [500, 200, 16, 10], I(500, 200, 16, 10), 60, 709015.9394071524, 2e-4), (SdShapes.Kind.SteelI, [500, 200, 16, 10], I(500, 200, 16, 10), 10, 695994.4129439864, 4e-3),
+            })
+            {
+                var (c, n) = (Math.Cos(turn * Math.PI / 180), Math.Sin(turn * Math.PI / 180));
+                var shape = new SdShapes.Shape(kind, "S", size, 0, 0, [.. about.Select(p => (p.X * c - p.Y * n, p.X * n + p.Y * c))], default) { Turn = turn };
+                var ours = SdShapes.Torsion([shape], _ => 1);
+                Check(Math.Abs(ours / theirs - 1) < within, $"{kind} {turn}: {ours} for {theirs} ({ours / theirs - 1:E2})");
+            }
+        });
+
         // SDBAR: each side and corner with bars of its own size, spacing and cover, shapes turned, more Ls. What ETABS drops as it reads the
         // lines is left out: a tee's, an L's, a box's, a cross's and a sector's bars, a wall's corners, a pipe's first number.
         const string barred = "/mnt/project-files/pc-captures/tonight/results/SDBAR/SDBAR-1.EDB", barredLines = "/mnt/project-files/pc-captures/tonight/notproven/SDBAR.e2k";

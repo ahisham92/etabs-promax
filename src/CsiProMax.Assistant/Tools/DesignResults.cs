@@ -306,8 +306,8 @@ public static class DesignResults
             foreach (var r in rows) names.TryAdd((r![story]?.ToString() ?? "", r[label]?.ToString() ?? ""), r[unique]?.ToString() ?? "");
         }
         return [.. new[] { false, true }.Where(plate => read.Any(c => c.BasePlate == plate)).Select(plate => (plate ? BasePlates : BeamConnections, new TableData(
-            ["Story", "Label", "UniqueName", "Connection", "End", "Between", "Connection Type", "Design Type", "Fastener", "Bolt Size", "D/C Ratio"],
-            read.Where(c => c.BasePlate == plate).Select(c => new[] { c.Story, c.Member, names.GetValueOrDefault((c.Story, c.Member), ""), c.Name, c.End, c.Between, c.Type, c.DesignType, c.Fastener, c.BoltSize, N(c.Ratio) }).ToList())))];
+            ["Story", "Label", "UniqueName", "Connection", "End", "Between", "Connection Type", "Design Type", "Fastener", "Bolt Size", "D/C Ratio", .. plate ? new[] { "Plate Width", "Plate Depth", "Plate Thickness", "Column Width", "Bolts" } : []],
+            read.Where(c => c.BasePlate == plate).Select(c => new[] { c.Story, c.Member, names.GetValueOrDefault((c.Story, c.Member), ""), c.Name, c.End, c.Between, c.Type, c.DesignType, c.Fastener, c.BoltSize, N(c.Ratio) }.Concat(plate ? [N(c.PlateWidth), N(c.PlateDepth), N(c.PlateThickness), N(c.ColumnWidth), c.Bolts] : Array.Empty<string>()).ToArray()).ToList())))];
     }
 
     private const string BeamConnections = "Steel Connection Design Summary (from the saved model)";

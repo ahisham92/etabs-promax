@@ -476,7 +476,7 @@ static class PanelObjectTests
                             Check(ConnectionResults.Read(example).Where(c => !c.BasePlate).ToList() is [{ } one] && one.Name == connection && Math.Abs(one.Ratio - largest) < 0.0006, $"example {n}");
                     if (Path.Combine(ultimate, "CONN", "saves", "ex22-5.EDB") is var plate && File.Exists(plate))
                     {
-                        Check(ConnectionResults.Read(plate) is [{ Name: "C26-BP", Member: "C26", BasePlate: true, Between: "Column-Footing", Ratio: > 0.9048 and < 0.905 }], "example 5's base plate");
+                        Check(ConnectionResults.Read(plate) is [{ Name: "C26-BP", Member: "C26", BasePlate: true, Between: "Column-Footing", Ratio: > 0.9048 and < 0.905, PlateWidth: 21.7, PlateDepth: 21.2, PlateThickness: 2, ColumnWidth: 12.2, Bolts: "7.85 7.6 -18.75 1.25; -7.85 7.6 -18.75 1.25; 7.85 -7.6 -18.75 1.25; -7.85 -7.6 -18.75 1.25" }], "example 5's base plate: " + ConnectionResults.Read(plate).FirstOrDefault()?.Bolts);
                         content = new() { ["tables"] = new System.Text.Json.Nodes.JsonObject { ["Steel Frame Design Summary - AISC 360-22"] = new System.Text.Json.Nodes.JsonObject() }, ["manifest"] = new System.Text.Json.Nodes.JsonObject() };
                         CsiProMax.Assistant.Tools.Pack.AddConnectionsAfterRun(CsiProgram.Etabs, plate, content);
                         Check(content["manifest"]!["design"]!["not_proven"] is null && ((System.Text.Json.Nodes.JsonObject)content["tables"]!).Any(t => t.Key.Contains("Column Base Plates", StringComparison.Ordinal)), content["manifest"]!.ToJsonString());
