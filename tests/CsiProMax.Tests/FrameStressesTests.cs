@@ -255,6 +255,26 @@ static class FrameStressesTests
             Check(!FrameStresses.Serves(folder, "S", Pack.Stresses), "and is not shown from the folder");
         }));
 
+        yield return ("frame stresses SAP2000 rounds to two decimals are taken by the digits it writes, and a wrong one is still found (S1, 2027-01-01)", () => With((link, folder, cases) =>
+        {
+            // as S1's table has them: two decimals, and four digits under 0.1
+            static string Rounded(string f, string v) => f is "S11" or "S12" or "S13" or "SMax" or "SMin" or "SVM" && v.Length > 0 && double.Parse(v, Inv) is var d && d != 0
+                ? Math.Abs(d) >= 0.1 ? Math.Round(d, 2).ToString("0.##", Inv) : d.ToString("G4", Inv) : v;
+            link.Changed = (c, f, v) => Rounded(f, v);
+            var said = string.Join(" / ", FrameStresses.Make(link, Content(), folder, new HashSet<string> { "FrameForce" }, null, Defs));
+            Check(said.Contains("is SAP2000's own, checked on every value of ULT", StringComparison.Ordinal) && !said.Contains("not the same", StringComparison.Ordinal), said);
+            foreach (var wrong in new[] { 1.01, 0.99 })
+            {
+                FrameStresses.Forget(folder);
+                link.Changed = (c, f, v) => Rounded(f, c == "ULT" && f == "S11" && v.Length > 0 ? (double.Parse(v, Inv) * wrong).ToString("R", Inv) : v);
+                said = string.Join(" / ", FrameStresses.Make(link, Content(), folder, new HashSet<string> { "FrameForce" }, null, Defs));
+                Check(said.Contains("ULT is not the same", StringComparison.Ordinal), said);
+            }
+        }));
+
+        if (Environment.GetEnvironmentVariable("CPM_ROUNDED_STRESSES") is { Length: > 0 } rounded)
+            yield return ("the rounded frame stresses of a real SAP2000 model, made from its frame forces, are taken as its own", () => RealRounded(rounded));
+
         if (Environment.GetEnvironmentVariable("CPM_FRAME_STRESSES") is { Length: > 0 } real)
             yield return ("the frame stresses of a real SAP2000 model, made from its frame forces, are SAP2000's own rows", () => Real(real));
     }
@@ -266,6 +286,32 @@ static class FrameStressesTests
         public override IReadOnlyList<TableName> Tables() => [new(Pack.Stresses, Pack.Stresses, false, 0)];
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) =>
             combos is { Count: > 0 } ? new(rows[combos[0]][0].Length > 29 ? [.. Fields, "StepNum", "Kind", "StepType"] : Fields, rows[combos[0]]) : new(Fields, rows[cases!.Single()]);
+    }
+
+    /// <summary>A real model's rows (stresses.tsv, frames.tsv, a "FrameForce {load case}.tsv" each), every load case asked for as a Run does.</summary>
+    static void RealRounded(string from)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "cpm-stresses-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var rows = File.ReadLines(Path.Combine(from, "stresses.tsv")).Select(l => l.Split('\t')).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
+            var frames = File.ReadLines(Path.Combine(from, "frames.tsv")).Select(l => l.Split('\t')).Select(f => new FrameRow(f[0], f[1], "", "", 0, 0, 0, 1, 0, 0)).ToList();
+            var cases = rows.Keys.ToArray();
+            File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray("FrameForce"), ["complete"] = true }.ToJsonString());
+            for (var c = 0; c < cases.Length; c++)
+            {
+                var lines = File.ReadLines(Path.Combine(from, $"FrameForce {cases[c]}.tsv")).Select(l => l.Split('\t')).ToList();
+                var one = new NumericResults.Read { Rows = lines.Count - 1 };
+                foreach (var n in new[] { "Obj", "Elm", "StepType" }) one.Texts.Add((n, lines.Skip(1).Select(r => r[Array.IndexOf(lines[0], n)]).ToArray()));
+                foreach (var n in (string[])["ObjSta", "ElmSta", "StepNum", .. F6]) one.Numbers.Add((n, lines.Skip(1).Select(r => double.Parse(r[Array.IndexOf(lines[0], n)], Inv)).ToArray()));
+                NumericResults.Keep(folder, "FrameForce", c, one);
+            }
+            var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), Content(), folder, new HashSet<string> { "FrameForce" }));
+            Console.WriteLine("      " + said);
+            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal), said);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     /// <summary>Two load cases as SAP2000 gave them (1.bin, 2.bin), and a third that is a sum of them, to check on.</summary>

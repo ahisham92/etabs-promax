@@ -252,6 +252,17 @@ static class ExtrasTests
                 Check(said == "Modal · Mode 1=10; Modal · Mode 2=20; Dead=5; Modal · Mode 1=3; Modal · Mode 2=4; Dead=9", step + ": " + said);
             }
         });
+        yield return ("extras: a SAP2000 design finds its members in the Engine, where their names have a level after them, and the form's OK closes it (S1 on the PC, 2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            var at = html.IndexOf("const byName = (list, only)", StringComparison.Ordinal);
+            var line = html[at..html.IndexOf('\n', at)].TrimEnd('\r');
+            if (SapTableFormatTests.Node("let program = 'sap2000';" + line + "const l = [{name: '213@Z2'}, {name: '7'}, {name: '9@Z1', other: 'link'}, {name: '9@Z2'}], of = (n, f) => (byName(l, f).get(n) || {}).name;"
+                + "const sap = [of('213'), of('213@Z2'), of('7'), of('9', o => !o.other), of('99')].join(); program = 'etabs'; console.log(sap + ' | ' + [of('213'), of('213@Z2')].join());") is { Length: > 0 } said) // a PC without node has nothing to run it with
+                Check(said.Trim() == "213@Z2,213@Z2,7,9@Z2, | ,213@Z2", said);
+            var form = html[html.IndexOf("function sapDesignForm(key)", StringComparison.Ordinal)..html.IndexOf("function buildDesignInput(", StringComparison.Ordinal)];
+            Check(form.Contains("selChanged(); } }], [\"Cancel\"]]", StringComparison.Ordinal), "the design form stays open after OK");
+        });
         yield return ("extras: a SAP2000 column's steel has (O/S) after it when its design has an error, and is red only when the steel is too much (S1R, pictures 30 and 31, 2027-01-01)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
