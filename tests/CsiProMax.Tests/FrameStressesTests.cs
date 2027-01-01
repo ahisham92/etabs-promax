@@ -218,6 +218,30 @@ static class FrameStressesTests
             Check(served.SequenceEqual(["DEAD", "ULT"]) && notes.Single().Contains("ENV is not given", StringComparison.Ordinal), string.Join(" / ", notes));
         }));
 
+        yield return ("frame stresses learnt from every load case there is are not read once more, and one that is off is found all the same (S1, 2027-01-01)", () => With((link, folder, cases) =>
+        {
+            // DEAD and TWIST alone: what the one has none of the other has, so both are learnt from and none is left
+            var index = new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray("MODAL", "DEAD", "TWIST"), ["calls"] = new JsonArray("FrameForce"), ["complete"] = true };
+            foreach (var (c, at) in new[] { ("DEAD", 1), ("TWIST", 2) })
+            {
+                // and the column has a force and one moment only, so that its four stations are more than it has kinds of force
+                link.Forces[c] = [.. link.Forces[c].Select((f, i) => f.Select((v, k) => c == "TWIST" && k == 2 || Sap.Places[i].Frame == "C1" && k is not (0 or 4) ? 0 : v).ToArray())];
+                NumericResults.Keep(folder, "FrameForce", at, Forces(Sap.Places, link.Forces[c]));
+            }
+            foreach (var n in Enumerable.Range(3, 4)) foreach (var f in Directory.GetFiles(Path.Combine(folder, "FrameForce"), n + ".*")) File.Delete(f);
+            File.WriteAllText(Path.Combine(folder, "index.json"), index.ToJsonString());
+            var content = Content();
+            var said = string.Join(" / ", FrameStresses.Make(link, content, folder, new HashSet<string> { "FrameForce" }));
+            Check(said.Contains("learnt from every load case", StringComparison.Ordinal) && link.Asked.Count == 2, said + ": " + string.Join(", ", link.Asked));
+            Check(content["manifest"]!["left_out_for_time"] is null, "not read again");
+            foreach (var c in new[] { "DEAD", "TWIST" })
+                Same(link.Rows(c, "LinStatic"), NumericResults.Tables(folder, "S", [Pack.Stresses], [c], [], [], null)![Pack.Stresses]!.AsObject(), c);
+            FrameStresses.Forget(folder);
+            link.Changed = (c, f, v) => c == "TWIST" && f == "S12" && v.Length > 0 && v != "0" ? "7" : v;
+            said = string.Join(" / ", FrameStresses.Make(link, Content(), folder, new HashSet<string> { "FrameForce" }));
+            Check(said.Contains("is read from SAP2000 a load case at a time", StringComparison.Ordinal), said);
+        }));
+
         yield return ("frame stresses that are not the program's go back to be read from it, and a force no learnt load case had is named", () => With((link, folder, cases) =>
         {
             // one value of the load case it is checked on

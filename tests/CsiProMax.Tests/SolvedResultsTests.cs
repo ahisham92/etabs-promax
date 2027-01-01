@@ -801,10 +801,10 @@ static partial class SolvedResultsTests
             // The viewer's own functions, run when node is on the PATH (GitHub's runners have it).
             var js = "const src = " + System.Text.Json.JsonSerializer.Serialize(html[from..to]) + ";\n" + """
                 const replies=[];
-                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>/^[A-Z]$/.test(x)?x:x.toLowerCase();const isShellTable=()=>false,etgShellCase='-';let seen=[];
+                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>/^[A-Z]$/.test(x)?x:x.toLowerCase();const isShellTable=()=>false,etgShellCase='-';let engine={res:null};let seen=[];const forceK2=f=>({kN:1,N:0.001})[f],lenM=l=>({m:1,mm:0.001})[l],convertTables=(t,a,b)=>Object.fromEntries(Object.entries(t).map(([n,x])=>[n,{...x,rows:x.rows.map(r=>r.map((v,i)=>x.fields[i]==='P'?v*forceK2(a.force)/forceK2(b.force):v))}]));
                 const readDisplacements=()=>{},readForces=()=>{},readReactions=()=>{},readShells=()=>{},syncResults=()=>{},draw=()=>{},panes=[];let pointsDirty,colourDirty;const res={};
                 const enginePost=()=>new Promise(r=>replies.push(r));${src}
-                return {ask:laterAsk,reset:p=>{P=p;laterReset();},P:()=>P,later};`)(replies);
+                return {ran:u=>{engine={res:{manifest:{units:u}}};},ask:laterAsk,reset:p=>{P=p;laterReset();},P:()=>P,later};`)(replies);
                 (async()=>{
                  const wait=()=>new Promise(r=>setTimeout(r,5));
                  const pack=()=>({manifest:{deferred:['F']},tables:{}});
@@ -820,6 +820,9 @@ static partial class SolvedResultsTests
                  run.reset(pack());run.ask(['F'],'Dead');run.reset(pack());
                  replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tDead\t5'}},cases:['Dead'],notes:['not proven yet'],seconds:0});await wait();
                  console.log(JSON.stringify(run.P().tables));
+                 run.ran({force:'kN',length:'m'});run.reset({manifest:{deferred:['F'],units:{force:'N',length:'m'}},tables:{}});run.ask(['F'],'Dead');
+                 replies.shift()({ok:true,tables:{F:{fields:['Elm','OutputCase','P'],text:'B1\tDead\t5'}},cases:['Dead'],notes:[],seconds:0});await wait();
+                 console.log(JSON.stringify(run.P().tables.F.rows));
                 })();
                 """;
             var file = Path.Combine(Path.GetTempPath(), "cpm-later-" + Guid.NewGuid().ToString("N")[..8] + ".js");
@@ -831,9 +834,10 @@ static partial class SolvedResultsTests
                 catch (System.ComponentModel.Win32Exception) { return; } // no node here
                 var said = node!.StandardOutput.ReadToEnd().Trim().Split('\n');
                 node.WaitForExit();
-                Check(said.Length == 3 && said[0].Trim() == """[["B1","Dead","0","5"],["B1","C","","7"]]""", "the combination's P is under P: " + said[0]);
+                Check(said.Length == 4 && said[0].Trim() == """[["B1","Dead","0","5"],["B1","C","","7"]]""", "the combination's P is under P: " + said[0]);
                 Check(said[1].Trim() == "[false,true,true,false,3]", "a mode that came is not asked again and stays not proven, a later one is asked: " + said[1]);
                 Check(said[2].Trim() == "{}", "an answer of before the newer results is left out: " + said[2]);
+                Check(said[3].Trim() == """[["B1","Dead",5000]]""", "a run in kN on a model shown in N: " + said[3]);
             }
             finally { File.Delete(file); }
         });

@@ -1,4 +1,5 @@
 using CsiProMax.E2k;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
@@ -81,16 +82,57 @@ internal sealed partial class SolvedResults
 
     /// <summary>The nonlinear load cases of a model in which the axial forces bend the members (P-delta).</summary>
     internal static List<string> BendsOf(StructuralModel model) => [.. model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)
-        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name])];
+        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name]),
+        .. model.ShellSections.Where(p => p.Get("SLABTYPE") is "Ribbed" or "Waffle").Select(p => p.Name + Ribs + RibTops(p))];
 
     /// <summary>After the name of a case with large displacements, in the list of those with P-delta: a model without frames has nothing else that tells it.</summary>
     internal const string Far = "\u0001far";
+
+    /// <summary>After the name of a ribbed or waffle slab's section in that list, and after it how far down its bending axes are
+    /// (<see cref="RibTops"/>): the files keep it as a plain shell with modifiers, and do not tell the axes.</summary>
+    internal const string Ribs = "\u0001ribs";
+
+    /// <summary>
+    /// How far below the top of a ribbed or waffle slab ETABS has the axis of its bending along 1 and along 2, as shares of its depth, for its
+    /// stresses and strains; half where no rib runs. ETABS 23.2's own rows say it (RX11, 20 slabs of every size, turned and with modifiers,
+    /// 2027-01-01, to the last digit): the bottom is as far from the axis as a rib alone must be deep, turned about its top, to be as stiff as
+    /// slab and rib together, w y^3 / 3 = I, with the rib's width w a quarter of its depth up. I is that of one rib and its slab. Empty when a size is missing.
+    /// </summary>
+    internal static string RibTops(ShellSection p)
+    {
+        double N(string key) => double.TryParse(p.Get(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+        double deep = N("OVERALLDEPTH"), slab = N("SLABTHICKNESS"), top = N("SLABRIBWIDTHTOP"), bottom = N("SLABRIBWIDTHBOTTOM");
+        double Top(double spacing)
+        {
+            var d = deep - slab;
+            if (!(slab > 0 && d > 0 && top > 0 && bottom > 0 && spacing > 0)) return double.NaN;
+            double rib = (top + bottom) / 2 * d, at = slab + d * (top + 2 * bottom) / (3 * (top + bottom)), axis = (spacing * slab * slab / 2 + rib * at) / (spacing * slab + rib);
+            var inertia = spacing * slab * slab * slab / 12 + spacing * slab * (axis - slab / 2) * (axis - slab / 2)
+                + d * d * d * (top * top + 4 * top * bottom + bottom * bottom) / (36 * (top + bottom)) + rib * (at - axis) * (at - axis);
+            return 1 - Math.Cbrt(3 * inertia / (0.25 * top + 0.75 * bottom)) / deep;
+        }
+        var ribbed = p.Get("SLABTYPE") == "Ribbed";
+        double one = ribbed ? Top(N("SLABRIBSPACING")) : Top(N("SLABRIBSPACING1")), two = ribbed ? 0.5 : Top(N("SLABRIBSPACING2"));
+        if (ribbed && p.Get("SLABRIBPARALLELTOAXIS") == "2") (one, two) = (two, one);
+        return double.IsNaN(one + two) ? "" : string.Create(CultureInfo.InvariantCulture, $"\u0001{one:R}\u0001{two:R}");
+    }
+
+    /// <summary>The axes of the ribbed and waffle slabs by their section's name; null for one whose sizes were not told.</summary>
+    private readonly Dictionary<string, (double One, double Two)?> _ribs = new(StringComparer.Ordinal);
+
+    private void TakeRibs(IEnumerable<string> bends)
+    {
+        _ribs.Clear();
+        foreach (var b in bends)
+            if (b.IndexOf(Ribs, StringComparison.Ordinal) is var i && i >= 0)
+                _ribs[b[..i]] = b[(i + Ribs.Length)..].Split('\u0001', StringSplitOptions.RemoveEmptyEntries) is { Length: 2 } t ? (double.Parse(t[0], CultureInfo.InvariantCulture), double.Parse(t[1], CultureInfo.InvariantCulture)) : null;
+    }
 
     internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null, IReadOnlyList<string>? bends = null)
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); _bendsKnown = bends is not null; _starts.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _odd.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); TakeRibs(_bends); _bendsKnown = bends is not null; _starts.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
             foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;

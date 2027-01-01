@@ -210,7 +210,7 @@ static class FileTypeTests
                 "async function hmOpenFile(path, d)",
                 "for_program: program",
                 "function hmChooseProgram()",
-                "if (hm.state && hm.state.choose_program) hmChooseProgram();",
+                "if (!await hmPendingOpen(true)) hmChooseProgram();",
                 "hmPost({start_program: k})",
             })
                 Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lacks: " + part);

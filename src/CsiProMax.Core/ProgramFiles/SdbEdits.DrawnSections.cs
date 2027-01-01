@@ -155,8 +155,7 @@ public sealed partial class SdbEdits
         SetDrawnPlace(section, drawings.Items.Count);
         sections.Add(section);
         Recount("FrameSections");
-        if (solids.Select(x => x.Material).Distinct().Count() > 1) NotProven($"drawn section {name} (Section Designer): the section values of shapes of different materials");
-        // The torsion constant of any shape, turned or not, is by SAP2000's own mesh since 2027-01-01 (EdbEdits.TurnedTorsion; NPQ10 and NPQ12's SD): nothing to say.
+        // The torsion constant of any shape, turned or not, is by SAP2000's own mesh since 2027-01-01 (EdbEdits.TurnedTorsion; NPQ10 and NPQ12's SD), and so are the values of shapes of two materials (SDRUN's W-MIX): nothing to say.
     }
 
     /// <summary>A drawn section's values by the columns of SAP2000's frame section table, worked out as it does (SdShapes.ForSap2000).</summary>
