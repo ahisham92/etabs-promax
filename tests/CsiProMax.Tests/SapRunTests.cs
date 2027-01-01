@@ -58,6 +58,8 @@ static class SapRunTests
                             var c = At(name);
                             if (!most.TryGetValue(c, out var big)) most[c] = big = of.Max(x => Math.Abs(Num(x[c])));
                             var theirs = Num(r[c]);
+                            // where a shell's largest and smallest are the same it has no direction, and 90 degrees one way is 90 the other
+                            if (name is "FAngle" or "MAngle" && (Math.Abs(Num(r[At(name[0] + "Max")]) - Num(r[At(name[0] + "Min")])) <= 1e-9 * (1 + big) || Math.Abs(Math.Abs(values[i] - theirs) - 180) <= 1e-6)) continue;
                             if (!(Math.Abs(values[i] - theirs) <= 5e-9 + 2e-6 * big)) odd.Add($"{call} {of.Key} {g.Key} {key.Key} {name}: {values[i]:R}, SAP2000 gave {theirs:R}");
                         }
                     }
@@ -328,6 +330,27 @@ static class SapRunTests
         yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS18", folder, solved,
             ["FNMOD-1", "FNINS-1", "FNOFF-1", "FNOFF-3", "FNOF3-1", "FNOF3-5", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE", "WTWO", "WLTRI", "WLWRP-1", "WLWRP-2", "WLWRP-3", "WLWRP-4"], []), "solved-sap-special"));
 
+        yield return ("sap2000's own run: a linear case and modes that start from a nonlinear case without P-delta are not pulled sideways by it (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var odd = new List<string>(); var all = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            {
+                solved.Take(call); // it names the members of RS18's kinds that are not worked out
+                var left = solved.Odd(call).Select(n => n.Trim()).ToHashSet();
+                odd.AddRange(Compare(folder, call, solved, e => !left.Contains(e.Trim()), c => c is "LU" or "MU", out var compared).Where(o => !o.Contains(": only SAP2000's", StringComparison.Ordinal)));
+                Check(compared.GetValueOrDefault("LU") > 50 && compared.GetValueOrDefault("MU") > 300, $"{call}: only {compared.GetValueOrDefault("LU")} and {compared.GetValueOrDefault("MU")} values were compared");
+            }
+            var solids = EarlySolids.Make(solved, ["LU", "MU"], new Dictionary<string, Combos.Def>()).First(t => t.Name == "Element Joint Forces - Solids").Data.Rows; var same = 0;
+            foreach (var g in Table(folder, "SolidJointForce").Rows.GroupBy(r => (Case: r[3], Step: r[5])))
+            {
+                static string By(string[] r) => r[1] + "|" + r[2];
+                var mine = solids.Where(r => r[3] == g.Key.Case && (r[6].Length == 0 ? "0" : r[6]) == g.Key.Step).OrderBy(By, StringComparer.Ordinal).ToList(); var own = g.OrderBy(By, StringComparer.Ordinal).ToList(); var most = own.Max(r => r.Skip(6).Take(3).Max(x => Math.Abs(Num(x))));
+                if (!mine.Select(By).SequenceEqual(own.Select(By))) { odd.Add($"solids {g.Key}: {mine.Count} rows of {own.Count}"); continue; }
+                for (var i = 0; i < own.Count; i++) for (var k = 0; k < 3; k++) if (Math.Abs(Num(mine[i][7 + k]) - Num(own[i][6 + k])) <= 1e-9 + 2e-6 * most) same++; else odd.Add($"solids {g.Key} {By(own[i])} F{k + 1}: {mine[i][7 + k]}, SAP2000 gave {own[i][6 + k]}");
+            }
+            Check(odd.Count == 0 && same == 1008, $"{same} of the solids' 1,008 values equal, {odd.Count} differ{Few(odd)}");
+        }, "solved-sap-upright"));
+
         // bars at every angle, layers along a curve or idle, modifiers of a layered section and of plain shells themselves, layered triangles, frames of two materials (Ahmed 2027-01-01)
         yield return ("sap2000's own run: bars at any angle, curved and idle layers, shells' own modifiers and frames of two materials are SAP2000's own (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS19", folder, solved,
             ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2D-1", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2"], null), "solved-sap-angles"));
@@ -353,6 +376,8 @@ static class SapRunTests
             {
                 if (g.Key[0] == 'S' && g.Key != "SDL") continue; // the models' combinations, which are added up from these elsewhere
                 if (call == "JointReact" && g.Key == "NZ") continue; // the last case's last bytes are not in the sample
+                // SAP2000's own stresses there are not those of the forces, where a layered wall is warmed
+                if (call is "AreaStressShell" or "AreaStrainShell" && g.Key[0] is 'H' or 'N' && solved.KindOf(call, g.Key) is null) continue;
                 if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                 var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
                 var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
@@ -660,7 +685,7 @@ static class SapRunTests
             foreach (var l in PropertyDefs.Links(model.Model)) PropertyDefs.SetLink(model.Model, l.Name, l.Type, l.Dofs.ToDictionary(d => d.Key, d => (d.Value.Stiff, 0.0)));
             Check(!SolvedResults.DampsModes(model.Model) && !SolvedResults.SpectraOf(model.Model)["SPX"].Damped, "damped without it");
             (model.Model.Materials[0].Tables ??= [])["Damping Parameters"] = [new() { ["ModalRatio"] = "0.02" }];
-            Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).Count == 0, "a material's own modal damping");
+            Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model)["SPX"].Damped, "a material's own modal damping");
         }, "solved-sap-links"));
     }
 

@@ -105,7 +105,7 @@ public static class EtabsObjectTools
             "areas [[[x, y, z], ...], ...] become floors of the floor section at the top insertion point and on no diaphragm, or walls of the wall section. On '3d', the joints of the lines at the base are restrained UX UY UZ, fixed ones too (W32). " +
             "On 'plan', at 'story': joints [[x, y], ...]; columns [[x, y, turn], ...] (blocks, from the story below, turn in degrees); openings [[[x, y], ...], ...]; strips [{layer: A or B, points, left, right}] (no save shows these four yet).",
             """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["plan","3d"]},"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},""" +
-            """ "beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"},"story":{"type":"string"},"joints":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"columns":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
+            """ "frame_layers":{"type":"array","items":{"type":"string"},"description":"SAP2000 only: the layer of each frame, in their order; each layer becomes a group"},"area_layers":{"type":"array","items":{"type":"string"}},"links":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"link_layers":{"type":"array","items":{"type":"string"}},"beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"},"story":{"type":"string"},"joints":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"columns":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
             """ "openings":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"strips":{"type":"array","items":{"type":"object","properties":{"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"left":{"type":"number"},"right":{"type":"number"}}}}}}""",
             Ask.Changes, ImportDxfModel, a => $"Import the DXF's {a.Items("frames").Count()} lines and {a.Items("areas").Count()} areas"),
         new("user_mesh",
@@ -437,10 +437,15 @@ public static class EtabsObjectTools
         var link = Offline(e, "add_dxf_model");
         var threeD = a.Need("kind") == "3d";
         // What the ETABS saves show (insertion point 8, a second frame on a frame, supports at the base) is ETABS's and SAFE's own.
-        // On a SAP2000 model a line is a plain frame and a closed line a plain area, one that is there stays as it is: no save of
-        // SAP2000's own import has been seen (docs/NOT-PROVEN.md).
+        // On a SAP2000 model a line is a plain frame and a closed line a plain area, one that is there stays as it is, no support is made,
+        // and each layer is a group with what came from it, as SAP2000's own import of L418-frames.dxf saved them (2026-12-31).
         var sap = link.Model.Target == ProgramOptions.Sap2000;
         static Xyz P(double[] v, int at) => new(v[at], v[at + 1], v[at + 2]);
+        // The layer of each frame, area and link, in their order; only SAP2000's import makes groups of them.
+        var (frameLayers, areaLayers, linkLayers) = sap ? (a.Texts("frame_layers"), a.Texts("area_layers"), a.Texts("link_layers")) : ([], [], []);
+        var links = sap && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("links", out _) ? a.Items("links").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : [];
+        if (links.Any(f => f.Length != 6)) throw new ToolInputException("Each link is [x1, y1, z1, x2, y2, z2].");
+        var linkProperty = links.Count > 0 ? SapOtherObjects.Properties(link.Model, "link").FirstOrDefault() ?? throw new ToolInputException("The model has no link property for the lines ticked under NL Links: define one first (Define > Section Properties > Link/Support Properties).") : "";
         var frames = a.Items("frames").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
         if (frames.Any(f => f.Length != 6)) throw new ToolInputException("Each frame is [x1, y1, z1, x2, y2, z2].");
         var areas = a.Items("areas").Select(x => x.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ToolInputException("Each corner is [x, y, z].")).ToList()).ToList();
@@ -460,8 +465,10 @@ public static class EtabsObjectTools
             var made = new JsonArray();
             var atBase = new List<Xyz>();
             bool OnBase(Xyz p) => m.Stories.Count > 0 && Math.Abs(p.Z - m.Elevation(m.Levels().First())) <= 1e-6 * Math.Max(1, Math.Abs(p.Z));
-            foreach (var f in frames)
+            void Layer(List<string> layers, int n, string type, string label, string story) { if (n < layers.Count && layers[n].Length > 0) StructureTools.PutInGroup(m, layers[n], type, label, story); }
+            for (var n = 0; n < frames.Count; n++)
             {
+                var f = frames[n];
                 var (i, j) = (P(f, 0), P(f, 3));
                 var plan = Math.Sqrt((i.X - j.X) * (i.X - j.X) + (i.Y - j.Y) * (i.Y - j.Y));
                 var level = Math.Abs(i.Z - j.Z) <= 1e-6 * Math.Max(1, Math.Abs(i.Z));
@@ -490,14 +497,23 @@ public static class EtabsObjectTools
                 // FP1, 3D1: a beam from the DXF is at insertion point 8 (top center), and so is a brace (F20, 2026-12-31).
                 if (sap) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", null); // SAP2000's own, the centroid
                 else if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
+                Layer(frameLayers, n, "LINE", x.Label, x.Story);
                 made.Add(x.Label + "@" + x.Story);
             }
-            foreach (var c in areas)
+            for (var n = 0; n < areas.Count; n++)
             {
+                var c = areas[n];
                 if (threeD && !sap) atBase.AddRange(c.Where(OnBase)); // a wall's foot too (F20, 2026-12-31)
                 var x = m.AddArea(c, Section("floor", false), null, a.Text("wall") is { Length: > 0 } ? Section("wall", false) : null);
                 if (!sap && m.Area(x.Label)?.Kind == AreaKind.Floor && CsiProMax.Model.PropertyDefs.Value(x.Extra, "CARDINALPOINT") is not null) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPOINT", "\"TOP\"");
+                Layer(areaLayers, n, "AREA", x.Label, x.Story);
                 made.Add(x.Label + "@" + x.Story);
+            }
+            for (var n = 0; n < links.Count; n++)
+            {
+                var name = SapOtherObjects.Draw(m, "link", [links[n][..3], links[n][3..]], linkProperty);
+                Layer(linkLayers, n, "LINK", name, "");
+                made.Add("link " + name);
             }
             PlanItems(m, made);
             // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.

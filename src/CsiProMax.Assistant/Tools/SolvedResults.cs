@@ -305,7 +305,7 @@ internal sealed partial class SolvedResults
             if (_steps.Count > 0) o["histories"] = TimesJson();
             if (_stepLoads.Count > 0) o["step_loads"] = StepLoadsJson();
             if (_nonlinearRows != default) o["nonlinear_rows"] = new JsonArray(_nonlinearRows.Static, _nonlinearRows.Direct);
-            if (_bends.Count > 0) o["bends"] = new JsonArray(_bends.Select(b => (JsonNode)b).ToArray());
+            if (_bendsKnown) o["bends"] = new JsonArray(_bends.Select(b => (JsonNode)b).ToArray());
             if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
@@ -492,6 +492,9 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
+        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history shows the warmth of a pattern it does not have, and
+        // a nonlinear case that of layers which warmth stretches differently in another way (RS18 and RS19, 26.3, 2027-01-01)
+        if (call is "AreaStressShell" or "AreaStrainShell" && _y.Case(loadCase)?.Code is 502 or 505 or 506 or 509 && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
         if (_y.Case(loadCase) is { HasResults: true, Code: 502 or 509 }) return HasEverySteps(call, loadCase) ? Kept : null;
         // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
         if (_hinged && !IsJoint(call) && !IsShell(call) && (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal ?? _y.Case(loadCase)) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.Modal, From: "" }) return null;
@@ -660,9 +663,11 @@ internal sealed partial class SolvedResults
     private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
         // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
         // what a higher licence makes of it in a nonlinear case was not seen
-        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null)
-        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from in two kinds of case (RS18 and RS19, 2027-01-01)
-        ?? (call is "AreaStressShell" or "AreaStrainShell" && _m.WarmLayers(s) is (true, var uneven) && _cases.Any(c => _y.Case(c)?.Code is int code && (code == 505 || uneven && code is 502 or 509)) ? "warmed layers, in a time history or a nonlinear case" : null);
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+
+    /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
+    private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
+    private (bool, bool)? _warmed;
 
     /// <summary>Whether a layer can follow its material's curve in this run: one of its cases is nonlinear, and the licence that ran it, which its log names, is above Plus.</summary>
     private bool Curves => _curves ??= _cases.Any(c => _y.Case(c) is { Code: 502 or 509 }) && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Plus ") && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Basic ");
@@ -795,6 +800,9 @@ internal sealed partial class SolvedResults
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            // without P-delta nothing it holds pulls sideways: the case is as one that starts from nothing (LU and MU of SAP2000 26.3's RS19, 2027-01-01)
+            // only a case the model names and says so of: the program's own P-delta start is in no list, and where nothing was told every start pulls, as before
+            if (_bendsKnown && _cases.FirstOrDefault(x => _y.Case(x) == start) is { } named && !_bends.Contains(named)) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;

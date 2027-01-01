@@ -82,9 +82,9 @@ internal static class EarlyMotions
     }
 
     /// <summary>
-    /// The rows of the links a case of Ritz vectors starts from: six for every link of the analysis model. The files only have those that hold one way along their axis, gaps and hooks,
-    /// drawn or of an area's springs; the program's table gives every other link the numbers of the last of them before it, or of the first one. The name is the last drawn link's up to
-    /// there, too, and no less than the first such one's (RS15 and RS20, SAP2000 26.3, 2027-01-01: 33 and 91 links). Empty when the case starts from none; null when they do not fit.
+    /// The rows of the links a case of Ritz vectors starts from: six for every link of the analysis model from the first that holds one way along its axis, a gap or a hook,
+    /// drawn or of an area's springs. The files have those only; the program's table gives every other link after it the numbers of the last of them before it, and the name of the last
+    /// drawn one (RS15 and RS20, SAP2000 26.3, 2027-01-01: 33 and 91 links). Empty when the case starts from none; null when they do not fit.
     /// </summary>
     private static List<(string Item, double Static, double Dynamic)>? LinkRows(SolvedResults solved, List<(int Mark, int Of, double Static, double Dynamic)> taken)
     {
@@ -94,19 +94,26 @@ internal static class EarlyMotions
         var made = new List<(string, double, double)>();
         int first = links.FindIndex(l => l.OneWay), met = 0;
         var name = "";
-        for (int k = 0, named = 0; k < links.Count; k++)
+        for (int k = first, named = 0; k < links.Count; k++)
         {
-            for (; named <= Math.Max(k, first); named++) if (!links[named].Name.StartsWith('~')) name = links[named].Name.Trim();
+            for (; named <= k; named++) if (!links[named].Name.StartsWith('~')) name = links[named].Name.Trim();
             if (links[k].OneWay) met++;
             if (name.Length == 0) return null; // no drawn link: what the program writes then was not seen
-            var (_, _, still, moving) = own[Math.Max(met, 1) - 1];
+            var (_, _, still, moving) = own[met - 1];
             foreach (var way in new[] { "U1", "U2", "U3", "R1", "R2", "R3" }) made.Add(($"{name} ({way})", still, moving));
         }
         return made;
     }
 
     /// <summary>A spring of an area at its corners: what a corner's movement gives of pressure along X, Y and Z, and the way along D it must go for the spring to hold (1 or -1, 0 for both; null where that is not known).</summary>
-    private sealed record Held(double[] Gives, double[] D, int? Way);
+    private sealed record Held(double[] Gives, double[] D, int? Way)
+    {
+        /// <summary>
+        /// What it gives more where a case bends the structure's own shape (P-delta), for each unit of its movement along D and of the corner's turn: half its force, turned with the
+        /// corner. 0 for a spring square to the area, and not known for one by a link property (T1 to T3 of RS20, SAP2000 26.3, 2027-01-01).
+        /// </summary>
+        public double[] Turned { get; init; } = [0, 0, 0];
+    }
 
     /// <summary>
     /// A spring of an area, whose own axes are the rows of <paramref name="axes"/>. A simple one is stiff along its own direction alone, and the pressure is the part of it square to the area.
@@ -142,7 +149,7 @@ internal static class EarlyMotions
         }
         if (d is null) return null;
         if (s.GetValueOrDefault("Type") == "Simple")
-            return new(Times(Number(s, "Stiffness") * Dot(d, n), d), d, s.GetValueOrDefault("SimpleType") switch { "Tension and Compression" => 0, "Compression Only" => holds, "Tension Only" => -holds, _ => null });
+            return new(Times(Number(s, "Stiffness") * Dot(d, n), d), d, s.GetValueOrDefault("SimpleType") switch { "Tension and Compression" => 0, "Compression Only" => holds, "Tension Only" => -holds, _ => null }) { Turned = Times(Number(s, "Stiffness") / 2, Cross(d, n)) };
         if (s.GetValueOrDefault("Type") != "Link Property" || s.GetValueOrDefault("LinkProp") is not { Length: > 0 } link) return null;
 
         const string tables = "Link Property Definitions ";
@@ -212,8 +219,10 @@ internal static class EarlyMotions
         {
             if (stop?.Invoke() == true) return null;
             var bent = solved.TypeOf(name, EarlySolids.Ritz) == "NonStatic";
+            var (shape, late) = bent ? solved.BendsShape(name) : default;
+            if (late && held.Exists(h => h.Any(s => s.Turned.Any(v => Math.Abs(v) > 1e-9 * s.Gives.Max(Math.Abs))))) continue; // what it had turned by before counts otherwise, not seen
             if (bent && held.Exists(h => h.Any(s => s.Way is null))) continue; // left to the program
-            var all = bent ? solved.StepsMoved(name) is { } moved ? Ends(moved) : null : EarlySolids.Worked(solved, name, at.Count, 4, (i, u, _, v) => Work(i, u, v, false), _ => solved.LengthScale);
+            var all = bent ? solved.StepsMoved(name) is { } moved ? Ends(moved, shape) : null : EarlySolids.Worked(solved, name, at.Count, 4, (i, u, _, v) => Work(i, u, v, false, false), _ => solved.LengthScale);
             if (all is null) continue;
             if (rows.Count + 4L * at.Count * all.Count > EarlySolids.Most) return null;
             var type = solved.TypeOf(name, EarlySolids.Ritz);
@@ -222,7 +231,7 @@ internal static class EarlyMotions
                     for (var c = 0; c < m.Shells[at[i]].Joints.Length; c++)
                         rows.Add([objects[at[i]], m.Shells[at[i]].Name, on[objects[at[i]].Trim()].Type, solved.JointName(m.Shells[at[i]].Joints[c]), name, type, step, number, N(values[i][c])]);
         }
-        bool Work(int i, double[][] u, double[] v, bool bent)
+        bool Work(int i, double[][] u, double[] v, bool bent, bool shape)
         {
             var joints = m.Shells[at[i]].Joints;
             for (var c = 0; c < joints.Length; c++)
@@ -230,16 +239,21 @@ internal static class EarlyMotions
                 v[c] = 0;
                 var far = u[joints[c]];
                 foreach (var s in held[i])
-                    if (!bent || s.Way == 0 || s.Way * (s.D[0] * far[0] + s.D[1] * far[1] + s.D[2] * far[2]) > 0) v[c] += s.Gives[0] * far[0] + s.Gives[1] * far[1] + s.Gives[2] * far[2];
+                {
+                    var along = s.D[0] * far[0] + s.D[1] * far[1] + s.D[2] * far[2];
+                    if (bent && s.Way != 0 && !(s.Way * along > 0)) continue;
+                    v[c] += s.Gives[0] * far[0] + s.Gives[1] * far[1] + s.Gives[2] * far[2];
+                    if (shape) v[c] += along * (s.Turned[0] * far[3] + s.Turned[1] * far[4] + s.Turned[2] * far[5]);
+                }
             }
             return true;
         }
-        List<(string Step, string Number, double[][] Values)> Ends((bool Last, IEnumerable<double[][]> Steps) of)
+        List<(string Step, string Number, double[][] Values)> Ends((bool Last, IEnumerable<double[][]> Steps) of, bool shape)
         {
             double[][]? high = null, low = null;
             foreach (var u in of.Steps)
             {
-                double[][] v = [.. Enumerable.Range(0, at.Count).Select(double[] (i) => { var one = new double[4]; Work(i, u, one, true); return [.. one.Select(x => x * solved.LengthScale)]; })];
+                double[][] v = [.. Enumerable.Range(0, at.Count).Select(double[] (i) => { var one = new double[4]; Work(i, u, one, true, shape); return [.. one.Select(x => x * solved.LengthScale)]; })];
                 high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
             }
             return of.Last ? [("Last Step", "", high!)] : [("Max", "", high!), ("Min", "", low!)];
@@ -250,6 +264,9 @@ internal static class EarlyMotions
 
 internal sealed partial class SolvedResults
 {
+    /// <summary>Whether a nonlinear case takes the structure's own movement into account (P-delta), and whether it began that after another case had moved it.</summary>
+    internal (bool Shape, bool Late) BendsShape(string loadCase) => NonlinearOf(loadCase) is { Geometric: true } n ? (true, n.From is not null) : default;
+
     /// <summary>The links of the analysis model in the files' order; null when they are not read.</summary>
     internal List<SolvedMembers.Link>? LinksOf()
     {

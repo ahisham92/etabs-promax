@@ -45,7 +45,7 @@ internal sealed partial class SolvedResults
     {
         var work = new SolvedPlanes(_m);
         var history = HistoryOf(loadCase);
-        if (work.Why is not null || StartsUpright(loadCase) || history is not null && (history.Ground is null || history.Ground.Count > 0 && PlaneMasses() is null)) return null;
+        if (work.Why is not null || history is not null && (history.Ground is null || history.Ground.Count > 0 && PlaneMasses() is null)) return null;
         const int Each = SolvedPlanes.PerJoint;
         var steps = EarlySolids.Worked(this, loadCase, _m.Planes.Count, 4 * Each, (i, u, f, v) => work.Work(i, u, f, v), k => k % Each < 4 ? 1 : ForceScale, history is null ? null : (i, way, v) =>
         {

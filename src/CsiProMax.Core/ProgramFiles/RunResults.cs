@@ -645,15 +645,17 @@ public sealed class RunResults : IDisposable
     }
 
     /// <summary>
-    /// The damping that the links' dampers add to each mode, as a part of critical: the first numbers of a modal case's first "Case" block, one a mode
+    /// The damping that the links' dampers and the materials' own add to each mode, as a part of critical: the first numbers of a modal case's first "Case" block, one a mode for the
+    /// links and then one a mode for the materials (ETABS 23.2: RX3 and RX4, whose 15 modes' damping they make to the last digit shown, 2027-01-01)
     /// (SAP2000 26.3: with a spectrum's own damping they are the table "Response Spectrum Modal Information" of RS2N, 2027-01-01). Null when they are not there.
     /// </summary>
     public double[]? AddedDamping(RunCase c)
     {
         if (c.Kind != RunCaseKind.Modal || !c.Results.TryGetValue("Case", out var blocks) || blocks.Count < 2 || FileOf("Case") is not { } f) return null;
         var (start, end) = blocks[0];
-        if (end - start < 8L * c.Steps || end > f.Length) return null;
-        var z = Doubles(f, start, c.Steps);
+        if (end - start < 16L * c.Steps || end > f.Length) return null;
+        double[] links = Doubles(f, start, c.Steps), materials = Doubles(f, start + 8L * c.Steps, c.Steps);
+        double[] z = [.. links.Zip(materials, (a, b) => a + b)];
         return z.All(v => double.IsFinite(v) && v is >= 0 and < 10) ? z : null;
     }
 

@@ -34,7 +34,6 @@ internal sealed partial class SolvedResults
     internal static Dictionary<string, Spectrum> SpectraOf(StructuralModel model)
     {
         var made = new Dictionary<string, Spectrum>(StringComparer.Ordinal);
-        if (MaterialDamps(model)) return made;
         var damped = DampsModes(model);
         Dictionary<string, FunctionDef>? functions = null;
         if (Size(new CsiProMax.Assistant.Etabs.OfflineEtabs(model).Info().Length, Lengths) is not { } metres) return made;
@@ -61,7 +60,7 @@ internal sealed partial class SolvedResults
     /// <summary>
     /// Whether the model has damping of its own beside a spectrum case's: the effective damping of a link type it uses, or a material's modal damping. The program adds
     /// it to each mode's, which takes the answer down: SAP2000 26.3 gave 61.8 kN at the base of model RS2N where 87.7 was made without it
-    /// (2027-01-01). What the links add to each mode is in the files (<see cref="RunResults.AddedDamping"/>); with a material's, the spectra are the program's own.
+    /// (2027-01-01). What both add to each mode is in the files (<see cref="RunResults.AddedDamping"/>).
     /// </summary>
     internal static bool DampsModes(StructuralModel model)
     {
@@ -88,7 +87,7 @@ internal sealed partial class SolvedResults
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []);
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); _bendsKnown = bends is not null; _starts.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
             foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;
@@ -379,7 +378,7 @@ internal sealed partial class SolvedResults
     internal static Shares? SharesOf(RunResults y, Spectrum s)
     {
         if (y.Case(s.Modal) is not { HasResults: true, Kind: RunCaseKind.Modal } modal) return null;
-        // Ritz vectors, a case's damping other than its functions' and links' dampers have been held against SAP2000's own numbers only // SAP2000 itself
+        // Ritz vectors, and a case's damping other than its functions' have been held against SAP2000's own numbers only // SAP2000 itself
         var sap = IsSap(y.BasePath + ".LOG");
         List<(double Eigenvalue, double[] Factor)> modes;
         if (y.GetModal(modal) is { FromProgram: true } own) modes = [.. own.Modes.Select(m => (m.Eigenvalue, m.Factor))];
@@ -392,7 +391,7 @@ internal sealed partial class SolvedResults
         double[] damping = [.. Enumerable.Repeat(s.Damping, n)];
         if (s.Damped)
         {
-            if (!sap || y.AddedDamping(modal) is not { } added || added.All(z => z == 0)) return null;
+            if (y.AddedDamping(modal) is not { } added || added.All(z => z == 0)) return null;
             for (var m = 0; m < n; m++) damping[m] += added[m];
         }
         if (!sap && s.Made.Any(z => Math.Abs(z - s.Damping) > 1e-9)) return null;
