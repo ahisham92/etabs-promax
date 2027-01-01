@@ -820,6 +820,17 @@ public sealed class SolvedMembers
         return true;
     }
 
+    /// <summary>How far an element's normal is from upright: 1 for a level one, 0 for a wall.</summary>
+    private double Upright(Shell of)
+    {
+        var n = of.Joints.Length; if (n < 3) return 1;
+        double At(int k, int a) => Xyz[3 * of.Joints[k] + a] + (of.Away?[3 * k + a] ?? 0);
+        double One(int a) => n == 4 ? At(2, a) - At(0, a) : At(1, a) - At(0, a);
+        double Two(int a) => n == 4 ? At(3, a) - At(1, a) : At(2, a) - At(0, a);
+        double x = One(1) * Two(2) - One(2) * Two(1), y = One(2) * Two(0) - One(0) * Two(2), z = One(0) * Two(1) - One(1) * Two(0), all = Math.Sqrt(x * x + y * y + z * z);
+        return all > 0 ? Math.Abs(z) / all : 1;
+    }
+
     /// <summary>
     /// Leaves to the program the sections and elements that only SAP2000's own results have shown (RS17, 2027-01-01). Members whose stiffness is away from their
     /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
@@ -831,7 +842,13 @@ public sealed class SolvedMembers
         // anisotropic, are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01)
         bool Other(int material) => safe && Materials[material].Ways is not null;
         for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (safe && (g.Varies is not null || Sections[g.Section].I23 != 0) || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || safe && of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        // Membranes are ETABS's own numbers too (RX10, 23.2, 2027-01-01: 70 walls and slabs of concrete, orthotropic and anisotropic material), but for the listed forces of one that
+        // stands and is warmed where a degree shears its material in its plane: ETABS lists one shear more than ours there, the same at every corner (up to 0.5%), and no rule was found. ETABS keeps a wall
+        // that is a membrane as a shell whose bending has modifiers of 1E-9
+        for (var k = 0; k < Shells.Count; k++)
+            if (Shells[k] is { Why: null } t && ShellSections[t.Section] is { Layers: null } of && (of.Membrane || of.Modifiers[3] <= 1e-6 && of.Modifiers[4] <= 1e-6) && Materials[of.Material].Sheet is { } warm && (warm.AlphaS != 0 || warm.Alpha1 != warm.Alpha2 && t.Axes is { } own && Math.Abs(own[2] * own[5]) > 1e-9) && t.Loads.Any(l => l.Kind == LoadKind.Temperature) && SolvedShells.Tied(Upright(t)))
+                Shells[k] = t with { Why = $"shell section {of.Name} is a membrane that a degree shears" };
         // one warmed with nothing of f11 or of f22 alone: ETABS lists shears of it beside ours that come to nothing together (XM0SA to XM1WB of RX7L, 23.2, 2027-01-01)
         for (var k = 0; k < Shells.Count; k++)
             if (Shells[k] is { Why: null } t && ShellSections[t.Section] is { Layers: null } of && of.Modifiers[0] == 0 != (of.Modifiers[1] == 0) && t.Loads.Any(l => l.Kind == LoadKind.Temperature))
