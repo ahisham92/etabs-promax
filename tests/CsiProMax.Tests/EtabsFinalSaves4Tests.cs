@@ -20,7 +20,7 @@ static class EtabsFinalSaves4Tests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("finalsaves4: a uniform moment stays when ETABS reverses its beam, and is refused in the other programs", () =>
+        yield return ("finalsaves4: a uniform moment stays when ETABS reverses its beam, and the same in SAFE, assumed", () =>
         {
             static StructuralModel Beam()
             {
@@ -35,10 +35,10 @@ static class EtabsFinalSaves4Tests
             var tokens = string.Join(" ", m.LineLoads[0].Tokens);
             ModelOps.Reverse(m, beam, pointForcesStay: true);
             Check(m.Line("B1") is { PointI: "2", PointJ: "1" } && string.Join(" ", m.LineLoads.Single().Tokens) == tokens, "the load changed: " + string.Join(" ", m.LineLoads[0].Tokens));
-            var refused = false;
-            var other = Beam(); other.Target = ProgramOptions.Safe; // ETABS's own stays, as every load of REV1 of refused-5 does
-            try { ModelOps.Reverse(other, beam); } catch (ArgumentException) { refused = true; }
-            Check(refused, "not refused where no save shows it");
+            // SAFE follows ETABS's rule, assumed and not seen in SAFE (Ahmed 2027-01-01).
+            var other = Beam(); other.Target = ProgramOptions.Safe;
+            ModelOps.Reverse(other, beam);
+            Check(string.Join(" ", other.LineLoads.Single().Tokens) == tokens, "changed in SAFE");
         });
 
         yield return ("finalsaves4: a composite spandrel given no length keeps the wall's, or ETABS's 1200 mm", () =>

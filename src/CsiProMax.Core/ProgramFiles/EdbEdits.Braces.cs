@@ -28,7 +28,7 @@ public sealed partial class EdbEdits
         var delta = fi[JStory].Number - fj[JStory].Number;
         // One that runs downwards, as Reverse Frame Connectivity leaves it, has the number negative and is on its upper end's story all
         // the same (REV1 of refused-5, 2027-01-01).
-        if (delta < 0 && !IsEtabsFile) throw Refused("a brace whose first joint is above its second");
+        // SAFE keeps the same record: assumed from ETABS's, not seen in SAFE (docs/NOT-PROVEN.md, Ahmed 2027-01-01).
         var upper = delta < 0 ? i : j;
         var top = upper.Items!;
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
@@ -41,7 +41,7 @@ public sealed partial class EdbEdits
         // and F17 of refused-5, ETABS 23.2's own, 2027-01-01).
         var other = line || beam && !vertical;
         int ownList = line ? NullLineBayList : beam && !vertical ? BeamBayList : vertical ? ColumnBayList : BraceBayList;
-        if (vertical && (zj == zi || zj < zi && !IsEtabsFile)) throw Refused("a vertical brace drawn downwards");
+        if (vertical && zj == zi) throw Refused("a vertical brace drawn downwards");
         var fresh = new List<Value>();
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)

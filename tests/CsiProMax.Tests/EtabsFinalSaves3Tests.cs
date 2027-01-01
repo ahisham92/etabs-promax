@@ -31,7 +31,7 @@ static class EtabsFinalSaves3Tests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("finalsaves3: an even line load stays when ETABS reverses its beam, an uneven one is refused", () =>
+        yield return ("finalsaves3: an even line load stays when ETABS reverses its beam, as an uneven one does; SAFE follows, assumed", () =>
         {
             var beam = new ModelOps.Obj(true, "B1", "Story2");
             var m = BeamWith("FSTART 12 FEND 12 RDSTART 0 RDEND 1");
@@ -40,12 +40,10 @@ static class EtabsFinalSaves3Tests
             Check(m.Line("B1") is { PointI: "2", PointJ: "1" } && string.Join(" ", m.LineLoads.Single().Tokens) == tokens, "the load changed: " + string.Join(" ", m.LineLoads[0].Tokens));
             foreach (var load in new[] { "FSTART 12 FEND 10 RDSTART 0 RDEND 1", "FSTART 12 FEND 12 RDSTART 0 RDEND 0.5" })
             {
-                var refused = false;
-                // In an ETABS model it stays too since REV1 of refused-5 (2027-01-01, EdbDrawnProofTests); SAFE's is not seen.
+                // In an ETABS model it stays too since REV1 of refused-5 (2027-01-01, EdbDrawnProofTests); SAFE follows it, assumed (Ahmed 2027-01-01).
                 Check(ModelOps.Reverse(BeamWith(load), beam, pointForcesStay: true).Story == "Story2", load);
                 var safe = BeamWith(load); safe.Target = ProgramOptions.Safe;
-                try { ModelOps.Reverse(safe, beam, pointForcesStay: true); } catch (ArgumentException) { refused = true; }
-                Check(refused, load + " not refused");
+                Check(ModelOps.Reverse(safe, beam, pointForcesStay: true).Story == "Story2" && safe.LineLoads.Single().Tokens.SequenceEqual(BeamWith(load).LineLoads.Single().Tokens), load + " in SAFE");
             }
         });
 

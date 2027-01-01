@@ -22,14 +22,14 @@ static class EdbReversePointLoadTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("edb reverse point load: a point force stays as it was when ETABS reverses, as do the other loads along it; in SAFE they stay refused", () =>
+        yield return ("edb reverse point load: a point force stays as it was when ETABS reverses, as do the other loads along it; SAFE follows, assumed", () =>
         {
             var m = Beam("POINTF");
             var tokens = string.Join(" ", m.LineLoads[0].Tokens);
             ModelOps.Reverse(m, new ModelOps.Obj(true, "B1", "Story2"), pointForcesStay: true);
             Check(m.Line("B1") is { PointI: "2", PointJ: "1" }, "not reversed");
             Check(string.Join(" ", m.LineLoads.Single().Tokens) == tokens && m.LineLoads[0].Object == "B1", "the point force changed: " + string.Join(" ", m.LineLoads[0].Tokens));
-            // Every load of an ETABS frame stays at its relative distance since REV1 of refused-5 (2027-01-01); SAFE's is not seen.
+            // Every load of an ETABS frame stays at its relative distance since REV1 of refused-5 (2027-01-01); SAFE follows it, assumed (Ahmed 2027-01-01).
             foreach (var type in new[] { "POINTF", "POINTM", "TRAPF" })
             {
                 var etabs = Beam(type); var held = string.Join(" ", etabs.LineLoads.Single().Tokens);
@@ -38,10 +38,9 @@ static class EdbReversePointLoadTests
             }
             foreach (var (type, stay) in new[] { ("POINTF", false), ("POINTM", true), ("TRAPF", true) })
             {
-                var refused = false;
                 var safe = Beam(type); safe.Target = ProgramOptions.Safe;
-                try { ModelOps.Reverse(safe, new ModelOps.Obj(true, "B1", "Story2"), stay); } catch (ArgumentException) { refused = true; }
-                Check(refused, $"{type} (pointForcesStay {stay}) not refused");
+                ModelOps.Reverse(safe, new ModelOps.Obj(true, "B1", "Story2"), stay);
+                Check(string.Join(" ", safe.LineLoads.Single().Tokens) == string.Join(" ", Beam(type).LineLoads.Single().Tokens), $"{type} changed in SAFE");
             }
         });
 
