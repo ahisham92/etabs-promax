@@ -121,7 +121,7 @@ static class WindowSpeed
       await time("3D", () => { setMode(panes[active], "3d"); });
       setMode(panes[active], "plan"); active = Math.max(0, panes.findIndex(x => x.mode === "3d")); await painted(); await wait(300); // as the page opens: a plan and the 3-D view, which is the active one
       await time("SelectAll", () => { act("selAll"); must(sel.size >= frames.length, "not all were selected"); });
-      act("selNone"); await painted();
+      act("selNone"); await painted(); await wait(700); // the lists follow the selection a little later: not the edit's time
       const f = frames[100], was = f.section, name = f.name, other = P.model.frame_sections.find(s => s !== was);
       const now = () => frames.find(x => x.name === name).section;
       // Until the picture shows the change; what the page asks for after it is let end before the next one. "handed over" is when the page

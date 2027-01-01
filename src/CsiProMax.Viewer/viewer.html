@@ -2355,8 +2355,10 @@ function famOf(name) {
 }
 let design = [], dview = null;
 const isNum = v => v !== "" && v !== undefined && v !== null && !isNaN(parseFloat(v)) && isFinite(v);
+// The objects by their names, put together only when the first one is asked for: a model with no wall labels, design or curves asks for none.
+const byName = (list, only) => { let all; const m = () => all || (all = new Map((only ? list.filter(only) : list).map(o => [o.name, o]))); return {get: n => m().get(n), has: n => m().has(n)}; };
 function readWallLabels() {
-  const fBy = new Map(frames.map(f => [f.name, f])), aBy = new Map(areas.map(a => [a.name, a]));
+  const fBy = byName(frames), aBy = byName(areas);
   for (const o of frames.concat(areas)) { o.pier = ""; o.spandrel = ""; }
   for (const l of P.model.wall_labels || []) { const o = (l[0] === "f" ? fBy : aBy).get(String(l[1])); if (o) { o.pier = l[2] || ""; o.spandrel = l[3] || ""; } }
   const real = v => v && !/^none$/i.test(String(v).trim());
@@ -2371,7 +2373,7 @@ function readWallLabels() {
 function readRatios() {
   readWallLabels();
   ratio = new Map();
-  const fBy = new Map(frames.map(f => [f.name, f])), aBy = new Map(areas.map(a => [a.name, a]));
+  const fBy = byName(frames), aBy = byName(areas);
   const walls = {pier: new Map(), spandrel: new Map()};
   for (const o of frames.concat(areas)) for (const k of ["pier", "spandrel"]) if (o[k]) { const key = (o.story || "") + "|" + o[k]; if (!walls[k].has(key)) walls[k].set(key, []); walls[k].get(key).push(o); }
   const elevOf = s => { const x = stories.find(q => q.name === s); return x ? x.elevation : null; }, inTable = new Set(Object.values(designFields).flatMap(x => Object.values(x).flat()));
@@ -53319,7 +53321,7 @@ function edxLoad(m) {
   edx.refPlanes = on ? (m.ref_planes || []).map(r => ({label: String(r[0]), z: +r[1], vis: r[2] !== false})) : [];
   edx.dims = on ? (m.dim_lines || []).map(d => d.map(Number)) : [];
   edx.devs = on ? (m.dev_elevations || []).map(d => ({name: String(d[0]), pts: d[1] || []})) : [];
-  const aBy = new Map(areas.map(a => [a.name, a])), fBy = new Map(frames.filter(f => !f.other).map(f => [f.name, f]));
+  const aBy = byName(areas), fBy = byName(frames, f => !f.other);
   edx.umesh = on ? (m.user_mesh || []).map(u => ({name: String(u[0]), pts: Array.isArray(u[1]) ? u[1] : [], quads: Array.isArray(u[2]) ? u[2] : [], area: aBy.get(String(u[0]))})) : [];
   for (const [name, kind, edge, type, poly] of edx.curves) {
     if (!poly || poly.length < 2) continue;
