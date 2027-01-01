@@ -269,6 +269,58 @@ public sealed partial class EdbEdits
         return WarpingTorsion(points, elements, cx, cy);
     }
 
+    /// <summary>
+    /// The torsion constant of a steel shape turned in Section Designer, as ETABS 23.2 meshes it (found 2027-01-01 from SDTURN, ten shapes turned 10 to 60
+    /// degrees): the height is cut at every corner, each part into ceil(length / h), h = sqrt(A / 400); the width is cut at every corner and wherever one of
+    /// these lines meets a side, each part again so. No cell then loses a corner. ETABS's own to 1e-10 for a plate and an I at 15 degrees, to 2e-6 for an angle and a
+    /// channel, to 1.3e-4 for a tee and an I at 20, 45 and 60; 0.3% under for an I at 10, where lines fall within about h / 100 of each other and ETABS joins
+    /// some of them by a rule not found (docs/NOT-PROVEN.md).
+    /// </summary>
+    internal static double TurnedTorsion((double X, double Y)[] outline, (double Area, double X, double Y) middle)
+    {
+        var h = Math.Sqrt(middle.Area / 400);
+        double[] Lines(IEnumerable<double> at)
+        {
+            var marks = new List<double>(); foreach (var v in at.Order()) if (marks.Count == 0 || v - marks[^1] > 1e-6 * h) marks.Add(v);
+            var all = new List<double> { marks[0] };
+            for (var i = 1; i < marks.Count; i++) { double p = marks[i - 1], q = marks[i]; var n = Math.Max(1, (int)Math.Ceiling((q - p) / h)); for (var k = 1; k <= n; k++) all.Add(k == n ? q : p + (q - p) * k / n); }
+            return [.. all];
+        }
+        var sides = outline.Select((p, i) => (P: p, Q: outline[(i + 1) % outline.Length])).Where(s => Math.Abs(s.P.Y - s.Q.Y) > 1e-9 * h).Select(s => (Low: Math.Min(s.P.Y, s.Q.Y), High: Math.Max(s.P.Y, s.Q.Y), Slope: (s.Q.X - s.P.X) / (s.Q.Y - s.P.Y), s.P)).ToList();
+        double At((double Low, double High, double Slope, (double X, double Y) P) s, double y) => s.P.X + s.Slope * (y - s.P.Y);
+        var ys = Lines(outline.Select(p => p.Y));
+        var xs = Lines(outline.Select(p => p.X).Concat(ys.SelectMany(y => sides.Where(s => s.Low < y && y < s.High).Select(s => At(s, y)))));
+        // Between two lines across, the shape is one or more pieces, each from one side to the next.
+        var pieces = new List<(double Low, double High, (double A, double C, double E)[] Planes)>();
+        for (var j = 0; j + 1 < ys.Length; j++)
+        {
+            var mid = (ys[j] + ys[j + 1]) / 2;
+            var met = sides.Where(s => s.Low < mid && mid < s.High).OrderBy(s => At(s, mid)).ToList();
+            for (var k = 0; k + 1 < met.Count; k += 2) pieces.Add((ys[j], ys[j + 1], [(1, -met[k].Slope, -At(met[k], 0)), (-1, met[k + 1].Slope, At(met[k + 1], 0))]));
+        }
+        return PiecesTorsion(xs, pieces, h, middle.X, middle.Y);
+    }
+
+    static double PiecesTorsion(double[] xs, List<(double Low, double High, (double A, double C, double E)[] Planes)> pieces, double h, double cx, double cy)
+    {
+        var points = new List<(double X, double Y)>(); var near = new Dictionary<(long, long), int>(); var elements = new List<int[]>();
+        int Node((double X, double Y) p)
+        {
+            var (kx, ky) = ((long)Math.Round(p.X / h * 1e5), (long)Math.Round(p.Y / h * 1e5));
+            for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) if (near.TryGetValue((kx + i, ky + j), out var there)) return there;
+            near[(kx, ky)] = points.Count; points.Add(p); return points.Count - 1;
+        }
+        foreach (var (low, high, planes) in pieces)
+            for (var i = 0; i + 1 < xs.Length; i++)
+            {
+                var piece = ClipPiece([(xs[i], low), (xs[i + 1], low), (xs[i + 1], high), (xs[i], high)], planes, 1e-7 * h);
+                if (piece.Count < 3 || PieceArea(piece) <= 1e-9 * h * h) continue;
+                var nodes = piece.Select(Node).ToList(); for (var k = nodes.Count - 1; k >= 0 && nodes.Count > 1; k--) if (nodes[k] == nodes[(k + 1) % nodes.Count]) nodes.RemoveAt(k);
+                if (nodes.Count is 3 or 4) elements.Add([.. nodes]); else for (var k = 1; k + 1 < nodes.Count; k++) elements.Add([nodes[0], nodes[k], nodes[k + 1]]);
+            }
+        return WarpingTorsion(points, elements, cx, cy);
+    }
+
     // Part of a cell inside the half planes a x + c y + e >= 0.
     static List<(double X, double Y)> ClipPiece(List<(double X, double Y)> poly, IEnumerable<(double A, double C, double E)> planes, double tolerance)
     {
