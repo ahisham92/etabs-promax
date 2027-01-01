@@ -14,17 +14,22 @@ public sealed partial class EdbEdits
         if (!string.Equals(property, "None", StringComparison.OrdinalIgnoreCase)) return false;
         var shells = Model.Section(PropertiesSection).Field("Shells")?.Items ?? throw NoTemplate("the slab and wall property list");
         if (shells.Any(s => s.Field("Name")?.Text == property)) return false;
-        if (IsSafe20) throw Refused("an area with no section in a SAFE 20 model; only an ETABS 23.2 save of one has been read");
+        // SAFE keeps its openings in the same null-area bays; an area with no section is taken to be one without the opening's mark (not
+        // proven in SAFE, Ahmed 2027-01-01: "for safe assume and we will check later").
+        NotProven("an area with no section, kept as ETABS keeps it");
         return true;
     }
 
     /// <summary>The null-area bays (labelled A), where W13 keeps a floor of section None.</summary>
     List<Value> NullAreaBays()
     {
-        var list = Model.Section(BaysSection).Items![NullAreaBayList];
+        var list = Model.Section(BaysSection).Items![AreaList(NullAreaBayList)];
         list.Items ??= [];
         return list.Items;
     }
+
+    /// <summary>Where a list of area bays stands in this file: SAFE 20.1 has one list fewer before them.</summary>
+    int AreaList(int etabs) => IsSafe20 ? etabs - 1 : etabs;
 
     /// <summary>A four-joint floor with a section to copy: AddArea then sets what W13 shows for section None.</summary>
     Value? NoSectionFloorTemplate(List<Value> shells)
@@ -46,10 +51,10 @@ public sealed partial class EdbEdits
             if (shell.Field(field)?.Items is { } w && w.Count > index + 1 && floor.Field(field)?.Items is { } t && t.Count > index + 1)
             { w[index].Number = t[index].Number; w[index + 1].Number = t[index + 1].Number; }
         f[SBayList].Number = NullAreaBayKind;
-        f[SNewAreaFlag].Number = 7; // W13 and F6, where ETABS's own first slab has 20
+        f[SNewAreaFlag].Number = IsSafe20 ? 0 : 7; // SAFE 20.1 as its openings (safe20-edits3/04); W13 and F6, where ETABS's own first slab has 20
         f[SProperty].Number = 0;
         f[SProperty2].Number = 0;
-        var design = shell.Field("SlabDesign") ?? throw NoTemplate("a floor's slab design record");
+        if (shell.Field("SlabDesign") is not { } design) { if (IsSafeFile) return; throw NoTemplate("a floor's slab design record"); }
         f[f.IndexOf(design)] = new Value { Kind = design.Kind, Name = design.Name, Class = RecordReader.NothingObject };
     }
 
@@ -59,7 +64,7 @@ public sealed partial class EdbEdits
     void TurnToNoSection(Value shell)
     {
         var f = shell.Items!;
-        if (!IsEtabsFile || f[SOpening].Number != 0 || f[SBayList].Number is not (WallBayKind or FloorBayKind)) throw Refused($"no section on area {f[SName].Text}, which is no wall, slab or deck");
+        if (!IsEtabsFile && !IsSafeFile || f[SOpening].Number != 0 || f[SBayList].Number is not (WallBayKind or FloorBayKind)) throw Refused($"no section on area {f[SName].Text}, which is no wall, slab or deck");
         MoveBay(shell, f[SBayList].Number == WallBayKind ? WallBayList : FloorBayList, NullAreaBayList, NullAreaBayKind);
         f[SProperty].Number = 0;
         f[SProperty2].Number = 0;
@@ -72,12 +77,12 @@ public sealed partial class EdbEdits
     void TurnToSection(Value shell, int property)
     {
         var f = shell.Items!;
-        if (!IsEtabsFile || f[SOpening].Number != 0) throw Refused($"a section on area {f[SName].Text}");
+        if (!IsEtabsFile && !IsSafeFile || f[SOpening].Number != 0) throw Refused($"a section on area {f[SName].Text}");
         var floor = f[SKind].Number == FloorKind;
         MoveBay(shell, NullAreaBayList, floor ? FloorBayList : WallBayList, floor ? FloorBayKind : WallBayKind);
         f[SProperty].Number = property;
         f[SProperty2].Number = property;
-        if (shell.Field("SlabDesign") is { Class: RecordReader.NothingObject } design && FloorType(Model.Section(PropertiesSection).Field("Shells")!.Items![property - 1]).Type != 2)
+        if (IsEtabsFile && shell.Field("SlabDesign") is { Class: RecordReader.NothingObject } design && FloorType(Model.Section(PropertiesSection).Field("Shells")!.Items![property - 1]).Type != 2)
         {
             f[SNewAreaFlag].Number = 20;
             var made = SavedFloor("Shell@30", "slab")?.Field("SlabDesign") ?? throw NoTemplate("a floor's slab design record");
@@ -96,7 +101,7 @@ public sealed partial class EdbEdits
         var of = records.Select(r => (Kind: r.Items![SBayList].Number, Bay: r.Items[SBay].Number)).Distinct().ToList();
         if (of.Count != 1) throw Refused($"label {label} for areas of {of.Count} labels");
         var at = of[0].Kind switch { WallBayKind => WallBayList, FloorBayKind => FloorBayList, NullAreaBayKind => NullAreaBayList, _ => throw Refused($"another label on area {unique[0]}") };
-        if (Model.Section(BaysSection).Items![at].Items is not { } bays || bays.ElementAtOrDefault((int)of[0].Bay - 1) is not { } bay) throw NoTemplate($"the bay of area {unique[0]}");
+        if (Model.Section(BaysSection).Items![AreaList(at)].Items is not { } bays || bays.ElementAtOrDefault((int)of[0].Bay - 1) is not { } bay) throw NoTemplate($"the bay of area {unique[0]}");
         if (List(ObjectsSection, ShellList, "areas").Any(s => !records.Contains(s) && s.Items![SBayList].Number == of[0].Kind && s.Items[SBay].Number == of[0].Bay))
         {
             bays.Add(bay = Fresh(bay));
@@ -111,6 +116,7 @@ public sealed partial class EdbEdits
     void MoveBay(Value shell, int from, int to, int kind)
     {
         var lists = Model.Section(BaysSection).Items!;
+        (from, to) = (AreaList(from), AreaList(to));
         var (f, was) = (shell.Items!, shell.Items![SBayList].Number);
         if (lists[from].Items is not { } bays || bays.ElementAtOrDefault((int)f[SBay].Number - 1) is not { } bay) throw NoTemplate($"the bay of area {f[SName].Text}");
         var shells = List(ObjectsSection, ShellList, "areas");

@@ -299,7 +299,7 @@ public static class ModelEdit
         var tilt = Math.Atan2(plan, Math.Abs(b.Z - a.Z)) * 180 / Math.PI; // 0 upright, 90 level
         var (kind, prefix) = brace ? (LineKind.Brace, "D") : flat || 90 - tilt <= fromHorizontal + 1e-9 ? (LineKind.Beam, "B") : tilt <= fromVertical + 1e-9 ? (LineKind.Column, "C") : (LineKind.Brace, "D");
         var i = m.PointAt(low.X, low.Y, lowDrop); var j = plan <= Tolerance && Math.Abs(lowDrop - highDrop) <= Tolerance ? i : m.PointAt(high.X, high.Y, highDrop);
-        if (section == "None" && m.Target is ("" or ProgramOptions.Etabs)) return NullFrames.Add(m, i, bottom, j, top);
+        if (section == "None" && m.Target is ("" or ProgramOptions.Etabs or ProgramOptions.Safe)) return NullFrames.Add(m, i, bottom, j, top);
         var made = m.AssignLine(kind, i, j, top - bottom, prefix, m.Stories[top].Name, section);
         // A beam between two heights has ETABS's three stations at least, as a brace has, not a largest spacing (F12 and F17 of refused-5).
         if (kind == LineKind.Beam && !flat && m.Target is ("" or ProgramOptions.Etabs))

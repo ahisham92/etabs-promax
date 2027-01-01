@@ -1212,7 +1212,7 @@ public static class SlabDefs
     {
         if (!m.AreaAssigns.Exists(x => x != a && x.Label == a.Label) || m.Area(a.Label) is not { } area) return;
         var (was, now) = (a.Label, ModelEdit.NextName(m.Areas.Select(x => x.Label), "A"));
-        m.Areas.Add(new AreaObject { Label = now, Kind = area.Kind, PointNames = [.. area.PointNames], StoriesBelow = [.. area.StoriesBelow], Extra = [.. area.Extra] });
+        m.Areas.Add(new AreaObject { Label = now, Kind = AreaKind.Null, PointNames = [.. area.PointNames], StoriesBelow = [.. area.StoriesBelow], Extra = [.. area.Extra] });
         foreach (var l in m.AreaLoads.Where(l => l.Object == was && l.Story == a.Story)) l.Object = now;
         var line = new System.Text.RegularExpressions.Regex(@"(\bAREA\s+)" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(was)) + @"(\s+" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(a.Story)) + ")");
         foreach (var p in m.Passthrough) p.Lines = [.. p.Lines.Select(x => line.Replace(x, g => g.Groups[1].Value + E2k.E2kText.Quote(now) + g.Groups[2].Value))];

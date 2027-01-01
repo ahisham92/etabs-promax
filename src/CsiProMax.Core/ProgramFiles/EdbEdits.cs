@@ -1147,7 +1147,6 @@ public sealed partial class EdbEdits
         // Draw Wall with Property None (N2 of refused-4, 2027-01-01): a wall's record but for its bay, which is a null area's, no property
         // and no slab design record.
         var noSection = !opening && IsNoSectionFloor(property);
-        if (noSection && !IsEtabsFile) throw Refused("an upright area with no section");
         // Another shape is the wall of that shape with the same differences (the release after 0.5.2, Ahmed 2027-01-01).
         if (noSection && (sloped || piece || odd is not null)) NotProvenInEtabs("an area with no section that is not an upright rectangle from one story to the next");
         var propertyIndex = noSection ? 0 : ShellPropertyIndex(property);
@@ -1163,7 +1162,7 @@ public sealed partial class EdbEdits
         var template = safe20 ? shells.LastOrDefault(Safe20Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Safe20Floor) ?? throw NoTemplate("a four-joint floor")
             : shells.LastOrDefault(Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Floor)
             ?? (first = FirstArea("slab", propertyIndex)) ?? throw NoTemplate("a four-joint floor");
-        var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening || noSection ? NullAreaBayList : WallBayList];
+        var bays = Model.Section(BaysSection).Items![safe20 ? (opening || noSection ? NullAreaBayList - 1 : WallBayList - 1) : opening || noSection ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
         // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
         // walls of one label on several stories of Ahmed's run copy share theirs, and keeps the bay's label (0.4.115
@@ -3009,7 +3008,7 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         if (IsNoSectionFloor(property)) { TurnToNoSection(record); return; }
         var index = ShellPropertyIndex(property);
-        if (IsEtabsFile && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSection(record, index); return; }
+        if ((IsEtabsFile || IsSafeFile) && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSection(record, index); return; }
         record.Items![SProperty].Number = index;
         // SAFE 20.1 changes the one field (its own save 10 of 2026-12-06: Section 5 to 6, field 29 left at 5).
         if (record.Format != Safe20Shell) record.Items[SProperty2].Number = index;
