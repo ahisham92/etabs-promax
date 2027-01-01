@@ -14,11 +14,13 @@ namespace CsiProMax.Assistant.Sap2000;
 /// property modifiers, which that sets to 1, are put back after it, and then its column or beam bars, to be sure (SECVAL2, nine sections, 2026-12-31:
 /// two values made wrong by us came back as SAP2000's own, sizes, modifiers and bars the same, and the saved file kept them). SAP2000's own analysis
 /// takes the bars off a trapezoid in the copy it analyses, given back or not (BARS, 2026-12-31); the engineer's own file keeps them. A section with a notional size of the user's is left alone: no call gives it back. Which shapes: a steel shape with a fillet or corner radius (its shear areas jump by up to half
-/// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid.
+/// where a corner falls on one of the 100 slices), a cold formed Z with sloped lips and a concrete trapezoid. One drawn in Section Designer needs nothing: SAP2000
+/// works every value of those out itself at Run Analysis, whatever the file holds (SDRUN, 26.3, 2027-01-01: values made wrong by us came back as its own, kept in the
+/// saved file too, and the results were the same with the section given back or not).
 /// </summary>
 public static class SapSectionsAgain
 {
-    const string General = "FRAME SECTION PROPERTIES 01 - GENERAL", TimeDependent = "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT", DoubleAngles = "SECTION DESIGNER PROPERTIES 08 - SHAPE DOUBLE ANGLE";
+    const string General = "FRAME SECTION PROPERTIES 01 - GENERAL", TimeDependent = "FRAME SECTION PROPERTIES 13 - TIME DEPENDENT";
 
     /// <summary>The API's name of a shape whose values are worked out again; null for one whose values are SAP2000's own already.</summary>
     internal static string? Kind(IReadOnlyDictionary<string, string> row)
@@ -66,10 +68,6 @@ public static class SapSectionsAgain
         if (sections.Count > left.Count) said.Add($"{program} worked out the values of {sections.Count - left.Count} section{(sections.Count - left.Count == 1 ? "" : "s")} with fillets, sloped lips or a trapezoid itself before the analysis"
             + (moved.Count == 0 ? "; they were the same." : $", so the results are on its own values ({moved.Count} had a small difference: {Names(moved)})."));
         if (left.Count > 0) said.Add($"{program} did not work out {left.Count} section{(left.Count == 1 ? "" : "s")} again, so {(left.Count == 1 ? "it keeps" : "they keep")} the Engine's values, close to its own: {Names(left)}.");
-        // A Section Designer section is not given back, so this one value stays ours in a Run too (Ahmed 2027-01-01: published with it named).
-        var turned = (tables.GetValueOrDefault(DoubleAngles) ?? []).Where(r => double.TryParse(r.GetValueOrDefault("Rotation"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var by) && by % 180 != 0)
-            .Select(r => r.GetValueOrDefault("SectionName") ?? "").Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (turned.Count > 0) said.Add($"The torsion constant of {Names(turned)} (a turned double angle in Section Designer) is the Engine's, up to about 2% from {program}'s own.");
         if (bare.Count > 0) said.Add($"{program} did not take the property modifiers or the bars of {Names(bare)} back, so this run is without them: set them again and run again.");
         return said;
     }

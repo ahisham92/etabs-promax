@@ -426,6 +426,13 @@ public static class EngineRun
                 {
                     lock (Gate) Lines.Add($"{program.Name} opens this model with no steel code and may then give no result tables; its copy could not be given another code first: {ex.Message}");
                 }
+            // Never in silence: a model with a file of its own that goes in as text says why before the program starts, and in
+            // the Run Report, also of a run given up (an unchanged .EDB took 9 minutes that way, Ahmed's PC 2027-01-01).
+            if (meshed is null && copyName is not null && !asText && WhyAsText(_model!.Model, program, Said()) is { } whyText)
+            {
+                lock (Gate) Lines.Add(whyText);
+                mon.Notice(whyText);
+            }
             window = meshed is not null ? ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName) : ScratchProgram.Start(program, ctx, file, asIs: !mustAnalyse, name: copyName);
             // A copy with its finished analysis is tried once more in a new window before it is given up: ETABS ended while a large
             // one was opening, and its analysis of 35 minutes was removed with it (large timed run, 2026-12-31).
@@ -1574,6 +1581,45 @@ public static class EngineRun
         return done.Task.GetAwaiter().GetResult();
     }
 
+    private static (string Stamp, SolvedResults Solved)? _cut;
+
+    /// <summary>
+    /// The forces of a response spectrum at a cut drawn on a view, each side: {"cut": {case, a, b, up, at, angle, kinds}} of the page's Section Cut Forces form.
+    /// Its members' largest values do not add up along a line, so each mode is added up at the cut first and the modes then put together as the load case does,
+    /// from the run's own files, as for a cut defined in the model (<see cref="EarlyCuts"/>; ETABS's own numbers in RS9B). Refused until 0.5.2 (gaps.md, line 86).
+    /// </summary>
+    internal static JsonObject DrawnCut(OfflineEtabs model, System.Text.Json.JsonElement asked)
+    {
+        static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
+        double[] Three(string key) => asked.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Array && v.GetArrayLength() == 3 ? [.. v.EnumerateArray().Select(x => x.GetDouble())] : throw new ArgumentException($"{key} is a place of three numbers.");
+        lock (Gate)
+        {
+            if (_running) return No("A run is going: this comes once it is done.");
+            if (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0) return No("The model has no results now: run it (Analyze > Run).");
+        }
+        var program = ProgramOf(model);
+        var (folder, copyName) = (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
+        if (AnalysedStampOf(folder, copyName) is not { } stamp) return No("The analysed copy of the model is no longer beside its results: run the model again.");
+        try
+        {
+            var name = asked.GetProperty("case").GetString() ?? "";
+            SolvedResults solved;
+            lock (CutGate)
+            {
+                if (_cut is not { } had || had.Stamp != copyName + stamp)
+                {
+                    if (EarlyCuts.Open(Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)), model, out var why) is not { } open) return No($"The run's own files could not be read for this cut: {why}.");
+                    _cut = had = (copyName + stamp, open);
+                }
+                solved = had.Solved;
+                return EarlyCuts.Spectrum(solved, model, program, name, Three("a"), Three("b"), Three("up"), Three("at"), asked.GetProperty("angle").GetDouble(),
+                    asked.TryGetProperty("kinds", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.Array ? k.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException or AggregateException) { return No(ex.Message); }
+    }
+    private static readonly object CutGate = new();
+
     private static JsonObject LaterWork(CsiProgram program, OfflineEtabs model, string folder, string copyName, string copy, IReadOnlyList<string> names, IReadOnlyList<string> cases)
     {
         _laterIdle?.Change(Timeout.Infinite, Timeout.Infinite);
@@ -1842,18 +1888,15 @@ public static class EngineRun
     /// </remarks>
     internal static string? MeshStamp(string textFile, OfflineEtabs model)
     {
-        var planes = model.Model.WorkPlanes;
         try
         {
-            model.Model.WorkPlanes = null;
             var text = string.Join("\n", File.ReadLines(textFile).Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)));
-            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model)
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model, workPlanes: false)
                 // the copy of an earlier run, and its results, had the file's wrong design sections: never taken again
                 + model.Model.OpenedFrom?.Mended);
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
-        finally { model.Model.WorkPlanes = planes; }
     }
 
     /// <summary>The stamp as runs before 2026-11-29 wrote it (the model's JSON as it was in memory), to know their copies.</summary>
@@ -1966,6 +2009,19 @@ public static class EngineRun
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
 
+    private static List<string> Said() { lock (Gate) return [.. Lines]; }
+
+    /// <summary>Why a model opened from its program's own file goes in as its text file instead; null for a model with no such file.</summary>
+    internal static string? WhyAsText(StructuralModel model, CsiProgram program, IReadOnlyList<string> said)
+    {
+        if (model.OpenedFrom is not { Path.Length: > 0 } from || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
+        var name = Path.GetFileName(from.Path);
+        var why = !File.Exists(from.Path) ? "the file is no longer there"
+            : Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2 ? "the file was written by something else since it was opened here"
+            : said.LastOrDefault(l => l.Contains("could not", StringComparison.Ordinal) && l.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? "the run's copy of it could not be made";
+        return $"AS A TEXT FILE: {program.Name} gets the model as its text file and not {name} itself: {why.TrimEnd('.')}. The import takes longer, and the mesh is built again.";
+    }
+
     /// <summary>
     /// Writes the edited model into a copy of the engineer's own model file, with no program (ETABS .EDB only, in the
     /// format the writer knows): the copy is read back and must be the model, or nothing is kept. The path is null when
@@ -2004,13 +2060,21 @@ public static class EngineRun
     /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>
     internal static string? SeedCopy(string source, string copy)
     {
-        try
+        // A virus scanner or a cloud folder can hold a file just written for a moment: tried again before the text file is taken.
+        for (var go = 0; ; go++)
         {
-            File.Copy(source, copy, overwrite: true);
-            File.SetAttributes(copy, FileAttributes.Normal);
-            return NoPanels(null, copy) ? copy : null;
+            string why;
+            try
+            {
+                File.Copy(source, copy, overwrite: true);
+                File.SetAttributes(copy, FileAttributes.Normal);
+                if (NoPanels(null, copy)) return copy;
+                why = "its slab panels could not be taken out";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { why = ex.Message; }
+            if (go == 3 || !File.Exists(source)) { lock (Gate) Lines.Add($"A copy of {Path.GetFileName(source)} could not be made for the run: {why}"); return null; }
+            Thread.Sleep(500);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Takes the slab panels and support lines out of a run's copy of an .EDB or .FDB: their record is a guess

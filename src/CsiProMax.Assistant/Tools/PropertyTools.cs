@@ -461,7 +461,8 @@ public static class PropertyTools
         if (reverse is not ("" or "global" or "local")) throw new ToolInputException("reverse is global (keep assigns in the same global orientation) or local (keep them in the same local orientation).");
         if (ri is null && rj is null && fixity is null && angle is null && cardinal is null && oi is null && oj is null && rz is null && mods.Count == 0 && spring is null && hinges is null && hingeLines is null && unique is null && tables is null && reverse.Length == 0)
             throw new ToolInputException("Give what to assign: release_i, release_j, partial_fixity, angle, cardinal, offset_i, offset_j, rigid_zone, modifiers, spring, hinges, tables or reverse.");
-        if (reverse.Length > 0)
+        // SAP2000's frames go through the one place that turns a frame: its loads and angle turn with it, and a column or brace is turned too.
+        if (reverse.Length > 0 && m0.Target != ProgramOptions.Sap2000)
             foreach (var (label, story) in objects)
             {
                 var line = m0.Line(label);
@@ -518,7 +519,8 @@ public static class PropertyTools
                 if (hingeLines is not null) PropertyDefs.SetHingeLines(m, label, story, hingeLines);
                 if (tables is not null) AssignTables.Set(x, tables);
                 if (unique is not null) x.UniqueName = unique;
-                if (reverse.Length > 0 && m.Line(label) is { } ln)
+                if (reverse.Length > 0 && m.Target == ProgramOptions.Sap2000) ModelOps.Reverse(m, new ModelOps.Obj(true, label, story), local: reverse == "local");
+                else if (reverse.Length > 0 && m.Line(label) is { } ln)
                 {
                     // Assign > Frame > Reverse Connectivity: end I becomes end J. Keeping the assigns in the same global
                     // orientation leaves each end's release, partial fixity and length offset where it was in space.
