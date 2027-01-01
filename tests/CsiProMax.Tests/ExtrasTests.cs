@@ -319,6 +319,16 @@ static class ExtrasTests
             // ACI 209R-92 steam cured, loaded at 28 days, and at 40 and 80% humidity: ETABS's own (gap 85, 2027-01-02). Eurocode 2-2023 has no creep coefficient of its own here.
             Near(parts[2], 1.388385, 1.2445, 1.577826, 0.00046, 1.158124, 0.000269); Check(parts[2].Contains(" none "), said);
         });
+        yield return ("extras: the bent members of a deformed shape stay when another window shows a plain view (2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            var drop = html.IndexOf("\nfunction dropShows(", StringComparison.Ordinal);
+            var js = "let window1 = 'deformed', showKey = '', colourDirty = false, pointsDirty = false, ptsTex = null, contour, baseColour, legend, dview, loadMap, jointLoads, gl = {deleteTexture() {}}, glLost = false; const gone = [], shows = new Map(), bent = {buf: null, on: false, lines: null}, showKeyOf = () => window1, pointTexture = () => ({}), uploadPoints = () => {}, dropBuf = b => gone.push(b.of), buildColours = () => { bent.on = window1 === 'deformed'; bent.buf = bent.on ? {of: window1} : null; };" +
+                html[drop..html.IndexOf('\n', drop + 1)] + Fn("function useShow(") + "\nconst said = []; for (const w of ['deformed', 'plain', 'deformed', 'plain', 'deformed']) { window1 = w; useShow(new Set()); said.push(bent.on ? bent.buf.of : 'straight'); } dropShows(); console.log(said.join(' ') + ' ' + gone.length);";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
+            Check(said == "deformed straight deformed straight deformed 0", said);
+        });
         yield return ("extras: a lightweight concrete's creep and shrinkage go by its code's own factors (2027-01-01)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

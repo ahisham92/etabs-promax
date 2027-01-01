@@ -5238,14 +5238,14 @@ function showKeyOf() {
   const own = {}; for (const k in res) { const v = res[k]; if (k !== "anim" && k !== "scale") own[k] = v && typeof v === "object" && (v.size !== undefined || Object.keys(v).length > 40) ? numberOf(v) : v; }
   return JSON.stringify(own);
 }
-function dropShows(used) { for (const [k, x] of shows) if (!used || !used.has(k)) { if (x.ptsTex && gl && !glLost) gl.deleteTexture(x.ptsTex); shows.delete(k); } }
+function dropShows(used) { for (const [k, x] of shows) if (!used || !used.has(k)) { if (gl && !glLost) { if (x.ptsTex) gl.deleteTexture(x.ptsTex); if (x.bend && x.bend.buf) dropBuf(x.bend.buf); } shows.delete(k); } }
 function useShow(used) {
   const k = showKeyOf(), points = pointsDirty && gl && !glLost; if (used) used.add(k);
   if (colourDirty || points) dropShows(); // the model or its results changed: every window's is made again as it is drawn
   if (k !== showKey) {
-    if (!colourDirty && !points && showKey) { shows.set(showKey, {ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads}); ptsTex = gl && !glLost ? pointTexture() : null; }
+    if (!colourDirty && !points && showKey) { shows.set(showKey, {ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads, bend: {buf: bent.buf, on: bent.on, lines: bent.lines, top: bent.top, topOf: bent.topOf}}); Object.assign(bent, {buf: null, on: false, lines: null}); ptsTex = gl && !glLost ? pointTexture() : null; }
     const kept = shows.get(k); showKey = k;
-    if (kept) { if (ptsTex) gl.deleteTexture(ptsTex); ({ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads} = kept); shows.delete(k); return; }
+    if (kept) { if (ptsTex) gl.deleteTexture(ptsTex); ({ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads} = kept); if (bent.buf) dropBuf(bent.buf); Object.assign(bent, kept.bend); shows.delete(k); return; } // the bent members too: a plain window beside a deformed shape made them straight (2027-01-02)
     buildColours(); if (gl && !glLost) uploadPoints();
     return;
   }
