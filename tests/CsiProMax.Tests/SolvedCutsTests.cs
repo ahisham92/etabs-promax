@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
@@ -61,11 +63,43 @@ static class SolvedCutsTests
 
     private static void Same(string expected, string got) { if (expected != got) throw new Exception($"compared {got}, not {expected}"); }
 
+    // The run is SAP2000 26.3's of 2027-01-01 (RS6): blocks of even and uneven solids, a soft stack that sways, and plane areas. Its planes of three joints, which
+    // SAP2000 gives no stresses of, are taken out first: with one of those the whole table is left to the program.
+    private static void Solids()
+    {
+        var folder = Directory.CreateTempSubdirectory("cpm-solids").FullName;
+        try
+        {
+            System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-solids.zip"), folder);
+            var file = Path.Combine(folder, "RS6.sdb");
+            var model = new OfflineEtabs(SdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file))));
+            model.ShowIn(new() { Force = "kN", Length = "m" });
+            var cases = model.Model.LoadCases.Select(c => c.Name).ToList();
+            var solved = SolvedResults.Early(file, folder, cases, model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why) ?? throw new Exception(why);
+            if (EarlyResults.Cuts(solved, model, CsiProgram.Sap2000, []).Any(t => t.Name == EarlyPlanes.Stresses)) throw new Exception("a plane of three joints is the program's own");
+            solved.Members.Planes.RemoveAll(p => p.Joints.Length != 4);
+            var made = new MadeTables();
+            made.Add(EarlyResults.Cuts(solved, model, CsiProgram.Sap2000, []), "");
+            var own = new JsonObject();
+            foreach (var table in Directory.GetFiles(folder, "Element *.txt"))
+            {
+                var rows = File.ReadAllLines(table).Select(l => l.Split('\t')).ToList();
+                var name = Path.GetFileNameWithoutExtension(table);
+                var data = MadeTables.Json(name, new(rows[0], rows.Skip(1).ToList()), "")!;
+                data.Remove("said");
+                own[name] = data;
+            }
+            Same("7,680 of 7,680; 12,800 of 12,800; 3,840 of 3,840; 12,800 of 12,800", string.Join("; ", made.Against(own, CsiProgram.Sap2000).Order(StringComparer.Ordinal).Select(l => l[(l.IndexOf(':') + 2)..l.IndexOf(" values")])));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("results from the run's files: piers, spandrel walls, stories and strips on a mat are ETABS's own, in load cases, modes, spectra and combinations (RS3, 2027-01-01)", () =>
             Same("Pier Forces 1584, Spandrel Forces 396, Story Forces 396, Strip Forces 3872", Compare("solved-walls.zip", "RS3", "kN", "m", 1.6e-4, 1e-7)));
         yield return ("results from the run's files: design strips of a floor are ETABS's own, in load cases and a mode (strips, 2026-12-31)", () =>
             Same("Strip Forces 6528", Compare("solved-strips.zip", "strips", "N", "mm", 0.0052, 1e-6)));
+        yield return ("results from the run's files: uneven solids' stresses, strains and joint forces and plane areas' stresses are SAP2000's own (RS6, 2027-01-01)", Solids);
     }
 }
