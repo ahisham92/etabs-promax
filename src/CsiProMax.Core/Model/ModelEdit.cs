@@ -374,7 +374,7 @@ public static class ModelEdit
             if (m.PointOn(point, m.Stories[at].Name) is not null) return true;
             var lines = m.Lines.Where(l => l.PointI == point || l.PointJ == point).ToDictionary(l => l.Label);
             var areas = m.Areas.Where(a => a.PointNames.Contains(point)).ToDictionary(a => a.Label);
-            return lines.Count > 0 && m.LineAssigns.Exists(a => lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s == at || l.PointI == point && s - l.StoriesBelowI == at))
+            return lines.Count > 0 && m.LineAssigns.Exists(a => lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s - l.BelowJ == at || l.PointI == point && s - l.BelowI == at))
                 || areas.Count > 0 && m.AreaAssigns.Exists(a => areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is var s
                     && x.PointNames.Select((n, c) => n == point && s - x.StoriesBelow.ElementAtOrDefault(c) == at).Any(on => on));
         }

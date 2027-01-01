@@ -1375,6 +1375,7 @@ foreach (var (name, body) in EdbTendonJointTests.All()) Test(name, body);
 foreach (var (name, body) in EdbBaseElevationTests.All()) Test(name, body);
 foreach (var (name, body) in TowersTests.All()) Test(name, body);
 foreach (var (name, body) in BelowStoryTests.All()) Test(name, body);
+foreach (var (name, body) in ReversedFrameTests.All()) Test(name, body);
 foreach (var (name, body) in AnalysedSaveTests.All()) Test(name, body);
 foreach (var (name, body) in OpeningUnitsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbWallAutoSelectTests.All()) Test(name, body);

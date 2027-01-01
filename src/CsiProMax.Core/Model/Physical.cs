@@ -42,9 +42,9 @@ public static class Physical
             var story = levels.Index(a.Story);
             if (story < 0 || !lines.TryGetValue(a.Label, out var line)) continue;
             if (!points.TryGetValue(line.PointI, out var pi) || !points.TryGetValue(line.PointJ, out var pj)) continue;
-            if (story - line.StoriesBelowI < 0) continue;
+            if (story - Math.Abs(line.StoriesBelowI) < 0) continue;
             yield return new PhysicalFrame(a.Label, a.Story, line.Kind, a.Section,
-                levels.At(pi, story - line.StoriesBelowI), levels.At(pj, story));
+                levels.At(pi, story - line.BelowI), levels.At(pj, story - line.BelowJ));
         }
     }
 
