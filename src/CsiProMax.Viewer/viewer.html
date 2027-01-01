@@ -18597,8 +18597,8 @@ function sapPathForm(then) {
 }
 // Edit > Extrude > Add Solids between Areas: SAP2000's "Area to Area Extrusion" form (07c): Number of Subdivisions
 // Along Direction 1, 2 and 3 (2, 2, 2), Make Best Shape, Regular Shape (Block) and its Normal Direction (greyed until
-// Regular Shape is ticked; SAP2000 labels its radios XY, XZ, XZ). The Engine fills the space corner for corner; Make Best
-// Shape and Regular Shape are not in it yet, so OK says so when one is ticked.
+// Regular Shape is ticked; SAP2000 labels its radios XY, XZ, XZ, the last taken as YZ). The Engine fills the space corner for
+// corner; Make Best Shape and Regular Shape are built from what they say (Ahmed 2027-01-01) and not proven yet.
 async function sapAreaToAreaForm() {
   const props = await sapProps("solid", true);
   const d = dialog("Area to Area Extrusion", `<fieldset><legend>Number of Subdivisions</legend><div class="g2"><span>Along Direction 1</span><input id="aaN1" type="number" min="1" value="2" style="width:90px"><span>Along Direction 2</span><input id="aaN2" type="number" min="1" value="2" style="width:90px"><span>Along Direction 3</span><input id="aaN3" type="number" min="1" value="2" style="width:90px"></div>
@@ -18606,10 +18606,9 @@ async function sapAreaToAreaForm() {
     <fieldset id="aaNd" disabled><legend>Normal Direction</legend>${["XY", "XZ", "XZ"].map((x, i) => `<label style="margin-right:18px"><input type="radio" name="aaN" value="${i}" ${i === 2 ? "checked" : ""}> ${x}</label>`).join("")}</fieldset></fieldset>`,
     [["OK", d => {
       const areas = hmSelected("a"); if (areas.length !== 2) { formError(d, "Select two areas: the solids go between them."); return false; }
-      if (q(d, "#aaBest").checked || q(d, "#aaReg").checked) { formError(d, "Make Best Shape and Regular Shape (Block) are not in the Engine yet: untick them to fill the space corner for corner."); return false; }
       if (!props.length) { formError(d, `Define a solid property first (${sapDrawDefine.solid}).`); return false; }
       const w = id => Math.max(1, Math.round(parseFloat(q(d, id).value) || 1));
-      return submit(d, "add_solids_between_areas", {areas, n1: w("#aaN1"), n2: w("#aaN2"), n3: w("#aaN3"), property: props[0]}, () => { sel.clear(); selChanged(); });
+      return submit(d, "add_solids_between_areas", {areas, n1: w("#aaN1"), n2: w("#aaN2"), n3: w("#aaN3"), property: props[0], ...(q(d, "#aaReg").checked ? {block: "ZYX"[+q(d, 'input[name="aaN"]:checked').value]} : q(d, "#aaBest").checked ? {best_shape: true} : {})}, () => { sel.clear(); selChanged(); });
     }, true], ["Cancel"]], {width: 300});
   if (d) q(d, "#aaReg").onchange = e => { q(d, "#aaNd").disabled = !e.target.checked; };
 }

@@ -273,8 +273,8 @@ public static class PropertyTools
             """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"property":{"type":"string"}}}""",
             Ask.Changes, ConvertAreasToSolids, a => $"Convert {a.Texts("areas").Count} areas to solids"),
         new("add_solids_between_areas",
-            "SAP2000's Edit > Extrude > Add Solids between Areas (Area to Area Extrusion): solids filling the space between two four-sided areas (label@story), n1 by n2 along the first area's edges 1-2 and 1-4 and n3 across to the second (defaults 2, 2, 2), with 'property' (a solid property; default the first). The areas stay.",
-            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"n1":{"type":"integer"},"n2":{"type":"integer"},"n3":{"type":"integer"},"property":{"type":"string"}}}""",
+            "SAP2000's Edit > Extrude > Add Solids between Areas (Area to Area Extrusion): solids filling the space between two four-sided areas (label@story), n1 by n2 along the first area's edges 1-2 and 1-4 and n3 across to the second (defaults 2, 2, 2), with 'property' (a solid property; default the first). The areas stay. best_shape (Make Best Shape) pairs the corners so that the solids are twisted the least; block (Regular Shape (Block): X, Y or Z, the way its faces look) fills the upright block that holds both areas. Those two are not yet proven against SAP2000, so say that when you use them.",
+            """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"n1":{"type":"integer"},"n2":{"type":"integer"},"n3":{"type":"integer"},"property":{"type":"string"},"best_shape":{"type":"boolean"},"block":{"type":"string","enum":["X","Y","Z"]}}}""",
             Ask.Changes, AddSolidsBetweenAreas, a => "Add solids between two areas"),
         new("add_areas_between_lines",
             "SAP2000's Edit > Extrude > Add Areas between Lines (Line To Line Extrusion): the frames (label@story) sorted along 'sort' (X, Y or Z; default Y), and an area between each and the next, on the first one's I and J ends and the next one's J and I ends, with 'section' (default the first slab section). The frames stay.",
@@ -1064,9 +1064,14 @@ public static class PropertyTools
         var areas = SapAreas(link, a.Texts("areas"));
         if (areas.Count != 2) throw new ToolInputException("Select two areas: solids go between them.");
         var property = SolidProperty(link, a);
+        var block = "XYZ".IndexOf(a.Text("block").ToUpperInvariant() is { Length: 1 } b ? b : "-", StringComparison.Ordinal);
+        if (a.Text("block").Length > 0 && block < 0) throw new ToolInputException("block is X, Y or Z.");
+        IReadOnlyList<double[]> one = areas[0].Corners, two = areas[1].Corners;
+        if (block >= 0) (one, two) = Core(() => SapOtherObjects.Block(one, two, block));
+        else if (a.Flag("best_shape")) two = Core(() => SapOtherObjects.BestPairing(one, two));
         return Core(() => link.Edit(m => (JsonNode)new JsonObject
         {
-            ["solids"] = DrawSolids(m, SapOtherObjects.BetweenAreas(areas[0].Corners, areas[1].Corners, a.Whole("n1", 2), a.Whole("n2", 2), a.Whole("n3", 2)), property, false),
+            ["solids"] = DrawSolids(m, SapOtherObjects.BetweenAreas(one, two, a.Whole("n1", 2), a.Whole("n2", 2), a.Whole("n3", 2)), property, false),
             ["property"] = property,
         }));
     }
