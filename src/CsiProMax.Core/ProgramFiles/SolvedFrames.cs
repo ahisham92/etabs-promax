@@ -221,7 +221,7 @@ public sealed class SolvedFrames
             switch (load.Kind)
             {
                 case SolvedMembers.LoadKind.Temperature:
-                    var held = (varied is null ? mat.E * s.A : varied.Axial * l) * mat.Alpha * load.Values[0] * z;
+                    var held = (varied is null ? mat.E * s.A : varied.Axial * l) * (el.Warms ?? mat.Alpha) * load.Values[0] * z;
                     p0 += held; p1 -= held;
                     break;
                 case SolvedMembers.LoadKind.Strain:
