@@ -9051,7 +9051,7 @@ function rwnN2(c0, o) {
   const c = c0.map(([d, v]) => [d / o.gamma, v / o.gamma]);
   const demand = (t, fy) => { const se = o.se(t), det = se * Math.pow(t / (2 * Math.PI), 2), q = se * o.m / fy; let dt = det;
     if (t < o.tc && q > 1) dt = Math.max(det, det / q * (1 + (q - 1) * o.tc / t)); if (!o.italian) dt = Math.min(dt, 3 * det); return {se, det, q, dt}; };
-  let fy, dy, dm, past = false;
+  let fy, dy, dm, past = false, found = true;
   if (o.italian) {
     // The elastic line through 0.6 Fbu*, equal areas up to the displacement where the strength has dropped by 15% at most.
     const top = Math.max(...c.map(p => p[1])), at = c.findIndex(p => p[1] === top); dm = c[c.length - 1][0];
@@ -9061,12 +9061,14 @@ function rwnN2(c0, o) {
     // B.3: Fy* the strength at the plastic mechanism, taken at the largest shear; dy* = 2 (dm* - Em*/Fy*). B.5 allows the iteration.
     const top = Math.max(...c.map(p => p[1])); dm = c.find(p => p[1] === top)[0];
     // A target past the mechanism: ETABS 23.2 goes on along a flat line at the largest shear and keeps the energy up to there (RS1P at 5 g, 8.05 m on a
-    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31).
-    const peak = dm, set = () => { past = o.iterate && dm > peak * (1 + 1e-9); const at = Math.min(dm, peak); fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
-    if (o.iterate) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0) || t > 1e4 * peak) break; dm = t; set(); }
+    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31). Between the largest shear and the last step it goes by the curve itself, and where the steps of the
+    // iteration come round again without an end it says that no target was found (RS1P, 3.5 g, Type 2, ground B, 2027-01-01).
+    const peak = dm, end = c[c.length - 1][0], set = () => { past = o.iterate && dm > end * (1 + 1e-9); const at = past ? peak : dm; fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
+    if (o.iterate) { found = false; for (let i = 0; i < 49 && !found; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (!(t > 0) || t > 1e4 * peak) break; if (Math.abs(t - dm) < 1e-6 * dm) found = true; dm = t; set(); }
+      if (found) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0)) break; dm = t; set(); } }
   }
   const t = o.t || 2 * Math.PI * Math.sqrt(o.m * dy / fy), r = demand(t, fy), d = r.dt * o.gamma;
-  return {fy, dy, dm, t, past, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
+  return {fy, dy, dm, t, past, found, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
 }
 // The EC 8 spectrum as the program's pushover window has it: straight between points, six steps from TC to TD and six from TD to 10 s (from its picture and
 // target at 5 g, RS1P, 2026-12-31: six steps after TD give its target to 0.01 mm; those before TD are read from the drawn line).
@@ -10107,12 +10109,12 @@ function rwPushSolve(S, D, funcs) {
     if (!(tc > 0)) { out.none = "Give the period Tc where the constant acceleration of the spectrum ends."; return out; }
     // The one-degree system in accelerations: mass 1, its curve the capacity in spectral coordinates.
     out.cap = cap.map(([, a], i) => [c[i][0] / pf1, a]); // its movements by the first step's Gamma, as ETABS 23.2 plots them
-    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
+    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = r.found && isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
     // Past the last step there is no displaced shape: the program takes Gamma as 1 and gives no shear.
-    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the curve's largest shear"]); }
+    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the last step of the curve"]); }
     if (found) out.point = {x: r.dt, y: r.past ? r.fy / g : rwnAt([[0, 0], [r.dy, r.fy / g], [Math.max(r.dm, r.dy), r.fy / g]], r.dt), d, v: r.past ? null : rwnAt(c, d)};
-    out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
-    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, isFinite(d) ? rwSay(d) : ""], ...(r.past ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, Math.min(r.dm, out.cap.find(p => p[1] === Math.max(...out.cap.map(p => p[1])))[0])))]]), [`dy* (${U.l})`, rwSay(r.dy)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
+    if (r.found) out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; else out.said.push(["Note", "No target displacement was found: the iteration does not come to an end"]); out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
+    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, r.found && isFinite(d) ? rwSay(d) : ""], ...(r.past || !r.found ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, r.past ? out.cap.find(p => p[1] === top)[0] : r.dm))]]), [`dy* (${U.l})`, rwSay(r.found ? r.dy : 0)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
   }
   return out;
 }
