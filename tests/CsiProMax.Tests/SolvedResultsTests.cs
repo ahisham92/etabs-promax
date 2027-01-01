@@ -259,8 +259,9 @@ static partial class SolvedResultsTests
                 foreach (var (n, type) in new[] { ("NLS", "Nonlinear Static"), ("PDG", "Nonlinear Static"), ("H1", "Linear Modal History"), ("H2", "Linear Modal History") }) m.LoadCases.Add(new CsiProMax.Model.LoadCase { Name = n, Lines = [["TYPE", $"\"{type}\""]] });
                 var defs = new Dictionary<string, Combos.Def>(StringComparer.Ordinal);
                 foreach (var (n, a, b) in new[] { ("SNN", "NLS", "PDG"), ("HH", "H1", "H2"), ("HN", "H1", "NLS") }) defs[n] = new Combos.Def(n, "linear", [(a, false, 1.0), (b, false, 1.0)]);
+                defs["HHN"] = new Combos.Def("HHN", "linear", [("H1", false, 1.0), ("H2", false, 1.0), ("NLS", false, 1.0)]); // RX7M
                 var whole = string.Join(" ", Combos.Whole(Combos.Mark(defs, m)).Order(StringComparer.Ordinal));
-                Check(whole == (target == "etabs" ? "HH" : "HH HN SNN"), $"{target}: added step by step: {whole}");
+                Check(whole == (target == "etabs" ? "HH HHN" : "HH HHN HN SNN"), $"{target}: added step by step: {whole}");
             }
         });
         yield return ("results worked out at once: a combination the program is asked for whole is read, kept and shown beside the load cases, and read again by a next run (Ahmed 2027-01-01)", () => With((folder, fake, link) =>
@@ -954,6 +955,37 @@ static partial class SolvedResultsTests
                 yield return ($"SAFE's own analysed model {Path.GetFileName(model)}: its load tables from the model file are SAFE's", () => SafeLoads(model));
                 yield return ($"SAFE's own analysed model {Path.GetFileName(model)}: every joint, frame and shell result worked out from its files is SAFE's", () => Sent(model, say: true));
             }
+
+        // A script's folder (RX.cs: run-files, and numbers with a file a call): each static load case of one pattern, and the modes, against ETABS's own numbers.
+        if (Environment.GetEnvironmentVariable("CPM_ETABS_NUMBERS") is { Length: > 0 } ran)
+            yield return ($"ETABS's own numbers of {Path.GetFileName(ran)}: every frame and shell joint force worked out from its files is ETABS's (CPM_ETABS_NUMBERS)", () =>
+            {
+                static IEnumerable<string> Lines(string f) => File.ReadLines(f).Where(l => !l.StartsWith('#')).Select((l, i) => i == 0 ? $"== {Path.GetFileNameWithoutExtension(f)} ({l.Replace('\t', ' ')})" : l);
+                var edb = Directory.GetFiles(Path.Combine(ran, "run-files"), "*.EDB").Single();
+                var patterns = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.ChangeExtension(edb, ".Y_")).Patterns.Select(p => p.Trim()).ToList();
+                var fake = new ETABSv1.SolvedFake(Directory.GetFiles(Path.Combine(ran, "numbers"), "*.txt").SelectMany(Lines).Append("== CaseLoads (Case Pattern Factor)").Concat(patterns.Select(p => $"{p}\t{p}\t1")));
+                var calls = new[] { "JointDispl", "FrameJointForce", "FrameForce", "AreaJointForceShell", "AreaForceShell" }.Where(fake.Has).ToArray();
+                var cases = fake.CasesOf("JointDispl").Where(c => c == "Modal" || patterns.Contains(c)).ToArray();
+                var results = Path.Combine(ran, "results");
+                if (Directory.Exists(results)) Directory.Delete(results, true);
+                var w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = edb };
+                var link = new KiloNewtons(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel))));
+                w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false);
+                foreach (var l in w.SolvedNotes) Console.WriteLine("  " + l);
+                var away = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.ChangeExtension(edb, ".Y_")).Frames.Where(f => f.Frame.Away is not null).ToList();
+                Console.WriteLine($"  {away.Count} frames away from their joints, not worked out: {string.Join(", ", away.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name + " " + f.Frame.Why))}");
+                var s = w.Solved ?? throw new Exception("nothing worked out");
+                // frames with hinges or tendons are ETABS's to give, which this file of numbers cannot select: the others are compared all the same
+                var wrong = calls.Count(c => !s.Calls.Contains(c) && !w.SolvedNotes.Any(n => n.StartsWith(c + " is read from", StringComparison.Ordinal) && n.Contains("refused to select", StringComparison.Ordinal)));
+                foreach (var call in calls)
+                {
+                    Console.WriteLine($"  {call}; left to ETABS: {string.Join(", ", s.Rest(call) ?? [])}");
+                    foreach (var c in cases)
+                        if (s.KindOf(call, c) is { } kind) { var why = s.Prove(call, kind, c, NumericResults.Call(link, call, c)); if (why is not null) wrong++; Console.WriteLine($"    {c}: {why ?? "the same"}"); }
+                        else Console.WriteLine($"    {c}: not worked out");
+                }
+                Check(wrong == 0, $"{wrong} load cases differ");
+            });
 
         yield return ("results worked out at once: SAFE's sent files are set against SAFE's own rows, with the loads of each case as the file says (CPM_SAFE_SOLVED)", () => With((folder, fake, _) =>
         {

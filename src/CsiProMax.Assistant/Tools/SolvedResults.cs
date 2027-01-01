@@ -106,14 +106,14 @@ internal sealed partial class SolvedResults
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         if (_sap) m.LetHinges();
-        else m.LeaveAway(); // members whose ends are away from their joints were held against SAP2000's own numbers only (RS16, 2027-01-01)
+        else m.LeaveAway(safe: Wrote(y.BasePath + ".LOG", "SAFE")); // what only SAP2000's own numbers have shown (RS17, 2027-01-01)
         _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
-            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain) _heatFramePatterns.Add(l.Pattern); else if (l.Kind is SolvedMembers.LoadKind.Point or SolvedMembers.LoadKind.PointMoment) _pointPatterns.Add(l.Pattern);
+            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain or SolvedMembers.LoadKind.Strained) _heatFramePatterns.Add(l.Pattern); else if (l.Kind is SolvedMembers.LoadKind.Point or SolvedMembers.LoadKind.PointMoment) _pointPatterns.Add(l.Pattern);
         }
-        foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
+        foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strained) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
         _way = (!_sap, ThickPlate.Ways[0]);
         _heatFrames = _heatFramePatterns.Count > 0; _heatShells = _heatShellPatterns.Count > 0;
@@ -128,7 +128,7 @@ internal sealed partial class SolvedResults
     private readonly bool _safe201;
 
     /// <summary>Whether the .LOG beside the files names a program, and a version of it, as the one that ran them.</summary>
-    private static bool Wrote(string log, string program, string version = "")
+    internal static bool Wrote(string log, string program, string version = "")
     {
         try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.Trim() is { } first && first.StartsWith(program, StringComparison.OrdinalIgnoreCase) && first.Contains(version, StringComparison.Ordinal); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
@@ -492,6 +492,9 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
+        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history shows the warmth of a pattern it does not have, and
+        // a nonlinear case that of layers which warmth stretches differently in another way (RS18 and RS19, 26.3, 2027-01-01)
+        if (call is "AreaStressShell" or "AreaStrainShell" && _y.Case(loadCase)?.Code is 502 or 505 or 506 or 509 && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
         if (_y.Case(loadCase) is { HasResults: true, Code: 502 or 509 }) return HasEverySteps(call, loadCase) ? Kept : null;
         // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
         if (_hinged && !IsJoint(call) && !IsShell(call) && (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal ?? _y.Case(loadCase)) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.Modal, From: "" }) return null;
@@ -657,7 +660,18 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>Why a shell is not worked out for a call. A layered one's forces, stresses and strains at its two faces are SAP2000's own (RS17 and RS18, 26.3, 2027-01-01).</summary>
-    private static string? WhyOf(string call, SolvedMembers.Shell s) => s.Why;
+    private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
+        // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
+        // what a higher licence makes of it in a nonlinear case was not seen
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+
+    /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
+    private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
+    private (bool, bool)? _warmed;
+
+    /// <summary>Whether a layer can follow its material's curve in this run: one of its cases is nonlinear, and the licence that ran it, which its log names, is above Plus.</summary>
+    private bool Curves => _curves ??= _cases.Any(c => _y.Case(c) is { Code: 502 or 509 }) && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Plus ") && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Basic ");
+    private bool? _curves;
 
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>
@@ -1261,7 +1275,7 @@ internal sealed partial class SolvedResults
             for (var s = 0; s < modes; s++, r++)
             {
                 laid.Obj[r] = l.Obj[i]; laid.Elm[r] = l.Elm[i]; type[r] = "Mode"; num[r] = first + s + 1;
-                var x = all[s][l.Parts[i].At];
+                var x = _m.Shown(l.Parts[i].At, all[s][l.Parts[i].At]);
                 for (var k = 0; k < 6; k++) v[k][r] = x[k] * Scale(call, k);
             }
         Fill(read, call, laid, n * modes, names, v, type, num);
@@ -1335,6 +1349,7 @@ internal sealed partial class SolvedResults
         if (IsJoint(call))
         {
             foreach (var (at, r, _) in l.Parts) for (var k = 0; k < 6; k++) v[k][r] = u[at][k] * scale[k];
+            OnOwnAxes(call, l, v);
             return v;
         }
         // a mode has no load on it: its forces are those of its own shape
@@ -1377,7 +1392,22 @@ internal sealed partial class SolvedResults
             }
         });
         if (failed is not null) throw new IOException($"element {failed} could not be worked out for {loadCase}");
+        OnOwnAxes(call, l, v);
         return v;
+    }
+
+    /// <summary>Turns what is at a joint with axes of its own to them, as the program lists it: the joint's movements and reactions, and what each frame and shell takes from it.</summary>
+    private void OnOwnAxes(string call, Layout l, double[][] v)
+    {
+        if (_m.JointAxes.Count == 0 || !IsJoint(call) && call is not ("FrameJointForce" or "AreaJointForceShell")) return;
+        foreach (var (at, from, count) in l.Parts)
+            for (var i = 0; i < count; i++)
+            {
+                var joint = IsJoint(call) ? at : call == "FrameJointForce" ? i == 0 ? _m.Frames[at].Frame.I : _m.Frames[at].Frame.J : _m.Shells[at].Joints[i];
+                if (!_m.JointAxes.ContainsKey(joint)) continue;
+                var own = _m.Shown(joint, [.. Enumerable.Range(0, 6).Select(k => v[k][from + i])]);
+                for (var k = 0; k < 6; k++) v[k][from + i] = own[k];
+            }
     }
 
     /// <summary>

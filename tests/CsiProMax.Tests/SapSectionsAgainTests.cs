@@ -21,6 +21,14 @@ static class SapSectionsAgainTests
             var channel = Made(Channel, 0.282, 0.1, 0.016, 0.01, 0.014);
             Near("channel As2", channel["As2"], 0.0027849224756266505, 1e-8);
             Near("channel As3", channel["As3"], 0.0029460503394522597, 1e-8);
+            // The torsion constant where the web is thicker than the flanges, and a trapezoid's shear areas (V02, V07 and V07b).
+            Near("channel J", Made(Channel, 0.2, 0.1, 0.005, 0.01, 0.005)["J"], 7.053545167317859e-08, 1e-12);
+            foreach (var (d, top, bottom, as2, as3) in new[] { (0.5, 0.05, 0.3, 0.046872879074871164, 0.06686351633135838), (0.5, 0.3, 0.1, 0.1, 0.08318208887784946), (0.5, 0.3, 0.2, 0.11455170400090794, 0.10680100112350831), (0.3025, 0.4552, 0.2402, 0.10110850096416417, 0.09054524449579755), (0.5403, 0.2738, 1.0239, 0.20768990196038373, 0.283478309287247) })
+            {
+                var made = SdbSave.SapTrapezoid(d, top, bottom);
+                Near($"trapezoid {top} / {bottom} As2", made.As2, as2, 1e-12);
+                Near($"trapezoid {top} / {bottom} As3", made.As3, as3, 1e-12);
+            }
             var angle = Made(Angle, 0.0676, 0.2275, 0.0139, 0.0139, 0.0279);
             Near("angle As3", angle["As3"], 0.0028440827618637777, 1e-6);
             Near("tube area", Made(Tube, 0.3, 0.2, 0.012, 0.012, 0.1)["Area"], 0.009528009367906586, 1e-9);

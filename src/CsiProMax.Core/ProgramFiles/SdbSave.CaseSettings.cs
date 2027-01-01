@@ -205,7 +205,7 @@ public static partial class SdbSave
                 if (gone.Count > 0) { no($"{what} without its {string.Join(" and ", gone)}"); continue; }
                 static string Damp(IEnumerable<(string Table, Dictionary<string, string> Row)> x, int type) => string.Join("\n", x.Where(y => SdbEdits.CaseDamping.IsTable(type, y.Table)).Select(y => y.Table.ToUpperInvariant() + Row(y.Row)));
                 if (!gives.SequenceEqual(had)) step($"{what}: {Collapse()}", e => e.SetCollapse(name, gives));
-                if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping{Unproven(damping, type)}", e => e.SetCaseDamping(name, damping));
+                if (Damp(rows, type) != Damp(rowsWas, type)) step($"{what}: damping", e => e.SetCaseDamping(name, damping));
                 if (hasAdded && (Damp(rows, additional) != Damp(rowsWas, additional) || modalOf != S(old, "ModalCase") || changed.Exists(x => x.Field == "MDampType"))) step($"{what}: additional modal damping by {modalOf}", e => e.SetCaseDamping(name, added, true, modalOf));
                 if (type is 7 or 8) { if (modalOf.Length > 0) old["ModalCase"] = modalOf; else old.Remove("ModalCase"); }
                 if (changed.Count > 0) step($"{what}: {Said(changed)}", e => e.SetCaseSettings(name, changed));
@@ -219,7 +219,7 @@ public static partial class SdbSave
             if (general.Count == 0) { no($"{what} with no general row"); continue; }
             var modal = S(r, "ModalCase");
             if (type is 4 or 5 or 6 && (!nowCases.TryGetValue(modal, out var mc) || S(mc, "Type") != "LinModal")) { no($"{what} ({(modal.Length == 0 ? "the Engine's row names no modal case" : modal + " is not a modal case")})"); continue; }
-            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}{(Unproven(damping, type) is { Length: > 0 } u1 ? "; damping" + u1 : "")}{(gives.Count > 0 ? "; " + Collapse() : "")}", e =>
+            step($"add {what}{(type is 4 or 5 or 6 ? " on " + modal : "")}: {Loads()}; {Said(settings)}{(eccen.Count > 0 ? "; " + Eccentricities() : "")}{(gives.Count > 0 ? "; " + Collapse() : "")}", e =>
             {
                 if (type == 4)
                 {
@@ -546,10 +546,7 @@ public static partial class SdbSave
         }
     }
 
-    /// <summary>Damping as a ratio of a mode's period or frequency is in saves of every history (CD1, NPQ10), and in none of a response spectrum.</summary>
-    static string Unproven(SdbEdits.CaseDamping d, int type) => type == 4 && d.Proportional is { RatioMode: > 0 } ? $" as a ratio of a mode's period{EdbSave.NotProvenMark}" : "";
-
-    /// <summary>A case's damping from its rows in SAP2000's damping tables (W2, W3); a period in place of a frequency is turned into one.</summary>
+    /// <summary>A case's damping from its rows in SAP2000's damping tables (W2, W3; a ratio of a mode's period: CD1, NPQ10 and a spectrum's in S1, 2027-01-01); a period in place of a frequency is turned into one.</summary>
     static SdbEdits.CaseDamping DampingOf(List<(string Table, Dictionary<string, string> Row)> rows, int type, out string? strange)
     {
         strange = null;

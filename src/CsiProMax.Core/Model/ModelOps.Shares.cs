@@ -204,12 +204,24 @@ public static partial class ModelOps
         TurnEnds(assign);
         var (loads, hinges) = (m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).Select(Clone).ToList(), HingesAt(m, o, d => 1 - d));
         foreach (var l in loads) (l.Object, l.Story) = (made.Label, story);
+        if (m.Target == ProgramOptions.Sap2000) loads.ForEach(TurnPlace);
         TakeGroups(m, o, now);
         Remove(m, o);
         m.LineAssigns.Add(assign);
         m.LineLoads.AddRange(loads);
         PutHinges(m, now, hinges);
         return now;
+    }
+
+    /// <summary>A SAP2000 frame's load stays where it stands when the frame is turned end for end: its distances count from the new I end, a trapezoid's two
+    /// sizes change places. SAP2000 26.3's own Assign > Frame > Reverse Connectivity, its choice "Keep Assigns in Same Global Orientation", made 2 to 8 from 0.2 to 0.9 into 8 to 2 from 0.1 to 0.8 (R1, 2027-01-01);
+    /// ETABS keeps the relative distances instead (REV1).</summary>
+    static void TurnPlace(LineLoad l)
+    {
+        if (!Placed(l) || WholeLength(l)) return;
+        if (Word(l.Tokens, "RDIST") is { } at) SetWord(l.Tokens, "RDIST", 1 - at);
+        if (Word(l.Tokens, "RDSTART") is not { } a || Word(l.Tokens, "RDEND") is not { } b || Word(l.Tokens, "FSTART") is not { } v || Word(l.Tokens, "FEND") is not { } w) return;
+        SetWord(l.Tokens, "RDSTART", 1 - b); SetWord(l.Tokens, "RDEND", 1 - a); SetWord(l.Tokens, "FSTART", w); SetWord(l.Tokens, "FEND", v);
     }
 
     /// <summary>A frame's releases and end offsets change ends, those of a second frame on its line too.</summary>

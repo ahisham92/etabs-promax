@@ -175,7 +175,7 @@ internal sealed partial class SolvedResults
         if (h.Loads is { Count: 0 }) return [];
         if (y.HeldWays() is not { } held) return null;
         var m = y.Members;
-        if (ties) m.LeaveAway();
+        if (ties) m.LeaveAway(safe: SolvedResults.Wrote(y.BasePath + ".LOG", "SAFE"));
         return OnSupports(h, m, p => OnSupports(m, held, p, ties, ThickPlate.Ways[0]));
     }
 
@@ -208,6 +208,7 @@ internal sealed partial class SolvedResults
                 var o = PushOn(call == FrameEnds ? _own!.Value.Frames[at] : _own!.Value.Shells[at], way);
                 for (var i = 0; i < count; i++) for (var k = 0; k < worked; k++) v[k][from + i] = o[6 * i + k] * Scale(call, k);
             }
+            OnOwnAxes(call, l, v);
             made.Add((v, of));
         }
         return made;
