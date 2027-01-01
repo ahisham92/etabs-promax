@@ -63,7 +63,7 @@ static class EdbSdShapesTests
             {
                 ("area", v.Area, 375728.9129, 1e-6), ("x", v.X, 181.7693855, 1e-6), ("y", v.Y, 91.3633645, 1e-6), ("I33", v.I33, 3.159708278e10, 1e-6), ("I22", v.I22, 1.914904678e10, 1e-6),
                 ("I23", v.I23, -2104671434, 2e-6), ("Z33", v.Z33, 127284208.3, 1e-6), ("Z22", v.Z22, 95237704.05, 1e-6), ("As2", v.As2, 254150.323, 1e-6), ("As3", v.As3, 211666.5157, 1e-6),
-                ("J", SdShapes.Torsion(shapes, s => s.Material == "4000Psi" ? 1 : g), 4795507862, 3e-4),
+                ("J", SdShapes.Torsion(shapes, s => s.Material == "4000Psi" ? 1 : g), 4795507862, 1e-8),
             }) Check(Math.Abs(ours / theirs - 1) < close, $"{what}: {ours} for ETABS's {theirs}");
         });
 
@@ -260,6 +260,41 @@ static class EdbSdShapesTests
                 var shape = new SdShapes.Shape(kind, "S", size, 0, 0, [.. about.Select(p => (p.X * c - p.Y * n, p.X * n + p.Y * c))], default) { Turn = turn };
                 var ours = SdShapes.Torsion([shape], _ => 1);
                 Check(Math.Abs(ours / theirs - 1) < within, $"{kind} {turn}: {ours} for {theirs} ({ours / theirs - 1:E2})");
+            }
+        });
+
+        // SDALL, SDBAR, SDTURN and F15 of ETABS 23.2; SAP2000 26.3's of NPQ10 and NPQ12, in metres: one mesh for all that is drawn (2027-01-01).
+        yield return ("edb section designer: the torsion constant of what is drawn is ETABS's and SAP2000's own, one shape or several", () =>
+        {
+            const string rectangle = "\"CONCRETE RECTANGULAR\" ";
+            foreach (var (text, theirs, within) in new (string, double, double)[]
+            {
+                (rectangle + "D 600 B 300 XC 0 YC 0 ROT 30", 3708698329.0363507, 1e-9), (rectangle + "D 600 B 300 XC 0 YC 0 ROT 45", 3714213342.5018077, 1e-4),
+                (rectangle + "D 300 B 300 XC -150 YC 0\nSHAPE 2 MATERIAL \"C\" SHAPETYPE " + rectangle + "D 300 B 300 XC 150 YC 0", 3709581563.230268, 1e-9),
+                ("\"CONC L\" D 600 B 600 TF 200 TW 200 XC 0 YC 0 ROT 20", 2456280440.2922487, 1e-6), ("\"CONC PIPE\" D 600 T 150 XC 0 YC 0", 11773622484.974714, 1e-5), ("\"CONCRETE CIRCLE\" D 500 XC 0 YC 0", 6057101694.186715, 1e-9),
+                ("\"POLYGON\" NUMCORNERPTS 5\nSHAPE 1 POLYCORNER 1 X -250 Y 250\nSHAPE 1 POLYCORNER 2 X 350 Y 250\nSHAPE 1 POLYCORNER 3 X 350 Y -250\nSHAPE 1 POLYCORNER 4 X 0 Y -400\nSHAPE 1 POLYCORNER 5 X -250 Y -250", 17434854476.083607, 1e-9),
+            })
+            {
+                var shapes = SdShapes.Read(Lines("SHAPE 1 MATERIAL \"C\" SHAPETYPE " + text), out var why) ?? throw new InvalidOperationException(text + ": " + why);
+                var ours = SdShapes.Torsion(shapes, _ => 1);
+                Check(Math.Abs(ours / theirs - 1) < within, $"{text}: {ours} for {theirs} ({ours / theirs - 1:E2})");
+            }
+            foreach (var (type, turn, theirs, within) in new (string, double, double, double)[]
+            {
+                ("PLATE", 20, 7.708842503781639E-07, 1e-9), ("PLATE", 45, 7.751896956936718E-07, 1e-9), ("RECTANGLE", 20, 0.00752565989290884, 1e-9), ("RECTANGLE", 45, 0.0075309177088218925, 1e-9),
+                ("DOUBLE", 0, 2.018778780820804E-07, 1e-9), ("DOUBLE", 20, 2.035330873904663E-07, 2e-5), ("DOUBLE", 45, 2.05630008969461E-07, 1e-9), ("DOUBLE", 90, 2.0189043446111352E-07, 1e-9),
+            })
+            {
+                var (c, n) = (Math.Cos(turn * Math.PI / 180), Math.Sin(turn * Math.PI / 180));
+                (double X, double Y)[] Box(double b, double h) => [(-b / 2, h / 2), (b / 2, h / 2), (b / 2, -h / 2), (-b / 2, -h / 2)];
+                var (kind, size, about) = type switch
+                {
+                    "PLATE" => (SdShapes.Kind.Plate, (double[])[0.3, 0.02], Box(0.3, 0.02)),
+                    "RECTANGLE" => (SdShapes.Kind.Rectangle, [0.6, 0.4], Box(0.4, 0.6)),
+                    _ => (SdShapes.Kind.DoubleAngle, [0.15, 0.21, 0.012, 0.01, 0.01], [(-0.105, 0.075), (-0.005, 0.075), (0.005, 0.075), (0.105, 0.075), (0.105, 0.063), (0.015, 0.063), (0.015, -0.075), (0.005, -0.075), (0.005, 0.075), (-0.005, 0.075), (-0.005, -0.075), (-0.015, -0.075), (-0.015, 0.063), (-0.105, 0.063)]),
+                };
+                var ours = SdShapes.Torsion([new SdShapes.Shape(kind, "S", size, 0, 0, [.. about.Select(p => (p.X * c - p.Y * n, p.X * n + p.Y * c))], default) { Turn = turn }], _ => 1, sap2000: true);
+                Check(Math.Abs(ours / theirs - 1) < within, $"SAP2000's {type} {turn}: {ours} for {theirs} ({ours / theirs - 1:E2})");
             }
         });
 

@@ -162,7 +162,7 @@ public sealed partial class SdShapes
     }
 
     /// <summary>Whether ETABS's own saves (E9, SDALL, SDBAR, SDN, and NP04 it opened and kept) show such a section: its record, and its values as
-    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of an I turned 10 degrees is 0.3% over ours, of the others seen within 0.013%: EdbEdits.TurnedTorsion) or an L of a size not seen (EllsSeen).</summary>
+    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of an I turned 10 degrees is 0.3% over ours, of one turned 5 0.03%, of the others seen within 0.013%: EdbEdits.TurnedTorsion) or an L of a size not seen (EllsSeen).</summary>
     public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second))));
 
     // The Ls ETABS leaves the left column of its torsion mesh out of: D, B, TF, TW.
@@ -323,7 +323,7 @@ public sealed partial class SdShapes
     static double? Number(List<string> line, string key) => E2kText.TryNumber(E2kText.Value(line, key), out var v) ? v : null;
     static IEnumerable<string> KeysOf(List<string> line) => line.Where((_, i) => i % 2 == 0);
 
-    static (double Area, double X, double Y) Middle((double X, double Y)[] p)
+    internal static (double Area, double X, double Y) Middle((double X, double Y)[] p)
     {
         double a = 0, x = 0, y = 0;
         for (var i = 0; i < p.Length; i++)
@@ -532,32 +532,24 @@ public sealed partial class SdShapes
     }
 
     /// <summary>
-    /// The torsion constant: solid concrete shapes together (one that stands alone by ETABS's own rule for it, Own; more
-    /// by the warping function on a mesh of their own corners), and each thin shape its own, by <paramref name="ratio"/> (its G over
-    /// the section material's), less the concrete it stands in. ETABS works E9's out by a mesh of the whole; ours is 0.02% off.
+    /// The torsion constant: one shape by its own rule (Own), several by one mesh of them all, each by <paramref name="ratio"/>, its G over the section
+    /// material's. S03's two rectangles and S24's steel in concrete are ETABS's own to the last digits.
     /// </summary>
     public static double Torsion(IReadOnlyList<Shape> shapes, Func<Shape, double> ratio, bool sap2000 = false)
     {
-        var solid = shapes.Where(s => s.Solid && !s.Steel && s.Kind != Kind.Arc).ToList();
-        // Steel wholly in the concrete is meshed with it (S24).
-        var within = shapes.Where(s => s.Solid && s.Steel && solid.Any(c => s.Outline.All(p => Inside(c.Outline, p)))).ToList();
-        if (within.Count > 0) solid.AddRange(within);
-        var j = solid.Count == 0 ? 0 : solid is [var only] ? ratio(only) * Own(only, sap2000) : SdTorsion.Of([.. solid.Select(s => (s.Outline, ratio(s)))]);
-        foreach (var s in shapes.Where(s => s.Solid && !solid.Contains(s)))
-        {
-            var under = solid.LastOrDefault(c => Inside(c.Outline, s.Kind == Kind.Arc ? s.Outline[0] : (s.X, s.Y)));
-            j += (ratio(s) - (under is null ? 0 : ratio(under))) * Own(s, sap2000);
-        }
-        return j;
+        var solid = shapes.Where(s => s.Solid).ToList();
+        return solid is [var only] ? ratio(only) * Own(only, sap2000) : SdTorsion.Of([.. solid.Select(s => (s.Worked, ratio(s)))]);
     }
 
     // One shape alone: ETABS's own mesh for one made of rectangles, the outline's polar moment for a round one.
     static double Own(Shape s, bool sap2000 = false)
     {
         var z = s.Size;
-        // Turned in ETABS, a steel shape is meshed as it stands (SDTURN, 2027-01-01); SAP2000 is left as it was seen.
-        if (!sap2000 && s.Steel && s.Turn % 90 != 0 && s.Kind is (Kind.SteelI or Kind.SteelTee or Kind.Channel or Kind.Angle or Kind.Plate))
-            return EdbEdits.TurnedTorsion(s.Outline, Middle(s.Outline));
+        // Both programs mesh what is drawn as it stands (EdbEdits.TurnedTorsion, 2027-01-01). Left to the rules below: an upright shape made of rectangles,
+        // whose mesh is the same; an arc; and ETABS's sector, of which its one save (S14) is 0.07% off this mesh.
+        if (s.Kind == Kind.DoubleAngle && s.Outline is { Length: 14 } o) return SdTorsion.Of([([o[0], o[1], .. o[9..]], 1.0), (o[2..8], 1.0)]);
+        if (s.Turn % 90 != 0 && s.Kind is not (Kind.Arc or Kind.Sector) || s.Kind is Kind.Polygon or Kind.Segment or Kind.Box or Kind.Tube or Kind.Circle or Kind.Rod or Kind.Pipe or Kind.ConcretePipe || sap2000 && s.Kind == Kind.Sector)
+            return SdTorsion.Of([(s.Worked, 1.0)]);
         double Mesh(double[] xs, double[] ys)
         {
             var flat = s.Turn == 0 ? s : Drawn(s.Kind, s.Material, z, 0, 0, Outline(s.Kind, z, 0)!);
@@ -585,15 +577,7 @@ public sealed partial class SdShapes
             case Kind.Ell: return Mesh([0, z[3], z[1]], [0, z[0] - z[2], z[0]]);
             case Kind.Channel: return Mesh([0, z[3], z[1]], [0, z[2], z[0] - z[2], z[0]]);
             case Kind.Cross: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, (z[0] - z[2]) / 2, (z[0] + z[2]) / 2, z[0]]);
-            case Kind.Circle or Kind.Rod or Kind.Pipe or Kind.ConcretePipe:
-                var about = Strips([(s.Outline.Select(p => (p.X - s.X, p.Y - s.Y)).ToArray(), 1.0)]);
-                return about.Sum(p => p.Axx + p.Ayy);
             case Kind.Arc: return Middle(s.Outline).Area * z[1] * z[1] / 3;
-            // Turning a tube does not change its constant: SAP2000 26.3's of one turned 0 to 180 degrees stay within 0.1% (SECVAL V09, 47 tubes of
-            // 2026-12-31). The mesh through the turned corners gave 3 to 25% less, so the upright one's is taken: within 0.42% of SAP2000's on all 47.
-            case Kind.Tube when s.Turn != 0 && Outline(Kind.Tube, z, 0) is { } upright: return Own(Drawn(Kind.Tube, s.Material, z, 0, 0, upright));
-            // So too for a double angle, two of the plates and angles whose constant hardly moves when they are turned (NPQ10 SD, 2026-12-31).
-            case Kind.DoubleAngle when s.Turn != 0 && Outline(Kind.DoubleAngle, z, 0) is { } upright: return Own(Drawn(Kind.DoubleAngle, s.Material, z, 0, 0, upright));
             default: return SdTorsion.Slanted(s.Worked) ?? SdTorsion.Of([(s.Worked, 1.0)]);
         }
     }
@@ -613,53 +597,14 @@ public sealed partial class SdShapes
     }
 }
 
-/// <summary>The torsion constant of solid shapes that may touch or lie on each other: the warping function on rectangles between
-/// lines through every corner, a cell being the last shape its centre is in. Exact as the mesh is made finer.</summary>
+/// <summary>The torsion constant of solid shapes that may touch or lie on each other, on the programs' own mesh (EdbEdits.TurnedTorsion).</summary>
 public static class SdTorsion
 {
-    const int Cells = 90;
-
     public static double Of(IReadOnlyList<((double X, double Y)[] Outline, double Ratio)> shapes)
     {
-        var (xs, ys) = (Lines(shapes.SelectMany(s => s.Outline.Select(p => p.X))), Lines(shapes.SelectMany(s => s.Outline.Select(p => p.Y))));
-        int nx = xs.Length, ny = ys.Length;
-        var cells = new List<(int[] Nodes, double X, double Y, double W, double H, double G)>();
-        for (var i = 0; i < nx - 1; i++)
-            for (var k = 0; k < ny - 1; k++)
-            {
-                (double X, double Y) middle = ((xs[i] + xs[i + 1]) / 2, (ys[k] + ys[k + 1]) / 2);
-                for (var s = shapes.Count - 1; s >= 0; s--)
-                    if (SdShapes.Inside(shapes[s].Outline, middle))
-                    {
-                        cells.Add(([i * ny + k, (i + 1) * ny + k, (i + 1) * ny + k + 1, i * ny + k + 1], middle.X, middle.Y, xs[i + 1] - xs[i], ys[k + 1] - ys[k], shapes[s].Ratio));
-                        break;
-                    }
-            }
-        // About the middle, so the numbers stay small.
-        double total = cells.Sum(c => c.G * c.W * c.H), cx = cells.Sum(c => c.G * c.W * c.H * c.X) / total, cy = cells.Sum(c => c.G * c.W * c.H * c.Y) / total;
-        int[] sx = [-1, 1, 1, -1], sy = [-1, -1, 1, 1];
-        var load = new double[nx * ny];
-        var diagonal = new double[nx * ny];
-        double polar = 0;
-        static double Stiff(double w, double h, int same, int also) => h / w / 4 * same * (1 + also / 3.0) + w / h / 4 * also * (1 + same / 3.0);
-        foreach (var c in cells)
-        {
-            double x = c.X - cx, y = c.Y - cy;
-            polar += c.G * c.W * c.H * (x * x + y * y + (c.W * c.W + c.H * c.H) / 12);
-            for (var a = 0; a < 4; a++)
-            {
-                // The load of the twist, y d/dx - x d/dy, over the cell.
-                load[c.Nodes[a]] += c.G * (sx[a] * c.H / 2 * (y + sy[a] * c.H / 6) - sy[a] * c.W / 2 * (x + sx[a] * c.W / 6));
-                diagonal[c.Nodes[a]] += c.G * Stiff(c.W, c.H, 1, 1);
-            }
-        }
-        var warped = Solved(load, diagonal, (p, q) =>
-        {
-            foreach (var c in cells)
-                for (var a = 0; a < 4; a++)
-                    for (var b = 0; b < 4; b++) q[c.Nodes[a]] += c.G * Stiff(c.W, c.H, sx[a] * sx[b], sy[a] * sy[b]) * p[c.Nodes[b]];
-        });
-        return polar - Dot(load, warped);
+        double area = 0, x = 0, y = 0;
+        foreach (var (outline, _) in shapes) { var (a, mx, my) = SdShapes.Middle(outline); area += a; x += a * mx; y += a * my; }
+        return area > 0 ? EdbEdits.TurnedTorsion([.. shapes], (area, x / area, y / area), 1e-6) : 0;
     }
 
     // Conjugate gradients; the constants left free in each part cancel out of the answer.
@@ -758,19 +703,4 @@ public static class SdTorsion
     }
 
     static double Dot(double[] a, double[] b) { var s = 0.0; for (var i = 0; i < a.Length; i++) s += a[i] * b[i]; return s; }
-
-    static double[] Lines(IEnumerable<double> corners)
-    {
-        var at = corners.Order().ToList();
-        var size = at[^1] - at[0];
-        var lines = new List<double> { at[0] };
-        foreach (var c in at.Skip(1))
-        {
-            var from = lines[^1];
-            if (c - from < 1e-9 * size) continue;
-            var n = Math.Max(1, (int)Math.Ceiling((c - from) / size * Cells));
-            for (var i = 1; i <= n; i++) lines.Add(i == n ? c : from + (c - from) * i / n);
-        }
-        return [.. lines];
-    }
 }
