@@ -549,15 +549,15 @@ public static class EtabsTools
         // ETABS's Shell Assignment - Slab Section > None, and a slab section on an area that has none: it takes a label of the other
         // kind (N3 to N5 of refused-4, 2027-01-01). On a model in the Engine the areas of one call change together.
         var noArea = frames.Count == 0 && NoSection(a, e);
-        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" } own)
+        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" } open)
         {
             var named = areas.Select(x => x.LastIndexOf('@') is var at and > 0 ? (x[..at], x[(at + 1)..]) : (x, "")).ToList();
-            if (named.TrueForAll(x => own.Model.AreaOn(x.Item1, x.Item2) is not null) && (noArea || named.Exists(x => own.Model.AreaOn(x.Item1, x.Item2) is { Section: "None" } n && !Model.SlabDefs.IsOpening(n))))
+            if (named.TrueForAll(x => open.Model.AreaOn(x.Item1, x.Item2) is not null) && (noArea || named.Exists(x => open.Model.AreaOn(x.Item1, x.Item2) is { Section: "None" } n && !Model.SlabDefs.IsOpening(n))))
             {
                 var given = noArea ? "None" : Section(a, e.AreaSections(), "slab or wall");
                 try
                 {
-                    var now = own.Edit(m => Model.NoSectionAreas.SetSection(m, named, given));
+                    var now = open.Edit(m => Model.NoSectionAreas.SetSection(m, named, given));
                     e.Refresh();
                     return new JsonObject { ["done"] = areas.Count, ["failed"] = new JsonArray(), ["areas"] = new JsonArray(now.Select(n => (JsonNode)(n.Label + "@" + n.Story)).ToArray()) };
                 }
