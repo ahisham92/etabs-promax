@@ -1,7 +1,7 @@
 // From Cobalt, by Joey (cubicrootofi), with the author's approval (Ahmed 2026-12-31).
 // The Engine's page round this one sends { t: 'state', ... }: the recent models, the model to continue, the templates,
 // the status and whether the page shows at startup. This page asks it to act with { t: 'new' | 'open' | 'import' |
-// 'continue' | 'openPath' | 'show' | 'template' | 'pin' | 'remove' | 'try' | 'startup' | 'drop' }.
+// 'continue' | 'openPath' | 'show' | 'template' | 'pin' | 'remove' | 'try' | 'startup' | 'online' | 'docs' | 'close' | 'drop' }.
 'use strict';
 // The Engine's page this one is in; both come from the same local address.
 const send = (m, files) => window.parent.stpAsk && window.parent.stpAsk(m, files);
@@ -19,6 +19,9 @@ function showTab(name) {
 document.querySelectorAll('.action').forEach(b => b.addEventListener('click', () => send({ t: b.dataset.act })));
 $('continueBtn').addEventListener('click', () => send({ t: 'continue' }));
 $('showAtStartup').addEventListener('change', e => send({ t: 'startup', on: e.target.checked }));
+$('online').addEventListener('change', e => send({ t: 'online', on: e.target.checked }));
+$('openDocs').addEventListener('click', () => send({ t: 'docs' }));
+$('closePage').addEventListener('click', () => send({ t: 'close' }));
 $('search').addEventListener('input', () => renderCards());
 
 // ---------- the host's state ----------
@@ -26,7 +29,7 @@ window.stpState = m => { S = m; render(); };
 send({ t: 'ready' });
 
 function render() {
-  $('showAtStartup').checked = !!S.showAtStartup;
+  $('showAtStartup').checked = !!S.showAtStartup; $('online').checked = !!S.online;
   // the app's own New, Open and model file import icons in place of the drawn ones
   document.querySelectorAll('.action').forEach(b => {
     const src = S.icons && S.icons[b.dataset.act], old = b.querySelector('svg, img');
@@ -40,6 +43,7 @@ function render() {
   $('continuePanel').hidden = !c;
   if (c) { $('continueName').textContent = c.name; $('continueView').textContent = c.view || c.folder; }
   renderChecks();
+  renderMinis();
   renderCards();
   renderTemplates();
   renderStatus();
@@ -62,6 +66,13 @@ const ICON = {
   remove: '<svg viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="#333" stroke-width="1.6"/></svg>',
   template: '<svg viewBox="0 0 64 64"><path d="M8 52h48M14 52V18M30 52V18M46 52V18M8 18h48M8 30h48M8 42h48" fill="none" stroke="#3b5f9c" stroke-width="2"/></svg>',
 };
+
+// ---------- Recent Models beside the news, two in a row, each with its picture over its name ----------
+function renderMinis() {
+  $('minis').innerHTML = (S.recent || []).map((r, k) => `<button class="mini${r.exists ? '' : ' missing'}" data-k="${k}" title="${esc(r.path)}${r.exists ? '' : ' (not found)'}">
+      <span class="shot" ${r.thumb ? `style="background-image:url('${esc(r.thumb)}')"` : ''}></span><b>${esc(r.name)}</b></button>`).join('');
+}
+$('minis').addEventListener('click', e => { const b = e.target.closest('.mini'), r = b && S.recent[+b.dataset.k]; if (r && r.exists) send({ t: 'openPath', path: r.path }); });
 
 // ---------- 1: recent models as cards ----------
 function renderCards() {
@@ -147,6 +158,7 @@ const GPU = gpuName();
 function renderStatus() {
   const e = S.engine || {};
   const row = (k, v, ok) => `<dt>${esc(k)}</dt><dd title="${esc(v)}">${ok === undefined ? '' : `<span class="dot ${ok ? 'ok' : 'bad'}"></span>`}${esc(v)}</dd>`;
+  $('releaseNote').textContent = e.app ? 'CSI ProMax ' + e.app : '';
   $('status').innerHTML = [
     row('Processors', `${e.cpus} logical`),
     row('3-D view', GPU || 'no WebGL: drawn as lines only', !!GPU),

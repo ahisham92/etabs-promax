@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.Settings;
 
 namespace CsiProMax.Host;
 
@@ -52,12 +53,13 @@ internal static class StartPage
             })]),
             ["cont"] = last is null ? null : new JsonObject { ["path"] = last.Path, ["name"] = Path.GetFileNameWithoutExtension(last.Path), ["folder"] = Path.GetDirectoryName(last.Path), ["view"] = last.ViewTitle },
             ["engine"] = new JsonObject { ["cpus"] = Environment.ProcessorCount, ["webview"] = webview, ["app"] = version },
+            ["online"] = AgentSettings.Load().AutoUpdate,
             ["news"] = JsonNode.Parse(Text("whatsnew.json")),
             ["handbook"] = JsonNode.Parse(Text("handbook.json")),
         };
     }
 
-    /// <summary>What the page asks of the lists: {"t":"state"}, "touch", "thumb", "warnings", "pin" or "remove". Each answers the new state.</summary>
+    /// <summary>What the page asks of the lists: {"t":"state"}, "touch", "thumb", "warnings", "pin", "remove" or "online". Each answers the new state.</summary>
     internal static JsonObject Post(byte[] body, OfflineEtabs? model, string version, string? webview = null)
     {
         try
@@ -77,6 +79,8 @@ internal static class StartPage
                     RecentModels.SetWarnings(path, m.TryGetProperty("list", out var l) && l.ValueKind == JsonValueKind.Array ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!) : []);
                     return new JsonObject { ["ok"] = true };
                 case "pin": RecentModels.Pin(path, Is("on")); break;
+                // The same tick as Update CSI ProMax automatically in Settings.
+                case "online": { var set = AgentSettings.Load(); set.AutoUpdate = Is("on"); set.Save(); break; }
                 case "remove": RecentModels.Remove(path); break;
                 default: return new JsonObject { ["ok"] = false, ["error"] = "The start page asked for something this version does not know." };
             }
