@@ -319,7 +319,7 @@ internal static class FrameStresses
                 try { given = Ask(def.Name, true); }
                 catch (EtabsException ex) { why = ex.Message; stopped = true; break; }
                 if (given.Rows.Count == 0) { why = $"it gave no rows for {def.Name}"; continue; }
-                var apart = Differs(given, rows, digits, Largest);
+                var apart = Differs(given, rows, digits, Largest, Factors(def.Name, defs));
                 kinds[kind] = apart is null;
                 done = true;
                 said.Add(apart is null ? $"{name} of the combinations ({kind}) is {link.Program.Name}'s own, checked on every value of {def.Name} ({given.Rows.Count:N0} rows)." : $"{name} of the combinations ({kind}) is not given: {def.Name} is not the same as {link.Program.Name}'s ({apart}).");
@@ -528,6 +528,10 @@ internal static class FrameStresses
         return all;
     }
 
+    /// <summary>A combination's factors on its load cases, added without their signs, those of the combinations in it times their own.</summary>
+    private static double Factors(string combo, IReadOnlyDictionary<string, Combos.Def> defs, int deep = 0) =>
+        deep < 20 && defs.TryGetValue(combo, out var d) ? d.Parts.Sum(p => Math.Abs(p.Factor) * (p.IsCombo ? Factors(p.Name, defs, deep + 1) : 1)) : 0;
+
     /// <summary>The kinds of combination in a combination, its own and those within it.</summary>
     private static HashSet<string> Kinds(string combo, IReadOnlyDictionary<string, Combos.Def> defs, int deep = 0)
     {
@@ -612,7 +616,9 @@ internal static class FrameStresses
     }
 
     /// <summary>Null when every row of the program's is made, none more, and each value is the same (to 1E-7 of the largest stress in that frame, or to the digits of a rounded table).</summary>
-    private static string? Differs(TableData theirs, List<Stressed> mine, Digits digits, Func<string, double> learnt)
+    /// <param name="parts">For a combination, its factors added without their signs: SAP2000 adds the rounded stresses of its load cases (S1's ULT, 1.2 and 1.7 of two
+    /// cases: -7.01 and -2.8 gave 22.81 where the stresses in full give 22.80, 2027-01-02), so each part's own rounding is in the sum.</param>
+    private static string? Differs(TableData theirs, List<Stressed> mine, Digits digits, Func<string, double> learnt, double parts = 0)
     {
         if (theirs.Rows.Count == 0) return "it gave no rows";
         if (Needed.FirstOrDefault(f => Field(theirs.Fields, f) < 0) is { } missing) return $"no field {missing}";
@@ -643,8 +649,10 @@ internal static class FrameStresses
             if (Math.Abs(Number(r[at["X2"]]) - Number(p.X2)) > 1e-9 || Math.Abs(Number(r[at["X3"]]) - Number(p.X3)) > 1e-9) return $"frame {frame}: point {p.Name} is not where it was";
             var near = Math.Max(1e-9, 1e-7 * largest[frame]);
             var most = digits.Rounded ? Math.Max(largest[frame], learnt(frame)) : 0;
+            // what the three worked out of S11, S12 and S13 can be off by: SVM counts a shear 1.732 times
+            var added = digits.Rounded ? parts * digits.Slack(most, most) : 0;
             for (var f = 0; f < 6; f++)
-                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
+                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most) + added * (f < 3 ? 1 : Math.Sqrt(3)))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
         }
         return null;
     }

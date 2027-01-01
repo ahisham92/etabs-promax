@@ -308,9 +308,23 @@ static class FrameStressesTests
                 foreach (var n in (string[])["ObjSta", "ElmSta", "StepNum", .. F6]) one.Numbers.Add((n, lines.Skip(1).Select(r => double.Parse(r[Array.IndexOf(lines[0], n)], Inv)).ToArray()));
                 NumericResults.Keep(folder, "FrameForce", c, one);
             }
-            var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), Content(), folder, new HashSet<string> { "FrameForce" }));
+            // its combination as SAP2000 makes it: the rounded stresses of two load cases times 1.2 and 1.7, rounded again (ULT, 22.81 at frame 1000)
+            static double N(string v) => double.TryParse(v, NumberStyles.Float, Inv, out var d) ? d : 0;
+            static string Two(double d) => d == 0 ? "0" : Math.Abs(d) >= 0.1 ? Math.Round(d, 2).ToString("0.##", Inv) : d.ToString("G4", Inv);
+            rows["ULT"] = rows[cases[0]].Zip(rows[cases[1]], (x, y) =>
+            {
+                var r = (string[])x.Clone();
+                (r[2], r[3]) = ("ULT", "Combination");
+                double On(int k) => 1.2 * N(x[k]) + 1.7 * N(y[k]);
+                double s = On(7), t = On(8) * On(8) + On(9) * On(9), q = Math.Sqrt(s * s / 4 + t);
+                double[] six = [s, On(8), On(9), s / 2 + q, s / 2 - q, Math.Sqrt(s * s + 3 * t)];
+                for (var k = 0; k < 6; k++) if (r[7 + k].Length > 0) r[7 + k] = Two(six[k]);
+                return r;
+            }).ToList();
+            var defs = new Dictionary<string, Combos.Def> { ["ULT"] = new("ULT", Combos.Kind("Linear Add"), [(cases[0], false, 1.2), (cases[1], false, 1.7)]) };
+            var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), Content(), folder, new HashSet<string> { "FrameForce" }, null, defs));
             Console.WriteLine("      " + said);
-            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal), said);
+            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal) && said.Contains("checked on every value of ULT", StringComparison.Ordinal), said);
         }
         finally { Directory.Delete(folder, true); }
     }
