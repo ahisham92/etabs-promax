@@ -44,7 +44,8 @@ static class NumberBoxTests
                 if (isShellTable(norm(t.name)) || !isShellTable(norm("Element Stresses - Area Shells"))) throw new Error("the layers are read as plain shells");
                 const own = sapLayerTable(t, {section: "L3", layer: "A", at: "0.5"}); if (JSON.stringify(own.rows) !== '[["1","5","DEAD","10","0","0","10","10"]]' || own.name !== "Element Stresses - Area Shells, Layer L3, A, 0.5" || !isShellTable(norm(own.name))) throw new Error(JSON.stringify(own));
                 const top = sapLayerTable(t, {section: "", layer: "A", at: "1"}); if (JSON.stringify(top.rows) !== '[["1","5","DEAD","20","0","0","20","20"],["2","6","DEAD","4","0","0","4","4"]]' || !top.name.endsWith(", Layer A, 1.")) throw new Error(JSON.stringify(top));
-                if (JSON.stringify([...sapLayers(t, "L3")]) !== '[["A",[1,0.5,-0.5,-1]],["B",[1,0,-1]]]') throw new Error("layers");
+                if (JSON.stringify([...sapLayers(t, "L3")]) !== '[["A",[1,0.5,0,-0.5,-1]],["B",[1,0,-1]]]') throw new Error("layers");
+                if (sapPlaces(sapLayers(t, "L3").get("A")).map(p => p[1]).join("|") !== "1.0000   Top|0.5000   IP2|0.0000   Mid|-0.5000   IP1|-1.0000   Bot") throw new Error("places");
                 """);
             try
             {
