@@ -1136,6 +1136,8 @@ public static class ModelerCheck
             if (offNow(it.act) && /^m:(etl:|eta:(t(Props|Loads|Losses)|g(Line|Axes|Quad))$)/.test(it.act)) return {ok: "greyed out until a tendon, strip, slab rebar, support line or gauge is selected, as the program greys it"};
             // SAP2000 greys three of its Named Sets until there are results (Define/named-sets-menu, 2026-12-31).
             if (offNow(it.act) && program === "sap2000" && /dt:Named Sets - (Pushover|Response Spectrum|Plot Function)/.test(it.act)) return {ok: "greyed out until there are results, as the program greys it"};
+            // SAP2000's two videos: one films a case's steps, the other the deformed shape in view; the check's model has neither before a Run (2027-01-01).
+            if (offNow(it.act) && /^m:etf:video[MC]$/.test(it.act)) return {ok: "greyed out until a case with steps, or a deformed shape in view, is there to film"};
             // Create Video waits for joint displacements to film: greyed without results, and with some its form opens (2026-12-31).
             if (it.act === "m:etf:video" && offNow(it.act)) {
               const bad = await engineIn(); if (bad) return {fail: bad};

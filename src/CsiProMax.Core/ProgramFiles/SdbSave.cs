@@ -1333,7 +1333,7 @@ public static partial class SdbSave
 
     /// <summary>The tables whose rows are records of an area in a list of their own, with the list.</summary>
     static readonly (string Table, string List, string What)[] AreaRecords = [("AREA LOADS - GRAVITY", "AreaGravityLoads", "gravity load"), ("AREA LOADS - TEMPERATURE", "AreaTemperatureLoads", "temperature load"),
-        ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA LOADS - PORE PRESSURE", "AreaPorePressureLoads", "pore pressure"), ("AREA LOADS - STRAIN", "AreaStrainLoads", "strain load"),
+        ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA LOADS - PORE PRESSURE", "AreaPorePressureLoads", "pore pressure"), ("AREA LOADS - SURFACE PRESSURE", "AreaPressureLoads", "surface pressure"), ("AREA LOADS - STRAIN", "AreaStrainLoads", "strain load"),
         ("AREA LOADS - ROTATE", "AreaRotateLoads", "rotate load"), ("AREA LOADS - WIND PRESSURE COEFFICIENTS", "AreaWindLoads", "wind pressure coefficient"), ("AREA SPRING ASSIGNMENTS", "AreaSprings", "spring")];
 
     /// <summary>A row of one of <see cref="AreaRecords"/> with the choices it leaves out: the global system, no joint pattern, two way, a simple
@@ -1345,6 +1345,7 @@ public static partial class SdbSave
         switch (table)
         {
             case "AREA LOADS - PORE PRESSURE" or "AREA LOADS - STRAIN": Default(("JtPattern", "None")); break;
+            case "AREA LOADS - SURFACE PRESSURE": Default(("Face", "Bottom"), ("JtPattern", "None")); break;
             case "AREA LOADS - WIND PRESSURE COEFFICIENTS": Default(("Windward", "Yes"), ("DistType", "To Joints")); break;
             case "AREA LOADS - ROTATE": break;
             case "AREA LOADS - GRAVITY": Default(("CoordSys", "GLOBAL"), ("MultiplierX", "0"), ("MultiplierY", "0"), ("MultiplierZ", "0")); break;
@@ -4661,7 +4662,7 @@ public static partial class SdbSave
                                 e.AddAreaTemperature(area, S(r, "LoadPat"), D(r, S(r, "Type") == "Gradient" ? "TempGrad3" : "Temp"), S(r, "Type"), S(r, "JtPattern")); break;
                             case "AreaUniformToFrameLoads":
                                 e.AddAreaToFrame(area, S(r, "LoadPat"), D(r, "UnifLoad"), Directions.TryGetValue(S(r, "Dir"), out var dir) ? dir : throw new InvalidDataException($"area {area}: a uniform to frame load along {S(r, "Dir")}"), S(r, "DistType"), S(r, "CoordSys")); break;
-                            case "AreaPorePressureLoads" or "AreaStrainLoads" or "AreaRotateLoads" or "AreaWindLoads": e.AddAreaOther(area, list, r); break;
+                            case "AreaPorePressureLoads" or "AreaPressureLoads" or "AreaStrainLoads" or "AreaRotateLoads" or "AreaWindLoads": e.AddAreaOther(area, list, r); break;
                             default: e.AddAreaSpring(area, r); break;
                         }
                 });

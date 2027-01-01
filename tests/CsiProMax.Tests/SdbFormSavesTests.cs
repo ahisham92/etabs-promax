@@ -24,7 +24,7 @@ static class SdbFormSavesTests
         {
             Dictionary<string, string> Of(params (string, string)[] f) => f.ToDictionary(x => x.Item1, x => x.Item2);
             Check(SdbSave.ShapeUnproven("Box/Tube", Of(("t3", "0.3"), ("t2", "0.2"), ("tf", "0.01"), ("tw", "0.01"))) is null, "a tube with square corners");
-            Check(SdbSave.ShapeUnproven("Box/Tube", Of(("FilletRadius", "0.02"))) is { } tube && tube.Contains("3.5%"), "a tube with round ones");
+            Check(SdbSave.ShapeUnproven("Box/Tube", Of(("FilletRadius", "0.02"))) is { } tube && tube.Contains("0.1%"), "a tube with round ones");
             Check(SdbSave.ShapeUnproven("Tee", Of(("FilletRadius", "0.02"))) is null, "a tee's fillet is SAP2000's own");
             Check(SdbSave.ShapeUnproven("Channel", Of(("t3", "0.3"), ("tf", "0.0107"), ("FilletRadius", "0.012"))) is null, "a channel whose fillet ends between two slices");
             Check(SdbSave.ShapeUnproven("Channel", Of(("t3", "0.3"), ("tf", "0.012"), ("FilletRadius", "0.012"))) is { }, "a channel whose fillet ends on one");

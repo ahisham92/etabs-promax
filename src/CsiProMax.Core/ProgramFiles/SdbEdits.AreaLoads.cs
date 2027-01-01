@@ -25,7 +25,12 @@ public sealed partial class SdbEdits
     /// the numbers AreaObj.SetLoadStrain gives them.</summary>
     internal static readonly (string Word, string Field)[] AreaStrains = [("Strain11", "Strain"), ("Strain22", "Strain"), ("Strain12", "Strain"), ("Curvature11", "Curvature"), ("Curvature22", "Curvature"), ("Curvature12", "Curvature")];
 
-    /// <summary>An area's strain, rotate, wind pressure coefficient or pore pressure load, as SAP2000 26.3 saved one of each (CK2-loads, 2026-12-31): the last
+    /// <summary>The faces of an area a surface pressure is on by their number, the ones AreaObj.SetLoadSurfacePressure gives them: its bottom, its top and its
+    /// edges (RSK2, saved by SAP2000 26.3, 2027-01-01; until then only the bottom was read, and none was written: four of the Underground Concrete templates
+    /// could not be saved).</summary>
+    internal static readonly (long Number, string Word)[] PressureFaces = [(-1, "Bottom"), (-2, "Top"), (1, "1"), (2, "2"), (3, "3"), (4, "4")];
+
+    /// <summary>An area's surface pressure, strain, rotate, wind pressure coefficient or pore pressure load, as SAP2000 26.3 saved one of each (CK2-loads, 2026-12-31): the last
     /// of its list. A wind load that goes to the joints is the only one seen; another way, or a direction of its own, is refused.</summary>
     public void AddAreaOther(string area, string list, IReadOnlyDictionary<string, string> row)
     {
@@ -37,7 +42,7 @@ public sealed partial class SdbEdits
         var (record, version, field, what) = list switch
         {
             "AreaStrainLoads" => ("TYFSLoad", 1, "Frame", "strain load"), "AreaRotateLoads" => ("TYRtLoad", 1, "Area", "rotate load"),
-            "AreaWindLoads" => ("TYShWPLoad", 2, "Area", "wind pressure coefficient"), "AreaPorePressureLoads" => ("TYPPLoad", 1, "Object", "pore pressure"), _ => throw Refused($"area {area}: a load of {list}"),
+            "AreaWindLoads" => ("TYShWPLoad", 2, "Area", "wind pressure coefficient"), "AreaPorePressureLoads" => ("TYPPLoad", 1, "Object", "pore pressure"), "AreaPressureLoads" => ("TYSPLoad", 1, "Area", "surface pressure"), _ => throw Refused($"area {area}: a load of {list}"),
         };
         var r = Blank(record, version);
         r.Items![0].Number = 1;
@@ -53,7 +58,8 @@ public sealed partial class SdbEdits
                 r.Field("JtPattern")!.Number = JointPatternPlace(S("JtPattern"));
                 break;
             case "AreaRotateLoads": SetDouble(r.Field("AngularVel")!, D("AngularVel")); break;
-            case "AreaPorePressureLoads":
+            case "AreaPorePressureLoads" or "AreaPressureLoads":
+                if (list == "AreaPressureLoads") r.Field("Face")!.Number = Array.Find(PressureFaces, f => f.Word.Equals(S("Face"), StringComparison.OrdinalIgnoreCase)) is { Word: not null } face ? face.Number : throw Refused($"area {area}: a pressure on face {S("Face")}");
                 SetDouble(r.Field("Pressure")!, D("Pressure"));
                 r.Field("JointPattern")!.Number = JointPatternPlace(S("JtPattern"));
                 break;

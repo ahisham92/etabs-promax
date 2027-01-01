@@ -208,6 +208,30 @@ static class RunMonitorTests
             Check(objects.SequenceEqual(["B2", "C1"]), "the members named: " + string.Join(", ", objects));
         });
 
+        yield return ("run monitor: after a large model's Run the Display menus, keys and forms go by the results kept to be read, not by those read (grey from 0.4.88 to 0.5.2)", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var item in new[] { "dlg:deformed", "dlg:reactions", "dlg:forces", "dlg:shells", "dlg:contour", "dlg:modes", "edl:energy" })
+                foreach (var line in page.Split('\n').Where(l => l.Contains($"\"{item}\"", StringComparison.Ordinal)))
+                    foreach (var at in System.Text.RegularExpressions.Regex.Matches(line, $"\"{item}\", \"(?:F[0-9]+)?\", (.{{0,40}})").Select(m => m.Groups[1].Value))
+                        Check(at.StartsWith("!resCan(", StringComparison.Ordinal) || at.StartsWith("!modesCan(", StringComparison.Ordinal), $"{item} is greyed by what was read: {at}");
+            Check(page.Contains("""[["deformed", "deformed"], ["contour", "contour"], ["forces", "forces"], ["reactions", "reactions"], ["shells", "shell"]]""", StringComparison.Ordinal), "a result form no longer reads a first load case when none is read");
+        });
+
+        yield return ("run monitor: a member that fails is named once though ETABS has it in four tables, and the program's own bars are no question (2027-01-01)", () =>
+        {
+            System.Text.Json.Nodes.JsonObject Table(string beam, string result) => (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse($$"""{"fields":["Story","Label","Status"],"rows":[["L2","{{beam}}","{{result}}"],["L2","B1","Passed"]]}""")!;
+            var d = RunLog.DesignTrouble(new System.Text.Json.Nodes.JsonObject
+            {
+                ["Composite Beam Design Envelope"] = Table("B12", "Failed"), ["Composite Beam Design Envelope - AISC 360-16"] = Table("B12", "Failed"), ["Composite Beam Design Summary - AISC 360-16"] = Table("B12", "Failed"),
+                ["Steel Frame Design Summary - AISC 360-16"] = Table("B12", "Failed"), ["Composite Beam Design Summary - Castellated"] = Table("B13", "Failed"),
+            });
+            Check(d.Count == 3, "B12 as composite, B12 as steel and B13 are three, not: " + d.ToJsonString());
+            Check(!CsiProMax.Assistant.ScratchProgram.Asks([(false, ""), (false, ""), (false, " (not answering)")], false), "the main window and the drawing bars are taken for a question");
+            Check(CsiProMax.Assistant.ScratchProgram.Asks([(false, ""), (true, "")], true), "a message box over the analysis is not a question");
+            Check(CsiProMax.Assistant.ScratchProgram.Asks([(false, " (cannot be clicked: the program has it disabled)"), (false, "")], false) && !CsiProMax.Assistant.ScratchProgram.Asks([(false, " (cannot be clicked: the program has it disabled)")], true), "a form that holds the program, and the analysis window that does, are not told apart");
+        });
+
         yield return ("run monitor: CSI ProMax's own failures (licence, program hung, not finished) say what to do", () =>
         {
             Check(RunLog.Plain("ETABS did not start within 4 minutes")?["kind"]?.GetValue<string>() == "licence", "a program that did not start is not told as a licence wait");
@@ -930,6 +954,10 @@ static class RunMonitorTests
         {
             var window = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
             Check(window.Contains("DrawsAfterAnalysis(CsiProgram program) => program != CsiProgram.Sap2000;", StringComparison.Ordinal), "the wrong program is minimised");
+            // The front given back (the PC's Runs 52v to 52z, 2027-01-01): only by the input of both windows' threads, and never to a window of the program itself.
+            var look = window[window.IndexOf("private void Look()", StringComparison.Ordinal)..window.IndexOf("private bool PointedAt()", StringComparison.Ordinal)];
+            Check(look.IndexOf("AttachThreadInput(mine, other, true)", StringComparison.Ordinal) is > 0 and var both && look.IndexOf("BringWindowToTop(_before)", StringComparison.Ordinal) > both, "the front is asked back without the input of both windows");
+            Check(look.Contains("if (front != _main && of != _process) { _before = front;", StringComparison.Ordinal), "a window of the program is taken for the engineer's");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             int up = run.IndexOf("using var behind = window is ScratchProgram up", StringComparison.Ordinal), down = run.IndexOf("Say(sp.Minimise()", StringComparison.Ordinal);
             Check(up > 0 && down > up && run[up..down].Contains("else if (window is ScratchProgram sp)", StringComparison.Ordinal), "the Run minimises the program before it asks whether it may");

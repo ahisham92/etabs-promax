@@ -483,6 +483,7 @@ public static class ScratchDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AttachThreadInput(uint mine, uint its, bool attach);
@@ -641,6 +642,7 @@ public static class ScratchDialogs
         private readonly System.Threading.Timer _look;
         private IntPtr _before;
         private int _put, _busy;
+        private long _lastPut;
         private Spot _rested;
         private bool _clicked;
         private long _restored = long.MinValue;
@@ -663,21 +665,27 @@ public static class ScratchDialogs
                 if (IsIconic(_main)) { Put(); _restored = Environment.TickCount64; }
                 var front = GetForegroundWindow();
                 if (front == IntPtr.Zero) return;
-                if (front != _main) { if (front != _before) _before = front; GetCursorPos(out _rested); return; }
+                // A window of the program itself (a design's own, say) is never the one the engineer works in.
+                GetWindowThreadProcessId(front, out var of);
+                if (front != _main && of != _process) { _before = front; GetCursorPos(out _rested); return; }
                 // ETABS brings itself to the front when its analysis ends and would take the next click or key meant for the window the engineer works in (the Run at
                 // the PC, 2027-01-01): it goes behind again and that window is given the focus back. Not when the engineer went to it: asked for it in the Engine, or has
-                // gone to it or to the taskbar with the pointer; and three times at most, so a switch by the keys wins in the end. One put up again after it was minimised
+                // gone to it or to the taskbar with the pointer; and three times in half a minute at most, so a switch by the keys wins in the end, and
+                // ETABS still goes behind when its next design brings it up (52z, 2027-01-01). One put up again after it was minimised
                 // comes to the front by itself, maximised and under a pointer nobody moved, and always goes behind (52v, 2027-01-01).
                 if (_brought == _process || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before)) return;
                 var again = Environment.TickCount64 - _restored is >= 0 and < 3000;
+                if (Environment.TickCount64 - _lastPut > 30_000) _put = 0;
                 if (!again && (_put >= 3 || PointedAt())) return;
-                if (!again) _put++;
+                if (!again) { _put++; _lastPut = Environment.TickCount64; }
                 Put();
-                if (SetForegroundWindow(_before) && GetForegroundWindow() != _main) return;
-                // Windows lets a program give the focus away only when it shares the input of the one that has it
-                uint mine = GetCurrentThreadId(), its = GetWindowThreadProcessId(_main, out _);
-                if (!AttachThreadInput(mine, its, true)) return;
-                try { SetForegroundWindow(_before); } finally { AttachThreadInput(mine, its, false); }
+                if (SetForegroundWindow(_before) && GetForegroundWindow() == _before) return;
+                // Windows refuses it to a program that is not in front, also when it shares the input of the one that is. It takes it when the input of both is
+                // shared, the front window's and that of the one to come, and that one is brought up first (tried on the PC, 2 of 2, 2027-01-01).
+                uint mine = GetCurrentThreadId(), its = GetWindowThreadProcessId(front, out _), other = GetWindowThreadProcessId(_before, out _);
+                bool one = its != mine && AttachThreadInput(mine, its, true), two = other != mine && other != its && AttachThreadInput(mine, other, true);
+                try { BringWindowToTop(_before); SetForegroundWindow(_before); }
+                finally { if (two) AttachThreadInput(mine, other, false); if (one) AttachThreadInput(mine, its, false); }
             }
             finally { Volatile.Write(ref _busy, 0); }
         }
@@ -814,6 +822,13 @@ public sealed class ScratchProgram : IScratchWindow
     /// scratch window (ETABS 20 opening a checkpoint, 0.4.53) can be answered by the test next time.
     public IReadOnlyList<string> OpenWindows() =>
         ScratchDialogs.Of(ProcessId).Select(w => w.Title + ScratchDialogs.State(w.Window) + Said(w.Window)).ToList();
+
+    /// <summary>True when one of the program's windows waits for an answer: a message box, or a form that holds the others while no analysis runs. Its drawing bars and
+    /// main window alone are no question (the run said in red that ETABS "has written nothing" and listed Draw, Select and Snap, 2027-01-01).</summary>
+    public bool Asks() => Asks(ScratchDialogs.Of(ProcessId).Select(w => (Box: ScratchDialogs.IsDialog(w.Window), State: ScratchDialogs.State(w.Window))).ToList(), RunWindow() is not null);
+
+    internal static bool Asks(IReadOnlyList<(bool Box, string State)> open, bool analysing) =>
+        open.Any(w => w.Box) || !analysing && open.Any(w => w.State.Contains("cannot be clicked", StringComparison.Ordinal));
 
     private static string Said(IntPtr window)
     {

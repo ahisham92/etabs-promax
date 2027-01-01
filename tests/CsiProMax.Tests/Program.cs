@@ -1039,6 +1039,7 @@ Test("plug-in: the assistant is started with the dotnet ETABS runs on", () =>
 });
 
 foreach (var (name, body) in ViewColoursTests.All()) Test(name, body);
+foreach (var (name, body) in GapFilesTests.All()) Test(name, body);
 foreach (var (name, body) in SafeTests.All()) Test(name, body);
 foreach (var (name, body) in RunMonitorTests.All()) Test(name, body);
 foreach (var (name, body) in CsiToolsTests.All()) Test(name, body);
@@ -1571,6 +1572,7 @@ foreach (var (name, body) in SdbLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbColumnRebarAddTests.All()) Test(name, body);
 foreach (var (name, body) in SdbConcreteRebarTests.All()) Test(name, body);
 foreach (var (name, body) in SdbAreaAssignTests.All()) Test(name, body);
+foreach (var (name, body) in SdbDesignedTests.All()) Test(name, body);
 foreach (var (name, body) in SdbCircularColumnRebarTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP15gDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbMatchedHistoryTests.All()) Test(name, body);

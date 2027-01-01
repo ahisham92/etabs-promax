@@ -42,6 +42,40 @@ static class SapSectionsAgainTests
             var off = File.ReadLines(file).Select(l => l.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).Where(v => SdbSave.SapTrapezoidUnproven(v[0], v[1], v[2]) is null && Math.Abs(SdbSave.SapTrapezoidTorsion(v[0], v[1], v[2]) / v[3] - 1) > 1e-7).ToList();
             if (off.Count > 0) throw new Exception($"{off.Count} are not SAP2000's: " + string.Join("; ", off.Take(5).Select(v => string.Join(" x ", v))));
         });
+        yield return ("sap2000 section values: a tube's shear areas with round corners are SAP2000's own (SECVAL V04, SECVAL3 X1 and X2, 2027-01-01)", () =>
+        {
+            (double As2, double As3) Made(double d, double b, double tf, double tw, double r)
+            {
+                var f = SdbSave.ShapedFields(Tube, new() { ["t3"] = $"{d:R}", ["t2"] = $"{b:R}", ["tf"] = $"{tf:R}", ["tw"] = $"{tw:R}", ["FilletRadius"] = $"{r:R}" }) ?? throw new Exception("refused");
+                return (f["As2"], f["As3"]);
+            }
+            // The last three are thin ones whose last slice counts half a flange too much: 1.1, 24 and 49% off before.
+            foreach (var (d, b, tf, tw, r, as2, as3) in new[] { (0.3, 0.2, 0.01, 0.01, 0.0205, 0.005662623029197539, 0.0038111543067737654), (0.3, 0.2, 0.01, 0.01, 0.06, 0.005590397799377296, 0.004087083367912948), (0.2384, 0.4689, 0.019, 0.012, 0.0359, 0.005759643268791176, 0.015097072489753768), (0.1082, 0.332, 0.0052, 0.0052, 0.0078, 0.0011383897800656946, 0.002609938237002407), (0.3093, 0.3299, 0.0047, 0.0047, 0.03, 0.002843740636076869, 0.002171640719332104) })
+            {
+                var (two, three) = Made(d, b, tf, tw, r);
+                Near($"tube {d} x {b} radius {r} As2", two, as2, 1e-9);
+                Near($"tube {d} x {b} radius {r} As3", three, as3, 1e-9);
+            }
+            // All of SAP2000's own lists, where a folder is given: a radius that ends on one of the 100 slices is off by up to about 1%, and by 2.7% where the sides are wholly round.
+            if (Environment.GetEnvironmentVariable("CPM_TUBES") is not { Length: > 0 } folder) return;
+            int[] count = new int[5];
+            var far = new List<string>();
+            foreach (var line in Directory.GetFiles(folder, "*tube*.csv").SelectMany(File.ReadLines).Where(l => l.Contains("Radius=") && !l.Contains("Radius=0,")))
+            {
+                double Num(string t) => double.Parse(t[(t.IndexOf('=') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+                var v = line.Split(',');
+                double Of(string name) => Num(v.First(t => t.StartsWith(name + "=")));
+                double[] own = [.. v[^12..].Select(Num)];
+                var (two, three) = Made(Of("T3"), Of("T2"), Of("Tf"), Of("Tw"), Of("Radius"));
+                foreach (var (n, off) in new[] { ("As2", Math.Abs(two / own[1] - 1)), ("As3", Math.Abs(three / own[2] - 1)) })
+                {
+                    count[off < 1e-9 ? 0 : off < 1.1e-4 ? 1 : off < 1e-3 ? 2 : off < 1e-2 ? 3 : 4]++;
+                    if (off > (Of("Radius") * 2 >= Of("T2") ? 3e-2 : 1.2e-2)) far.Add($"{n} {string.Join(" ", v[1..6])} {off:P2}");
+                }
+            }
+            if (far.Count > 0) throw new Exception($"{string.Join("/", count)}: " + string.Join("; ", far.Take(6)));
+            Console.WriteLine($"tubes: {string.Join("/", count)} to the last digit, 0.01%, 0.1%, 1%, more");
+        });
         yield return ("sap2000 section values: a tube drawn turned has SAP2000's own torsion constant within 0.03%", () =>
         {
             var f = BindingFlags.NonPublic | BindingFlags.Static;

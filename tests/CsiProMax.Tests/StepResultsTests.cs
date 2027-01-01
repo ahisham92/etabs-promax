@@ -45,6 +45,13 @@ static class StepResultsTests
             console.log(["Linear Static", "Nonlinear Static", "Response Spectrum", "Linear Modal History", "Nonlinear Modal History (FNA)", "Nonlinear Direct History", "Modal - Eigen", ""].map(caseWord).join());
             """, "LinStatic,NonStatic,LinRespSpec,LinModHist,NonModHist,NonDirHist,LinModal,"));
 
+        yield return ("step buttons: SAP2000's history after an Engine Run, whose tables have no CaseType, has its times in Display Deformed Shape (RS2U's LMH, 2027-01-01)", () => Same("""
+            const program = "sap2000", caseCol = f => f.indexOf("OutputCase"), col = (f, n) => f.indexOf(n), dispSteps = new Map([["LMH", new Map([[0.1, 1], [0, 1], [0.05, 1]])], ["PUSHX", new Map([[0, 1], [1, 1]])]]);
+            const P = {tables: {"Joint Displacements": {fields: ["Joint", "OutputCase", "StepType", "StepNum", "U1"], rows: [["1", "LMH", "Time", "0", "0"]]}}, model: {combinations: ["ENV"], case_types: {LMH: "Linear Modal History", PUSHX: "Nonlinear Static"}}};
+            """ + Cut(html, "const sapKinds = ", "const sapStatic = ") + Cut(html, "const sapTimes = ", "function sapTimePut") + """
+            console.log([sapCaseKind("LMH"), sapCaseKind("PUSHX"), sapCaseKind("ENV"), sapTimes("LMH").map(x => x.n).join("/"), sapTimes("PUSHX").length].join());
+            """, "LinModHist,NonStatic,Combination,0/0.05/0.1,0"));
+
         // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
         yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
         {
