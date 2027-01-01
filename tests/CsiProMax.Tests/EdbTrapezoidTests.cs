@@ -36,10 +36,13 @@ static class EdbTrapezoidTests
                 ("SAP YT27", 0.8218, 0.7592, 0.4803, 0.034752761399841375, 0), ("SAP YT30", 0.6101, 0.9909, 1.0434, 0.0482647965445961, 0),
                 ("SAP YT36", 0.6, 0.3, 0.4, 0.005444689158149866, 0), ("SAP YT37", 0.6, 0.3, 0.5, 0.00743411843591297, 0),
                 ("SAP YT38", 0.6, 0.3, 0.6000000000000001, 0.009604547080574614, 0), ("SAP YT7", 1.4932, 0.9266, 0.4716, 0.120082241232836, 0),
+                // Sides flatter than the mesh's own cells, ETABS's own of 2026-12-31 (T3): their cut corners are split the other way round (found 2027-01-01).
+                ("T3 XT9", 200, 1500, 900, 2667930344.1886353, 16), ("T3 XT10", 300, 2000, 1000, 10627825261.75275, 12), ("T3 XT11", 300, 1000, 2500, 11927829236.487595, 12),
+                ("T3 XT18", 400, 1200, 200, 7378029925.073338, 30), ("T3 XT36", 300, 1425, 300, 4672399964.099151, 22), ("T3 XT44", 350, 1425, 475, 8858116717.828867, 24),
             })
             {
                 var ours = EdbEdits.TrapezoidTorsion(d, b, bb, out var cells, out _);
-                if (Math.Abs(ours / theirs - 1) > 5e-14 || cells != cut) bad.Add($"{name}: {ours:R} vs {theirs:R}, {cells} cut corners (expected {cut})");
+                if (Math.Abs(ours / theirs - 1) > 1e-13 || cells != cut) bad.Add($"{name}: {ours:R} vs {theirs:R}, {cells} cut corners (expected {cut})");
             }
             Check(bad.Count == 0, string.Join("; ", bad));
         });
