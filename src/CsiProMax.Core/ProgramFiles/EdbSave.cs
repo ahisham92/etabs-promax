@@ -426,11 +426,11 @@ public static partial class EdbSave
         }
         // Frames given a label of their own because a story deleted or inserted runs past them alone (EdbSave.LineSplits.cs).
         var lineSplits = LineSplits(before, planned, names);
+        // A wall, slab or deck given no section, or an area that had none a section, goes by a label of the other kind.
+        if (!safe20 && !safe227) lineSplits.AddRange(NoSectionTurns(before, planned, names));
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
-        // A slab given no section, or an area that had none a slab section, goes by a label of the other kind (N3 to N5 of refused-4).
-        if (!safe20 && !safe227) foreach (var (from, to) in CsiProMax.Model.NoSectionAreas.Turned(before, planned)) areaLabels[from] = to;
         // A relabel onto the label of an object the save deletes (replace_floors took F57 away, Auto Relabel gave F57 to
         // another floor: every-button rerun 2026-12-06): the deleted one's bay takes a stand-in label first, so no two bays
         // share a label before the delete.

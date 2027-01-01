@@ -2943,7 +2943,7 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         if (IsNoSectionFloor(property)) { TurnToNoSection(record); return; }
         var index = ShellPropertyIndex(property);
-        if (IsEtabsFile && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSlab(record, index); return; }
+        if (IsEtabsFile && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSection(record, index); return; }
         record.Items![SProperty].Number = index;
         // SAFE 20.1 changes the one field (its own save 10 of 2026-12-06: Section 5 to 6, field 29 left at 5).
         if (record.Format != Safe20Shell) record.Items[SProperty2].Number = index;
