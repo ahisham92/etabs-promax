@@ -30937,7 +30937,10 @@ async function sdDefinedPick(go) {
 // 20 points at curvature kmax i (i + 3) / 418, where kmax takes the farthest bar, measured from the section's centre, to
 // the end of its curve; a material's curve is a few points joined by straight lines; bars use Fy and Fu, not the expected
 // ones; the concrete a bar stands in is not taken out.
-// A material's stress-strain curve as [strains, stresses], tension positive. Null: a curve not compared with ETABS's.
+// Ahmed 2027-01-01: the sections left are written from what we know and proven once his PC is open (REF6 part 2, C7 to C10; NOT PROVEN yet): a
+// material on another curve goes by the points ETABS's own stress-strain plot draws (matCurvePoints), steel too at Fy and Fu; a steel shape takes the
+// concrete's place; kmax takes the first of the farthest bar and the farthest steel to come to the end of its curve, or, with neither, the concrete.
+// A material's stress-strain curve as [strains, stresses], tension positive. Null: its values make no curve.
 function sdStrainCurve(m, psi) {
   const V = (m && m.values) || {}, X = (m && m.texts) || {}, E = +V.E, n = k => parseFloat(V[k] ?? X[k]), slope = Math.abs(n("FINALSLOPE") || 0.1), kind = String(X.SSTYPE || "").toUpperCase();
   const both = p => { const a = [...p.map(q2 => [-q2[0], -q2[1]]).reverse(), [0, 0], ...p]; return [a.map(q2 => q2[0]), a.map(q2 => q2[1])]; };
@@ -30950,30 +30953,32 @@ function sdStrainCurve(m, psi) {
     const a = [...p, [0, 0], ...c]; return [a.map(q2 => q2[0]), a.map(q2 => q2[1])];
   }
   const fy = +V.FY, fu = +V.FU, eh = n("STRAINATHARDENING");
-  if (!m || kind !== "SIMPLE" || !(E > 0 && fy > 0 && fu >= fy && eh > fy / E)) return null;
-  if (m.type === "Rebar") { const eu = n("STRAINATULTIMATE"); return eu > eh ? both([[fy / E, fy], ...[1, 2, 3].map(i => [eh + (eu - eh) * i * i / 9, fy + (fu - fy) * i / 3]), end(eu, fu)]) : null; }
-  return null;
+  if (!m) return null;
+  if (m.type === "Rebar" && kind === "SIMPLE") { if (!(E > 0 && fy > 0 && fu >= fy && eh > fy / E)) return null; const eu = n("STRAINATULTIMATE"); return eu > eh ? both([[fy / E, fy], ...[1, 2, 3].map(i => [eh + (eu - eh) * i * i / 9, fy + (fu - fy) * i / 3]), end(eu, fu)]) : null; }
+  const user = kind === "USER" ? ((m.tables || {})["User Stress-Strain Curves"] || []).map(r => [+r.Strain, +r.Stress]).filter(q2 => q2.every(isFinite)).sort((a, b) => a[0] - b[0]) : []; if (kind === "USER" && user.length < 2) return null;
+  const pts = matCurvePoints(m.type, {...V, FYE: V.FY, FUE: V.FU}, k => V[k] ?? X[k] ?? "", user, psi); return pts && [pts.map(q2 => q2[0]), pts.map(q2 => q2[1])];
 }
 // The curve's points as {k, m} in the model's units, or {why} when the section holds something not compared with ETABS.
 function sdMomentCurvature(sd, base, bars, u, P, angle) {
-  const mat = n => sdMatTable.find(m => m.name === n), rows = [], ks = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t);
+  const mat = n => sdMatTable.find(m => m.name === n), rows = [], ks = [], ends = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t);
   const area = sd.shapes.filter(s => s.known && sdOutline(s).length), steel = s => s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel), pr = sdProps(sd, 0);
   if (!pr) return {why: "The section has no area shape."};
-  if (area.some(steel)) return {why: "Steel shapes in concrete: this curve is not compared with ETABS yet, so it is not shown."}; // ETABS itself
   const own = s => s.material || (s.ext ? sdUnq(sdGet(s.main, "MATERIAL")) : ""), rebar = s => s.rebarMat || (s.ext ? sdUnq(sdGet(s.main, "REBARMATERIAL")) : "") || own(s), curveOf = n => { const c = sdStrainCurve(mat(n), psi); return c || null; };
-  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole})));
+  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole, steel: steel(s)})));
   const barsOf = area.concat(sd.shapes.filter(s => !area.includes(s))).flatMap(s => sdBars(s, bars).map(b => ({b, n: rebar(s)})));
-  if (!barsOf.length) return {why: "The section has no bars: this curve is not compared with ETABS yet, so it is not shown."}; // ETABS itself
   const y0 = V(pr.xc, pr.yc), inside = (p, x, y) => p.reduce((r, a, j) => { const b = p[(j + 1) % p.length]; return (a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) ? !r : r; }, false);
-  for (const {p, n, hole} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its stress-strain curve is not one compared with ETABS yet, so this curve is not shown."};
+  for (const {p, n, hole, steel: st} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
+    // The concrete a steel part stands in.
+    const mid = [0, 1].map(k => p.reduce((a, v) => a + v[k], 0) / p.length), around = st && !hole ? polys.find(x => !x.steel && !x.hole && inside(x.p, mid[0], mid[1])) : null, lost = around && curveOf(around.n);
     // Strips along the angle's axis: the width of the shape at the middle of each.
     const q2 = p.map(([x, y]) => [x * Math.cos(t) + y * Math.sin(t), V(x, y) - y0]), lo = Math.min(...q2.map(a => a[1])), hi = Math.max(...q2.map(a => a[1])), N = 1000, dy = (hi - lo) / N;
     for (let i = 0; i < N; i++) { const y = lo + (i + 0.5) * dy, x = []; q2.forEach((a, j) => { const b = q2[(j + 1) % q2.length]; if ((a[1] > y) !== (b[1] > y)) x.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); });
-      x.sort((a, b) => a - b); let w = 0; for (let j = 0; j + 1 < x.length; j += 2) w += x[j + 1] - x[j]; rows.push([y, w * dy * (hole ? -1 : 1), c]); }
+      x.sort((a, b) => a - b); let w = 0; for (let j = 0; j + 1 < x.length; j += 2) w += x[j + 1] - x[j]; rows.push([y, w * dy * (hole ? -1 : 1), c]); if (lost) rows.push([y, -w * dy, lost]); }
+    const far = Math.max(Math.abs(lo), Math.abs(hi)); if (st) ks.push(c[0][c[0].length - 1] / far); else ends.push(-c[0][0] / far);
   }
-  for (const {b, n} of barsOf) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its stress-strain curve is not one compared with ETABS yet, so this curve is not shown."};
+  for (const {b, n} of barsOf) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
     const y = V(b.x, b.y) - y0; rows.push([y, b.a, c]); breaks.push([y, c[0][0]], [y, c[0][c[0].length - 1]]); const at0 = polys.find(q2 => !q2.hole && inside(q2.p, b.x, b.y)); if (at0) rows.push([y, -b.a, curveOf(at0.n)]); if (Math.abs(y) > 0) ks.push(c[0][c[0].length - 1] / Math.abs(y)); }
-  const kmax = Math.min(...ks), at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
+  const kmax = Math.min(...(ks.length ? ks : ends)), at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
   const sum = (e, k) => { let N = -P, M = 0; for (const [y, a, c] of rows) { const f = at(c, e - k * y) * a; N += f; M -= f * y; } return [N, M]; };
   // The axial strain at the centre that balances the axial force, the nearest to the point before it.
   const top = Math.max(...rows.map(r => Math.abs(r[0]))), solve = (k, e0) => { const w = k * top + 0.01, grid = Array.from({length: 301}, (_, i) => e0 - w + 2 * w * i / 300);
@@ -30989,7 +30994,8 @@ function sdMomentCurvature(sd, base, bars, u, P, angle) {
     if (i === 19 && (!r || Math.abs(r[1]) < 0.5 * pts[18].m)) { k = kmax * 199 / 209; r = solve(k, e); }
     if (!r) break; e = r[0]; pts.push({k, m: Math.abs(r[1]), e});
   }
-  return {pts, kmax};
+  const plain = m => m && (m.type === "Concrete" && /^mander$/i.test((m.texts || {}).SSTYPE) || m.type === "Rebar" && /^simple$/i.test((m.texts || {}).SSTYPE));
+  return {pts, kmax, unseen: polys.some(x => x.steel) ? "steel in concrete" : !barsOf.length ? "a section without bars" : [...polys, ...barsOf].every(x => plain(mat(x.n))) ? "" : "a material on another curve"};
 }
 // Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
 // (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. The form's own status line stays empty and Done
@@ -31014,7 +31020,7 @@ function sdMomentCurvatureForm(sd, u, base, bars) {
     const P = +q(d, "#mcP").value || 0, A = +q(d, "#mcA").value || 0, r = sdMomentCurvature(sd, base, bars, u, +fU.back(P), A);
     pts = r.pts && r.pts.length > 1 ? r.pts.map(a => [mU.show(a.m), cU.show(a.k)]) : [];
     // One note that stays: what this curve is, or why there is none.
-    hmSay(r.why || (pts.length ? "This curve is the Engine's own. It equals ETABS's on the sections compared; the last points, where bars break, can differ." : "No point of the curve balances this axial force.")); // ETABS itself
+    hmSay(r.why || (pts.length ? r.unseen ? "This curve is the Engine's own. It is not compared with ETABS yet for " + r.unseen + "." : "This curve is the Engine's own. It equals ETABS's on the sections compared; the last points, where bars break, can differ." : "No point of the curve balances this axial force.")); // ETABS itself
     const mx = pts.length ? upTo(Math.max(...pts.map(a => a[0]))) : 0, cx = pts.length ? upTo(Math.max(...pts.map(a => a[1]))) : 0, ex = cx ? Math.floor(Math.log10(cx) / 3) * 3 : 0, X = c => x0 + c / cx * w, Y = m => y0 + h - m / mx * h;
     q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/><path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
       + (pts.length ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => `<text x="${x0 - 5}" y="${y0 + h - i * h / 10 + 3}" font-size="10" text-anchor="end">${tidy(mx * i / 10)}</text><text x="${x0 + i * w / 10}" y="${y0 + h + 13}" font-size="10" text-anchor="middle">${tidy(cx * i / 10 / Math.pow(10, ex))}</text>`).join("")

@@ -12,7 +12,7 @@ Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ET
 | What | Built from | What would prove it |
 | --- | --- | --- |
 | The curve's last points, where the bars break: ETABS halves its last step or stops when it finds no balance, and the Engine does so by the one table that shows it | C1 at P 0 and P -1000 | More tables with a break at the end |
-| Not shown, and said so: a section with steel shapes in the concrete, without bars, or with a material on another curve (Park, user, confined) | None of these was compared; no capture of 2027-01-01 holds such a table | ETABS's table for one of each: REF6, part 2 |
+| A section with steel shapes in the concrete, without bars, or with a material on another curve (Park, user): shown since 2027-01-01, and the form says it is not compared yet | ETABS's own stress-strain plot for each material (strengths Fy and Fu, as the bars'), the concrete taken out where steel stands, and the largest curvature from the farthest bar or steel part, or from the concrete when there is neither | ETABS's table for one of each: REF6, part 2 (C7 to C10) |
 
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
