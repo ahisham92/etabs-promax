@@ -47,11 +47,15 @@ static class EdbDrawnProofTests
             ("M00", "M03", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "F2@Story1")], 0, 0, 500)),
             ("M00", "M04", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "W1@Story1")], 0, 0, 500)),
             ("M00", "M05", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "B13@Story1")], 0, 0, 500)),
+            ("M00", "C01b", (m, all) => ModelOps.Reshape(m, ModelOps.Find(m, "F2@Story1"), 20000, 5000, 20000, 4000)),
+            // A wall's whole end at the base moved with its support: ETABS's C02b moved the lower joint alone, so this one is only read back here.
+            ("M00", "W01", (m, all) => ModelOps.Reshape(m, ModelOps.Find(m, "W1@Story1"), 20000, 9000, 19000, 9000)),
             ("M00", "M06", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "C10@Story1")], 0, 0, -500)),
         })
             yield return ($"model: {to} of ETABS's own saves of refused-5 is what the Engine makes of {from} (CPM_REFUSED5)", () =>
             {
-                var (ours, theirs) = (EdbSave.Open(Path.Combine(folder, from + ".EDB")), EdbSave.Open(Path.Combine(folder, to + ".EDB")));
+                var (ours, theirs) = (EdbSave.Open(Path.Combine(folder, from + ".EDB")), EdbSave.Open(Path.Combine(folder, (to == "W01" ? from : to) + ".EDB")));
+                if (to == "W01") edit(theirs, []);
                 edit(ours, ours.LineAssigns.Where(a => ours.Line(a.Label) is { } l && ours.Point(l.PointI)!.X >= 20000).Select(a => new ModelOps.Obj(true, a.Label, a.Story)).ToList());
                 var (a, b) = (Frames(ours), Frames(theirs));
                 if (from == "M00") { a.AddRange(Places(ours)); b.AddRange(Places(theirs)); a.AddRange(Supports(ours)); b.AddRange(Supports(theirs)); }

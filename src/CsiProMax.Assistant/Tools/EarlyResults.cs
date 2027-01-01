@@ -242,9 +242,11 @@ internal sealed class EarlyResults : IDisposable
         var cases = SolvedResults.CasesOf(model.Model);
         var made = EarlyMembers.Make(solved, model, cases, levels, Ritz(model), stop, shears, steps);
         if (EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, steps) is { } cuts) made.Add((EarlyCuts.Name, cuts));
+        if (!etabs && EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, design: true) is { } walls) made.Add((EarlyCuts.Design, walls));
         if (etabs && EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } strips) made.Add((EarlyStrips.Name, strips));
         List<(string Name, TableData Data)> solids = etabs ? [] : EarlySolids.Make(solved, cases, defs, stop);
         if (!etabs) solids.AddRange(EarlyLinks.Make(solved, cases, defs, stop));
+        if (!etabs) solids.AddRange(EarlyMotions.Make(solved, model.Model, cases, defs, stop));
         if (!etabs && EarlyPlanes.Make(solved, cases, defs, stop) is { } planes) solids.Add((EarlyPlanes.Stresses, planes));
         if (!etabs && EarlyPlanes.JointForces(solved, cases, defs, stop) is { } corners) solids.Add((EarlyPlanes.Forces, corners));
         if (defs.Count > 0) made = made.AsParallel().AsOrdered().Select(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name))).ToList();
