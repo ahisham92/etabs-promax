@@ -36,7 +36,8 @@ static class EtabsFinalSaves4Tests
             ModelOps.Reverse(m, beam, pointForcesStay: true);
             Check(m.Line("B1") is { PointI: "2", PointJ: "1" } && string.Join(" ", m.LineLoads.Single().Tokens) == tokens, "the load changed: " + string.Join(" ", m.LineLoads[0].Tokens));
             var refused = false;
-            try { ModelOps.Reverse(Beam(), beam); } catch (ArgumentException) { refused = true; }
+            var other = Beam(); other.Target = ProgramOptions.Safe; // ETABS's own stays, as every load of REV1 of refused-5 does
+            try { ModelOps.Reverse(other, beam); } catch (ArgumentException) { refused = true; }
             Check(refused, "not refused where no save shows it");
         });
 

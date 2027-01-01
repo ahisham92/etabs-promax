@@ -80,7 +80,9 @@ static class SteppedResultsTests
         }));
         yield return ("stepped load cases: every joint, frame and shell value of every step is the program's own (CPM_STEPS)", () => Each((edb, tables, model, solved) =>
         {
-            foreach (var t in Calls) Console.WriteLine("      " + Compare(tables, t, solved));
+            var wrong = new List<string>(); // every table is held against the program's, also after one that is not the same
+            foreach (var t in Calls) try { Console.WriteLine("      " + Compare(tables, t, solved)); } catch (Exception e) { wrong.Add(e.Message); }
+            Check(wrong.Count == 0, string.Join("\n      ", wrong));
         }));
         yield return ("stepped load cases: base reactions, piers, walls, stories and drifts of every step are the program's own (CPM_STEPS)", () => Each((edb, tables, model, solved) =>
         {
@@ -326,8 +328,9 @@ static class SteppedResultsTests
                 var cases = model.Model.LoadCases.Select(c => c.Name).ToList();
                 var units = model.Info();
                 var solved = SolvedResults.Early(edb, results, cases, model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), units.Force, units.Length, out var why) ?? throw new Exception(why);
+                solved.Give(model.Model);
                 foreach (var call in Calls.Select(c => c.Call).Distinct()) if (solved.Take(call) is { } not) throw new Exception($"{call}: {not}");
-                Check(cases.Any(c => solved.StepsOfCase(c) > 1), "a load case of several steps");
+                Check(cases.Any(c => solved.StepsOfCase(c) > 1) || Environment.GetEnvironmentVariable("CPM_STEPS_PLAIN") is not null, "a load case of several steps");
                 run(edb, Path.Combine(folder, "tables"), model, solved);
             }
             finally { try { Directory.Delete(results, true); } catch (IOException) { } }

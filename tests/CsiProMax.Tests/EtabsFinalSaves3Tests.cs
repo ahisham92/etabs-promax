@@ -41,7 +41,10 @@ static class EtabsFinalSaves3Tests
             foreach (var load in new[] { "FSTART 12 FEND 10 RDSTART 0 RDEND 1", "FSTART 12 FEND 12 RDSTART 0 RDEND 0.5" })
             {
                 var refused = false;
-                try { ModelOps.Reverse(BeamWith(load), beam, pointForcesStay: true); } catch (ArgumentException) { refused = true; }
+                // In an ETABS model it stays too since REV1 of refused-5 (2027-01-01, EdbDrawnProofTests); SAFE's is not seen.
+                Check(ModelOps.Reverse(BeamWith(load), beam, pointForcesStay: true).Story == "Story2", load);
+                var safe = BeamWith(load); safe.Target = ProgramOptions.Safe;
+                try { ModelOps.Reverse(safe, beam, pointForcesStay: true); } catch (ArgumentException) { refused = true; }
                 Check(refused, load + " not refused");
             }
         });

@@ -42,7 +42,7 @@ static class BelowStoryTests
             (m, o) = New(); Equal("Story2 0 0.5 6 > 6 0.5 6", At(m, ModelOps.Move(m, [o], 0, 0.5, 1)), "moved up onto its story");
             (m, o) = New(); Equal("Story1 0 0 2.5 > 6 0 2.5", At(m, ModelOps.Move(m, [o], 0, 0, -2.5)), "moved down past a level");
             (m, o) = New(); Equal("Story1 0 0.5 3 > 6 0.5 3", At(m, ModelOps.Move(m, [o], 0, 0.5, -2)), "moved down onto the level below");
-            (m, o) = New(); Check(Refused(() => ModelOps.Move(m, [o], 0, 0, 1.5)).Contains("above the top story"), "above the top");
+            (m, o) = New(); Equal("Story2 0 0 6.5 > 6 0 6.5", At(m, ModelOps.Move(m, [o], 0, 0, 1.5)), "moved above the top story, as F14 of refused-5 stands");
             (m, o) = New(); Equal("Story2 0 1.5 5 > 6 1.5 5; Story2 0 3 5 > 6 3 5", At(m, ModelOps.ReplicateLinear(m, [o], 0, 1.5, 2)), "replicated in plan");
             (m, o) = New(); Equal("Story2 0 0 4.5 > 6 0 4.5; Story2 0 0 4 > 6 0 4", At(m, ModelOps.ReplicateLinear(m, [o], 0, 0, -0.5, 2)), "replicated down");
             (m, o) = New(); Equal("Story1 0 0 2 > 6 0 2", At(m, ModelOps.ReplicateStories(m, [o], ["Story1"])), "replicated to a story");

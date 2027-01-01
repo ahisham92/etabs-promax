@@ -92,7 +92,7 @@ internal sealed partial class SolvedResults
     private readonly bool _heatFrames, _heatShells;
     private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [], _pressedPatterns = [], _pointPatterns = [];
     private readonly Dictionary<string, int> _frameAt = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start, double[][]? Grown)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private string _edb = "";
     /// <summary>The model file its result files stand beside.</summary>
@@ -770,19 +770,26 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>The frames with the axial forces of the P-delta case a load case starts from, and that case's displacements; null when it cannot be told.</summary>
-    private (SolvedFrames Frames, double[][]? Start)? StartOf(RunCase c)
+    /// <remarks>Where P-delta begins only after other nonlinear cases, a frame is bent by what its axial force grew by since and a tie leans by what its joints moved since
+    /// (Grown), while a shell is bent by all that the start moved: as the steps of that nonlinear case itself (case LPN of ES4, 2027-01-01).</remarks>
+    private (SolvedFrames Frames, double[][]? Start, double[][]? Grown)? StartOf(RunCase c)
     {
         // The case's record in the .Y index: its name, then the case it starts from, 128 characters each.
         var from = c.From;
         lock (_lock)
         {
             if (_starts.TryGetValue(from, out var had)) return had;
-            if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null);
-            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true, After: "" } start || !_y.HasFrameForces(start)) return null;
+            if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null);
+            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
-            return _starts[from] = (new SolvedFrames(_m, ends.Select(e => (e.I[0] + e.J[0]) / 2).ToArray()), u);
+            var axial = Axial(ends);
+            if (start.After.Length == 0) return _starts[from] = (new SolvedFrames(_m, axial), u, u);
+            // one that goes on from another: only with P-delta of its own, and where its own steps are what the program kept
+            if (NonlinearOf(c.From) is not { Geometric: true } on || !MostAre(on)) return null;
+            if (on.From is not { } before) return _starts[from] = (new SolvedFrames(_m, axial), u, u);
+            return _starts[from] = (new SolvedFrames(_m, [.. axial.Select((a, k) => a - before.Axial[k])]), u, Since(u, before.Moved));
         }
     }
 
@@ -1039,7 +1046,7 @@ internal sealed partial class SolvedResults
     /// <summary>The ties' beams as they pull in one load case, worked out once for all that start from the same P-delta case.</summary>
     private List<(int[] Joints, double[,] Pulls)> TiedFor(RunCase c)
     {
-        var start = c.Kind == RunCaseKind.NonlinearStatic ? null : StartOf(c)?.Start;
+        var start = c.Kind == RunCaseKind.NonlinearStatic ? null : StartOf(c)?.Grown;
         lock (_tied)
         {
             var from = start is null ? "" : c.From;
@@ -1063,9 +1070,11 @@ internal sealed partial class SolvedResults
     /// </summary>
     private List<double[]> Leaning(double[][] u, double[][] now, double[][]? before)
     {
-        var grown = before is null ? now : [.. now.Select((v, j) => v.Select((d, k) => d - before[j][k]).ToArray())];
+        var grown = before is null ? now : Since(now, before);
         lock (_tied) return [.. _tied.AsParallel().AsOrdered().Select(t => On(t.Joints, t.Pulls(grown), u))];
     }
+
+    private static double[][] Since(double[][] now, double[][] before) => [.. now.Select((v, j) => v.Select((d, k) => d - before[j][k]).ToArray())];
 
     /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>
     internal bool[]? Massed
@@ -1284,7 +1293,7 @@ internal sealed partial class SolvedResults
     /// <summary>The frames and shells of a linear case or of modes, with the axial forces of the P-delta case it starts from.</summary>
     private (FrameWork Frames, ShellWork Shells) WorkOf(RunCase c)
     {
-        var (frames, start) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
+        var (frames, start, _) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows));
     }
