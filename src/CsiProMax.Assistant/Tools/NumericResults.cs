@@ -107,6 +107,8 @@ internal static class NumericResults
         public int Rows;
         /// <summary>The bytes its numbers were kept in (4 for a file 0.4.92 to 0.4.95 wrote): shown to the digits they hold.</summary>
         public int Width = 8;
+        /// <summary>Whether they are a nonlinear case's largest and smallest, worked out here.</summary>
+        public bool Nonlinear;
         public List<(string Name, string[] Values)> Texts = [];
         public List<(string Name, double[] Values)> Numbers = [];
     }
@@ -328,7 +330,7 @@ internal static class NumericResults
             string? why = null;
             Solved = keep ? SolvedResults.Of(folder) : null;
             var anew = Solved is null;
-            if (Solved is null) { Solved = SolvedResults.Make(main, YModel, folder, cases, out why); if (Spectra is not null) Solved?.Give(Spectra, Histories ?? new Dictionary<string, SolvedResults.Timed>(), StepLoads); }
+            if (Solved is null) { Solved = SolvedResults.Make(main, YModel, folder, cases, out why); if (Spectra is not null) Solved?.Give(Spectra, Histories ?? new Dictionary<string, SolvedResults.Timed>(), StepLoads, Bends); }
             if (Solved is null) { SolvedNotes.Add($"The joint and member results are read from {main.Program.Name}: its result files could not be used ({why})."); TraceLine(SolvedNotes[^1]); return []; }
             var strains = Path.Combine(folder, "AreaStrainShell");
             foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
@@ -721,6 +723,8 @@ internal static class NumericResults
         public IReadOnlyDictionary<string, SolvedResults.Timed>? Histories { get; set; }
         /// <summary>The loads of its multi-step static load cases, step by step (SAP2000 only).</summary>
         public IReadOnlyDictionary<string, List<CsiProMax.ProgramFiles.SdbEdits.StepLoad>>? StepLoads { get; set; }
+        /// <summary>Its nonlinear load cases with P-delta (<see cref="SolvedResults.BendsOf"/>).</summary>
+        public IReadOnlyList<string>? Bends { get; set; }
 
         /// <summary>What the .Y files gave, or why they were not used, in words (said once by the run).</summary>
         public string? YNote { get; private set; }

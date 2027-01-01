@@ -83,7 +83,7 @@ static class SapRunTests
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
-        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids())) yield return t;
+        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids()).Concat(Nonlinear())) yield return t;
     }
 
     static IEnumerable<(string, Action)> More()
@@ -228,14 +228,88 @@ static class SapRunTests
         }));
     }
 
-    static void Each10(Action<string, OfflineEtabs, SolvedResults> use)
+    /// <summary>Nonlinear static cases, with and without P-delta, of a model with frames, shells, solids and planes: RS14.</summary>
+    static IEnumerable<(string, Action)> Nonlinear()
+    {
+        yield return ("sap2000's own run: nonlinear cases' largest and smallest, or last step: joints, reactions, frames, shells, solids and planes are SAP2000's own, and two of them are not added up from those (RS14, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var cases = SolvedResults.CasesOf(model.Model); var defs = Combos.Of(model.Model.Combos);
+            Check(solved.KindOf("JointDispl", "NS1") is null && solved.NonlinearStates("NS1") is null, "rows of a nonlinear case although it is not known which ones the program has");
+            foreach (var (option, word) in new[] { (1, "Max"), (3, "Last Step") })
+            {
+                solved.GiveNonlinearRows(option, option);
+                var dir = Path.Combine(folder, $"../rows {option}"); var odd = new List<string>(); int same = 0;
+                foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+                {
+                    if (solved.Take(call) is { } not) throw new Exception($"{call}: {not}");
+                    var (f, rows) = Table(dir, call);
+                    var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
+                    foreach (var g in rows.GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                    {
+                        // the run's files were copied before SAP2000 let go of them: the last case's reactions are not whole
+                        if (defs.ContainsKey(g.Key) || call == "JointReact" && g.Key == "NQ") continue;
+                        Check(solved.KindOf(call, g.Key) is not null, $"{call} {g.Key} is not ours");
+                        Against($"{call} {g.Key}", f, g.ToList(), names, solved.Rows(call, g.Key));
+                    }
+                    if (option != 1) continue;
+                    // an envelope is of each one's largest and smallest; two that are added are added step by step, which those do not give
+                    NumericResults.Read Load(string c) => solved.Rows(call, c);
+                    if (call != "JointReact") Against($"{call} ENV", f, rows.Where(r => r[Array.IndexOf(f, "LoadCase")] == "ENV").ToList(), names, Combos.Build(call, "ENV", defs, Load));
+                    try { Combos.Build(call, "ADDC", defs, Load); odd.Add($"{call}: two nonlinear cases added"); } catch (Combos.NotBuilt) { }
+                }
+                void Against(string what, string[] f, List<string[]> rows, List<string> names, NumericResults.Read read)
+                {
+                    string Key(Func<string, string> of) => string.Join("|", names.Select(n => of(n).Trim()));
+                    var by = Enumerable.Range(0, read.Rows).GroupBy(i => Key(n => read.Texts.First(t => t.Name == n).Values[i])).ToDictionary(x => x.Key, x => x.ToList());
+                    if (read.Rows != rows.Count) odd.Add($"{what}: {read.Rows} rows, SAP2000 gave {rows.Count}");
+                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name != "StepNum"))
+                    {
+                        var c = Array.IndexOf(f, name); var most = rows.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var who in rows.GroupBy(r => Key(n => r[Array.IndexOf(f, n)])))
+                        {
+                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { odd.Add($"{what} {who.Key}: no row"); continue; }
+                            foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) same++; else odd.Add($"{what} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        }
+                    }
+                }
+                var tables = EarlySolids.Make(solved, cases, defs);
+                tables.Add((EarlyPlanes.Stresses, EarlyPlanes.Make(solved, cases, defs)!)); tables.Add((EarlyPlanes.Forces, EarlyPlanes.JointForces(solved, cases, defs, alone: true)!));
+                foreach (var (name, made) in tables)
+                {
+                    var (f, rows) = Table(dir, "table " + name); var mine = made.Fields.ToList();
+                    var first = Array.FindIndex(f, x => x is "S11" or "E11" or "F1");
+                    string Key(string[] r, IReadOnlyList<string> of) => string.Join("|", new[] { 1, 2, 3, 4, 5 }.Select(k => r[of.ToList().IndexOf(f[k])]));
+                    var by = made.Rows.ToDictionary(r => Key(r, mine)  + "|" + r[mine.IndexOf("StepNum")]);
+                    // P-delta's pull is in the joint forces to SAP2000's own convergence only, and a sum of nonlinear cases is made step by step: both are left to the program
+                    var left = rows.Where(r => r[1] != "WALL" && (r[3] == "ADDC" || option == 3 && r[3] == "ENV" || f[first] == "F1" && r[3] is "NP" or "NQ" or "ENV" && f[first] == "F1")).ToHashSet();
+                    foreach (var r in rows.Where(r => r[1] != "WALL" && !left.Contains(r)))
+                    {
+                        if (!by.TryGetValue(Key(r, f) + "|", out var o)) { odd.Add($"{name} {Key(r, f)}: no row"); continue; }
+                        for (var k = first; k < f.Length; k++)
+                        {
+                            var e = r[k].IndexOfAny(['E', 'e']); var point = e >= 0 ? r[k][..e] : r[k]; var power = e >= 0 ? int.Parse(r[k][(e + 1)..], CultureInfo.InvariantCulture) : 0;
+                            double theirs = Num(r[k]), own = Num(o[mine.IndexOf(f[k])]), digit = Math.Pow(10, power - (point.Contains('.') ? point.Length - point.IndexOf('.') - 1 : 0));
+                            // a direction may point either way
+                            if (f[k].StartsWith("DirCos", StringComparison.Ordinal) ? Math.Abs(Math.Abs(theirs) - Math.Abs(own)) <= 2e-3 : Math.Abs(theirs - own) <= 1e-12 + (f[first] == "F1" ? 1e-9 : 0) + 0.51 * digit + 3e-6 * Math.Abs(theirs)) same++;
+                            else odd.Add($"{name} {Key(r, f)} {f[k]}: {o[mine.IndexOf(f[k])]}, SAP2000 gave {r[k]}");
+                        }
+                    }
+                    odd.AddRange(left.Where(r => by.ContainsKey(Key(r, f) + "|")).Select(r => $"{name} {Key(r, f)}: shown, and not proven"));
+                }
+                Console.WriteLine($"      RS14, {word}: {same:N0} values, {odd.Count} differ");
+                Check(odd.Count == 0 && same > 15_000, $"{odd.Count} differ{Few(odd)}");
+            }
+        }, "solved-sap-nonlinear"));
+    }
+
+    static void Each10(Action<string, OfflineEtabs, SolvedResults> use, string sample = "solved-sap-solids")
     {
         var here = Path.Combine(Path.GetTempPath(), "cpm-rs10-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
             Directory.CreateDirectory(here);
-            var root = Environment.GetEnvironmentVariable("CPM_SAP_RS10");
-            if (root is not { Length: > 0 }) System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-solids.zip"), root = Path.Combine(here, "run"));
+            var root = sample == "solved-sap-solids" ? Environment.GetEnvironmentVariable("CPM_SAP_RS10") : null;
+            if (root is not { Length: > 0 }) System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), $"tests/CsiProMax.Tests/samples/{sample}.zip"), root = Path.Combine(here, "run"));
             var (model, solved) = Open(Directory.GetFiles(root, "*.sdb").Single(), Path.Combine(here, "results"));
             use(Path.Combine(root, "numbers"), model, solved);
         }
