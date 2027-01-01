@@ -3234,7 +3234,7 @@ function readShellColumns(t, fields, at) {
 function shellSplit() {
   // SAP2000's Stress Averaging: None, At All Joints, Over Objects and Groups (with Set Groups...).
   if (program === "sap2000" && res.mode === "shell") return sapR.avg === "none" ? "none" : sapR.avg === "over" ? "sapg:" + sapR.groups.join("|") : "";
-  if (res.mode !== "shell" || program !== "etabs" || !res.etrS) return "";
+  if (res.mode !== "shell" || !etrOn() || !res.etrS) return "";
   const avg = res.etrS.avg;
   return avg === "None" ? "none" : avg === "By Objects" ? "obj" : avg === "By Selected Groups" && !etrShellGroups.includes("All") ? "grp:" + etrShellGroups.join("|") : "";
 }
@@ -5168,7 +5168,7 @@ function hScale(g, T, w, h, title, cols, label) {
   const n = cols.length, bw = Math.min(56, (w - 150) / n), x0 = (w - bw * n) / 2, y = h - 30;
   if (bw < 10) return;
   // ETABS writes the values on the bar itself, at the edges between its colours, and what is shown on the window's tab (2026-12-31).
-  if (program === "etabs" && cols.length === (bandsOwn || bandsDef).length) {
+  if (etrOn() && cols.length === (bandsOwn || bandsDef).length) {
     const eb = Math.min(34, (w - 30) / n), ex = (w - eb * n) / 2, ey = h - 24; for (let i = 0; i < n; i++) { g.fillStyle = cols[i]; g.fillRect(ex + i * eb, ey, eb + 0.5, 21); }
     g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#202020"; g.font = lookFont(11);
     let last = -1e9; for (let i = 1; i < n; i++) { const t = label(i); if (t === undefined) continue; const tw = g.measureText(t).width, x = ex + i * eb; if (x - tw / 2 < last + 3) continue; last = x + tw / 2; g.fillText(t, x, ey + 11); }
@@ -5604,7 +5604,7 @@ function ddMenu(btn, items) {
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : tool === "d:reshape" ? "\u00a0 Reshape Mode" : tool === "d:devel" ? `\u00a0 Devel Elev Draw Mode (${edx.devName || "Elev1"})` : "";
 function paneTitle(p) {
-  const what = res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && etrOn() ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : etrOn() && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
@@ -7655,7 +7655,7 @@ function act(name) {
     case "theme:light": case "theme:dark": return setTheme(name === "theme:dark");
     case "bg": bg = bg === "black" ? "white" : "black"; try { localStorage.setItem(bgKey(), bg); } catch (e) {} colourDirty = true; if (P) buildTree(); syncTools(); return draw();
     case "plot": if (p) setMode(p, p.mode === "plot" ? "3d" : "plot"); return;
-    case "tables": if (etrOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
+    case "tables": if (etnOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && res.mode === "deformed"; syncResults(); return draw();
     case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); for (const o of p ? overlaysIn(p) : []) selO.add(o[0] + "|" + o[1]); return selChanged();
     case "selNone": if (sel.size || selJ.size || selO.size) prevSel = {f: [...sel], j: [...selJ], o: [...selO]}; sel.clear(); selJ.clear(); return selChanged();
@@ -8521,7 +8521,8 @@ function caseBoxWire(d, list) {
 // SAFE keep their own forms (dialogs.*). A choice ETABS greys is greyed here only in the same state: Combo with no
 // load combinations, Mode with no modal case, Hinge State dots with no hinge results, Integrated Wall Reactions with
 // no wall reactions in the pack.
-const etrOn = () => program === "etabs";
+// The result forms, titles and drawings of ETABS serve SAFE too: the same platform, and no picture of SAFE's own yet (assumed, Ahmed 2027-01-01).
+const etrOn = () => program === "etabs" || program === "safe";
 function etrSplit(list) {
   // ETABS's Case / Combo / Mode radios: modal cases go under Mode (one entry per mode), combinations under Combo.
   const combos = new Set((P.model.combinations || []).map(String)), out = {case: [], combo: [], mode: []};
@@ -8710,12 +8711,12 @@ function etrApplyForces(d) {
 }
 function etrFrameShown(f) {
   // Include: Frames and Links (ETABS draws link force diagrams on the link objects).
-  const inc = res.fInc; if (!inc || program !== "etabs") return true;
+  const inc = res.fInc; if (!inc || !etrOn()) return true;
   return f.kind === "link" ? inc.links : inc.frames;
 }
 function etrFrameContour(o) {
   // Frame Contours > Show Contours: each frame coloured by its largest value of the component along it.
-  if (!(res.mode === "forces" && res.fContour && program === "etabs" && o.type === "f")) return null;
+  if (!(res.mode === "forces" && res.fContour && etrOn() && o.type === "f")) return null;
   const map = forces.get(res.case); if (!map) return null;
   if (!etrFrameContour.c || etrFrameContour.c.sig !== res.case + "|" + res.comp + "|" + res.fRange) {
     let a = 1e30, b = -1e30; const big = new Map();
@@ -8875,10 +8876,10 @@ function etrStripForcesView() {
   const U = etrUnits(), name = (etrStripComps.find(k => k[0] === S.comp) || ["", ""])[1];
   dview = {fam: {key: "strips", name: "Strip Forces"}, show: {id: "strips", name}, byObj: new Map(), labels, strips, S: {fill: S.fill, sf: S.user || 1}, hi: hi || 1, lo: 0, k: 1, suffix: "", own: true, title: `Strip ${name} (${res.case}) [${/^(M3|T)$/.test(S.comp) ? U.f + "-" + U.l : U.f}]`};
 }
-const etrShellDeformed = () => program === "etabs" && res.mode === "shell" && res.etrS && res.etrS.copt !== "Display on Undeformed Shape" && disp.has(res.case);
+const etrShellDeformed = () => etrOn() && res.mode === "shell" && res.etrS && res.etrS.copt !== "Display on Undeformed Shape" && disp.has(res.case);
 function etrDrawShellValues(p, g, to, T) {
   // Show Values: the contour value of each shell at its centre, as ETABS writes them.
-  if (!(program === "etabs" && res.mode === "shell" && res.etrS && res.etrS.values && contour)) return;
+  if (!(etrOn() && res.mode === "shell" && res.etrS && res.etrS.values && contour)) return;
   const vis = p.vis; let n = 0; g.font = lookFont(10); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = T.text;
   for (const a of areas) {
     if (vis && !vis[a.id] || n > 600) continue;
@@ -15998,7 +15999,7 @@ async function etgAct(s) {
       return d;
     }
     case "stripOver": return etgStripOverwrites();
-    case "crack": if (etnOn()) return etgCrackWidth(); { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
+    case "crack": if (etrOn()) return etgCrackWidth(); { const t = famResults().filter(x => /crack/i.test(x.name) || (x.fields || []).some(f => /crack/i.test(f))); return t.length ? act("des:" + fam) : hmSay("The design results have no crack widths: they come with a cracked section check in the program's slab design.", true); }
     case "resetStrips": return box("Reset all strip based flexural design overwrites to their default values?", [["OK", async () => {
       const list = ((await hmRun("extra_definitions", {}, true)).result || {}).strips || []; let n = 0;
       for (const s of list.filter(s => s.design === false || s.ignore_pt || s.cover_top != null || s.cover_bottom != null || (s.llrf ?? 1) !== 1)) {
@@ -16054,7 +16055,7 @@ async function etgAct(s) {
       });
       return dl;
     }
-    case "info": if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etnOn() && kind === "slab") return etgSlabDisplay(); if (etnOn() && kind === "shell") return etgShellDisplay(); return act("des:" + fam);
+    case "info": if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etrOn() && kind === "slab") return etgSlabDisplay(); if (etrOn() && kind === "shell") return etgShellDisplay(); return act("des:" + fam);
     case "interactive": case "beam": return act("des:" + fam);
     case "verify": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const diff = rows.filter(r => r.DesignSect && r.AnalysisSect && r.DesignSect !== r.AnalysisSect);
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
