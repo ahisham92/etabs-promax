@@ -484,6 +484,13 @@ public static class ScratchDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AttachThreadInput(uint mine, uint its, bool attach);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out Spot at);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Spot at);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint which);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct Spot { public int X, Y; }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
@@ -620,19 +627,63 @@ public static class ScratchDialogs
     {
         if (processId == 0 || !OperatingSystem.IsWindows()) return null;
         var main = MainWindow(processId);
-        return main == IntPtr.Zero ? null : new Behind(main);
+        return main == IntPtr.Zero ? null : new Behind(main, processId);
     }
+
+    /// <summary>The program the engineer asked to see (<see cref="Bring"/>): it is not put behind again.</summary>
+    private static volatile int _brought;
 
     private sealed class Behind : IDisposable
     {
         private readonly IntPtr _main;
+        private readonly int _process;
         private readonly System.Threading.Timer _look;
+        private IntPtr _before;
+        private int _put, _busy;
 
-        public Behind(IntPtr main)
+        public Behind(IntPtr main, int process)
         {
-            _main = main;
+            (_main, _process) = (main, process);
+            if (_brought == process) _brought = 0;
             Put();
-            _look = new(_ => { if (IsIconic(_main)) Put(); }, null, 1000, 1000);
+            _look = new(_ => Look(), null, 250, 250);
+        }
+
+        private void Look()
+        {
+            if (Interlocked.Exchange(ref _busy, 1) != 0) return;
+            try
+            {
+                if (IsIconic(_main)) Put();
+                var front = GetForegroundWindow();
+                if (front == IntPtr.Zero) return;
+                if (front != _main) { if (front != _before) _before = front; return; }
+                // ETABS brings itself to the front when its analysis ends and would take the next click or key meant for the window the engineer works in (the Run at
+                // the PC, 2027-01-01): it goes behind again and that window is given the focus back. Not when the engineer went to it: asked for it in the Engine, or has
+                // the pointer on it or on the taskbar; and three times at most, so a switch by the keys wins in the end.
+                if (_brought == _process || _put >= 3 || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before) || PointedAt()) return;
+                _put++;
+                Put();
+                if (SetForegroundWindow(_before) && GetForegroundWindow() != _main) return;
+                // Windows lets a program give the focus away only when it shares the input of the one that has it
+                uint mine = GetCurrentThreadId(), its = GetWindowThreadProcessId(_main, out _);
+                if (!AttachThreadInput(mine, its, true)) return;
+                try { SetForegroundWindow(_before); } finally { AttachThreadInput(mine, its, false); }
+            }
+            finally { Volatile.Write(ref _busy, 0); }
+        }
+
+        /// <summary>Whether the pointer is on a window of the program or on the taskbar.</summary>
+        private bool PointedAt()
+        {
+            if (!GetCursorPos(out var at)) return false;
+            var on = GetAncestor(WindowFromPoint(at), 2 /* GA_ROOT */);
+            if (on == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(on, out var process);
+            if (process == _process) return true;
+            var name = new System.Text.StringBuilder(64);
+            GetClassNameW(on, name, name.Capacity);
+            return name.ToString() is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "TaskListThumbnailWnd";
         }
 
         private void Put()
@@ -678,6 +729,7 @@ public static class ScratchDialogs
     public static bool Bring(int processId)
     {
         if (processId == 0 || !OperatingSystem.IsWindows()) return false;
+        _brought = processId;
         var all = AllOf(processId);
         var main = MainWindow(processId);
         if (main == IntPtr.Zero) return false;
