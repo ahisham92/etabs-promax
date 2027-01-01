@@ -83,7 +83,7 @@ internal static class StepRows
     /// </summary>
     internal static List<string> Add(OfflineEtabs model, CsiProgram program, SolvedResults solved, JsonObject tables, Func<bool>? stop = null)
     {
-        var several = model.Model.LoadCases.Select(c => c.Name).Where(n => solved.StepsOfCase(n) > 1).ToList();
+        var several = model.Model.LoadCases.Select(c => c.Name).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
         if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key) return [];
         var edb = solved.ModelFile;
         var steps = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
@@ -114,12 +114,14 @@ internal static class StepRows
         return said;
     }
 
+    private static readonly HashSet<string> EmptySet = [];
+
     private static TableData? Held(JsonObject tables, string name) =>
         tables[name] is JsonObject t && t["left_out"] is null && t["fields"] is JsonArray fields && t["rows"] is JsonArray { Count: > 0 } rows
             ? new([.. fields.Select(x => x?.ToString() ?? "")], rows.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList()) : null;
 
     /// <summary>The displacements of each diaphragm's centre of mass, from the joint ETABS makes there, which its own rows name; the plain load cases and each step. Null when a joint is not in the files.</summary>
-    private static TableData? OfCentres(string edb, SolvedResults solved, IReadOnlyList<string> several, TableData theirs)
+    internal static TableData? OfCentres(string edb, SolvedResults solved, IReadOnlyList<string> several, TableData theirs)
     {
         var f = theirs.Fields.ToList();
         int story = f.IndexOf("Story"), floor = f.IndexOf("Diaphragm"), oc = f.IndexOf("OutputCase"), ct = f.IndexOf("CaseType"), st = f.IndexOf("StepType"), sn = f.IndexOf("StepNumber"), point = f.IndexOf("Point");
@@ -134,6 +136,28 @@ internal static class StepRows
         var rows = new List<string[]>();
         foreach (var name in theirs.Rows.Where(r => r[ct] != "Combination").Select(r => r[oc]).Distinct(StringComparer.Ordinal))
         {
+            // histories and nonlinear cases: each step as the joints' own displacements have it
+            if (y.Case(name) is { Code: 502 or 505 or 506 or 509 })
+            {
+                var steps = solved.Take("JointDispl") is null ? solved.StepsShown("JointDispl", name) : 0;
+                if (!Few(steps, places.Count)) continue;
+                for (var s = 0; s < steps; s++)
+                {
+                    var moved = solved.Step("JointDispl", name, s + 1);
+                    var whose = moved.Texts.First(t => t.Name == "Elm").Values;
+                    var of = moved.Numbers.ToDictionary(n => n.Name, n => n.Values);
+                    foreach (var p in places)
+                    {
+                        var n = Array.IndexOf(whose, p[point].Trim());
+                        if (n < 0) return null;
+                        var r = (string[])p.Clone();
+                        (r[oc], r[ct], r[st], r[sn]) = (name, solved.TypeOf(name, EmptySet), Type, solved.StepName(name, s).ToString("G10", CultureInfo.InvariantCulture));
+                        foreach (var (i, k) in new[] { (at[0], "U1"), (at[1], "U2"), (at[2], "R3") }) r[i] = Six(of[k][n]);
+                        rows.Add(r);
+                    }
+                }
+                continue;
+            }
             if (y.Case(name) is not { HasResults: true, Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep } c) continue;
             var many = several.Contains(name);
             for (var s = 0; s < c.Steps; s++)
