@@ -171,6 +171,25 @@ public sealed class SolvedSolids(SolvedMembers members)
         return true;
     }
 
+    /// <summary>How much of a solid's volume moves with each of its joints: shared by the squares of the shapes, not by the shapes as its weight is (the joint masses of
+    /// RS6, SAP2000 26.3: every one to the last digit, 2027-01-01).</summary>
+    public double[] Volumes(int at)
+    {
+        var x = Places(members.Solids[at]);
+        var part = new double[8]; var whole = 0.0;
+        var place = 1 / Math.Sqrt(3);
+        Span<double> slope = stackalloc double[24];
+        for (var n = 0; n < 8; n++)
+        {
+            double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
+            var here = Slopes(x, r, v, t, slope, default);
+            whole += here;
+            for (var a = 0; a < 8; a++) { var shape = (1 + Corner[a][0] * r) * (1 + Corner[a][1] * v) * (1 + Corner[a][2] * t) / 8; part[a] += here * shape * shape; }
+        }
+        var all = part.Sum();
+        return [.. part.Select(p => p / all * whole)];
+    }
+
     /// <summary>The corners of a face, in turn round it, so that its own axis points into the element.</summary>
     private static readonly int[][] Face = [[0, 4, 5, 1], [1, 5, 7, 3], [3, 7, 6, 2], [2, 6, 4, 0], [0, 1, 3, 2], [4, 6, 7, 5]];
 
