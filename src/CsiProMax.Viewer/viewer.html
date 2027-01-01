@@ -3243,6 +3243,9 @@ function laterAsk(names, c, then, quiet) {
     if (!j || !j.ok) names.forEach(n => later.why.set(n + "\u0001" + c, String((j && j.error) || "the results could not be read").replace(/\.$/, ""))); else names.forEach(n => later.why.delete(n + "\u0001" + c));
     if (!j || !j.ok) panes.forEach(p => { if (p.title && p.title.firstChild) p.title.firstChild.textContent = paneTitle(p); });
     if (!j || !j.ok) { if (typeof hmSay === "function") hmSay((j && j.error) || "The results could not be read.", true); return; }
+    // The run's numbers are in the units it was run in; the model may be shown in others since.
+    const ru = ((engine.res || {}).manifest || {}).units, mu = (P.manifest || {}).units;
+    if (ru && mu && (forceK2(ru.force) !== forceK2(mu.force) || lenM(ru.length) !== lenM(mu.length))) { for (const t of Object.values(j.tables || {})) { if (typeof t.text === "string") { t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; delete t.text; } else if (t.columns) t.rows = Array.from(t.rows || []); delete t.columns; } j.tables = convertTables(j.tables || {}, ru, mu); }
     const got = {};
     for (const [name, t] of Object.entries(j.tables || {})) {
       if (typeof t.text === "string") t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; // a line a row (NumericResults.Written)
@@ -4814,6 +4817,11 @@ function shellSpread(k, comp) {
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
 const swings = () => res.mode === "deformed" || res.mode === "contour" && res.defContour && program === "sap2000";
+// The story height most stories have; 0 without stories.
+function etrStoryHigh() {
+  const n = new Map(); let best = 0; for (const s of stories) { const h = +(+s.height || 0).toFixed(6); if (h > 0) { n.set(h, (n.get(h) || 0) + 1); if (!best || n.get(h) > n.get(best)) best = h; } }
+  return best;
+}
 // ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
 // 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
 // The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
