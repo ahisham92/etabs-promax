@@ -532,6 +532,30 @@ public static class Pack
             .DistinctBy(t => t.Key).ToList();
     }
 
+    /// <summary>
+    /// The design's own tables, read before any other once a design is done: the summaries and the envelopes first, then the rest of them. The session keeps
+    /// what is read, so the packs after it do not ask again. On the large building of 2027-01-01 they take the program about 6 s and 6 s more, but they
+    /// were read behind the story tables and shown 144 s after the design (Ahmed, the same day: the user must not feel any difference after the design).
+    /// </summary>
+    internal static IEnumerable<List<(string Name, TableData Data)>> DesignFirst(ICsiLink e, Func<bool> stop)
+    {
+        var known = e.Tables().Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) && !IsSapShellDesign(t.Name) || DesignResults.IsWallTable(t.Name))).DistinctBy(t => t.Key).ToList();
+        if (!known.Any(t => DesignResults.IsDesignTable(t.Name))) yield break;
+        IReadOnlyList<string> cases = e.LoadCases(), combos = e.Combos();
+        var timing = new Timing();
+        foreach (var some in known.GroupBy(t => DesignResults.IsWallTable(t.Name) || t.Name.Contains("Summary", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("Envelope", StringComparison.OrdinalIgnoreCase) ? 0 : 1).OrderBy(g => g.Key))
+        {
+            var read = new List<(string, TableData)>();
+            foreach (var t in some)
+            {
+                if (stop()) yield break;
+                try { if (timing.Read(e, t, cases, combos) is { Rows.Count: > 0 } data) read.Add((t.Name, data)); }
+                catch (EtabsException) { /* asked again in its turn, and named in the notes there */ }
+            }
+            if (read.Count > 0) yield return read;
+        }
+    }
+
     /// <summary>SAP2000's second set of design tables ("Steel Details 1 - Summary Data - AISC 360-16"): all 23 came back blank for a
     /// model with every design run (SAP2000 26.3, 2026-12-24), a third of a second each, so they are read only when it says they have data.</summary>
     private static bool SapDetails(string table) =>

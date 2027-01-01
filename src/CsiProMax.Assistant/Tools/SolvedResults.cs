@@ -1237,8 +1237,9 @@ internal sealed partial class SolvedResults
 
     private double[][] Joints(string call, RunCase c, int step)
     {
-        double[][] all;
-        lock (_lock) all = (IsReaction(call) ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
+        double[]? read = null; double[][]? all = null;
+        lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
+        all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
         if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }

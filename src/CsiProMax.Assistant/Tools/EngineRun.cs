@@ -656,9 +656,9 @@ public static class EngineRun
             }
             else mon.Skip("design", "no design was asked");
             if (Cancelled()) return;
-            // the program answers again: what was not ready before it is shown the usual way
-            early?.Dispose();
+            // the program answers again: what its files give goes on the model first, in a few seconds, and the program's own after it
             mon.Begin("results");
+            early?.Shown(TimeSpan.FromSeconds(30), () => _cancel);
             // A design makes its own combinations again, some under the same name with other factors (SAP2000 26.3, model K1 of
             // the check of 2026-12-30: DSTL1 went from 1.4 to 1.0 with the code), so they are taken as the program has them now.
             IReadOnlyDictionary<string, Combos.Def> ranCombos = Combos.Of(_model!.Model.Combos);
@@ -692,6 +692,7 @@ public static class EngineRun
             var envelopes = PackTables.MultistepEnvelopes(window.Link, stepNotes);
             lock (Gate) Lines.AddRange(stepNotes);
             var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;
+            if (need > 0 && kinds.Count > 0 && !CheckLoss) DesignFirst(window.Link, program);
             // The joint and member results are ready the moment the analysis is done (Ahmed 2026-12-23: "you click run then it
             // returns the results in no time"): worked out from the program's own displacements when they are shown
             // (SolvedResults), so the model is shown with them first, and the story, modal and design tables follow.
@@ -1101,7 +1102,7 @@ public static class EngineRun
                 Lines.Add($"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
             }
             Cuts(Path.Combine(EarlyResults.Folder(folder, copyName), copyName + ScratchProgram.ModelExtension(program)), program, designing, folder);
-        }, why => { lock (Gate) Lines.Add(why); }, designing);
+        }, why => { lock (Gate) Lines.Add(why); }, designing, Put(_made, program, folder));
     }
 
     /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>
@@ -1109,21 +1110,45 @@ public static class EngineRun
     {
         if (files is null || CheckLoss) return;
         var made = _made;
-        made.Cuts(files, _model!, program, designing, (tables, took) =>
+        made.Cuts(files, _model!, program, designing, Put(made, program, folder), why => { lock (Gate) Lines.Add(why); });
+    }
+
+    /// <summary>What puts tables made from the result files with the results on the model.</summary>
+    private static Action<List<(string Name, TableData Data)>, TimeSpan> Put(MadeTables made, CsiProgram program, string folder) => (tables, took) =>
+    {
+        var rows = tables.Sum(t => t.Data.Rows.Count);
+        lock (Gate)
         {
-            var rows = tables.Sum(t => t.Data.Rows.Count);
-            lock (Gate)
-            {
-                if (made != _made) return; // another run has begun
-                if (made.Add(tables, MadeTables.Said(program)) is { } more)
+            if (made != _made) return; // another run has begun
+            if (made.Add(tables, MadeTables.Said(program)) is { } more) With(more);
+            Lines.Add($"{string.Join(", ", tables.Select(t => t.Name))} are shown, made from the result files in {took.TotalSeconds:0} s ({rows:N0} rows); {program.Name}'s own tables take their place when they are read.");
+        }
+        Trace(folder, $"made from the files: {string.Join(", ", tables.Select(t => $"{t.Name} {t.Data.Rows.Count} rows"))} in {took.TotalMilliseconds:0} ms");
+    };
+
+    /// <summary>Puts tables with what the page shows, or is about to take: a pack it has not taken yet, or others that wait for it. Within <see cref="Gate"/>.</summary>
+    private static void With(JsonObject more)
+    {
+        var waiting = _first is null ? _more : _first["tables"] as JsonObject;
+        if (waiting is null) { _more = more; return; }
+        foreach (var (name, t) in more.ToList()) { more.Remove(name); waiting[name] = t; }
+    }
+
+    /// <summary>The design's tables read before any other, and put with the results on the model as they come (<see cref="Pack.DesignFirst"/>).</summary>
+    private static void DesignFirst(ICsiLink link, CsiProgram program)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Say("Reading the design results first");
+        try
+        {
+            foreach (var tables in Pack.DesignFirst(link, () => _cancel))
+                lock (Gate)
                 {
-                    if (_first?["tables"] is JsonObject waiting) foreach (var (name, t) in more.ToList()) { more.Remove(name); waiting[name] = t; } // that pack has not been taken yet
-                    else _more = more;
+                    if (_made.Own(tables) is { } more) With(more);
+                    Lines.Add($"{program.Name}'s design results are read, {tables.Count} tables {watch.Elapsed.TotalSeconds:0} s after the results step began: {string.Join(", ", tables.Select(t => t.Name))}.");
                 }
-                Lines.Add($"{string.Join(", ", tables.Select(t => t.Name))} are shown, made from the result files in {took.TotalSeconds:0} s ({rows:N0} rows); {program.Name}'s own tables take their place when they are read.");
-            }
-            Trace(folder, $"made from the files: {string.Join(", ", tables.Select(t => $"{t.Name} {t.Data.Rows.Count} rows"))} in {took.TotalMilliseconds:0} ms");
-        }, why => { lock (Gate) Lines.Add(why); });
+        }
+        catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) Lines.Add("The design results could not be read first, so they come with the others: " + ex.Message); }
     }
 
     /// <summary>A line in the run's "results read trace.txt".</summary>
@@ -1411,7 +1436,8 @@ public static class EngineRun
             live = _running && ReferenceEquals(_model, model) && _startRevision == model.Revision;
             if (_running && !live) return No($"A run in {_program} is going: these results come once it is done.");
             // Read ahead of being shown (Ahmed 2026-12-31): never while the run itself is reading.
-            if (live && keptOnly) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "The run is still reading: nothing is read ahead now." };
+            // While the program designs, what its files gave is ready (_early), so a result picked then shows at once (Ahmed 2027-01-01).
+            if (live && keptOnly && _early is null) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "The run is still reading: nothing is read ahead now." };
             if (!live && (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0))
                 return No("The model has no results now: run it (Analyze > Run) to read these tables.");
         }

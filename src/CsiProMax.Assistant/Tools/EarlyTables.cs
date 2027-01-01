@@ -313,21 +313,25 @@ internal static class EarlyTables
             void Rows(int order, int s, string name, string type, string stepType, string stepNumber, Func<int, int, double> moved)
             {
                 string When(int story) => stories[story].Name;
+                // each call's own rows are put together, so the order by story, case, step and direction is the same whichever case is done first
+                List<(int Story, int Case, int Step, int Direction, string[] Drift, string[] Average)> mine = [];
+                List<(int Story, int Case, int Step, int Direction, string[] Row)> myFloors = [], myPlaces = [];
                 foreach (var (story, joints) in pairs)
                 {
                     var from = first[story];
                     foreach (var (d, most, average, where) in Listed(joints.Count, (j, d) => moved(from + j, d)))
                     {
                         string[] head = [When(story), name, type, stepType, stepNumber, both[d]];
-                        of.Add((story, order, s, d, [.. head, Small(most / High(story)), .. Where(joints[where].Joint)], [.. head, Length(most), Length(average), Ratio(most, average)]));
+                        mine.Add((story, order, s, d, [.. head, Small(most / High(story)), .. Where(joints[where].Joint)], [.. head, Length(most), Length(average), Ratio(most, average)]));
                     }
                 }
                 foreach (var (story, on, joints) in floors)
                     foreach (var (d, most, average, where) in Listed(joints.Count, (j, d) => moved(joints[j], d)))
-                        ofFloors.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, $"Diaph {on} {both[d]}", Small(most / High(story)), Small(average / High(story)), Ratio(most, average), .. Where(flat[joints[where]].Joint)]));
+                        myFloors.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, $"Diaph {on} {both[d]}", Small(most / High(story)), Small(average / High(story)), Ratio(most, average), .. Where(flat[joints[where]].Joint)]));
                 foreach (var (story, from, count) in placed)
                     foreach (var (d, most, average, _) in Listed(count, (j, d) => moved(from + j, d)))
-                        ofPlaces.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, both[d], Length(most), Length(average), Ratio(most, average)]));
+                        myPlaces.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, both[d], Length(most), Length(average), Ratio(most, average)]));
+                lock (of) { of.AddRange(mine); ofFloors.AddRange(myFloors); ofPlaces.AddRange(myPlaces); }
             }
             string Length(double v) => StepRows.Six(v * length); // an average of 4.832E-07 is shown so, not as 0 (the large building's Run, 2027-01-01)
             static string Small(double drift) => drift < 1e-6 ? drift.ToString("G4", CultureInfo.InvariantCulture) : Math.Round(drift, 6).ToString("G7", CultureInfo.InvariantCulture); // 0.011333 in a pushover (RS1P, 2026-12-31)
@@ -416,31 +420,49 @@ internal static class EarlyTables
             void Joints(string name, string type, string number, double[] moved, Func<int, int, double> u)
             {
                 if (!steps!.TryGetValue("Joint Drifts", out var each)) steps["Joint Drifts"] = each = [];
+                JointRows(each, name, type, number, moved, u);
+            }
+            void JointRows(List<string[]> each, string name, string type, string number, double[] moved, Func<int, int, double> u)
+            {
                 for (var n = 0; n < flat.Count; n++)
                     each.Add([stories[flat[n].Level].Name, label?.Invoke(flat[n].Joint.X * length, flat[n].Joint.Y * length) ?? flat[n].Joint.Name, flat[n].Joint.Name, name, type, number.Length > 0 ? StepRows.Type : "", number,
                         .. new[] { u(flat[n].Joint.Index, 0) * length, u(flat[n].Joint.Index, 1) * length, Math.Abs(moved[n * 2] / High(flat[n].Level)), Math.Abs(moved[n * 2 + 1] / High(flat[n].Level)) }.Select(StepRows.Six)]);
             }
-            for (var c = 0; c < linear.Count; c++)
+            // Several load cases at once (Ahmed 2027-01-01: what comes after the program's analysis must not be felt); only the reading is one at a time.
+            double[] MovedOf(double[] u)
+            {
+                var moved = new double[(flat.Count + stand.Count) * 2];
+                for (var n = 0; n < stand.Count; n++) for (var d = 0; d < 2; d++) moved[(flat.Count + n) * 2 + d] = u[6 * stand[n].Joint.Index + d];
+                for (var n = 0; n < flat.Count; n++) for (var d = 0; d < 2; d++) moved[n * 2 + d] = (u[6 * flat[n].Joint.Index + d] - u[6 * flat[n].Below.Index + d]) * High(flat[n].Level) / (flat[n].Joint.Z - flat[n].Below.Z);
+                return moved;
+            }
+            var reading = new object();
+            var jointRows = new List<string[]>[linear.Count];
+            Parallel.For(0, linear.Count, c =>
             {
                 var several = linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.LinearMultiStep;
+                var name = called[linear[c]];
                 double[]? hi = null, lo = null;
                 for (var s = 0; s < (several ? linear[c].Steps : Math.Min(linear[c].Steps, ModesListed)); s++)
                 {
-                    if (y.GetDisplacements(linear[c], s) is not { } u) break;
-                    var moved = Moved(u);
+                    double[]? u;
+                    lock (reading) u = y.JointValues("Displ", linear[c], s);
+                    if (u is null) break;
+                    var moved = MovedOf(u);
                     var isMode = linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal;
-                    if (!isMode && !several) kept[called[linear[c]]] = (moved, null);
+                    if (!isMode && !several) lock (kept) kept[name] = (moved, null);
                     if (several) Wider(ref hi, ref lo, moved);
                     if (several && (steps is null || sap)) continue;
-                    if (steps is not null && !isMode && !sap) Joints(called[linear[c]], "LinStatic", several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", moved, (j, d) => u[j][d]);
-                    Rows(place.GetValueOrDefault(called[linear[c]]), s, called[linear[c]], several ? "LinStatic" : Type(linear[c]), isMode ? "Mode" : several ? StepRows.Type : "", isMode || several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
+                    if (steps is not null && !isMode && !sap) JointRows(jointRows[c] ??= [], name, "LinStatic", several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", moved, (j, d) => u[6 * j + d]);
+                    Rows(place.GetValueOrDefault(name), s, name, several ? "LinStatic" : Type(linear[c]), isMode ? "Mode" : several ? StepRows.Type : "", isMode || several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
                 }
                 if (hi is not null && lo is not null && !sap)
                 {
-                    kept[called[linear[c]]] = (hi, lo);
-                    Both(place.GetValueOrDefault(called[linear[c]]), called[linear[c]], "LinStatic", i => hi[i], i => lo[i]);
+                    lock (kept) kept[name] = (hi, lo);
+                    Both(place.GetValueOrDefault(name), name, "LinStatic", i => hi[i], i => lo[i]);
                 }
-            }
+            });
+            foreach (var rows in jointRows) if (rows is not null) { if (!steps!.TryGetValue("Joint Drifts", out var each)) steps["Joint Drifts"] = each = []; each.AddRange(rows); }
             // A combination's are built joint by joint as every other result's is (Combos.Build), and then listed by the same rule.
             var names = Enumerable.Range(0, (flat.Count + stand.Count) * 2).Select(i => i.ToString(CultureInfo.InvariantCulture)).ToArray();
             string[] none = [.. names.Select(_ => "")], pair = [.. names, .. names], ends = [.. names.Select(_ => "Max"), .. names.Select(_ => "Min")];
@@ -455,16 +477,19 @@ internal static class EarlyTables
             }
             var at2 = cases.Count;
             if (names.Length > 0 && !sap)
-                foreach (var combo in combos?.Values ?? Enumerable.Empty<Combos.Def>())
+            {
+                // each load case's as the combinations take it, made once
+                var loaded = new System.Collections.Concurrent.ConcurrentDictionary<string, NumericResults.Read>(StringComparer.Ordinal);
+                Parallel.ForEach((combos?.Values ?? Enumerable.Empty<Combos.Def>()).Select((c, n) => (Of: c, At: at2 + 1 + n)), combo =>
                 {
-                    at2++;
                     NumericResults.Read sum;
-                    try { sum = Combos.Build("JointDrift", combo.Name, combos!, Kept); }
-                    catch (Combos.NotBuilt) { continue; }
+                    try { sum = Combos.Build("JointDrift", combo.Of.Name, combos!, n => loaded.GetOrAdd(n, Kept)); }
+                    catch (Combos.NotBuilt) { return; }
                     var u = sum.Numbers.First(n => n.Name == "U").Values;
-                    if (sum.Rows == names.Length) Rows(at2, 0, combo.Name, "Combination", "", "", (n, d) => u[n * 2 + d]);
-                    else Both(at2, combo.Name, "Combination", i => u[2 * i], i => u[2 * i + 1]); // the largest and then the smallest of each
-                }
+                    if (sum.Rows == names.Length) Rows(combo.At, 0, combo.Of.Name, "Combination", "", "", (n, d) => u[n * 2 + d]);
+                    else Both(combo.At, combo.Of.Name, "Combination", i => u[2 * i], i => u[2 * i + 1]); // the largest and then the smallest of each
+                });
+            }
             var sorted = of.OrderBy(r => r.Story).ThenBy(r => r.Case).ThenBy(r => r.Step).ThenBy(r => r.Direction).ToList();
             static List<string[]> Sorted(List<(int Story, int Case, int Step, int Direction, string[] Row)> rows) => rows.OrderBy(r => r.Story).ThenBy(r => r.Case).ThenBy(r => r.Step).ThenBy(r => r.Direction).Select(r => r.Row).ToList();
             return (sorted.Select(r => r.Drift).ToList(), sorted.Select(r => r.Average).ToList(), Sorted(ofFloors), Sorted(ofPlaces));
