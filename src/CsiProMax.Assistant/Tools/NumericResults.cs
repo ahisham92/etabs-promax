@@ -159,7 +159,7 @@ internal static class NumericResults
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
         // (2026-11-29 18:54): looked up on the wrapper, every call was "not there" and the run fell back to tables.
-        EditableTables.SetUnitsAgain(m); // a design before this leaves ETABS's numbers a thousand times too small (2027-01-01)
+        EditableTables.SetUnitsAgain(m); // or the numbers may be a thousand times too small or too large (2027-01-01)
         object results = m.Results;
         var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
@@ -302,7 +302,7 @@ internal static class NumericResults
             var keep = KeepsFor(folder, stamp, cases, analysedUtc);
             if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["units"] = "set again", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
             _keep = keep;
             return keep;
         }
@@ -982,8 +982,7 @@ internal static class NumericResults
             if (File.Exists(reading))
             {
                 var j = JsonNode.Parse(File.ReadAllText(reading))!;
-                // one written before 2027-01-01 may hold numbers a thousand times too small, read after a design: read again (EditableTables.SetUnitsAgain)
-                return j["units"] is not null && j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
+                return j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
             }
             if (Index(folder) is { } index) return index.Stamp == stamp && index.Cases.SequenceEqual(cases);
             if (analysedUtc is not { } at) return false;

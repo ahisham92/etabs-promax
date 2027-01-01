@@ -479,16 +479,16 @@ public static class EditableTables
         {
             object database = m.GetDatabaseUnits();
             if (Convert.ToInt32(database) <= 0) return;
-            object now = m.GetPresentUnits();
-            if (Convert.ToInt32(now) != Convert.ToInt32(database)) m.SetPresentUnits(database);
+            m.SetPresentUnits(database); // also when they are the same already: see SetUnitsAgain
         }
         catch (Exception ex) when (ex is not System.Runtime.InteropServices.COMException) { /* a program without the calls keeps its units */ }
     }
 
     /// <summary>
-    /// Sets the program's present units over themselves. After a concrete frame design ETABS 23.2 says kN, m and answers
-    /// forces, reactions, displacements and lengths a thousand times too small (moments a million) until its units are set
-    /// again, to the very same ones; its tables are right all along (the large building, large-11 and U1, 2027-01-01).
+    /// Sets the program's present units over themselves. ETABS 23.2 with a model opened in a window that held another one
+    /// says kN, m and answers forces, reactions, displacements and lengths a thousand times too small or too large (moments
+    /// a million) until its units are set again, to the very same ones; its tables are right all along (large-11, U1 and D1,
+    /// 2027-01-01).
     /// </summary>
     internal static void SetUnitsAgain(dynamic m)
     {
