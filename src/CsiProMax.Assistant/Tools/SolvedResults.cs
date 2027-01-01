@@ -661,7 +661,7 @@ internal sealed partial class SolvedResults
     /// one material, as there; its strains have not been held against the program's yet.
     /// </summary>
     private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why ?? (_m.ShellSections[s.Section].Layered is not { } ends ? null
-        : call == "AreaStrainShell" ? "it is layered, whose strains are not worked out yet" : call == "AreaStressShell" && !ends ? "it is layered, with outer layers of two materials" : null);
+        : call == "AreaStrainShell" ? "it is layered, whose strains are not worked out yet" : call == "AreaStressShell" && !ends ? "it is layered, with outer layers of two materials, bars, or layers that only stretch or bend" : null);
 
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>
@@ -1343,7 +1343,7 @@ internal sealed partial class SolvedResults
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null };
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {

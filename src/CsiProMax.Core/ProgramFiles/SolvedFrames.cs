@@ -145,6 +145,13 @@ public sealed class SolvedFrames
         for (var i = 0; i < n; i++) d[Place[free[i]]] = a[13 * i + 12] / a[13 * i + i];
     }
 
+    /// <summary>A section with a member's own property modifiers.</summary>
+    private static SolvedMembers.Section Changed(SolvedMembers.Section s, double[] by) => s with
+    {
+        A = s.A * by[0], As2 = by[1] > 0 ? s.As2 * by[1] : double.PositiveInfinity, As3 = by[2] > 0 ? s.As3 * by[2] : double.PositiveInfinity, J = s.J * by[3],
+        I22 = s.I22 * by[4], I33 = s.I33 * by[5], I23 = s.I23 * Math.Sqrt(by[4] * by[5]), WeightPerLength = s.WeightPerLength * by[7],
+    };
+
     /// <summary>
     /// Whether the movements are those of a linear case or modes that start from a case with P-delta. A frame away from its joints then also turns their moments as its
     /// arms turn with them, which a case with P-delta of its own does not show (RS17's LP and MP beside its NP, SAP2000 26.3, 2027-01-01).
@@ -165,7 +172,7 @@ public sealed class SolvedFrames
         var s = _m.Sections[el.Section];
         // SAP2000 writes the modifiers of an aluminum or cold formed member on the member (model RM, 2026-12-30)
         // a shear area that is modified to nothing is one that does not shear at all (RS16, SAP2000 26.3, 2027-01-01)
-        if (el.Modifiers is { } f8) s = s with { A = s.A * f8[0], As2 = f8[1] > 0 ? s.As2 * f8[1] : double.PositiveInfinity, As3 = f8[2] > 0 ? s.As3 * f8[2] : double.PositiveInfinity, J = s.J * f8[3], I22 = s.I22 * f8[4], I33 = s.I33 * f8[5], WeightPerLength = s.WeightPerLength * f8[7] };
+        if (el.Modifiers is { } own) s = Changed(s, own);
         var mat = _m.Materials[s.Material];
         Span<double> r = stackalloc double[9];
         var l = Axes(_m, el, r);
@@ -230,7 +237,7 @@ public sealed class SolvedFrames
                         a = oi; b = 1 - oj;
                     }
                     var q = load.Values[0] * s.WeightPerLength * z;
-                    if (el.Varies is { } grows) { (pieces ??= []).Add(new(0, 1, grows.I.WeightPerLength, grows.J.WeightPerLength, r[load.Axis] * load.Values[0] * z, r[3 + load.Axis] * load.Values[0] * z, r[6 + load.Axis] * load.Values[0] * z, 0)); break; }
+                    if (el.Varies is { } grows) { var by = el.Modifiers?[7] ?? 1; (pieces ??= []).Add(new(0, 1, grows.I.WeightPerLength * by, grows.J.WeightPerLength * by, r[load.Axis] * load.Values[0] * z, r[3 + load.Axis] * load.Values[0] * z, r[6 + load.Axis] * load.Values[0] * z, 0)); break; }
                     (pieces ??= []).Add(new(a, b, 1, 1, r[load.Axis] * q, r[3 + load.Axis] * q, r[6 + load.Axis] * q, 0));
                     break;
                 default:
@@ -339,8 +346,9 @@ public sealed class SolvedFrames
                     if (c.A == c.B)
                     {
                         // a point load counts from its own station on; where that is listed twice, only at the second
+                        // (one at the element's very end counts from the next element on: RS18's meshed frame, SAP2000 26.3, 2027-01-01)
                         var on = c.A * l;
-                        if (on > x + 1e-9 * l || Math.Abs(on - x) <= 1e-9 * l && k + 1 < stations.Length && Math.Abs(stations[k + 1] - stations[k]) <= 1e-9 * l) continue;
+                        if (on > x + 1e-9 * l || varied is not null && c.A > 1 - 1e-9 && k + 1 == stations.Length || Math.Abs(on - x) <= 1e-9 * l && k + 1 < stations.Length && Math.Abs(stations[k + 1] - stations[k]) <= 1e-9 * l) continue;
                         p -= c.F1 * c.V0; t -= c.M1 * c.V0;
                         if (on >= stiff[0]) { v2 -= c.F2 * c.V0; m3 += c.F2 * c.V0 * (x - on) - c.M3 * c.V0; }
                         if (on >= stiff[2]) { v3 -= c.F3 * c.V0; m2 += c.F3 * c.V0 * (x - on) + c.M2 * c.V0; }
@@ -413,7 +421,7 @@ public sealed class SolvedFrames
                         var c = new Piece(load.At[k], load.At[k + 1], load.Values[k], load.Values[k + 1], 1, 0, 0, 0);
                         Spread(c, along, ref made[index]);
                     }
-                else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Varies is { } grows) Spread(new Piece(0, 1, grows.I.WeightPerLength, grows.J.WeightPerLength, 1, 0, 0, 0), r[load.Axis] * z * load.Values[0], ref made[index]);
+                else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Varies is { } grows) Spread(new Piece(0, 1, grows.I.WeightPerLength, grows.J.WeightPerLength, 1, 0, 0, 0), r[load.Axis] * z * load.Values[0] * (el.Modifiers?[7] ?? 1), ref made[index]);
                 else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Beam && el.OffsetI != el.OffsetJ)
                 {
                     // over its clear length only
@@ -430,7 +438,7 @@ public sealed class SolvedFrames
 
     /// <summary>The stiffness and shapes of an element that is not alike all along, made once.</summary>
     private SolvedVaried Varied(int at, SolvedMembers.Frame el, SolvedMembers.Section s, SolvedMembers.Material mat, double l, ReadOnlySpan<double> stiff, double l2, double l3) =>
-        _varied.TryGetValue(at, out var made) ? made : _varied[at] = new(el.Varies ?? new(s, s, 1, 1), mat.E, mat.G, l, stiff[0], l2, stiff[2], l3);
+        _varied.TryGetValue(at, out var made) ? made : _varied[at] = new(el.Varies is not { } v ? new(s, s, 1, 1) : el.Modifiers is { } own ? v with { I = Changed(v.I, own), J = Changed(v.J, own) } : v, mat.E, mat.G, l, stiff[0], l2, stiff[2], l3);
 
     /// <summary>As <see cref="Across"/> and <see cref="Turn"/>, for an element whose shapes are its own: a load in one plane pushes its ends in both.</summary>
     private static void Along(in Piece c, SolvedVaried el, double l, ReadOnlySpan<double> stiff, Span<double> held, Span<double> onV, Span<double> onW)

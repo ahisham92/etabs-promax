@@ -177,6 +177,9 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         return share;
     }
 
+    /// <summary>That it is for a nonlinear case, where SAP2000 takes and lists a layered shell a little otherwise.</summary>
+    public bool Nonlinear { get; init; }
+
     /// <summary>
     /// The forces and moments an element's corners take from their joints, in global axes, six for each corner: its
     /// stiffness times its movements, less its own loads, shared by the area each corner holds. The stiffness has what
@@ -209,7 +212,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (z == 0) continue;
             if (t.Kind == SolvedMembers.LoadKind.Unknown) return false;
             if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += z * t.Values[0];
-            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea : 1);
+            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear ? 1 : el.Weight) : 1);
         }
         var degrees = hot;
         hot *= mat.Alpha;
@@ -506,7 +509,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         if (sec.Layers is { } layers)
         {
             Span<double> e = stackalloc double[32];
-            if (!SolvedLayers.Forces(members, layers, xy, um, ub, degrees, f, e)) return false;
+            if (!SolvedLayers.Forces(members, layers, xy, um, ub, degrees, f, e, Nonlinear)) return false;
             if (face < 0) SolvedLayers.Listed(f);
             else
             {

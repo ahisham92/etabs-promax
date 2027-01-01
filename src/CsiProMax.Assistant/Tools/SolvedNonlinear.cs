@@ -103,7 +103,7 @@ internal sealed partial class SolvedResults
     /// </summary>
     private ShellWork ShellsOf(Nonlinear n, double[][] now, double[] on)
     {
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = true };
         if (!n.Geometric) return (at, u, factors, rows) => shells.Joints(at, u, null, factors, rows);
         if (n.From is not { } before) return (at, u, factors, rows) => shells.Joints(at, u, now, factors, rows, on);
         var none = new double[_m.Patterns.Count];

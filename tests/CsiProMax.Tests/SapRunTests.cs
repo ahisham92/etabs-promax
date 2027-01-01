@@ -296,6 +296,44 @@ static class SapRunTests
             if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
             Check(odd.Count == 0 && seen.Count >= 15, $"{odd.Count} differ{Few(odd)}");
         }, "solved-sap-sums"));
+
+        // the rarer ones (our own model RS18, SAP2000 26.3): a frame that changes along its length with modifiers or an insertion point, angles with modifiers, releases and offsets,
+        // layered walls with modifiers, off their joints, turned, with bars, and with layers that only stretch or only bend (Ahmed 2027-01-01: no results left to SAP2000)
+        yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
+            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            {
+                if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
+                var (f, rows) = Table(folder, call); var left = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
+                var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
+                static string Plain(string s) => s.Trim() is var t && t == "Single Value" ? "" : t;
+                static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                foreach (var g in rows.Where(r => !left.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                {
+                    if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
+                    var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
+                    var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
+                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle")))
+                    {
+                        var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var who in g.GroupBy(r => string.Join("|", names.Select(n => Plain(r[Array.IndexOf(f, n)]))) + At(place < 0 ? null : Num(r[place]))))
+                        {
+                            // the places under a point load are known once SAP2000 has answered
+                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place < 0) odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
+                            foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        }
+                    }
+                }
+                Console.WriteLine($"      RS18 {call}: left {string.Join(" ", left.Order(StringComparer.Ordinal))}");
+            }
+            Console.WriteLine($"      RS18: {same:N0} values, {odd.Count} differ");
+            if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
+            Check(odd.Count == 0, $"{odd.Count} differ{Few(odd)}");
+            var wanted = new[] { "FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE" }.Where(w => !met.Contains(w)).ToList();
+            Check(wanted.Count == 0, $"not compared: {string.Join(" ", wanted)}");
+            Check(solved.Odd("FrameJointForce").Count == 4 && solved.Odd("AreaForceShell").Count == 5, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
+        }, "solved-sap-special"));
     }
 
     /// <summary>Nonlinear static cases, with and without P-delta, of a model with frames, shells, solids and planes: RS14.</summary>
