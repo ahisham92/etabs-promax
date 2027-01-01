@@ -731,10 +731,10 @@ public sealed class SolvedMembers
     /// Leaves to the program the sections and elements that only SAP2000's own results have shown (RS17, 2027-01-01). Members whose stiffness is away from their
     /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
     /// </summary>
-    public void LeaveAway()
+    public void LeaveAway(bool safe = false)
     {
-        // nor the sections and elements that only SAP2000's own numbers have shown yet
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || Sections[g.Section].I23 != 0)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
+        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01), SAFE's have not been seen
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || safe && Sections[g.Section].I23 != 0)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section].Layers is not null) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
         for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
     }
