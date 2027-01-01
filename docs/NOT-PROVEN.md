@@ -910,5 +910,12 @@ read as their forms showed them.
 ## A new model's .EDB and .SDB
 
 Since 2027-01-01 the Engine ships with ETABS 23.2's and SAP2000 26.3's own saves of a small model, and a new model is written into a copy of one. Every New Model
-template was saved and read back the same by our reader. Not yet opened in ETABS or SAP2000. A new ETABS or SAFE model with no story is saved
+template was saved and read back the same by our reader. ETABS 23.2 opened two of them on 2027-01-01, saved them the same and analysed one; SAP2000 has not opened one yet. A new ETABS or SAFE model with no story is saved
 with one, as the program keeps no model without.
+
+## CSI ProMax in the Tools menu after ETABS was closed by force
+
+On 2027-01-01 ETABS 23.2 left CSI ProMax out of the Tools menu after a forced close, though ETABS.ini and ETABSv23.settings both named it, and the same two files
+had shown it six minutes before. Why ETABS left it out is not known. Since then our entry is kept in the .ini only, the state ETABS 23.2 showed it from on 2026-12-31,
+and it is put back while another window stays open. Checked on copies of the files of ETABS 23 and SAP2000 26. Not yet seen: a forced close and the next start with
+this version, in ETABS, SAP2000 or SAFE.
