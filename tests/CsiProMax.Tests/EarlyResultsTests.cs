@@ -473,8 +473,10 @@ static partial class SolvedResultsTests
             Check(periods.StartsWith("Modal Periods And Frequencies: 1 of 1 values"), periods);
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("tables: {...st.more_tables, ...engine.res.tables}"), "the page keeps the program's own beside them");
-            // the run copy is another program's: nothing is made
-            var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Safe, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
+            // SAFE's strips and section cuts are made too (2027-01-01); with no run files beside the copy it is said, and they come with SAFE's own tables
+            var (none, told, shown) = (new MadeTables(), new List<string>(), 0);
+            none.Cuts("x.FDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Safe, false, (_, _) => shown++, told.Add); none.Stop();
+            Check(shown == 0 && told.Count == 1 && told[0].StartsWith("The strips' forces and section cuts come with SAFE's own tables"), $"{shown}: " + string.Join("; ", told));
         });
 
         yield return ("results right after the program: the design's tables are read before any other, the summaries and envelopes first, and stay on the model (Ahmed 2027-01-01)", () =>
