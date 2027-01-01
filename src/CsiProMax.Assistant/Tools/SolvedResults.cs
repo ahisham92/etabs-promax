@@ -1662,7 +1662,7 @@ internal sealed partial class SolvedResults
         {
             if (s.Why is not null) continue;
             var sec = _m.ShellSections[s.Section]; var mat = _m.Materials[sec.Material];
-            var strain = Math.Abs(mat.Alpha * s.Loads.Where(l => l.Kind == SolvedMembers.LoadKind.Temperature).Sum(l => f[l.Pattern] * l.Values[0]));
+            var strain = Math.Abs(mat.Alpha * s.Loads.Where(l => l.Kind == SolvedMembers.LoadKind.Temperature).Sum(l => f[l.Pattern] * l.Values.MaxBy(Math.Abs)));
             var stress = strain * mat.E / (1 - mat.Nu);
             most = Math.Max(most, call switch { "AreaStrainShell" => strain, "AreaStressShell" => stress, "AreaForceShell" => stress * sec.Thickness, _ => stress * sec.Thickness * Side(s) } * Math.Abs(Scale(call, 0)));
         }
