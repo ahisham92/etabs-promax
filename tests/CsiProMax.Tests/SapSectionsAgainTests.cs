@@ -125,7 +125,7 @@ static class SapSectionsAgainTests
             said = string.Join(" ", SapSectionsAgain.PutInto(link, tables));
             Check(said.Contains("worked out the values of 1 section ") && said.Contains("they were the same"), said);
             said = string.Join(" ", SapSectionsAgain.PutInto(link, new() { ["SECTION DESIGNER PROPERTIES 08 - SHAPE DOUBLE ANGLE"] = [new() { ["SectionName"] = "2L", ["Rotation"] = "45" }, new() { ["SectionName"] = "2U", ["Rotation"] = "0" }] }));
-            Check(said.StartsWith("The torsion constant of 2L (a turned double angle", StringComparison.Ordinal) && !said.Contains("2U"), said);
+            Check(said.Length == 0, said); // SAP2000 works a drawn section out itself at the run (SDRUN)
             // A call that wants more than was read is not made: no size is left at 0.
             model.PropFrame.Log.Clear();
             left = "";

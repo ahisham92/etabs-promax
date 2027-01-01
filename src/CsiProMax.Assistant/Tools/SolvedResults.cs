@@ -503,6 +503,7 @@ internal sealed partial class SolvedResults
         // SAP2000's element joint forces of one also have the elements' own masses, pushed along (SolvedMasses.cs)
         if (HasOwnMass(call) && HistoryOf(loadCase) is { } own && !OwnMassKnown(own)) return null;
         if (!IsJoint(call) && HistoryOf(loadCase) is { } loaded && !LoadsKnown(call, loaded)) return null;
+        if (IsJoint(call) && HistoryOf(loadCase) is { } carried && !MovesKnown(carried)) return null;
         if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null && OnSupports(history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch

@@ -158,7 +158,7 @@ internal sealed partial class SolvedResults
         var lines = new List<(double[] Way, string Pattern, double[] Of)>(); var on = IsSap(y.BasePath + ".LOG");
         foreach (var l in t.Loads)
         {
-            if (y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) lines.Add((l.Way!, l.Pattern, [.. Enumerable.Range(0, t.Steps).Select(s => l.Factor * At(f.Times, f.Values, (s * t.Size - l.Arrival) / l.Slower, on))]));
+            if (y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) lines.Add((l.Way!, l.Pattern, [.. Enumerable.Range(0, t.Steps).Select(s => l.Factor * ValueAt(f.Times, f.Values, (s * t.Size - l.Arrival) / l.Slower, on))]));
             else if (given.Length == 1 && t.Loads.Count == 1 && l.Way is not [not 0, not 0, _]) return Split([(l.Way!, l.Pattern, given[0])], [0]); // one load is the one line there is
             else return default;
         }
@@ -196,22 +196,25 @@ internal sealed partial class SolvedResults
                 if (most == 0 || had == 0) { if (most != had) return false; continue; }
                 var by = had / most;
                 if (own.Zip(there, (a, b) => Math.Abs(a * by - b)).Max() > 1e-4 * had && own.Zip(there, (a, b) => Math.Abs(a * -by - b)).Max() > 1e-4 * had) return false;
-                // a load pattern's amount has no length in it, so only the ground's are of one scale
+                // a load pattern's amount has no length in it, so it is there as it is, and only the ground's are of one scale: two loads by one function are told apart by how much there is
+                // of each (EX and GT of RS26's HGT, which SAP2000 26.3 has in the other order, 2027-01-01)
+                if (loads[k].Way.Length == 0 && Math.Abs(by - 1) > 1e-4) return false;
                 if (loads[k].Way.Length > 0) { if (scale is { } was && Math.Abs(was - by) > 1e-4 * was) return false; scale = by; }
             }
             return true;
         }
 
-        // (SAP2000 goes on with the function's last value after its end: LH3 of RS15, 2027-01-01)
-        static double At(double[] times, double[] values, double at, bool on)
-        {
-            if (at > times[^1] && on) return values[^1];
-            if (at < times[0] || at > times[^1]) return 0;
-            var i = Array.BinarySearch(times, at);
-            if (i >= 0) return values[i];
-            i = ~i;
-            return values[i - 1] + (values[i] - values[i - 1]) * (at - times[i - 1]) / (times[i] - times[i - 1]);
-        }
+    }
+
+    /// <summary>A function's value at a time. (SAP2000 goes on with its last value after its end: LH3 of RS15, 2027-01-01)</summary>
+    private static double ValueAt(double[] times, double[] values, double at, bool on)
+    {
+        if (at > times[^1] && on) return values[^1];
+        if (at < times[0] || at > times[^1]) return 0;
+        var i = Array.BinarySearch(times, at);
+        if (i >= 0) return values[i];
+        i = ~i;
+        return values[i - 1] + (values[i] - values[i - 1]) * (at - times[i - 1]) / (times[i] - times[i - 1]);
     }
 
     /// <summary>A history as the files have it (<see cref="History"/>); null when it is not from modes or is not whole.</summary>
@@ -239,6 +242,7 @@ internal sealed partial class SolvedResults
             foreach (var (shape, amount) in pushed) { shapes.Add(shape); of.Add(amount); }
             foreach (var (shape, amount) in OnSupports(h) ?? throw new IOException("what its loads put on the supports is not known")) { shapes.Add(shape); of.Add(amount); }
         }
+        else foreach (var (shape, amount, _) in Moving(h)) { shapes.Add(shape); of.Add(amount); }
         return ([.. shapes], [.. of]);
     }
 
@@ -325,7 +329,7 @@ internal sealed partial class SolvedResults
         var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
         var amounts = h.Of.ToList();
         var made = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToList();
-        foreach (var (pattern, amount) in LoadsOn(h)) { made.Add(of(EndForces(h.Modal, Still(), pattern, frames, shells, inside: inside))); amounts.Add(amount); }
+        foreach (var (pattern, amount) in LoadsOn(h)) { made.Add(of(EndForces(h.Modal, MovedBy(pattern), pattern, frames, shells, inside: inside))); amounts.Add(amount); }
         if (_sap && !inside)
             foreach (var (way, amount) in h.Ground ?? throw new IOException($"how the ground moves in {loadCase} is not in the program's result files")) { made.Add(of(GroundOn(way, frames, shells))); amounts.Add(amount); }
         var modes = made.ToArray();

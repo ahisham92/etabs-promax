@@ -162,6 +162,13 @@ public sealed class SolvedFrames
     public bool Nonlinear { get; init; }
 
     /// <summary>
+    /// The forces the program kept at each element's two ends in a nonlinear case, by the element's place in its files. What a frame was drawn together by to have its target
+    /// force is found step by step there and stands in no file, so its axial force is the kept one less what its loads and joints make; all else of it is as of any frame
+    /// (NF, NF2, NF3, NF5 and NFM of RS26, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    public (double[] I, double[] J)[]? Kept { get; init; }
+
+    /// <summary>
     /// One element's P, V2, V3, T, M2 and M3 at its stations (distances from joint I as the program lists them, up to
     /// the end of its clear length), and the forces and moments it puts on its two joints, in global axes. False when the element is not one to work out.
     /// </summary>
@@ -242,7 +249,7 @@ public sealed class SolvedFrames
                     Strained(load, z, l, stiff, flex with { N = 0 }, fixedEnds);
                     p0 += fixedEnds[0]; p1 += fixedEnds[1]; t0 += fixedEnds[2]; t1 += fixedEnds[3]; fixedEnds[..4].Clear();
                     break;
-                case SolvedMembers.LoadKind.Target: if (Nonlinear) return false; break;
+                case SolvedMembers.LoadKind.Target: if (Nonlinear && !(index < Kept?.Length)) return false; break;
                 case SolvedMembers.LoadKind.SelfWeight:
                     // a beam weighs over its clear length only, never taken as less than 1% of its length; a column over all of it
                     double a = 0, b = 1;
@@ -341,6 +348,8 @@ public sealed class SolvedFrames
         flex.Forces(d, f);
         for (var k = 0; k < 12; k++) fixedEnds[k] += f[k]; // fv and fw are parts of it
         p0 = fixedEnds[0]; p1 = fixedEnds[1]; t0 = fixedEnds[2]; t1 = fixedEnds[3];
+        // (also where it was drawn in the case this one goes on from)
+        if (Nonlinear && index < Kept?.Length && Array.Exists(el.Loads, q => q.Kind == SolvedMembers.LoadKind.Target)) { var more = -Kept[index].I[0] - p0; p0 += more; p1 -= more; }
         ReadOnlySpan<double> v = d.Slice(4, 4), w = d.Slice(8, 4);
 
         // ETABS lists the stations of a frame cut by the mesh along a length a little other than the elements' own (where

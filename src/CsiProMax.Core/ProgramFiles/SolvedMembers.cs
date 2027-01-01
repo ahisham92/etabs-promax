@@ -223,7 +223,11 @@ public sealed class SolvedMembers
     /// moments about X, Y and Z) and its value; an axis of -1 is a load of a kind not met yet. The loads the program shares out over the
     /// mesh itself (a seismic load by the joints' masses) are read here too, since the program solves with them.
     /// </summary>
-    public sealed record JointLoad(int Joint, int Pattern, int Axis, double Value);
+    public sealed record JointLoad(int Joint, int Pattern, int Axis, double Value)
+    {
+        /// <summary>A joint that is moved, which is no force and so has an axis of -1: which way (0 to 5 as the axis) and how far (the supports DS and DR of RS26, SAP2000 26.3, 2027-01-01).</summary>
+        public (int Way, double By)? Moves { get; init; }
+    }
 
     /// <summary>The loads on the joints, as the program solved for them (ETABS 23.2's and SAP2000 26.3's files, 2026-12-31).</summary>
     public List<JointLoad> JointLoads { get; } = [];
@@ -241,7 +245,7 @@ public sealed class SolvedMembers
         return o;
     }
 
-    private const int TagJointHeld = 0x1B5A, LoadJoint = 6001;
+    private const int TagJointHeld = 0x1B5A, LoadJoint = 6001, LoadMoved = 6002;
 
     /// <summary>
     /// Each joint has a second record: its place, its six fixities, then its lists of what is on it, the first one its loads. A joint
@@ -270,6 +274,13 @@ public sealed class SolvedMembers
                 {
                     // along or about the joint's own axes (RSK2's JL1 to JL6, SAP2000 26.3, 2027-01-01)
                     for (var k = 0; k < 3; k++) JointLoads.Add(new(joint, pattern, (dir - 11) / 3 * 3 + k, F64(b, t + 24) * (axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1])[3 * ((dir - 11) % 3) + k]));
+                    continue;
+                }
+                if (tag == LoadMoved && n == 36 && I32(b, t + 32) == 1 && I32(b, t) == 2 && I32(b, t + 4) == 1 && pattern >= 0 && pattern < Patterns.Count && dir is (>= 11 and <= 16) or (>= 21 and <= 26) && Zero(b, t + 16, 8))
+                {
+                    var by = F64(b, t + 24);
+                    for (var k = 0; k < (dir < 20 ? 3 : 1); k++)
+                        JointLoads.Add(new(joint, pattern, -1, 0) { Moves = dir > 20 ? (dir - 21, by) : ((dir - 11) / 3 * 3 + k, by * (axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1])[3 * ((dir - 11) % 3) + k]) });
                     continue;
                 }
                 JointLoads.Add(met ? new(joint, pattern, dir - 21, F64(b, t + 24)) : new(joint, pattern < Patterns.Count ? pattern : -1, -1, 0));
@@ -1211,7 +1222,8 @@ public sealed class SolvedMembers
             Load Left() => new(LoadKind.Unknown, pattern, true, 2, [], []);
             var by = n is 28 or 32 ? ByJoints(I32(b, t + 16), joints) : null;
             double[] Each(double value) => by!.All(x => x == by![0]) ? [value * by![0]] : [.. by!.Select(x => x * value)];
-            var layered = ShellSections[sec].Layers is not null;
+            // (one of a material whose stresses in the plane go with its shears across it was seen evenly warmed only)
+            bool layered = ShellSections[sec].Layers is not null, tied = ShellSections[sec].Layers?.Any(l => Materials[l.Material].Sheet?.Ties is not null) == true;
             if (tag is LoadSelfWeight && n == 28 && kind == 1 && dir is >= 21 and <= 23) list.Add(new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], []));
             else if (tag is LoadArea && n == 28 && kind == 1 && by is not null && (dir is >= 11 and <= 13 or >= 21 and <= 23 or >= 31 and <= 33))
             {
@@ -1261,15 +1273,16 @@ public sealed class SolvedMembers
             }
             // the pressure of water in it gives a shell nothing
             else if (tag == LoadPore && kind == 1) { }
-            else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 0 && by is not null && Each(F64(b, t + 20)) is var warm && (warm.Length == 1 || !layered)) list.Add(new(LoadKind.Temperature, pattern, false, 0, warm, []));
+            else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 0 && by is not null && Each(F64(b, t + 20)) is var warm && (warm.Length == 1 || !tied)) list.Add(new(LoadKind.Temperature, pattern, false, 0, warm, []));
             // so much warmer a length along axis 3, which bends it both ways
+            else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 3 && by is not null && layered && !tied) list.Add(new(LoadKind.Temperature, pattern, false, 3, Each(F64(b, t + 20)), []));
             else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 3 && by is not null && !layered)
             {
                 var made = Materials[ShellSections[sec].Material];
                 for (var k = 3; k < (made.AlphaS == 0 ? 5 : 6); k++) list.Add(new(LoadKind.Strained, pattern, false, k, Each(-F64(b, t + 20) * (k == 3 ? made.Alpha : k == 4 ? made.Alpha2 : made.AlphaS)), []));
             }
-            // strains given to it: 51 to 53 stretched and sheared, 54 to 56 bent and twisted; 57 and 58, sheared across it, give nothing
-            else if (tag == LoadStrain && n == 28 && kind == 1 && dir is >= 51 and <= 58 && by is not null && !layered) { if (dir < 57) list.Add(new(LoadKind.Strained, pattern, false, dir - 51, Each(F64(b, t + 20)), [])); }
+            // strains given to it: 51 to 53 stretched and sheared, 54 to 56 bent and twisted; 57 and 58, sheared across it, count for a layered one alone (RSK4)
+            else if (tag == LoadStrain && n == 28 && kind == 1 && dir is >= 51 and <= 58 && by is not null && !tied) { if (dir < 57 || layered) list.Add(new(LoadKind.Strained, pattern, false, dir - 51, Each(F64(b, t + 20)), [])); }
             else list.Add(Left());
         }
         // SAP2000 divides by the 0 itself there and lists numbers of ten billions and more, a tiny number of its own in their place (RS22, 26.3, 2027-01-01)
