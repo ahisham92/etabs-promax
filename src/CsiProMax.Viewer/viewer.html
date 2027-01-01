@@ -2746,15 +2746,18 @@ function sapSteelLabels(it, show, byObj, labels, said, high) {
 // A concrete member's numbers as SAP2000 26.3 sets them (ten pictures of 2027-01-01): a beam's at a quarter, the middle and three quarters, the top's above and the
 // bottom's below; a column's one number at its middle, its two shear values on either side; the ratios of a joint at three quarters of the column, N/A where there is
 // none. Areas have one decimal in mm and four in m. The answer is what the member's colour stands for: a beam is grey, a column whose steel was designed is orange.
+// A column whose steel was designed but for an error has (O/S) after it; red only when the error is not the axial load's alone: one past 0.75 of the Euler force
+// with its steel found stays orange (S1R in SAP2000 26.3, pictures 30 and 31 of test-052, 2027-01-01).
+const sapEuler = e => !e || /^column factored axial load exceeds 0\.75\*euler force[^;]*$/i.test(e);
 function sapConcreteLabels(it, show, labels, said, bad) {
   const o = it.objs[0], L = len(sub(o.b, o.a)) || 1, type = it.rows.map(r => r.raw[r.fields.findIndex(f => norm(f) === "designtype")]).find(Boolean) || "", column = type ? /column|brace/i.test(type) : o.kind !== "beam", joint = /^sap:(bc|cb|js)$/.test(show.id);
-  const sec = show.pct ? sapSectionArea(o.section) : 0, dec = Math.pow(10, 1) * (unit === "m" ? 1000 : 1), put = (t, v, dy) => { if (v === undefined && !joint) return; if (show.ratio && v !== undefined && res.dabove != null && !(v > res.dabove)) return;
-    const text = v === undefined ? "N/A" : show.pct ? sec ? +(v / sec * 100).toFixed(1) + "%" : "" : show.ratio || joint ? String(+v.toFixed(3)) : String(Math.round(v * dec) / dec); if (text) labels.push({at: add(o.a, mul(sub(o.b, o.a), t)), text, dy, objs: it.objs, v}); if (show.ratio && v !== undefined) said.sel.push(o); };
+  const err = sapErr(it), over = err && column && /^sap:(long|pct)$/.test(show.id) ? " (O/S)" : "", sec = show.pct ? sapSectionArea(o.section) : 0, dec = Math.pow(10, 1) * (unit === "m" ? 1000 : 1), put = (t, v, dy) => { if (v === undefined && !joint) return; if (show.ratio && v !== undefined && res.dabove != null && !(v > res.dabove)) return;
+    const text = v === undefined ? "N/A" : show.pct ? sec ? +(v / sec * 100).toFixed(2) + "%" + over : "" : show.ratio || joint ? String(+v.toFixed(3)) : String(Math.round(v * dec) / dec) + over; if (text) labels.push({at: add(o.a, mul(sub(o.b, o.a), t)), text, dy, objs: it.objs, v}); if (show.ratio && v !== undefined) said.sel.push(o); };
   const big = (rows, names) => { let b; for (const r of rows) for (const n of names || []) { const v = r.vals[n]; if (v !== undefined && (b === undefined || v > b)) b = v; } return b; };
   if (joint) { if (column) { put(0.75, big(it.rows, show.a), -1); put(0.75, big(it.rows, show.b), 1); } }
   else if (column) { if (show.id !== "sap:tor") { put(0.5, big(it.rows, show.a), -1); if (show.b && show.id === "sap:shear") put(0.5, big(it.rows, show.b), 1); } }
   else [0, 1, 2].forEach(i => { const part = it.rows.filter(r => { const s = parseFloat(r.st); return !isFinite(s) ? i === 1 : s >= L * i / 3 - L * 1e-3 && s <= L * (i + 1) / 3 + L * 1e-3; }); put(0.25 * (i + 1), big(part, show.a), -1); if (show.b && show.id !== "sap:shear") put(0.25 * (i + 1), big(part, show.b), 1); });
-  return bad ? 2 : column ? big(it.rows, ["PMMRatio"]) ?? 0.95 : -1;
+  return bad && !(column && it.rows.every(r => sapEuler(sapErr({...it, rows: [r]})))) ? 2 : column ? big(it.rows, ["PMMRatio"]) ?? 0.95 : -1;
 }
 // A right click on a designed member: "Steel Stress Check Information (AISC 360-16)", "Concrete Beam Design Information (ACI 318-19)" and the column's, with their list and
 // the sheets behind their buttons (SAP2000 26.3, pictures of 2026-12-31 and 2027-01-01). SAP2000 lists every combination at every station there; its tables hold the
