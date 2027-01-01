@@ -59,7 +59,12 @@ public sealed partial class SdbEdits
     /// <param name="model">The file to change, opened by <see cref="ProgramModel.Open(ProgramFile, RecordLayouts?)"/>.</param>
     /// <param name="shapes">Another file the same SAP2000 version saved, used only for the shape of a record the model has
     /// none of yet (a model with no line load yet); its values are never kept.</param>
-    public SdbEdits(ProgramModel model, ProgramModel? shapes = null)
+    public SdbEdits(ProgramModel model, ProgramModel? shapes = null) : this(model, shapes, mend: true) { }
+
+    /// <summary>The design sections that stood on a wrong section in the file and are put right; null for none.</summary>
+    public AstraySections? Mended { get; }
+
+    SdbEdits(ProgramModel model, ProgramModel? shapes, bool mend)
     {
         if (!model.File.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{nameof(SdbEdits)} changes SAP2000 files, not {model.File.Program} ones.");
@@ -71,6 +76,8 @@ public sealed partial class SdbEdits
         Model = model;
         this.shapes = shapes;
         root = model.Section(1);
+        // First of all, as every change of a section after this counts on them.
+        if (mend) Mended = MendDesignSections();
     }
 
     // Joint (S_POINTOBJECTS@3) fields by place.

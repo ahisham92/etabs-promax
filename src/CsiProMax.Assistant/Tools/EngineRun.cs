@@ -599,6 +599,12 @@ public static class EngineRun
                 var why = analyseAsked ? $"The model has not changed since its analysis in {program.Name}, so it is not analysed again." : $"The analysis in {program.Name} is kept; only the design runs.";
                 lock (Gate) Lines.Add(why);
                 mon.Skip("analysis", why);
+                // The kept analysis has its result files whole, so its results are on the model while the program designs, as after an analysis, and the design's
+                // tables go beside them as they are read. Nothing was there to put them with before: on the large building they were read after 3 to 19 s and
+                // shown after 74 (Ahmed 2027-01-01: no added time is to be felt after the program's design).
+                var at = window.ModelPath.Length > 0 ? window.ModelPath : file;
+                if (!_cancel && kinds.Count > 0 && Path.GetFullPath(Path.GetDirectoryName(at) ?? "").Equals(Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase))
+                    early = Early(mon, DateTime.MinValue, program, folder, Path.GetFileNameWithoutExtension(at), stamp ?? AnalysedStampOf(folder, Path.GetFileNameWithoutExtension(at)) ?? "kept", designing: true, kept: true);
             }
             if (Cancelled()) return;
             // The helper windows for reading the results start now, in the background, while a design runs.
@@ -734,10 +740,13 @@ public static class EngineRun
                         var served = numeric.Fast(window.Link, wantedCalls);
                         if (served.Count > 0)
                         {
-                            // only the tables read later are named in it: nothing is read from the program for it but the model
-                            var opened = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp, quick: true, zip: false,
-                                onlyLater: true,
-                                later: t => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && served.Contains(c));
+                            // Only the tables read later are named in it. The model it shows is the Engine's own, which the Run wrote: read from the program
+                            // again it took about 40 s on the large building, with nothing else done meanwhile (timed 2027-01-01, 52p).
+                            var opened = EarlyResults.Names.ContainsKey(program.Key)
+                                ? EarlyResults.Build(_model!, program, window.Link.Tables().Where(t => !t.Empty && Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && served.Contains(c)).Select(t => t.Name).Distinct(), comments, _startStamp ?? "", ranCombos.Keys)
+                                : Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", modelStamp: _startStamp, quick: true, zip: false,
+                                    onlyLater: true,
+                                    later: t => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && served.Contains(c));
                             lock (Gate)
                             {
                                 _first = _made.Into(opened.Content); _more = null; shown = true; _early = null; back = opened;
@@ -1097,22 +1106,24 @@ public static class EngineRun
     /// <summary>
     /// A large model's joint and member results made ready once the program has answered its analysis, while it designs
     /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model, SAFE (nothing of it is shown before it is proven).
+    /// <paramref name="kept"/>: the analysis is an earlier Run's, so its files are whole already.
     /// </summary>
-    private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp, bool designing)
+    private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp, bool designing, bool kept = false)
     {
         if (copyName is null || stamp is null || CheckLoss || !EarlyResults.Names.ContainsKey(program.Key) || !YFromFiles()) return null;
         var model = _model!;
         try { if (Packs.PackHelpers.Wanted < 1 || Packs.PackHelpers.ForSize(model.Frames().Count, model.Areas().Count, model.Model.LoadCases.Count + model.Model.Combos.Count) < 1) return null; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
         var comments = Packs.PackLife.Comments(PackFiles(model).Item1);
-        return new EarlyResults(() => _answered && RunLog.Complete(mon.LogLines), started, model, program, folder, copyName, stamp, _startStamp ?? "", comments, pack =>
+        return new EarlyResults(() => kept || _answered && RunLog.Complete(mon.LogLines), started, model, program, folder, copyName, stamp, _startStamp ?? "", comments, pack =>
         {
             lock (Gate)
             {
                 _early = (EarlyResults.Folder(folder, copyName), stamp);
                 _made.Keep(pack);
                 _first = pack; _more = null;
-                Lines.Add($"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
+                Lines.Add(kept ? $"The joint and member results of the kept analysis are shown while {program.Name} designs: they are worked out from its result files and say that they are not proven yet."
+                    : $"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
             }
             Cuts(Path.Combine(EarlyResults.Folder(folder, copyName), copyName + ScratchProgram.ModelExtension(program)), program, designing, folder);
         }, why => { lock (Gate) Lines.Add(why); }, designing, Put(_made, program, folder));
@@ -1781,7 +1792,9 @@ public static class EngineRun
         {
             model.Model.WorkPlanes = null;
             var text = string.Join("\n", File.ReadLines(textFile).Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)));
-            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model)
+                // the copy of an earlier run, and its results, had the file's wrong design sections: never taken again
+                + model.Model.OpenedFrom?.Mended);
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
@@ -1859,7 +1872,7 @@ public static class EngineRun
     /// </summary>
     internal static string? SourceToRunFrom(StructuralModel model, CsiProgram program)
     {
-        if (model.OpenedFrom is not { Path.Length: > 0 } from) return null;
+        if (model.OpenedFrom is not { Path.Length: > 0, Mended: null } from) return null; // one with something put right is written anew
         try
         {
             if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
@@ -1893,7 +1906,7 @@ public static class EngineRun
         {
             if (!File.Exists(from.Path) || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
             if (Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2) return null;
-            return ModelFile.Stamp(model) == from.Stamp ? null : from.Path;
+            return from.Mended is null && ModelFile.Stamp(model) == from.Stamp ? null : from.Path;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
@@ -2030,7 +2043,7 @@ public static class EngineRun
     public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp)
     {
         var none = new JsonObject { ["ok"] = true };
-        if (model.Path.Length == 0) return none;
+        if (model.Path.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
         lock (Gate) if (_running) return none;
         var (pack, page) = PackFiles(model);
         if (!File.Exists(pack)) return none;
@@ -2047,6 +2060,20 @@ public static class EngineRun
             _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = made; _packInput = model.History.AsItStands();
         }
         return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
+    }
+
+    /// <summary>
+    /// A file whose design sections were put right (<see cref="OpenedFromFile.Mended"/>) is being saved: the results kept of it from before, and the copy
+    /// they came from, had the wrong sections, and the saved model has their stamp. They go; a run made since the file was opened stays (2027-01-01).
+    /// </summary>
+    internal static void DropBeforeMend(OfflineEtabs model)
+    {
+        bool own;
+        lock (Gate) own = ReferenceEquals(_packModel, model) || _running && ReferenceEquals(_model, model);
+        if (own) return;
+        Unlock(model, "they were of the file with its design sections on the wrong place");
+        try { File.Delete(MeshStampFile(RunFolder(model), ScratchProgram.RunCopyName(RunName(model)))); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The model_stamp in a pack's manifest (null for a pack that has none), read without the rest of the pack.</summary>

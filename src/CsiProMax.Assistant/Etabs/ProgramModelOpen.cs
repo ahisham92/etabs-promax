@@ -135,9 +135,12 @@ public static class ProgramModelOpen
         model.OpenedFrom = new OpenedFromFile { Path = Path.GetFullPath(path), WrittenUtc = File.GetLastWriteTimeUtc(path), Stamp = ModelFile.Stamp(model) };
         say?.Invoke($"Read {Path.GetFileName(path)} itself, with no {CsiProgram.Sap2000.Name} window");
         var readOnly = CsiProMax.ProgramFiles.SafeVersions.NotWritten(file) is not null;
+        // A file our own clean-up left with wrong design sections before 0.5.0: said first of all (coordinator, 2027-01-01).
+        var mended = readOnly ? null : CsiProMax.ProgramFiles.SdbEdits.DesignSectionsAstray(file)?.Said(Path.GetFileName(path), CsiProgram.Sap2000.Name);
+        model.OpenedFrom.Mended = mended;
         // An older version's file: what its tables leave out is said, as its text file will not have it (2026-12-30).
         var leftOut = readOnly ? CsiProMax.ProgramFiles.SdbModel.S2k(file).Notes.Select(n => n.TrimEnd('.')).Distinct().ToList() : [];
-        return new Result(model, [$"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; {(readOnly ? $"the file is only read, never changed: a changed model is saved as its text file{CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)}" : "saving writes the changes into it, and a run in that version takes them straight into a copy of it")}.",
+        return new Result(model, [.. mended is null ? Array.Empty<string>() : [mended], $"{Path.GetFileName(path)} ({CsiProgram.Sap2000.Name} {file.Version}) was read by CSI ProMax itself; {(readOnly ? $"the file is only read, never changed: a changed model is saved as its text file{CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)}" : "saving writes the changes into it, and a run in that version takes them straight into a copy of it")}.",
             .. new[] { aside, leftOut.Count == 0 ? "" : $"In {Path.GetFileName(path)} but not shown by the Engine, and not in a text file it saves: {string.Join("; ", leftOut)}." }.Where(x => x.Length > 0)]);
     }
 

@@ -166,6 +166,17 @@ static class StepResultsTests
               t("aMesh", {OBJMESHTYPE: "DEFAULT"}), t("aMesh", {OBJMESHTYPE: "AUTOMESH", MESHAT: "BEAMS"}), t("aEdge", {}), t("aMass", {MASSPERAREA: "0.4"}), t("fSta", {})].join("|"));
             """, "PM*||FIX|22.0000  -11.0000|S355|8|2  2 Offsets <3>|Default|Cookie Cut|EC|400|"));
 
+        // Its plan and 3-D view of one member or slab with each (views-last 1a to 1h, 2027-01-01): what is written, and where (a metre is 100 dots here, Y up the page).
+        yield return ("views: ETABS's marks of stations, hinges, end offsets, splices, thicknesses and edge releases stand where its pictures have them", () => Same(
+            "const isNum = v => String(v).trim() !== '' && isFinite(+v), len = a => Math.hypot(...a), sub = (a, b) => a.map((x, i) => x - b[i]), add = (a, b) => a.map((x, i) => x + b[i]), mul = (a, k) => a.map(x => x * k), css = x => x, shortName = n => n.split('@')[0], displUnit = () => ({show: v => v * 1000}), opt = {};\n" + Cut(html, "const asgStations = ", "function asgText(") + """
+            const out = [], at = {x: 0, y: 0, r: 0}, f = v => Math.round(v), g = {save() {}, restore() { at.x = at.y = at.r = 0; }, translate(x, y) { at.x = x; at.y = y; }, rotate(r) { at.r = r; }, strokeText() {}, fillText(t) { out.push(`${t} ${f(at.x)},${f(at.y)}${at.r ? " " + f(at.r * 180 / Math.PI) : ""}`); }, measureText: t => ({width: t.length * 5}), beginPath() {}, moveTo(x, y) { this.m = `${f(x)},${f(y)}`; }, lineTo(x, y) { this.m += `-${f(x)},${f(y)}`; }, stroke() { out.push(this.m); }, arc(x, y) { this.m = `o${f(x)},${f(y)}`; }, fill() { out.push(this.m); }};
+            const to = p => [p[0] * 100, -(p[1] + p[2]) * 100, 0, 1], go = (box, o, s) => { opt[box] = true; out.length = 0; asgEtabsMarks(o, s, g, to, {}, true); opt[box] = false; return out.join(" "); };
+            const X = {type: "f", name: "B1@Story2", a: [0, 0, 0], b: [7, 0, 0]}, Y = {type: "f", name: "B9@Story2", a: [0, 0, 0], b: [0, 6, 0]}, C = {type: "f", name: "C1@Story2", a: [0, 0, 0], b: [0, 0, 3]}, S = {type: "a", pts: [[0, 0, 0], [7, 0, 0], [7, 6, 0], [0, 6, 0]]};
+            console.log([go("fSta", X, {x: {MAXSTASPC: "0.5"}}), go("fSta", X, {x: {MINNUMSTA: "7"}}), go("fSta", Y, {x: {MAXSTASPC: "0.5"}}), go("fOffsets", X, {off: [0.6, 0.5]}), go("fHinges", Y, {hin: [0, 1], hinW: ["M3", "M3"]}), go("fSplice", C, {w: {"~splice": "1.2"}}),
+              go("fNP", X, {np: 1}), go("fNP", X, {}),
+              go("aThick", S, {w: {"~thick": "1 0.25"}}), go("aRel", S, {w: {"~edges": "1 Bending"}}), go("aRel", S, {})].join("|"));
+            """, "500 350,-7|(7) 350,-7|500 -7,-300 -90|0,0-60,0 700,0-650,0|o0,0 B9H1(Auto M3) -7,-44 -90 o0,-600 B9H2(Auto M3) 7,-555 -90|-6,-115-6,-125|Default 350,-7||At 1 point 350,-300 250 20,-30|At 1 edge 350,-300 M 350,-8|"));
+
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {
             foreach (var words in new[] { "[\"Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "[\"Links...\", \"fn:links\", \"\", !fnLinkTables()]", "[\"Show Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "name === \"xy:history\" && fnTables().length", "return fnWindow(name.slice(3))" })
