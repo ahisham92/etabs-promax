@@ -147,7 +147,9 @@ internal sealed partial class SolvedResults
         {
             var u = Joints("JointDispl", n.Case, step);
             if (inside) return ShellForces(u, n.Factors[step], shells);
-            var made = EndForces(n.Case, u, n.Factors[step], frames, shells, StateOf(n, step));
+            Func<List<double[]>>? leant = null;
+            if (n.Geometric) leant = () => { double[][] now; lock (_lock) now = _y.GetDisplacements(n.Case, step)!; return Leaning(u, now, n.From?.Moved); };
+            var made = EndForces(n.Case, u, n.Factors[step], frames, shells, StateOf(n, step), leant: leant);
             if (n.Differ.Count == 0) return made;
             (double[] I, double[] J)[] kept;
             lock (_lock) kept = _y.GetFrameEndForces(n.Case, step) ?? throw new IOException($"{loadCase} is not whole in the program's result files");

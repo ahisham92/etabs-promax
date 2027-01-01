@@ -930,6 +930,44 @@ static partial class SolvedResultsTests
             Check(tied.Framed.SequenceEqual(m.Framed), "the same corners are held");
         }));
 
+        // ES3, 2027-01-01: concretes set to a Poisson's ratio of 0, 0.3 and 0.4 kept 0.2 in the other two, and their walls were left to ETABS.
+        yield return ("an isotropic material is worked with its first E and Poisson's ratio, whatever older values stand beside them", () => With((folder, _, _) =>
+        {
+            var file = Path.Combine(folder, "m5.Y_");
+            var of = CsiProMax.ProgramFiles.SolvedMembers.Open(file).Materials.First(m => m.Why is null && Math.Abs(m.Nu - 0.2) < 1e-12);
+            var b = File.ReadAllBytes(file);
+            byte[] had = [.. BitConverter.GetBytes(of.Name.Length), .. System.Text.Encoding.Unicode.GetBytes(of.Name)];
+            var changed = new List<int>();
+            for (int at = 0, i; (i = b.AsSpan(at).IndexOf(had)) >= 0; at += i + 1)
+                if (at + i + had.Length is var q && q + 142 <= b.Length && BitConverter.ToDouble(b, q + 78) == of.E && BitConverter.ToDouble(b, q + 134) == of.Nu) { BitConverter.GetBytes(0.3).CopyTo(b, q + 134); changed.Add(q); }
+            Check(changed.Count > 0, "its record");
+            File.WriteAllBytes(file, b);
+            var now = CsiProMax.ProgramFiles.SolvedMembers.Open(file).Materials.First(m => m.Name == of.Name);
+            Check(now.Why is null && now.Nu == 0.3 && now.E == of.E && Math.Abs(now.G - of.E / 2.6) < 1e-9 * of.E, $"{now}");
+            foreach (var q in changed) b[q + 1] = 1; // of another kind than isotropic
+            File.WriteAllBytes(file, b);
+            Check(CsiProMax.ProgramFiles.SolvedMembers.Open(file).Materials.First(m => m.Name == of.Name).Why is not null, "one that is not isotropic is left out");
+        }));
+
+        // ES3, 2027-01-01: the shares of a case of two or three patterns were read from where a case of four has them.
+        yield return ("a nonlinear case's load factors at each step stand where its number of patterns puts them", () =>
+        {
+            foreach (var n in new[] { 1, 2, 3, 4 })
+            {
+                var b = new byte[156 + 4 * n + 4 * (152 + 8 * n)];
+                BitConverter.GetBytes(n).CopyTo(b, 0);
+                for (var k = 0; k < n; k++)
+                {
+                    BitConverter.GetBytes(k + 5).CopyTo(b, 4 + 4 * k);
+                    for (var s = 0; s < 4; s++) BitConverter.GetBytes(10.0 * s + k).CopyTo(b, 156 + 4 * n + s * (152 + 8 * n) + 8 * k);
+                }
+                var read = CsiProMax.ProgramFiles.RunResults.Factors(b, 3) ?? throw new Exception($"{n} patterns are not read");
+                Check(read.Patterns.SequenceEqual(Enumerable.Range(5, n)) && read.Start.SequenceEqual(Enumerable.Range(0, n).Select(k => (double)k)), $"the start with {n}");
+                for (var s = 0; s < 3; s++) Check(read.Steps[s].SequenceEqual(Enumerable.Range(0, n).Select(k => 10.0 * (s + 1) + k)), $"step {s} with {n}");
+                Check(CsiProMax.ProgramFiles.RunResults.Factors(b, 4) is null, "a record without all its steps");
+            }
+        });
+
         yield return ("a triangle takes three quarters of the membrane force of the P-delta case it starts from", () => With((folder, _, _) =>
         {
             var m = CsiProMax.ProgramFiles.SolvedMembers.Open(Path.Combine(folder, "m5.Y_"));
