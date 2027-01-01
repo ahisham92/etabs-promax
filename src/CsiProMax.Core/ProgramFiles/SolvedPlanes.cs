@@ -229,7 +229,10 @@ public sealed class SolvedPlanes(SolvedMembers members)
             var here = Slopes(x, Corner[q][0] * place, Corner[q][1] * place, slope, axes) * el.Thickness;
             g.Clear();
             for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] += slope[2 * c + j] * u[joint[c]][k];
-            for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] -= warm * (el.Law is null ? el.Axes[3 * j + k] : grown[2 * j] * el.Axes[k] + grown[2 * j + 1] * el.Axes[3 + k]) + (j == 0 ? given.A : given.B) * el.Axes[3 * j + k] + given.G / 2 * el.Axes[3 * (1 - j) + k];
+            for (var k = 0; k < 3; k++)
+                for (var j = 0; j < 2; j++)
+                    g[2 * k + j] -= warm * (el.Law is null ? el.Axes[3 * j + k] : grown[2 * j] * el.Axes[k] + grown[2 * j + 1] * el.Axes[3 + k])
+                        + (j == 0 ? given.A : given.B) * el.Axes[3 * j + k] + given.G / 2 * el.Axes[3 * (1 - j) + k];
             var s = points.Slice(4 * q, 4);
             SolvedSolids.Lean(slope, [s[0], s[3], s[3], s[1]], g, here, all, 2, 3, 0);
         }

@@ -251,12 +251,7 @@ public sealed class SolvedSolids(SolvedMembers members)
         {
             var much = factors[load.Pattern];
             if (much == 0) continue;
-            if (load.Kind == SolvedMembers.LoadKind.Temperature) 
-            {
-                any = true;
-                if (solid.Law is { } law) for (var k = 0; k < 6; k++) free[k] += much * load.Values[0] * law.Grows[k];
-                else for (var k = 0; k < 3; k++) free[k] += much * load.Values[0] * members.Materials[solid.Material].Alpha;
-            }
+            if (load.Kind == SolvedMembers.LoadKind.Temperature) { any = true; for (var k = 0; k < 6; k++) free[k] += much * load.Values[0] * (solid.Law is { } law ? law.Grows[k] : k < 3 ? members.Materials[solid.Material].Alpha : 0); }
             else if (load.Kind == SolvedMembers.LoadKind.Strain)
             {
                 any = true; given.Clear(); given[load.Axis] = much * load.Values[0];
