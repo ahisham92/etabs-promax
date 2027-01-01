@@ -18374,7 +18374,8 @@ async function manualsForm() {
   const mark = () => { L.querySelectorAll(".on").forEach(x => x.classList.remove("on")); const r = on !== null && [...L.querySelectorAll(".mnT")].find(x => x.dataset.k === on); if (r) { r.classList.add("on"); r.scrollIntoView({block: "nearest"}); } q(d, "#mnD").disabled = !r || !r.dataset.p; };
   const paint = () => {
     const root = {kids: [], key: ""}, find = (n, name) => n.kids.find(k => !k.m && k.name === name) || (n.kids.push({name, kids: [], key: n.key + "/" + name}), n.kids[n.kids.length - 1]);
-    for (const m of shown()) if (words.every(w => (m.folders.join(" ") + " " + m.name + " " + m.about).toLowerCase().includes(w))) m.folders.reduce(find, root).kids.push({m, name: m.name, key: m.path});
+    // One file may stand in the tree more than once, under other names (ETABS's older codes), so a document is known by its place.
+    for (const [i, m] of shown().entries()) if (words.every(w => (m.folders.join(" ") + " " + m.name + " " + m.about).toLowerCase().includes(w))) m.folders.reduce(find, root).kids.push({m, name: m.name, key: "#" + i});
     const rows = (n, depth) => { const up = n.m ? null : words.length > 0 || open.has(n.key); return `<div class="mnN" style="padding-left:${6 + depth * 20}px"><span class="mnB${n.m ? " no" : ""}" data-b="${esc(n.key)}">${n.m ? "" : up ? "&#8722;" : "+"}</span><i class="mnI"></i>${icon(!!n.m)}<span class="mnT" data-k="${esc(n.key)}" ${n.m ? `data-p="${esc(n.m.path)}"` : ""}>${esc(n.name)}</span></div>` + (up ? n.kids.map(k => rows(k, depth + 1)).join("") : ""); };
     L.innerHTML = rows({...root, name: "Documents"}, 0); mark();
   };
@@ -18383,7 +18384,7 @@ async function manualsForm() {
   const turn = k => { open.has(k) ? open.delete(k) : open.add(k); paint(); };
   L.onclick = e => { const b = e.target.closest("[data-b]"), t = e.target.closest(".mnT"); if (b && !b.classList.contains("no")) turn(b.dataset.b); else if (t) { on = t.dataset.k; mark(); } };
   L.ondblclick = e => { const t = e.target.closest(".mnT"); if (t) t.dataset.p ? show() : turn(t.dataset.k); };
-  L.oncontextmenu = e => { e.preventDefault(); const t = e.target.closest(".mnT"), m = t && shown().find(m => m.path === t.dataset.p); if (!m) return; on = t.dataset.k; mark();
+  L.oncontextmenu = e => { e.preventDefault(); const t = e.target.closest(".mnT"), m = t && t.dataset.p && shown()[+t.dataset.k.slice(1)]; if (!m) return; on = t.dataset.k; mark();
     dialog("Description of Document", `<div style="height:280px;overflow:auto;padding:4px;user-select:text;${box};${sap ? "" : "background:#fff;color:#000;"}overflow-wrap:anywhere">Title: ${esc(m.name)}<br><br>Description: ${esc(m.about)}<br><br>File name: ${esc(m.file)}</div>`, [["OK"]], {width: 480}); };
   L.onkeydown = e => { const R = [...L.querySelectorAll(".mnT")], i = R.findIndex(r => r.classList.contains("on")), r = R[i]; if (e.key === "ArrowDown" || e.key === "ArrowUp") { const n = R[i + (e.key === "ArrowDown" ? 1 : -1)]; if (n) { on = n.dataset.k; mark(); } } else if (r && !r.dataset.p && (e.key === "ArrowRight" && !open.has(on) || e.key === "ArrowLeft" && open.has(on))) turn(on); else return; e.preventDefault(); };
   F.oninput = () => { words = F.value.toLowerCase().split(/\s+/).filter(Boolean); paint(); };

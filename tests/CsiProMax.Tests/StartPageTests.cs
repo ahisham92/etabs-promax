@@ -96,8 +96,8 @@ static class StartPageTests
             var list = Manuals.Of(Path.Combine(folder, "ETABS 23"));
             Check(list.Select(m => m.Path).SequenceEqual([help, steel, guide, other]), "the manuals: " + string.Join(", ", list.Select(m => m.Path)));
             Check(list[1] is { Folder: "Steel Design", Name: "Steel frames", Description: "How steel is designed" }, "the list's words are not used: " + list[1]);
-            Put("ETABS 23/Manuals/Deep/Plate.pdf"); Put("ETABS 23/Manuals/List.xml", "<r name='Documents'><f name='Verification'><f name='Analysis'><d name='Plate' file='Deep\\Plate.pdf'/></f></f></r>");
-            Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Single(m => m.Listed).Folders.SequenceEqual(["Verification", "Analysis"]), "the tree's folders are not kept");
+            Put("ETABS 23/Manuals/Deep/Plate.pdf"); Put("ETABS 23/Manuals/List.xml", "<r name='Documents'><f name='Verification'><f name='Analysis'><d name='Plate' file='Deep\\Plate.pdf'/><d name='Older plates' file='Deep\\Plate.pdf'/></f></f></r>");
+            Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Where(m => m.Listed).ToList() is [var one, { Name: "Older plates" }] && one.Folders.SequenceEqual(["Verification", "Analysis"]), "the tree's folders, or a file named twice, are not kept");
             File.Delete(Path.Combine(folder, "ETABS 23", "Manuals", "Deep", "Plate.pdf"));
             Put("ETABS 23/Manuals/List.xml", "<r><cut");
             Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Count == 4 && Manuals.Of(Path.Combine(folder, "none")).Count == 0, "a damaged list hides the manuals");

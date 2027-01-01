@@ -77,7 +77,7 @@ internal static class Manuals
                 {
                     if (entry.Attributes().Select(a => a.Value.Trim()).FirstOrDefault(v => v.Length > 4 && IsDocument(v) && v.IndexOfAny(['<', '>', '|', '?', '*', ':']) < 0) is not { } at) continue;
                     var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(folder, at.Replace('\\', System.IO.Path.DirectorySeparatorChar)));
-                    if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path) || found.Any(m => m.Path == path)) continue;
+                    if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) continue;
                     string Word(XElement? e, string what) => (e?.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals(what, StringComparison.OrdinalIgnoreCase))?.Value ?? "").Trim();
                     found.Add(new(Word(entry.Parent, "name") is { Length: > 0 } f ? f : "Manuals", Word(entry, "name") is { Length: > 0 } n ? n : System.IO.Path.GetFileNameWithoutExtension(path), path, Word(entry, "description"))
                     {
