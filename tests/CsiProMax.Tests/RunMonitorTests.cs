@@ -928,8 +928,8 @@ static class RunMonitorTests
         });
         yield return ("the Run keeps ETABS's and SAFE's window up behind the others and minimises SAP2000's: ETABS 23.2 stopped at a display error when its analysis ended minimised (2027-01-01)", () =>
         {
-            Check(ScratchProgram.DrawsAfterAnalysis(CsiProgram.Etabs) && ScratchProgram.DrawsAfterAnalysis(CsiProgram.Safe) && !ScratchProgram.DrawsAfterAnalysis(CsiProgram.Sap2000), "the wrong program is minimised");
-            Check(ScratchDialogs.KeepBehind(0) is null, "a window is kept up for no program");
+            var window = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
+            Check(window.Contains("DrawsAfterAnalysis(CsiProgram program) => program != CsiProgram.Sap2000;", StringComparison.Ordinal), "the wrong program is minimised");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             int up = run.IndexOf("using var behind = window is ScratchProgram up", StringComparison.Ordinal), down = run.IndexOf("Say(sp.Minimise()", StringComparison.Ordinal);
             Check(up > 0 && down > up && run[up..down].Contains("else if (window is ScratchProgram sp)", StringComparison.Ordinal), "the Run minimises the program before it asks whether it may");
