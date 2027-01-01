@@ -661,6 +661,11 @@ static class RunMonitorTests
                 other.Probe(link, ["JointDispl"]);
                 other.Finish(link, []);
                 Check(model.Results.Calls == 7, "another analysis reads everything afresh: " + model.Results.Calls);
+                // A folder of a version that did not set the units again after a design is read again (2027-01-01).
+                var said = Path.Combine(folder, NumericResults.ReadingFile);
+                Check(NumericResults.KeepsFor(folder, "OTHER", cases, null), "this version's folder is kept");
+                File.WriteAllText(said, File.ReadAllText(said).Replace("\"units\":\"set again\",", ""));
+                Check(!NumericResults.KeepsFor(folder, "OTHER", cases, null), "an older version's is read again");
                 // A folder 0.4.92 wrote, with no reading file: kept when every file is newer than the analysis.
                 File.Delete(Path.Combine(folder, NumericResults.ReadingFile));
                 File.Delete(Path.Combine(folder, "index.json"));
