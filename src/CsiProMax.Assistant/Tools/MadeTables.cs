@@ -134,7 +134,7 @@ internal sealed class MadeTables
                 string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(i => mine[i] == "Station" ? StepRows.Place(v(i)) : v(i)));
                 var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
                 foreach (var r in t.Data.Rows) by.TryAdd(Key(i => r[i]), r);
-                int values = 0, same = 0, absent = 0; string? odd = null;
+                int values = 0, same = 0, absent = 0; string? odd = null; var others = 0;
                 foreach (var row in rows)
                 {
                     if (row is not JsonArray r) continue;
@@ -154,7 +154,7 @@ internal sealed class MadeTables
                         if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
                         // the others are shown to digits of their own, a stiffness and a ratio over values that are
                         var near = name is EarlySolids.Strains or EarlySolids.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
-                        if (Math.Abs(a - b) <= near) same++; else odd ??= $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
+                        if (Math.Abs(a - b) <= near) same++; else if (others++ < 6) odd += (odd is null ? "" : "; ") + $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
                     }
                 }
                 said.Add($"{name}: {same:N0} of {values:N0} values made from the files are {program.Name}'s own; {absent:N0} rows only in {program.Name}'s table, {by.Count:N0} only in the made one{(odd is null ? "" : $"; first other value: {odd}")}");
