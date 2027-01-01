@@ -485,6 +485,17 @@ public static class EditableTables
         catch (Exception ex) when (ex is not System.Runtime.InteropServices.COMException) { /* a program without the calls keeps its units */ }
     }
 
+    /// <summary>
+    /// Sets the program's present units over themselves. After a concrete frame design ETABS 23.2 says kN, m and answers
+    /// forces, reactions, displacements and lengths a thousand times too small (moments a million) until its units are set
+    /// again, to the very same ones; its tables are right all along (the large building, large-11 and U1, 2027-01-01).
+    /// </summary>
+    internal static void SetUnitsAgain(dynamic m)
+    {
+        try { object now = m.GetPresentUnits(); if (Convert.ToInt32(now) > 0) m.SetPresentUnits(now); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* a program without the calls, or with no model: as it was */ }
+    }
+
     /// <summary>The program's present units (its eUnits value), or null when it does not say.</summary>
     internal static object? PresentUnits(dynamic m)
     {

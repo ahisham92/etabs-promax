@@ -419,6 +419,16 @@ static class RunMonitorTests
                 for (var i = 0; i < 3; i++)
                     Check(((System.Text.Json.Nodes.JsonArray)Pack.Build(m, [], [], [], null, comments, zip: false).Content["comments"]!).Count == comments.Count, "each pack has the comments");
         });
+        yield return ("numeric results: after a design the program's numbers are asked for in its units set again, never a thousand times too small (the large Run of 2027-01-01)", () =>
+        {
+            var model = new ETABSv1.NumFakeModel();
+            model.Results.Scale = 0.001;
+            var link = new WrappedApi(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(model, typeof(ETABSv1.cNumSapModel)));
+            var u1 = NumericResults.Call(link, "JointDispl", "DEAD").Numbers.First(n => n.Name == "U1").Values;
+            Check(u1[0] == 0.5 && u1[1] == -0.25, "the program's own displacements: " + string.Join(", ", u1));
+            var com = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
+            Check(com.Contains("UnitsAgain(m); done.SetResult(body(m))") && com.Contains("what.Contains(\"design\", StringComparison.OrdinalIgnoreCase)) _unitsSet = 0"), "and every other call to the program, a design's first one too");
+        });
         yield return ("numeric results: a call the program is too slow for is left, and the others wait until it answers again (the large Run of 2027-01-01 lost 432 reads to one)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-slow-" + Guid.NewGuid().ToString("N")[..6]);
@@ -1252,12 +1262,15 @@ namespace ETABSv1
         int JointDispl(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] U1);
         int AreaForceShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] F11);
     }
-    public interface cNumSapModel { cNumResults Results { get; } }
+    public enum eNumUnits { kN_m_C = 6 }
+    public interface cNumSapModel { cNumResults Results { get; } eNumUnits GetPresentUnits(); int SetPresentUnits(eNumUnits Units); }
     public sealed class NumFakeResults : cNumResults, cNumResultsSetup
     {
         public string Asked = "";
         public List<string> Selected = [];
         public int Calls;
+        /// <summary>What the numbers are given times: a thousandth after a design, until the units are set again.</summary>
+        public double Scale = 1;
         /// <summary>A load case the fake program refuses (answer 1) whenever it is asked for.</summary>
         public string Refuses = "";
         /// <summary>The calls each load case was read in, by how many were asked at once.</summary>
@@ -1274,7 +1287,7 @@ namespace ETABSv1
             if (Selected.Contains(Refuses)) return 1;
             var n = Selected.Count;
             NumberResults = 2 * n; Obj = [.. Selected.SelectMany(_ => new[] { "1", "2" })]; Elm = Obj; LoadCase = [.. Selected.SelectMany(c => new[] { c, c })];
-            StepType = [.. Selected.SelectMany(_ => new[] { "", "" })]; StepNum = new double[2 * n]; U1 = [.. Selected.SelectMany((_, k) => new[] { 0.5 + k, -0.25 })];
+            StepType = [.. Selected.SelectMany(_ => new[] { "", "" })]; StepNum = new double[2 * n]; U1 = [.. Selected.SelectMany((_, k) => new[] { (0.5 + k) * Scale, -0.25 * Scale })];
             return 0;
         }
         public int AreaForceShell(string Name, eNumItemTypeElm ItemTypeElm, ref int NumberResults, ref string[] Obj, ref string[] Elm, ref string[] PointElm, ref string[] LoadCase, ref string[] StepType, ref double[] StepNum, ref double[] F11)
@@ -1294,5 +1307,7 @@ namespace ETABSv1
     {
         public NumFakeResults Results { get; } = new();
         cNumResults cNumSapModel.Results => Results;
+        public eNumUnits GetPresentUnits() => eNumUnits.kN_m_C;
+        public int SetPresentUnits(eNumUnits Units) { Results.Scale = 1; return 0; }
     }
 }
