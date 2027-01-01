@@ -8,59 +8,61 @@
 <body>
 <!-- From Cobalt, by Joey (cubicrootofi), with the author's approval (Ahmed 2026-12-31). The Engine's page round it sends the recent
      models, templates and status ('state') and does what the page asks for (stp* in viewer.html, StartPage.cs). -->
-<!-- Laid out as ETABS 23.2's own (Ahmed's PC, HELPDOCS/etabs-start-page.jpg of 2027-01-01): New Model, Open Existing Model, Recent Models
-     and the two ticks beside, the news under three tabs. All Models and Templates are Joey's, kept as two tabs more. -->
-<div class="strip"><span class="page">Start Page</span><button id="closePage" title="Close">&#10005;</button></div>
 <header class="top">
   <div class="logo"><img src="data:image/png;base64,LOGO" alt=""><b>CSI ProMax Engine<i id="forProgram"></i></b></div>
   <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="news" role="tab">LATEST NEWS<small id="newsNote"></small></button>
-    <button class="tab" data-tab="handbook" role="tab">RESOURCES</button>
-    <button class="tab" data-tab="releases" role="tab">PRODUCT RELEASES<small id="releaseNote"></small></button>
-    <button class="tab" data-tab="recent" role="tab">ALL MODELS</button>
-    <button class="tab" data-tab="templates" role="tab">TEMPLATES</button>
+    <button class="tab active" data-tab="recent" role="tab">RECENT MODELS</button>
+    <button class="tab" data-tab="templates" role="tab">NEW FROM TEMPLATE</button>
+    <button class="tab" data-tab="news" role="tab">WHAT'S NEW<small id="newsNote"></small></button>
+    <button class="tab" data-tab="handbook" role="tab">HANDBOOK</button>
   </nav>
 </header>
 
 <main>
   <aside class="side">
-    <section class="panel actions">
-      <button class="action" data-act="new"><svg viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z" fill="#fff" stroke="#5a6a80"/><path d="M14 2v5h5" fill="none" stroke="#5a6a80"/><path d="M12.5 11v6M9.5 14h6" stroke="#3399ff" stroke-width="1.6"/></svg>New Model</button>
-      <button class="action" data-act="open"><svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" fill="#f4d68a" stroke="#a8862e"/><path d="M3 10h18" stroke="#a8862e"/></svg>Open Existing Model</button>
+    <section class="panel" id="continuePanel" hidden>
+      <button class="continue" id="continueBtn">
+        <span class="label">Continue where you left off</span>
+        <span class="name" id="continueName"></span>
+        <span class="view" id="continueView"></span>
+      </button>
     </section>
 
-    <section class="panel recent">
-      <h3>RECENT MODELS</h3>
-      <div class="minis" id="minis"></div>
+    <section class="panel actions">
+      <button class="action" data-act="new">
+        <svg viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z" fill="#fff" stroke="#5a6a80"/><path d="M14 2v5h5" fill="none" stroke="#5a6a80"/><path d="M12.5 11v6M9.5 14h6" stroke="#3399ff" stroke-width="1.6"/></svg>
+        New Model
+      </button>
+      <button class="action" data-act="open">
+        <svg viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v11H3z" fill="#f4d68a" stroke="#a8862e"/><path d="M3 10h18" stroke="#a8862e"/></svg>
+        Open Existing Model
+      </button>
+      <button class="action" data-act="import">
+        <svg viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z" fill="#fff" stroke="#5a6a80"/><path d="M14 2v5h5" fill="none" stroke="#5a6a80"/><path d="M12.5 10v7M9.5 14.5l3 3 3-3" fill="none" stroke="#3399ff" stroke-width="1.6"/></svg>
+        <span>Import Text File<em id="importKind"></em></span>
+      </button>
+      <p class="hint">or drop a model file anywhere on this page</p>
+    </section>
+
+    <section class="panel status">
+      <h3>SYSTEM</h3>
+      <dl id="status"></dl>
     </section>
 
     <section class="panel startup">
       <label><input type="checkbox" id="showAtStartup"> Show page at startup</label>
-      <label><input type="checkbox" id="online"> Connect online for updates</label>
     </section>
   </aside>
 
   <section class="content">
-    <div class="pane" id="pane-recent">
-      <section class="panel" id="continuePanel" hidden>
-        <button class="continue" id="continueBtn">
-          <span class="label">Continue where you left off</span>
-          <span class="name" id="continueName"></span>
-          <span class="view" id="continueView"></span>
-        </button>
-      </section>
+    <div class="pane active" id="pane-recent">
       <div class="checks" id="checks" hidden></div>
       <div class="toolbar">
         <input type="search" id="search" placeholder="Search recent models" autocomplete="off">
         <span class="count" id="count"></span>
-        <button class="action" data-act="import"><svg viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6z" fill="#fff" stroke="#5a6a80"/><path d="M14 2v5h5" fill="none" stroke="#5a6a80"/><path d="M12.5 10v7M9.5 14.5l3 3 3-3" fill="none" stroke="#3399ff" stroke-width="1.6"/></svg><span>Import Text File<em id="importKind"></em></span></button>
       </div>
       <div class="cards" id="cards"></div>
-      <p class="empty" id="empty" hidden>No recent models yet. Save or open a model, and it will be listed here. A model file can also be dropped anywhere on this page.</p>
-    </div>
-
-    <div class="pane" id="pane-releases">
-      <dl class="status" id="status"></dl>
+      <p class="empty" id="empty" hidden>No recent models yet. Save or open a model, and it will be listed here.</p>
     </div>
 
     <div class="pane" id="pane-templates">
@@ -68,12 +70,12 @@
       <div class="templates" id="templates"></div>
     </div>
 
-    <div class="pane active" id="pane-news">
+    <div class="pane" id="pane-news">
       <div class="news" id="news"></div>
     </div>
 
     <div class="pane" id="pane-handbook">
-      <div class="toolbar"><button class="link" id="openDocs">DOCUMENTATION...</button><input type="search" id="hbSearch" placeholder="Search the handbook" autocomplete="off"></div>
+      <div class="toolbar"><input type="search" id="hbSearch" placeholder="Search the handbook" autocomplete="off"></div>
       <div class="news hbook" id="handbook"></div>
     </div>
   </section>

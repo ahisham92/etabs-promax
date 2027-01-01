@@ -87,11 +87,7 @@ static class StartPageTests
             }
             Check(html.Contains("html.dark {", StringComparison.Ordinal) && page.Contains("f.onload = stpDark", StringComparison.Ordinal) && page.Contains("function themeChanged() { stpDark();", StringComparison.Ordinal), "it stays light in the dark theme");
             Check(page.Contains("new XMLSerializer().serializeToString(t.content.firstChild)", StringComparison.Ordinal), "a template's picture that repeats a word is not drawn");
-            // Laid out as ETABS's own Start Page (its picture of 2027-01-01), the tabs and boxes in its order.
-            var at = new[] { ">Start Page<", "LATEST NEWS", "RESOURCES", "PRODUCT RELEASES", "New Model", "Open Existing Model", "RECENT MODELS", "Show page at startup", "Connect online for updates" }.Select(w => html.IndexOf(w, html.IndexOf("<div class=\"strip\">", StringComparison.Ordinal), StringComparison.Ordinal)).ToList();
-            Check(at[0] > 0 && at.SequenceEqual(at.Order()), "the page is not in the program's order: " + string.Join(", ", at));
             var s = StartPage.State("0.0.0", null);
-            Check(s["online"] is not null, "Connect online for updates has no state");
             Check(((JsonArray)s["news"]!).Count > 0 && ((JsonArray)s["handbook"]!).Count > 5, "no news or handbook");
         });
         yield return ("Documentation: the installed program's manuals in the order of its list, then the rest, and only those are opened", () => InFolder(folder =>

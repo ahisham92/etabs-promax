@@ -19403,9 +19403,6 @@ window.stpAsk = (m, files) => {
     case "template": return stpTemplate(m.id);
     case "pin": case "remove": return stpPost(m).then(stpPush);
     case "startup": etoLocal.startOff = !m.on; etoSave(); return;
-    case "online": return stpPost(m).then(stpPush);
-    case "docs": return manualsForm();
-    case "close": return stpHide();
     case "try": { const a = stpCommand(m.menu); if (!a) return hmSay("That command is not in this program's menus now."); stpHide(); return typeof a === "function" ? a() : act(a); }
     case "drop":
       if (window.chrome && window.chrome.webview && window.chrome.webview.postMessageWithAdditionalObjects) return window.chrome.webview.postMessageWithAdditionalObjects("cpm-drop", files);
