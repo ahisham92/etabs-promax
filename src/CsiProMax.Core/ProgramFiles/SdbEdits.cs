@@ -107,7 +107,7 @@ public sealed partial class SdbEdits
         var list = root.Field(name) ?? throw new InvalidDataException($"The model has no {name} list.");
         if (list.Items is null)
         {
-            if (!create) throw new InvalidDataException($"The model's {name} list is empty.");
+            if (!create) return name == "Combinations" ? [] : throw new InvalidDataException($"The model's {name} list is empty."); // a model need not have a combination
             list.Items = [];
             list.Columns = 0;
             list.Rows = 1;
@@ -1768,13 +1768,14 @@ public sealed partial class SdbEdits
         var envelope = type > 0;
         Unlocked();
         if (entries.Count == 0) throw Refused("a combination with nothing in it");
-        var combos = List("Combinations");
+        var combos = List("Combinations", create: true);
         if (combos.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a combination {name}.");
         var cases = List("LoadCases");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw Refused($"a combination named {name}, which a load case is named already");
         // Since PR 473 the reader puts an empty text at field 3 and Type after it, so an envelope reads 1; the layout before
         // read the same bytes as one number, 256. The template must have that text empty (the base's COMB1 does).
-        var template = combos.FirstOrDefault(c => Is(c, "COMBOARRAY", 4) && c.Field("Type")!.Number == 0
+        // The first combination of a file is SAP2000's own one that the shipped file holds (its new model has none, 2027-01-01).
+        var template = combos.Concat(FirstCombinations()).FirstOrDefault(c => Is(c, "COMBOARRAY", 4) && c.Field("Type")!.Number == 0
                 && (c.Items![3].Kind != Kind.Text || c.Items[3].Bytes.Length == 0)
                 && Enumerable.Range(7, 9).All(i => c.Items![i].Number == 0) && c.Items![26].Number == 1 && c.Field("Cases")?.Items is { Count: > 0 })
             ?? throw NoTemplate("a linear combination with no design flags and no results");
@@ -1790,6 +1791,24 @@ public sealed partial class SdbEdits
         combos.Add(c);
         Recount("Combinations");
     }
+
+    /// <summary>The concrete rectangle of the shipped file (Seeds/blank-sap2000.sdb), for a file in metres with none to copy.</summary>
+    internal const string SpareRectangle = "~Rectangular column";
+
+    /// <summary>Runs <paramref name="add"/>, which copies <see cref="SpareRectangle"/>, with that record in the model, its bars of <paramref name="bars"/>; it is out again after.</summary>
+    internal void WithSpareRectangle(string bars, Action add)
+    {
+        var spare = BlankFiles.Shipped("sap2000") is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.Version == Model.Version
+            ? start.Section(1).Field("FrameSections")!.Items!.Find(x => x.Field("Name")?.Text == SpareRectangle) : null;
+        if (spare?.Field("Concrete") is not { } concrete) throw NoTemplate("a concrete rectangle");
+        concrete.Field("RebarMatL")!.Number = concrete.Field("RebarMatC")!.Number = MaterialPlace(bars);
+        var sections = List("FrameSections");
+        sections.Add(spare);
+        try { add(); } finally { sections.Remove(spare); Recount("FrameSections"); }
+    }
+
+    List<Value> FirstCombinations() => BlankFiles.Shipped("sap2000") is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.Version == Model.Version
+        && start.Section(1).Field("Combinations")?.Items is { } held ? held : [];
 
     /// <summary>Whether a combination envelopes: any type but Linear Add, or a linear one that takes in such a combination.</summary>
     bool Envelopes(Value combo) => combo.Field("Type")!.Number != 0 || (combo.Field("Cases")?.Items ?? []).Any(e => e.Items![0].Number == 1 && Envelopes(List("Combinations")[(int)e.Field("Case")!.Number - 1]));
@@ -5995,9 +6014,10 @@ public sealed partial class SdbEdits
         var lateral = type is 5 or 6;
         // P16a (2026-12-16): a Prestress (34) pattern by LoadPatterns.Add differs from the pile's Live one only in its
         // type, its two fields after the auto load ones, its place and its case's codes.
-        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !((lateral || type == 34 || NewTypes.Contains(type)) && likeType is 3 or 8))
+        if (type != likeType && !(type is 2 or 3 or 8 && likeType is 2 or 3 or 8) && !((lateral || type == 34 || NewTypes.Contains(type)) && likeType is 3 or 8) && likeType != 1)
             throw Refused($"a load pattern of design type {type} made from {like}; only Super Dead (2), Live (3) and Other (8) from one another, and Quake (5), Wind (6) and Prestress (34) from Live or Other, were in the saves");
-        var caseTemplate = cases.FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("Name")?.Text == like && c.Field("NumLoads")?.Number == 1
+        // Its case by its name, or, for a pattern renamed in this same save (SAP2000's DEAD made SELF), the one that has that pattern alone.
+        var caseTemplate = cases.OrderBy(c => c.Field("Name")?.Text == like ? 0 : 1).FirstOrDefault(c => Is(c, "ANALYSISCASEARRAY", 9) && c.Field("NumLoads")?.Number == 1
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadPattern")?.Number == templatePlace && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate($"the linear static case of load pattern {like}");
 

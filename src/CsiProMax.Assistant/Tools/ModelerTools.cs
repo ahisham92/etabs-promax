@@ -126,6 +126,13 @@ public static class ModelerTools
             var program = a.TryGetProperty("program", out _) ? Target(a.Text("program", "etabs")) : ToolPrograms.TargetOf(e);
             if (QuickTemplates.NotIn(template, program) is { } notIn) throw new ToolInputException(notIn);
             if (a.Text("start_from").Trim().Trim('"') is { Length: > 0 } start) { StartFrom(o, a, start, title, template, program); return Summary(o); }
+            // SAP2000's new model is its own file's too (Ahmed 2026-12-07; shipped since 2027-01-01): every template goes on that file's
+            // definitions, so Save writes the .SDB. Underground Concrete brings a whole model of its own.
+            if (program == "sap2000" && BlankFiles.For("sap2000") is { } blank && template is not ("concrete_frame" or SapUnderground.Kind) && (template == "empty" || template is "blank" or "grid_only" || SapTemplates.Kinds.Contains(template)))
+            {
+                StartOn(o, a, SdbModel.Read(ProgramFile.Read(blank), title), title, template);
+                return Summary(o);
+            }
             if (QuickTemplates.Kinds.Contains(template)) { var quick = Quick(a, title, template); if (program == "safe") quick.Start = BlankFiles.SafeStart(title); model = QuickTemplates.Build(quick); }
             else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
@@ -133,6 +140,8 @@ public static class ModelerTools
                 var xs = a.Items("x_spans").Select(v => v.GetDouble()).ToArray();
                 var ys = a.Items("y_spans").Select(v => v.GetDouble()).ToArray();
                 model = Templates.ConcreteFrame(title, xs, ys, a.Whole("stories", 1), a.Number("story_height", 3.2), a.Number("sdl", 2.0), a.Number("live", 3.0));
+                // SAP2000's model takes the template's own sections only: ETABS's tee ConcBm1 and the others of its new model are not SAP2000's.
+                if (program == "sap2000") OnlyUsed(model);
             }
             // A new empty model starts from the definitions of the program's own file it saves into (Ehab 2026-12-07), so
             // Save writes .EDB/.SDB/.FDB with nothing made from nothing; the Engine's own new model when there is none.
@@ -157,6 +166,23 @@ public static class ModelerTools
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { throw new ToolInputException($"{Path.GetFileName(path)} could not be read as a SAP2000 file: {ex.Message}"); }
         // A new object is a copy of one the file has: a file with none (saved settings) leaves them to the program's generic file.
         var objects = m.LineAssigns.Count > 0 || m.AreaAssigns.Count > 0;
+        StartOn(o, a, m, title, template);
+        if (objects || BlankFiles.For("sap2000") is not null) o.StartFile = bytes;
+    }
+
+    private static void OnlyUsed(StructuralModel m)
+    {
+        var used = m.LineAssigns.Select(x => x.Section).Concat(m.AreaAssigns.Select(x => x.Section)).ToHashSet();
+        foreach (var gone in m.FrameSections.Where(x => !used.Contains(x.Name)).Select(x => E2k.E2kText.Quote(x.Name)).ToList())
+            foreach (var p in m.Passthrough.Where(x => x.Heading == "CONCRETE SECTIONS")) p.Lines.RemoveAll(l => E2k.E2kText.Tokenize(l) is { Count: > 1 } t && t[1] == gone);
+        // The hysteresis of SAP2000's own concretes (its new model's 4000Psi); ETABS's word for its own is Concrete.
+        foreach (var l in m.Materials.Where(x => x.IsConcrete).SelectMany(x => x.Lines).Where(l => l is ["HYSTYPE", _, ..])) { l[1] = E2k.E2kText.Quote("Takeda"); if (l.IndexOf("ENERGYDEGFACT") is var at and > 0) l.RemoveRange(at, 2); }
+        m.FrameSections.RemoveAll(x => !used.Contains(x.Name)); m.ShellSections.RemoveAll(x => !used.Contains(x.Name));
+    }
+
+    /// <summary>A new SAP2000 model on the definitions of <paramref name="m"/>, its objects taken out and the template's put in.</summary>
+    private static void StartOn(OfflineEtabs o, JsonElement a, StructuralModel m, string title, string template)
+    {
         m.Target = "sap2000";
         BlankFiles.Empty(m, title);
         BlankFiles.FirstGrids(m);
@@ -169,7 +195,9 @@ public static class ModelerTools
         {
             var form = SapForm(a, title, template);
             (form.Host, form.Fresh) = (m, true);
-            var grids = form.Gridlines ? ModelUnits.Convert(SapTemplates.Build(form), m.Units).Grids : [];
+            var built = ModelUnits.Convert(SapTemplates.Build(form), m.Units);
+            var grids = form.Gridlines ? built.Grids : [];
+            m.Stories = built.Stories; // the template's own levels, not the start file's
             // The template's lines are the new model's own grid, not a coordinate system beside it.
             form.Gridlines = false;
             SapFoundations.Take(m, SapTemplates.AddTo(m, form).Model);
@@ -178,7 +206,6 @@ public static class ModelerTools
         else if (template != "empty") throw new ToolInputException($"'start_from' does not go with the {template} template.");
         m.Target = "sap2000"; m.Title = title;
         o.Replace(m, "");
-        if (objects || BlankFiles.For("sap2000") is not null) o.StartFile = bytes;
     }
 
     /// <summary>Where SAP2000 keeps its saved model settings: Model Settings in the newest SAP2000's own folder (its form
@@ -328,6 +355,7 @@ public static class ModelerTools
         var o = Offline(e);
         var target = Target(a.Need("program"));
         var was = o.Model.Target;
+        o.StartEmpty(target);
         o.Edit(m => m.Target = target);
         o.ChooseProgram = false;
         var kept = new List<string>();

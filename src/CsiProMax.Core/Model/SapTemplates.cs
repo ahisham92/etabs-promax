@@ -865,6 +865,8 @@ public static class SapTemplates
             var names = m.Stories.Select(s => s.Name).ToList();
             if (gridlines)
             {
+                // A template in the X-Z plane has its one Y line at 0 (SAP2000's own 2D Trusses and Beam, 2026-12-23).
+                if (gridX.Count > 0 && gridY.Count == 0) gridY.Add(0);
                 var n = 0;
                 var lines = gridX.Distinct().OrderBy(v => v).Select(x => ("X", "X" + (++n).ToString(CultureInfo.InvariantCulture), x)).ToList();
                 n = 0;

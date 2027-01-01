@@ -887,3 +887,9 @@ read as their forms showed them.
   saved them unchanged, with no message. The spectra on its form are SAP2000's own drawing: they stay empty until an input is changed and Match
   Time History is pressed there. Not seen: the Set Matching Parameters form of one with a frequency range of its own.
 - SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.
+
+## A new model's .EDB and .SDB
+
+Since 2027-01-01 the Engine ships with ETABS 23.2's and SAP2000 26.3's own saves of a small model, and a new model is written into a copy of one. Every New Model
+template was saved and read back the same by our reader. Not yet opened in ETABS or SAP2000. A new ETABS or SAFE model with no story is saved
+with one, as the program keeps no model without.
