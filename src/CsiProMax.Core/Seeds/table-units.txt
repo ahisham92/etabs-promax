@@ -1,6 +1,6 @@
 # The unit of every field of ETABS 23.2's and SAP2000 26.3's own model tables, as the programs list it (GetAllFieldsInTable, 2026-12-04):
-# Table :: powers of force, length and temperature=fields :: ...  A table's other fields, and a table alone on its line, have no unit that
-# changes with the model's. A speed in mph or meter/sec and a pressure in kPa are in those units in every model, so they are not here.
+# Table :: powers of force, length and temperature=fields :: ...  0,0,0 is for a field without a unit whose name means
+# a length, a force or a strength in other tables; the other fields without one are not listed. A speed in mph or meter/sec and a pressure in kPa are in those units in every model, so they are not here.
 # C is a damper's force times (time over length) to the power of its own exponent.
 Analysis Options - Active Degrees of Freedom
 Analysis Options - Analysis Model for Nonlinear Hinges
@@ -179,7 +179,7 @@ Concrete Frame Design Preferences - TCVN 5574-2012
 Concrete Frame Design Preferences - TCVN 5574-2018
 Concrete Frame Design Preferences - TS 500-2000
 Concrete Frame Design Preferences - TS 500-2000(R2018)
-Concrete Shell Overwrites - Eurocode 2-2004
+Concrete Shell Overwrites - Eurocode 2-2004 :: 0,0,0=CoverTop1|CoverTop2|CoverBot1|CoverBot2
 Concrete Shell Preferences - Eurocode 2-2004
 Concrete Slab Design Load Combination Data
 Concrete Slab Design Overwrites - Finite Element Based :: 0,1,0=Dir1TopCov|Dir 1 Top Cover|Dir1BotCov|Dir 1 Bottom Cover|Dir2TopCov|Dir 2 Top Cover|Dir2BotCov|Dir 2 Bottom Cover
@@ -314,36 +314,36 @@ Functions - Response Spectrum - Argentina INPRES-CIRSOC 103
 Functions - Response Spectrum - AS1170-2007
 Functions - Response Spectrum - AS1170-2024
 Functions - Response Spectrum - ASCE7-02
-Functions - Response Spectrum - ASCE7-05
-Functions - Response Spectrum - ASCE7-10
-Functions - Response Spectrum - ASCE7-16
+Functions - Response Spectrum - ASCE7-05 :: 0,0,0=Fa
+Functions - Response Spectrum - ASCE7-10 :: 0,0,0=Fa
+Functions - Response Spectrum - ASCE7-16 :: 0,0,0=Fa
 Functions - Response Spectrum - ASCE7-22
 Functions - Response Spectrum - Chile Norma NCh2369-2003
 Functions - Response Spectrum - Chile Norma NCh433 DS61
 Functions - Response Spectrum - Chinese GB50011-2010
-Functions - Response Spectrum - Columbia NSR-10
+Functions - Response Spectrum - Columbia NSR-10 :: 0,0,0=Fa
 Functions - Response Spectrum - Costa Rica Seismic Code 2010
-Functions - Response Spectrum - Dominican Republic R-001
-Functions - Response Spectrum - Ecuador NEC-11 Capitulo 2
-Functions - Response Spectrum - Ecuador Norma NEC-SE-DS 2015
+Functions - Response Spectrum - Dominican Republic R-001 :: 0,0,0=Fa
+Functions - Response Spectrum - Ecuador NEC-11 Capitulo 2 :: 0,0,0=Fa
+Functions - Response Spectrum - Ecuador Norma NEC-SE-DS 2015 :: 0,0,0=Fa
 Functions - Response Spectrum - Eurocode8
 Functions - Response Spectrum - Eurocode8-2004
 Functions - Response Spectrum - From File
-Functions - Response Spectrum - Guatemala AGIES NSE 2-10
+Functions - Response Spectrum - Guatemala AGIES NSE 2-10 :: 0,0,0=Fa
 Functions - Response Spectrum - IS1893 2002
 Functions - Response Spectrum - IS1893 2016
 Functions - Response Spectrum - Italian 3274
 Functions - Response Spectrum - Italian NTC2008
 Functions - Response Spectrum - Italian NTC2018
-Functions - Response Spectrum - KDS 41 17 00-2019
-Functions - Response Spectrum - KDS 41 17 00-2024
-Functions - Response Spectrum - Korean KBC 2009
-Functions - Response Spectrum - Korean KBC 2016
+Functions - Response Spectrum - KDS 41 17 00-2019 :: 0,0,0=Fa
+Functions - Response Spectrum - KDS 41 17 00-2024 :: 0,0,0=Fa
+Functions - Response Spectrum - Korean KBC 2009 :: 0,0,0=Fa
+Functions - Response Spectrum - Korean KBC 2016 :: 0,0,0=Depth|Fa
 Functions - Response Spectrum - Mexico CFE-2008
 Functions - Response Spectrum - Mexico CFE-93
 Functions - Response Spectrum - Mexico NTC-2004
-Functions - Response Spectrum - NBCC2005
-Functions - Response Spectrum - NBCC2010
+Functions - Response Spectrum - NBCC2005 :: 0,0,0=Fa
+Functions - Response Spectrum - NBCC2010 :: 0,0,0=Fa
 Functions - Response Spectrum - NBCC2015
 Functions - Response Spectrum - NBCC2020
 Functions - Response Spectrum - NBCC2025
@@ -380,7 +380,7 @@ Grid Definitions - Reference Planes :: 0,1,0=Z
 Grid Definitions - Reference Points :: 0,1,0=XorR|Y
 Group Assignments
 Group Definitions
-Hinge Definitions - Axial P :: 1,0,0=FDPosForSF|Positive Force SF|FDNegForSF|Negative Force SF :: 0,1,0=FDPosDispSF|Positive Displacement SF|FDNegDispSF|Negative Displacement SF|SSAbsLen|Hinge Absolute Length :: 1,-2,0=SSPosForSF|Positive Stress SF|SSNegForSF|Negative Stress SF
+Hinge Definitions - Axial P :: 0,0,0=Force :: 1,0,0=FDPosForSF|Positive Force SF|FDNegForSF|Negative Force SF :: 0,1,0=FDPosDispSF|Positive Displacement SF|FDNegDispSF|Negative Displacement SF|SSAbsLen|Hinge Absolute Length :: 1,-2,0=SSPosForSF|Positive Stress SF|SSNegForSF|Negative Stress SF
 Hinge Definitions - Fiber PM2M3 :: 0,1,0=SSAbsLen|Hinge Absolute Length|Coord3|Fiber Coordinate 3|Coord2|Fiber Coordinate 2 :: 0,2,0=Area|Fiber Area
 Hinge Definitions - Fiber PM3 :: 0,2,0=Area|Fiber Area :: 0,1,0=Coord2|Fiber Coordinate 2
 Hinge Definitions - Force Controlled - Axial P :: 1,0,0=ForcePos|Positive Force|ForceNeg|Negative Force
@@ -393,17 +393,17 @@ Hinge Definitions - Force Controlled - Moment M3 :: 1,1,0=ForcePos|Positive Mome
 Hinge Definitions - Force Controlled - Shear V2 :: 1,0,0=ForcePos|Positive Force|ForceNeg|Negative Force
 Hinge Definitions - Force Controlled - Shear V3 :: 1,0,0=ForcePos|Positive Force|ForceNeg|Negative Force
 Hinge Definitions - Force Controlled - Torsion T :: 1,1,0=ForcePos|Positive Moment|ForceNeg|Negative Moment
-Hinge Definitions - Interacting M2M3 :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,0,0=AxialForce|Axial Force :: 1,1,0=M2SF|M2 Scale Factor|M3SF|M3 Scale Factor
-Hinge Definitions - Interacting PM2 :: 1,0,0=MRForce|MR Axial Force|CurveForce|MR Curve Force|PSF|P Scale Factor :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,1,0=M2SF|M2 Scale Factor
-Hinge Definitions - Interacting PM2M3 :: 1,0,0=MRForce|MR Axial Force|CurveForce|MR Curve Force|PSF|P Scale Factor :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,1,0=M2SF|M2 Scale Factor|M3SF|M3 Scale Factor
-Hinge Definitions - Interacting PM3 :: 1,0,0=MRForce|MR Axial Force|CurveForce|MR Curve Force|PSF|P Scale Factor :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,1,0=M3SF|M3 Scale Factor
-Hinge Definitions - Moment M2 :: 1,1,0=FDPosForSF|Positive Moment SF|FDNegForSF|Negative Moment SF :: 0,-1,0=SSPosDispSF|Positive Curvature SF|SSNegDispSF|Negative Curvature SF :: 0,1,0=SSAbsLen|Hinge Absolute Length
-Hinge Definitions - Moment M3 :: 1,1,0=FDPosForSF|Positive Moment SF|FDNegForSF|Negative Moment SF :: 0,-1,0=SSPosDispSF|Positive Curvature SF|SSNegDispSF|Negative Curvature SF :: 0,1,0=SSAbsLen|Hinge Absolute Length
+Hinge Definitions - Interacting M2M3 :: 0,0,0=Moment :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,0,0=AxialForce|Axial Force :: 1,1,0=M2SF|M2 Scale Factor|M3SF|M3 Scale Factor
+Hinge Definitions - Interacting PM2 :: 1,0,0=MRForce|MR Axial Force|CurveForce|MR Curve Force|PSF|P Scale Factor :: 0,0,0=Moment :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,1,0=M2SF|M2 Scale Factor
+Hinge Definitions - Interacting PM2M3 :: 1,0,0=MRForce|MR Axial Force|CurveForce|MR Curve Force|PSF|P Scale Factor :: 0,0,0=Moment :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,1,0=M2SF|M2 Scale Factor|M3SF|M3 Scale Factor
+Hinge Definitions - Interacting PM3 :: 1,0,0=MRForce|MR Axial Force|CurveForce|MR Curve Force|PSF|P Scale Factor :: 0,0,0=Moment :: 0,-1,0=UserSFCur|User SF for Curvature :: 0,1,0=SSAbsLen|Hinge Absolute Length :: 1,1,0=M3SF|M3 Scale Factor
+Hinge Definitions - Moment M2 :: 0,0,0=Force|Moment :: 1,1,0=FDPosForSF|Positive Moment SF|FDNegForSF|Negative Moment SF :: 0,-1,0=SSPosDispSF|Positive Curvature SF|SSNegDispSF|Negative Curvature SF :: 0,1,0=SSAbsLen|Hinge Absolute Length
+Hinge Definitions - Moment M3 :: 0,0,0=Force|Moment :: 1,1,0=FDPosForSF|Positive Moment SF|FDNegForSF|Negative Moment SF :: 0,-1,0=SSPosDispSF|Positive Curvature SF|SSNegDispSF|Negative Curvature SF :: 0,1,0=SSAbsLen|Hinge Absolute Length
 Hinge Definitions - Parametric - Concrete PM2M3 :: 0,1,0=SSAbsLen|Hinge Absolute Length|MRDSFTens|MR Def SF Tension|MRDSFComp|MR Def SF Compression|MCDSFTens|MC Def SF Tension|MCDSFComp|MC Def SF Compression :: 1,0,0=FSFTens|Force SF Tension|FSFComp|Force SF Compression|PU|PL|VU|VL :: 1,1,0=FSFBend2|Force SF Bending 2|FSFBend3|Force SF Bending 3 :: 0,-1,0=MCDSFBend2|MC Def SF Bending 2|MCDSFBend3|MC Def SF Bending 3
 Hinge Definitions - Parametric - Steel PM2M3 :: 0,1,0=SSAbsLen|Hinge Absolute Length|MRDSFTens|MR Def SF Tension|MRDSFComp|MR Def SF Compression|MCDSFTens|MC Def SF Tension|MCDSFComp|MC Def SF Compression :: 1,0,0=FSFTens|Force SF Tension|FSFComp|Force SF Compression|PU|PL :: 1,1,0=FSFBend2|Force SF Bending 2|FSFBend3|Force SF Bending 3 :: 0,-1,0=MCDSFBend2|MC Def SF Bending 2|MCDSFBend3|MC Def SF Bending 3
-Hinge Definitions - Shear V2 :: 1,0,0=FDPosForSF|Positive Force SF|FDNegForSF|Negative Force SF :: 0,1,0=FDPosDispSF|Positive Displacement SF|FDNegDispSF|Negative Displacement SF|SSAbsLen|Hinge Absolute Length :: 1,-2,0=SSPosForSF|Positive Stress SF|SSNegForSF|Negative Stress SF
-Hinge Definitions - Shear V3 :: 1,0,0=FDPosForSF|Positive Force SF|FDNegForSF|Negative Force SF :: 0,1,0=FDPosDispSF|Positive Displacement SF|FDNegDispSF|Negative Displacement SF|SSAbsLen|Hinge Absolute Length :: 1,-2,0=SSPosForSF|Positive Stress SF|SSNegForSF|Negative Stress SF
-Hinge Definitions - Torsion T :: 1,1,0=FDPosForSF|Positive Moment SF :: 0,-1,0=SSPosDispSF|Positive Curvature SF :: 0,1,0=SSAbsLen|Hinge Absolute Length
+Hinge Definitions - Shear V2 :: 0,0,0=Force :: 1,0,0=FDPosForSF|Positive Force SF|FDNegForSF|Negative Force SF :: 0,1,0=FDPosDispSF|Positive Displacement SF|FDNegDispSF|Negative Displacement SF|SSAbsLen|Hinge Absolute Length :: 1,-2,0=SSPosForSF|Positive Stress SF|SSNegForSF|Negative Stress SF
+Hinge Definitions - Shear V3 :: 0,0,0=Force :: 1,0,0=FDPosForSF|Positive Force SF|FDNegForSF|Negative Force SF :: 0,1,0=FDPosDispSF|Positive Displacement SF|FDNegDispSF|Negative Displacement SF|SSAbsLen|Hinge Absolute Length :: 1,-2,0=SSPosForSF|Positive Stress SF|SSNegForSF|Negative Stress SF
+Hinge Definitions - Torsion T :: 0,0,0=Force|Moment :: 1,1,0=FDPosForSF|Positive Moment SF :: 0,-1,0=SSPosDispSF|Positive Curvature SF :: 0,1,0=SSAbsLen|Hinge Absolute Length
 Joint Assignments - Additional Mass :: 1,-1,0=MassXY|Mass X and Y|MassZ :: 1,1,0=MMIX|MMI X|MMIY|MMI Y|MMIZ|MMI Z
 Joint Assignments - Diaphragms
 Joint Assignments - Floor Meshing Option
@@ -449,36 +449,36 @@ Load Case Definitions - Response Spectrum :: 0,1,0=TransAccSF|Trans Accel SF|Ove
 Load Case Definitions - Steady State :: 0,1,0=TransAccSF|Trans Accel SF
 Load Case Definitions - Time History - Linear Direct Integration :: 0,1,0=TransAccSF|Trans Accel SF
 Load Case Definitions - Time History - Linear Modal :: 0,1,0=TransAccSF|Trans Accel SF
-Load Case Definitions - Time History - Nonlin Direct Integration :: 0,1,0=TransAccSF|Trans Accel SF
+Load Case Definitions - Time History - Nonlin Direct Integration :: 0,1,0=TransAccSF|Trans Accel SF :: 0,0,0=MaxSize
 Load Case Definitions - Time History - Nonlinear Modal :: 0,1,0=TransAccSF|Trans Accel SF
 Load Combination Definitions
 Load Pattern Definitions
 Load Pattern Definitions - Auto Notional Loads
 Load Pattern Definitions - Auto Seismic - AS 1170 2007 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - AS 1170 2024 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - ASCE 7-02 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - ASCE 7-05 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - ASCE 7-10 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - ASCE 7-16 :: 0,1,0=OverEcc|Ecc Overwrite Length
+Load Pattern Definitions - Auto Seismic - ASCE 7-02 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - ASCE 7-05 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - ASCE 7-10 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - ASCE 7-16 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
 Load Pattern Definitions - Auto Seismic - ASCE 7-22 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - Chinese 2010 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - Dominican Rep R-001 :: 0,1,0=OverEcc|Ecc Overwrite Length
+Load Pattern Definitions - Auto Seismic - Dominican Rep R-001 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
 Load Pattern Definitions - Auto Seismic - Eurocode8 2004 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - IS 1893 2002 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - IS 1893 2016 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - Italian NTC 2008 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - Italian NTC 2018 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - KBC 2009 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - KBC 2016 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - KDS 41 17 00:2019 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - KDS 41 17 00:2024 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - NBCC 2005 :: 0,1,0=OverEcc|Ecc Overwrite Length
-Load Pattern Definitions - Auto Seismic - NBCC 2010 :: 0,1,0=OverEcc|Ecc Overwrite Length
+Load Pattern Definitions - Auto Seismic - KBC 2009 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - KBC 2016 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Depth|Fa
+Load Pattern Definitions - Auto Seismic - KDS 41 17 00:2019 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - KDS 41 17 00:2024 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - NBCC 2005 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
+Load Pattern Definitions - Auto Seismic - NBCC 2010 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
 Load Pattern Definitions - Auto Seismic - NBCC 2015 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - NBCC 2020 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - NBCC 2025 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - NBCC 95 :: 0,1,0=OverEcc|Ecc Overwrite Length|Ds
-Load Pattern Definitions - Auto Seismic - NEHRP 97 :: 0,1,0=OverEcc|Ecc Overwrite Length
+Load Pattern Definitions - Auto Seismic - NEHRP 97 :: 0,1,0=OverEcc|Ecc Overwrite Length :: 0,0,0=Fa
 Load Pattern Definitions - Auto Seismic - NZS 1170 2004 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - TCVN 9386 2012 :: 0,1,0=OverEcc|Ecc Overwrite Length
 Load Pattern Definitions - Auto Seismic - TSC 2007 :: 0,1,0=OverEcc|Ecc Overwrite Length
@@ -489,11 +489,11 @@ Load Pattern Definitions - Auto Seismic - User Loads :: 1,0,0=Fx|Fy :: 1,1,0=Mz 
 Load Pattern Definitions - Auto Wind - AS and NZS 1170 2 2002 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - AS and NZS 1170 2 2011 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - AS and NZS 1170 2 2021 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - ASCE 7-02 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - ASCE 7-05 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - ASCE 7-10 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - ASCE 7-16 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - ASCE 7-22 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
+Load Pattern Definitions - Auto Wind - ASCE 7-02 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1
+Load Pattern Definitions - Auto Wind - ASCE 7-05 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1
+Load Pattern Definitions - Auto Wind - ASCE 7-10 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1
+Load Pattern Definitions - Auto Wind - ASCE 7-16 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1
+Load Pattern Definitions - Auto Wind - ASCE 7-22 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1
 Load Pattern Definitions - Auto Wind - ASCE 7-88 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - ASCE 7-95 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - BS 6399-95 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
@@ -503,13 +503,13 @@ Load Pattern Definitions - Auto Wind - Indian IS 875 1987 :: 0,1,0=ParapetHt|Par
 Load Pattern Definitions - Auto Wind - Indian IS 875 2015 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - Italian NTC 2008 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - Italian NTC 2018 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - KBC 2016 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
+Load Pattern Definitions - Auto Wind - KBC 2016 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=Iw
 Load Pattern Definitions - Auto Wind - Mexican :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - NBCC 2005 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - NBCC 2010 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - NBCC 2015 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - NBCC 2020 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
-Load Pattern Definitions - Auto Wind - NBCC 2025 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
+Load Pattern Definitions - Auto Wind - NBCC 2005 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=Iw
+Load Pattern Definitions - Auto Wind - NBCC 2010 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=Iw
+Load Pattern Definitions - Auto Wind - NBCC 2015 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1|Iw
+Load Pattern Definitions - Auto Wind - NBCC 2020 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1|Iw
+Load Pattern Definitions - Auto Wind - NBCC 2025 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y :: 0,0,0=e1|Iw
 Load Pattern Definitions - Auto Wind - NBCC 95 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - TCVN 2737 1995 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
 Load Pattern Definitions - Auto Wind - TCVN 2737 2023 :: 0,1,0=ParapetHt|Parapet Height|Width|Depth|X|Y
@@ -553,7 +553,7 @@ Options - Colors - Display
 Options - Colors - Output
 P-Delta Option Definition
 Panel Zone Property Definitions :: 0,1,0=DblPlThick|Doubler Plate Thickness :: 1,1,0=SpringMajor|Spring Major Stiffness|SpringMinor|Spring Minor Stiffness|UserIOMomMa|User IO Moment Major|UserLSMomMa|User LS Moment Major|UserCPMomMa|User CP Moment Major|UserIOMomMi|User IO Moment Minor|UserLSMomMi|User LS Moment Minor|UserCPMomMi|User CP Moment Minor
-Panel Zone Property Definitions - User Nonlinear Data :: 1,-1,0=LinearStiff|Linear Stiffness :: 1,1,0=FDPosForSF|Moment SF
+Panel Zone Property Definitions - User Nonlinear Data :: 1,-1,0=LinearStiff|Linear Stiffness :: 0,0,0=Force|Moment :: 1,1,0=FDPosForSF|Moment SF
 Performance Check Definitions
 Pier Label Definitions
 Pier Section Definitions - General Pier
@@ -707,7 +707,7 @@ Shear Wall Spandrel Design Overwrites - TS 500-2000(R2018) :: 0,1,0=Length|Lengt
 Shell Property Modifier Definitions
 Shell Uniform Load Sets :: 1,-2,0=LoadValue|Load Value
 Slab Property Definitions :: 0,1,0=Depth|Overall Depth|Thickness|Slab Thickness|WidthTop|Rib Width at Top|WidthBot|Rib Width at Bottom|RibSpacing1|Rib Spacing 1|RibSpacing2|Rib Spacing 2|NotUserSize|Notional User Size
-Slab Property Definitions - Layers :: 0,1,0=Distance|Thickness
+Slab Property Definitions - Layers :: 0,1,0=Distance|Thickness :: 0,0,0=S22
 Slab Rebar Object Geometry :: 0,1,0=X1|Y1|X2|Y2|VertOffset|Vertical Offset|WidthLeft|Width Left|WidthRight|Width Right
 Slab Rebar Property Assignments :: 0,1,0=MaxSpacing|Max Spacing
 Spandrel Label Definitions
@@ -717,7 +717,7 @@ Spring Property Definitions - Line Springs :: 1,-2,0=StiffU1|Stiffnes U1|StiffU2
 Spring Property Definitions - Point Springs :: 1,-1,0=StiffUX|Stiffness UX|StiffUY|Stiffness UY|StiffUZ|Stiffness UZ|EPCompStiff|Compression Stiffness|EPTensStiff|Tension Stiffness :: 1,1,0=StiffRX|Stiffness RX|StiffRY|Stiffness RY|StiffRZ|Stiffness RZ :: 1,0,0=EPCompStrength|Compression Strength|EPTensStrength|Tension Strength
 Spring Property Definitions - Soil Profiles :: 0,1,0=TopElev|Elevation of Top of Layer|ShrWaveVel|Shear Wave Velocity :: 1,-3,0=UnitWeight|Unit Weight :: 1,-2,0=ShearMod|Shear Modulus|Cohesion
 Steel Design Load Combination Data
-Steel Frame Design Overwrites -  Italian NTC 2008 :: 0,1,0=DLAbs|DL Absolute|SDLandLLAbs|SDL+LL Absolute|LLAbs|LL Absolute|TotalAbs|Total Absolute|CamberAbs|Camber Absolute|SpecCamber|Specified Camber :: 1,-2,0=Fy|Yield stress, Fy :: 0,6,0=Iw|Warping Constant, Iw :: 1,0,0=NcrT|Elastic Torsional Buckling Force, Ncr,T|NcrTF|Elastic Torsional-Flexural Buckling Force, Ncr,TF|NcRd|Compressive Capacity, Nc,Rd|NtRd|Tensile Capacity, Nt,Rd|V2Rd|Shear Capacity, V2,Rd :: 1,1,0=McyRd|Bending Capacity, Mcy,Rd|MczRd|Bending Capacity, Mcz,Rd|MbRd|Buckling Resistance Moment, Mb,Rd|Mcr|Elastic critical moment, Mcr
+Steel Frame Design Overwrites -  Italian NTC 2008 :: 0,1,0=DLAbs|DL Absolute|SDLandLLAbs|SDL+LL Absolute|LLAbs|LL Absolute|TotalAbs|Total Absolute|CamberAbs|Camber Absolute|SpecCamber|Specified Camber :: 1,-2,0=Fy|Yield stress, Fy :: 0,6,0=Iw|Warping Constant, Iw :: 1,0,0=NcrT|Elastic Torsional Buckling Force, Ncr,T|NcrTF|Elastic Torsional-Flexural Buckling Force, Ncr,TF|NcRd|Compressive Capacity, Nc,Rd|NtRd|Tensile Capacity, Nt,Rd|V2Rd|Shear Capacity, V2,Rd :: 1,1,0=McyRd|Bending Capacity, Mcy,Rd|MczRd|Bending Capacity, Mcz,Rd|MbRd|Buckling Resistance Moment, Mb,Rd|Mcr|Elastic critical moment, Mcr :: 0,0,0=V3Rd
 Steel Frame Design Overwrites -  Italian NTC 2018 :: 0,1,0=DLAbs|DL Absolute|SDLandLLAbs|SDL+LL Absolute|LLAbs|LL Absolute|TotalAbs|Total Absolute|CamberAbs|Camber Absolute|SpecCamber|Specified Camber :: 1,-2,0=Fy|Yield stress, Fy|GammaOV|Material Overstrength Factor, Gamma_OV :: 0,6,0=Iw|Warping Constant, Iw :: 1,0,0=NcrT|Elastic Torsional Buckling Force, Ncr,T|NcrTF|Elastic Torsional-Flexural Buckling Force, Ncr,TF|NcRd|Compressive Capacity, Nc,Rd|NtRd|Tensile Capacity, Nt,Rd|V2Rd|Shear Capacity, V2,Rd|V3Rd|Shear Capacity, V3,Rd :: 1,1,0=McyRd|Bending Capacity, Mcy,Rd|MczRd|Bending Capacity, Mcz,Rd|MbRd|Buckling Resistance Moment, Mb,Rd|Mcr|Elastic critical moment, Mcr
 Steel Frame Design Overwrites - AISC 360-05 :: 0,1,0=DLAbs|DL Absolute|SDLandLLAbs|SDL+LL Absolute|LLAbs|LL Absolute|TotalAbs|Total Absolute|CamberAbs|Camber Absolute|SpecCamber|Specified Camber :: 1,-2,0=Fy|Yield stress, Fy :: 1,0,0=Pnc|Compressive Capacity, Pnc|Pnt|Tensile Capacity, Pnt|Vn2|Major Shear Capacity, Vn2|Vn3|Minor Shear Capacity, Vn3 :: 1,1,0=Mn3|Major Bending Capacity, Mn3|Mn2|Minor Bending Capacity, Mn2
 Steel Frame Design Overwrites - AISC 360-10 :: 0,1,0=DLAbs|DL Absolute|SDLandLLAbs|SDL+LL Absolute|LLAbs|LL Absolute|TotalAbs|Total Absolute|CamberAbs|Camber Absolute|SpecCamber|Specified Camber :: 1,-2,0=Fy|Yield stress, Fy :: 1,0,0=Pnc|Compressive Capacity, Pnc|Pnt|Tensile Capacity, Pnt|Vn2|Major Shear Capacity, Vn2|Vn3|Minor Shear Capacity, Vn3 :: 1,1,0=Mn3|Major Bending Capacity, Mn3|Mn2|Minor Bending Capacity, Mn2
@@ -784,44 +784,44 @@ Wall Object Connectivity :: 0,1,0=Perimeter :: 0,2,0=Area
 Wall Object Curve Data :: 0,1,0=GlobalX|Global X|GlobalY|Global Y
 Wall Pier Force Acceptance Criteria :: 1,0,0=IOV2Force|IO V2 Force|LSV2Force|LS V2 Force|CPV2Force|CP V2 Force|IOV3Force|IO V3 Force|LSV3Force|LS V3 Force|CPV3Force|CP V3 Force|TensAxForce|Tension Axial Force|CompAxForce|Compression Axial Force :: 1,-2,0=IOV2Stress|IO V2 Stress|LSV2Stress|LS V2 Stress|CPV2Stress|CP V2 Stress|IOV3Stress|IO V3 Stress|LSV3Stress|LS V3 Stress|CPV3Stress|CP V3 Stress|TensAxStr|Tension Axial Stress|CompAxStr|Compression Axial Stress
 Wall Property Definitions - Auto Select List
-Wall Property Definitions - Layers :: 0,1,0=Distance|Thickness
+Wall Property Definitions - Layers :: 0,1,0=Distance|Thickness :: 0,0,0=S22
 Wall Property Definitions - Specified :: 0,1,0=Thickness|Wall Thickness|NotUserSize|Notional User Size
 Wall Spandrel Force Acceptance Criteria :: 1,0,0=IOV2Force|IO Force|LSV2Force|LS Force|CPV2Force|CP Force :: 1,-2,0=IOV2Stress|IO Stress|LSV2Stress|LS Stress|CPV2Stress|CP Stress
 Active Degrees of Freedom
 Analysis Options
-Area Added Mass Assignments :: 1,-3,0=MassPerArea
-Area Auto Mesh Assignments :: 0,1,0=Max1|Max2|GenMaxSize|SubMeshSize
-Area Bridge Object Flags :: 0,1,0=StartSta|EndSta
-Area Edge Constraint Assignments
-Area Design Procedures
+Area Added Mass Assignments :: 0,0,0=Area :: 1,-3,0=MassPerArea
+Area Auto Mesh Assignments :: 0,0,0=Area :: 0,1,0=Max1|Max2|GenMaxSize|SubMeshSize
+Area Bridge Object Flags :: 0,0,0=Area :: 0,1,0=StartSta|EndSta
+Area Edge Constraint Assignments :: 0,0,0=Area
+Area Design Procedures :: 0,0,0=Area
 Area Design Requests
-Area Edge Release Assignments :: 1,-2,0=StiffTrans :: 1,0,0=StiffRot
-Area Loads - Gravity
-Area Loads - Pore Pressure :: 1,-2,0=Pressure
-Area Loads - Rotate
-Area Loads - Strain :: 0,-1,0=Curvature
-Area Loads - Surface Pressure :: 1,-2,0=Pressure
-Area Loads - Temperature :: 0,0,1=Temp :: 0,-1,1=TempGrad3
-Area Loads - Uniform :: 1,-2,0=UnifLoad
-Area Loads - Uniform To Frame :: 1,-2,0=UnifLoad
-Area Loads - Wind Pressure Coefficients
-Area Local Axes Assignments 1 - Typical
-Area Local Axes Assignments 2 - Advanced
-Area Material Temperatures :: 0,0,1=Temp
-Area Overwrites - Joint Offsets :: 0,1,0=OffsetPatSF|Offset1|Offset2|Offset3|Offset4
-Area Overwrites - Thickness :: 0,1,0=ThickPatSF|Thick1|Thick2|Thick3|Thick4
-Area Rebar Ratio For Creep Analysis Assignments
-Area Section Assignments
+Area Edge Release Assignments :: 0,0,0=Area :: 1,-2,0=StiffTrans :: 1,0,0=StiffRot
+Area Loads - Gravity :: 0,0,0=Area
+Area Loads - Pore Pressure :: 0,0,0=Area :: 1,-2,0=Pressure
+Area Loads - Rotate :: 0,0,0=Area
+Area Loads - Strain :: 0,0,0=Area :: 0,-1,0=Curvature
+Area Loads - Surface Pressure :: 0,0,0=Area :: 1,-2,0=Pressure
+Area Loads - Temperature :: 0,0,0=Area :: 0,0,1=Temp :: 0,-1,1=TempGrad3
+Area Loads - Uniform :: 0,0,0=Area :: 1,-2,0=UnifLoad
+Area Loads - Uniform To Frame :: 0,0,0=Area :: 1,-2,0=UnifLoad
+Area Loads - Wind Pressure Coefficients :: 0,0,0=Area
+Area Local Axes Assignments 1 - Typical :: 0,0,0=Area
+Area Local Axes Assignments 2 - Advanced :: 0,0,0=Area
+Area Material Temperatures :: 0,0,0=Area :: 0,0,1=Temp
+Area Overwrites - Joint Offsets :: 0,0,0=Area :: 0,1,0=OffsetPatSF|Offset1|Offset2|Offset3|Offset4
+Area Overwrites - Thickness :: 0,0,0=Area :: 0,1,0=ThickPatSF|Thick1|Thick2|Thick3|Thick4
+Area Rebar Ratio For Creep Analysis Assignments :: 0,0,0=Area
+Area Section Assignments :: 0,0,0=Area
 Area Section Properties :: 0,1,0=Thickness|BendThick :: 1,0,0=TotalWt :: 1,-1,0=TotalMass
 Area Section Property Design Parameters :: 0,1,0=CoverTop1|CoverTop2|CoverBot1|CoverBot2
 Area Section Property Layers :: 0,1,0=Distance|Thickness
 Area Section Property Layers - Hinge
 Area Section Property - Time Dependent :: 0,1,0=UserValSize
 Area Section Properties - Bridge Object Flags
-Area Spring Assignments :: 1,-3,0=Stiffness
-Area Stiffness Modifiers
+Area Spring Assignments :: 0,0,0=Area :: 1,-3,0=Stiffness
+Area Stiffness Modifiers :: 0,0,0=Area
 Area Stiffness Modifier Definitions
-Area Vehicle Response Component Overwrites
+Area Vehicle Response Component Overwrites :: 0,0,0=Area
 Auto Combination Option Data 01 - General
 Auto Combination Option Data 02 - User Data
 Auto Combination Option Parameters for AASHTO STD 2002
@@ -831,28 +831,28 @@ Auto Seastate :: 0,1,0=CenterX|CenterY|CenterZ|UX|UY|UZ|AccelUX|AccelUY|AccelUZ
 Auto Seismic - AS 1170 2007 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - BOCA96 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - Chinese 2010 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - Dominican Republic R-001 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - Dominican Republic R-001 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - Eurocode8 2004 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - IBC2003 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - IBC2006 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - IBC2009 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - IBC2012 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - ASCE 7-16 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - IBC2003 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - IBC2006 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - IBC2009 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - IBC2012 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - ASCE 7-16 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - ASCE 7-22 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - IS1893:2002 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - IS 1893:2016 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - ITALIAN NTC 2018 :: 0,1,0=MaxZ|MinZ|d :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - ITALIAN NTC 2008 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - TCVN 9386-2012 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - KBC 2009 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - KBC 2016 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
-Auto Seismic - KDS 41 17 00-2019 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - KBC 2009 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - KBC 2016 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - KDS 41 17 00-2019 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - NBCC 2020 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear|FtUsed
 Auto Seismic - NBCC 2015 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear|FtUsed
-Auto Seismic - NBCC 2010 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear|FtUsed
-Auto Seismic - NBCC 2005 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear|FtUsed
+Auto Seismic - NBCC 2010 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear|FtUsed
+Auto Seismic - NBCC 2005 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear|FtUsed
 Auto Seismic - NBCC95 :: 0,1,0=Ds|MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear|FtUsed
-Auto Seismic - NEHRP97 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
+Auto Seismic - NEHRP97 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Fa :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - NZS 1170 2004 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - TSC 2007 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
 Auto Seismic - TSC-2018 :: 0,1,0=MaxZ|MinZ :: 1,0,0=WeightUsed|BaseShear
@@ -877,11 +877,11 @@ Auto Wind - API 4F :: 0,1,0=MaxZ|MinZ
 Auto Wind - API 4F 2013 :: 0,1,0=MaxZ|MinZ
 Auto Wind - ASCE7-88 :: 0,1,0=MaxZ|MinZ
 Auto Wind - ASCE7-95 :: 0,1,0=MaxZ|MinZ
-Auto Wind - ASCE7-02 :: 0,1,0=MaxZ|MinZ
-Auto Wind - ASCE7-05 :: 0,1,0=MaxZ|MinZ
-Auto Wind - ASCE7-10 :: 0,1,0=MaxZ|MinZ
-Auto Wind - ASCE 7-16 :: 0,1,0=MaxZ|MinZ
-Auto Wind - ASCE 7-22 :: 0,1,0=MaxZ|MinZ
+Auto Wind - ASCE7-02 :: 0,0,0=E1 :: 0,1,0=MaxZ|MinZ
+Auto Wind - ASCE7-05 :: 0,0,0=E1 :: 0,1,0=MaxZ|MinZ
+Auto Wind - ASCE7-10 :: 0,0,0=E1 :: 0,1,0=MaxZ|MinZ
+Auto Wind - ASCE 7-16 :: 0,0,0=E1 :: 0,1,0=MaxZ|MinZ
+Auto Wind - ASCE 7-22 :: 0,0,0=E1 :: 0,1,0=MaxZ|MinZ
 Auto Wind - AS-NZS 1170 2 2002 :: 0,1,0=MaxZ|MinZ
 Auto Wind - AS-NZS 1170 2 2011 :: 0,1,0=MaxZ|MinZ
 Auto Wind - BOCA96 :: 0,1,0=MaxZ|MinZ
@@ -896,10 +896,10 @@ Auto Wind - ITALIAN NTC 2018 :: 0,1,0=MaxZ|MinZ
 Auto Wind - ITALIAN NTC 2008 :: 0,1,0=MaxZ|MinZ
 Auto Wind - KBC 2016 :: 0,1,0=MaxZ|MinZ
 Auto Wind - Mexican :: 0,1,0=MaxZ|MinZ
-Auto Wind - NBCC 2020 :: 0,1,0=MaxZ|MinZ
-Auto Wind - NBCC 2015 :: 0,1,0=MaxZ|MinZ
-Auto Wind - NBCC 2010 :: 0,1,0=MaxZ|MinZ
-Auto Wind - NBCC 2005 :: 0,1,0=MaxZ|MinZ
+Auto Wind - NBCC 2020 :: 0,0,0=E1|Iw :: 0,1,0=MaxZ|MinZ
+Auto Wind - NBCC 2015 :: 0,0,0=E1|Iw :: 0,1,0=MaxZ|MinZ
+Auto Wind - NBCC 2010 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Iw
+Auto Wind - NBCC 2005 :: 0,1,0=MaxZ|MinZ :: 0,0,0=Iw
 Auto Wind - NBCC95 :: 0,1,0=MaxZ|MinZ
 Auto Wind - SP 20.13330.2016 :: 0,1,0=MaxZ|MinZ|Width|Depth|Zeq :: 1,-2,0=WindPres
 Auto Wind - TS 498-97 :: 0,1,0=MaxZ|MinZ
@@ -1519,7 +1519,7 @@ Schedule 1 - General
 Schedule 2 - Task Data
 Schedule 3 - Parameters
 Combination Definitions
-Connectivity - Area :: 0,1,0=Perimeter|CentroidX|CentroidY|CentroidZ :: 0,2,0=AreaArea :: 0,3,0=Volume
+Connectivity - Area :: 0,0,0=Area :: 0,1,0=Perimeter|CentroidX|CentroidY|CentroidZ :: 0,2,0=AreaArea :: 0,3,0=Volume
 Connectivity - Cable :: 0,1,0=Length
 Connectivity - Frame :: 0,1,0=Length|CentroidX|CentroidY|CentroidZ
 Connectivity - Link :: 0,1,0=Length|CentroidX|CentroidY|CentroidZ
@@ -1619,8 +1619,8 @@ Function - Plot Functions :: 0,1,0=AbsDist|OffsetX|OffsetY|OffsetZ
 Function - Power Spectral Density - From File
 Function - Power Spectral Density - User
 Function - Response Spectrum - AASHTO 2006
-Function - Response Spectrum - AASHTO 2007
-Function - Response Spectrum - AASHTO 2012
+Function - Response Spectrum - AASHTO 2007 :: 0,0,0=Fa
+Function - Response Spectrum - AASHTO 2012 :: 0,0,0=Fa
 Function - Response Spectrum - AS 1170 2007
 Function - Response Spectrum - BOCA96
 Function - Response Spectrum - Chinese 2010
@@ -1632,10 +1632,10 @@ Function - Response Spectrum - EuroCode8
 Function - Response Spectrum - EuroCode8 2004
 Function - Response Spectrum - From File
 Function - Response Spectrum - IBC2003
-Function - Response Spectrum - IBC2006
-Function - Response Spectrum - IBC2009
-Function - Response Spectrum - IBC2012
-Function - Response Spectrum - ASCE 7-16
+Function - Response Spectrum - IBC2006 :: 0,0,0=Fa
+Function - Response Spectrum - IBC2009 :: 0,0,0=Fa
+Function - Response Spectrum - IBC2012 :: 0,0,0=Fa
+Function - Response Spectrum - ASCE 7-16 :: 0,0,0=Fa
 Function - Response Spectrum - ASCE 7-22
 Function - Response Spectrum - IS1893:2002
 Function - Response Spectrum - IS 1893:2016
@@ -1645,10 +1645,10 @@ Function - Response Spectrum - Italian NTC 2008
 Function - Response Spectrum - TCVN 9386-2012
 Function - Response Spectrum - NBCC 2020
 Function - Response Spectrum - NBCC 2015
-Function - Response Spectrum - NBCC 2010
-Function - Response Spectrum - NBCC 2005
+Function - Response Spectrum - NBCC 2010 :: 0,0,0=Fa
+Function - Response Spectrum - NBCC 2005 :: 0,0,0=Fa
 Function - Response Spectrum - NBCC95
-Function - Response Spectrum - NCHRP 20-07
+Function - Response Spectrum - NCHRP 20-07 :: 0,0,0=Fa
 Function - Response Spectrum - NEHRP97
 Function - Response Spectrum - NZS 1170.5-2016
 Function - Response Spectrum - NZS4203
@@ -1660,20 +1660,20 @@ Function - Response Spectrum - SI 413(1995)
 Function - Response Spectrum - Argentina INPRES-CIRSOC 103
 Function - Response Spectrum - Chile Norma NCh433+DS61
 Function - Response Spectrum - Chile Norma NCh2369-2003
-Function - Response Spectrum - Colombia NSR-10
-Function - Response Spectrum - Ecuador NEC-11 Capitulo 2
-Function - Response Spectrum - Guatemala AGIES NSE 2-10
+Function - Response Spectrum - Colombia NSR-10 :: 0,0,0=Fa
+Function - Response Spectrum - Ecuador NEC-11 Capitulo 2 :: 0,0,0=Fa
+Function - Response Spectrum - Guatemala AGIES NSE 2-10 :: 0,0,0=Fa
 Function - Response Spectrum - Mexico NTC 2004
 Function - Response Spectrum - Peru Norma E.030
-Function - Response Spectrum - Dominican Republic R-001
+Function - Response Spectrum - Dominican Republic R-001 :: 0,0,0=Fa
 Function - Response Spectrum - Venezuela COVENIN 1756-2:2001
-Function - Response Spectrum - Korean KBC 2009
-Function - Response Spectrum - KBC 2016
-Function - Response Spectrum - KDS 41 17 00-2019
+Function - Response Spectrum - Korean KBC 2009 :: 0,0,0=Fa
+Function - Response Spectrum - KBC 2016 :: 0,0,0=Fa
+Function - Response Spectrum - KDS 41 17 00-2019 :: 0,0,0=Fa
 Function - Response Spectrum - Mexico CFE-93
 Function - Response Spectrum - Peru NTE E.030 2014
 Function - Response Spectrum - Mexico CFE-2008
-Function - Response Spectrum - Ecuador Norma NEC-SE-DS 2015
+Function - Response Spectrum - Ecuador Norma NEC-SE-DS 2015 :: 0,0,0=Fa
 Function - Response Spectrum - Costa Rica Seismic Code 2010
 Function - Response Spectrum - SP 14_13330_2014
 Function - Response Spectrum - User
@@ -1698,7 +1698,7 @@ Groups 1 - Definitions
 Groups 2 - Assignments
 Groups 4 - Bridge Object Flags :: 0,1,0=Station1|Station2
 Hinges Def 02 - Noninteracting - Deform Control - General :: 1,0,0=FDPosForSF|FDNegForSF :: 0,1,0=FDPosDisSF|FDNegDisSF|SSAbsLen :: 1,1,0=MRPosMoSF|MRNegMoSF|MCPosMoSF|MCNegMoSF :: 1,-2,0=SSPosStrsSF|SSNegStrsSF :: 0,-1,0=MCPosCuSF|MCNegCuSF
-Hinges Def 03 - Noninteracting - Deform Control - Force-Deform
+Hinges Def 03 - Noninteracting - Deform Control - Force-Deform :: 0,0,0=Force
 Hinges Def 04 - Noninteracting - Deform Control - Acceptance
 Hinges Def 05 - Noninteracting - Force Control :: 1,0,0=ForcePos|ForceNeg :: 1,1,0=MomentPos|MomentNeg
 Hinges Def 06 - Interacting - Deform Control - General :: 0,1,0=SSAbsLen :: 0,-1,0=UserSFCur
@@ -2040,7 +2040,7 @@ Pushover Parameters - ATC40 :: 0,1,0=FuncSF
 Pushover Parameters - Axis Data :: 0,1,0=DisplMin|DisplMax :: 1,0,0=ForceMin|ForceMax
 Pushover Parameters - FEMA356 :: 0,1,0=FuncSF
 Pushover Parameters - ASCE 41-13 NSP :: 0,1,0=FuncSF
-Pushover Parameters - FEMA440 Equivalent Linearization :: 0,1,0=FuncSF
+Pushover Parameters - FEMA440 Equivalent Linearization :: 0,1,0=FuncSF :: 0,0,0=E|J
 Pushover Parameters - FEMA440 Soil Structure Interaction :: 0,1,0=EffSize|Embedment|SWaveVel
 Pushover Parameters - Force Displacement
 Rebar Sizes :: 0,2,0=Area :: 0,1,0=Diameter

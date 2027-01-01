@@ -41,11 +41,11 @@ public static partial class TableUnits
         return all;
     }
 
-    /// <summary>The unit the program's own list gives a field of its table (None for a field without one), or null for a table it does not have.</summary>
+    /// <summary>The unit the program's own list gives a field of its table (None for one without a unit that shares its name with one that has), or null for a field not listed.</summary>
     internal static Dim? Of(string table, string field)
     {
         if (!tables.Value.TryGetValue(table[(table.LastIndexOf('|') + 1)..], out var t)) return null;
-        var d = t.Exact.TryGetValue(field, out var exact) ? exact : t.AnyCase.GetValueOrDefault(field);
+        if (!t.Exact.TryGetValue(field, out var d) && !t.AnyCase.TryGetValue(field, out d)) return null;
         return d == Damping ? Dim.PerLen : d;
     }
 

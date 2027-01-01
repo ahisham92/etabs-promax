@@ -386,8 +386,15 @@ public static partial class ModelUnits
     {
         var own = SoilText.DimOf(table, key) ?? ProgramFiles.WallAcceptance.DimOf(table, key) ?? SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row);
         // Every other field of the programs' tables by their own lists of them (2026-12-31); a table they do not have by the field's name alone.
-        return own is { IsNone: false } known ? known : TableUnits.Of(table, key) ?? own ?? FieldDim(key);
+        return own is { IsNone: false } known ? known : TableUnits.Of(table, key) ?? own ?? Spelled(table, key);
     }
+
+    // SAFE's text has other column names than ETABS's list ("Cover Bottom", "Slab Thickness"), and its own table of slab bars.
+    private static Dim Spelled(string table, string key) => FieldDim(key) is { IsNone: false } d ? d
+        : key.Contains(' ') && FieldDim(key.Replace(" ", "")) is { IsNone: false } s ? s
+        : key is "Slab Thickness" or "Deck Depth" or "Total Thickness" or "Fillet Radius" or "Model Datum" or "Story Height Below" or "CG Offset 2" or "CG Offset 3" or "PNA Offset 2" or "PNA Offset 3" or "Elongation - End I" or "Elongation - End J" ? Dim.Len
+        : key is "Force - End I" or "Force - End J" ? Dim.Force
+        : table.EndsWith("SLAB REBAR", StringComparison.OrdinalIgnoreCase) && key is ("X1" or "X2" or "Y1" or "Y2" or "VertOffset") ? Dim.Len : Dim.None;
 
     /// <summary>The kind of value after a keyword of a definition, an assignment or a load, as <see cref="Convert"/> takes it.</summary>
     internal static Dim DefinitionDim(string key) => NotInDefinitions.Contains(key) ? Dim.None : KeywordDim(key);
