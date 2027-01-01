@@ -5064,8 +5064,25 @@ function uidOf(name) {
   if (uidAsked !== assign) { uidAsked = assign; const mine = assign; etsInfo().then(m => { if (mine !== assign) return; uidMap = m; panes.forEach(p => { p.sig = ""; }); draw(); }).catch(() => {}); return ""; }
   return etsUnique(uidMap, uidMap.has(name) ? name : etsLabel(name) + "@" + etsJointStory(name));
 }
+// ETABS 23.2's own words for an assignment, as its plan of a model with one of each shows them (LABELS, clicks-1645/10 and 11, 2027-01-01): PM* for
+// property modifiers, FIX for partial fixity, the limits of tension then compression with 4 decimals, a cardinal point's number, a mesh option's name, EC
+// for auto edge constraints (which ETABS's slabs have unless told otherwise), a slab's mass in kg. End releases are two black dots and no words. undefined: not pictured.
+const asgEtabsIns = x => { const v = Object.entries(x).filter(([w, t]) => /OFFSET[XYZ123]/.test(w) && +t), n = ["I", "J"].filter(e => v.some(([w]) => w.endsWith(e))).length || 2, c = new Set(v.map(([w]) => w.replace(/[IJ]$/, ""))).size; return [x.CARDINALPT || x.CARDINALPOINT || "", v.length ? `${n} Offsets <${c}>` : ""].filter(Boolean).join("  "); };
+function asgEtabs(k, o, x, s) {
+  switch (k) {
+    case "fMods": case "aMods": return s.mod ? "PM*" : "";
+    case "fReleases": return "";
+    case "fPF": return s.pf ? "FIX" : "";
+    case "fTC": return x.TENSIONLIMIT || x.COMPLIMIT ? [x.TENSIONLIMIT, x.COMPLIMIT].filter(v => isNum(v)).map(v => (+v).toFixed(4)).join("  ") : "";
+    case "fMat": case "aMat": return x.MATERIALOVERWRITE || x.MATOVERWRITE || "";
+    case "fIns": return asgEtabsIns(x);
+    case "aMesh": return /^DEFAULT$/i.test(x.OBJMESHTYPE || "DEFAULT") ? "Default" : /BEAMS/i.test(JSON.stringify(x)) ? "Cookie Cut" : undefined;
+    case "aEdge": return o.kind === "wall" ? undefined : /^no$/i.test(x.EDGECONSTRAINT || "") ? "" : "EC";
+    case "aMass": { const v = Object.entries(x).find(([w]) => /MASS/.test(w)), u = modelU(); return v && isNum(v[1]) && !/^(in|ft)$/i.test(u.length) ? String(+(+v[1] * (1000 / (uForce[u.force] || 1)) / Math.pow(lenM(u.length), 3)).toPrecision(5)) : undefined; }
+  }
+}
 function asgText(item, o, s) {
-  const [k, , what] = item, x = s.x || {};
+  const [k, , what] = item, x = s.x || {}; if (program === "etabs") { const own = asgEtabs(k, o, x, s); if (own !== undefined) return own; }
   if (what instanceof RegExp) return [Object.entries(x).filter(([w]) => what.test(w)).map(([w, v]) => w + "=" + v).join(" "), s.w && s.w[k]].filter(Boolean).join(" ");
   switch (what) {
     case "label": return !o.type && jointOwn.get(String(o.name)) || shortName(o.name);
@@ -5121,7 +5138,7 @@ function drawAssigns(p, g, to, T) {
     if (opt.fAxes) arrows(mid, axesOf(f, s.ang));
     if (opt.fReleases && (s.rel_i || s.rel_j)) {
       g.strokeStyle = "#16a34a"; g.lineWidth = 1.5;
-      for (const [r, t] of [[s.rel_i, 0.08], [s.rel_j, 0.92]]) if (r && /M2|M3|T/.test(r)) { const q = to(at(t)); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 7); g.stroke(); } }
+      for (const [r, t] of program === "etabs" ? [[s.rel_i, 0.15], [s.rel_j, 0.85]] : [[s.rel_i, 0.08], [s.rel_j, 0.92]]) if (r && (program === "etabs" || /M2|M3|T/.test(r))) { const q = to(at(t)); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], program === "etabs" ? 4.5 : 3.5, 0, 7); if (program === "etabs") { g.fillStyle = T.dark ? "#e0e0e0" : "#202020"; g.fill(); } else g.stroke(); } }
     }
     if (opt.fHinges && s.hin) { g.fillStyle = "#d946ef"; for (const t of s.hin) { const q = to(at(Math.max(0, Math.min(1, +t)))); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 7); g.fill(); } } }
     const len = Math.hypot(...sub(f.b, f.a)) || 1;

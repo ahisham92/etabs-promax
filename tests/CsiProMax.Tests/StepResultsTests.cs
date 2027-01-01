@@ -159,6 +159,13 @@ static class StepResultsTests
             console.log([etfKinds.filter(k => k && etfHas(k)).map(k => k[0]).join(), [...etfLoads.keys()].join(), R("Acceleration U1", "1"), R("Live", "-1"), JSON.stringify(etfRead({type: "Input Load", id: {}, comp: "Live", sf: "1"}, "Other").pts)].join("\n"));
             """, "Input Load\nAcceleration U1,Live\nAcceleration U1[[0,0],[0.5,10],[1,20],[1.5,20]]\nLive[[0,0],[0.5,0],[1,-2.5],[1.5,-5]]\n[]"));
 
+        yield return ("views: ETABS's words for assignments on the model are those of its own plan (LABELS, 2027-01-01)", () => Same(
+            "const isNum = v => String(v).trim() !== '' && isFinite(+v), modelU = () => ({force: 'kN', length: 'm'}), lenM = () => 1, uForce = {kN: 1, N: 1000};\n" + Cut(html, "const asgEtabsIns = ", "function asgText(") + """
+            const t = (k, x, s = {}, o = {}) => asgEtabs(k, o, x, s);
+            console.log([t("fMods", {}, {mod: {AMOD: 0.9}}), t("aMods", {}), t("fPF", {}, {pf: {M3I: 1}}), t("fTC", {TCLIMIT: "Yes", TENSIONLIMIT: "22", COMPLIMIT: "-11"}), t("fMat", {MATERIALOVERWRITE: "S355"}), t("fIns", {CARDINALPT: "8"}), t("fIns", {CARDINALPT: "2", OFFSETXI: "0.01", OFFSETYI: "0.02", OFFSETZI: "0.03", OFFSETXJ: "0.04", OFFSETYJ: "0.05", OFFSETZJ: "0.06"}),
+              t("aMesh", {OBJMESHTYPE: "DEFAULT"}), t("aMesh", {OBJMESHTYPE: "AUTOMESH", MESHAT: "BEAMS"}), t("aEdge", {}), t("aMass", {MASSPERAREA: "0.4"}), t("fSta", {})].join("|"));
+            """, "PM*||FIX|22.0000  -11.0000|S355|8|2  2 Offsets <3>|Default|Cookie Cut|EC|400|"));
+
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {
             foreach (var words in new[] { "[\"Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "[\"Links...\", \"fn:links\", \"\", !fnLinkTables()]", "[\"Show Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "name === \"xy:history\" && fnTables().length", "return fnWindow(name.slice(3))" })

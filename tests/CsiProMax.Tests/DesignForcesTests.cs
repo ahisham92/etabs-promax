@@ -207,11 +207,10 @@ static class DesignForcesTests
             Check(Notes("U04", 1).Count == 0, "a snow load beside live load (known since RX2, 2027-01-01)");
             Check(Notes("U01", 1).Count == 0, "and the others are given");
 
-            // the factors not read, or a factor of the engineer's own, or the moments of the columns to be reduced too: said
+            // the factors not read, or a factor of the engineer's own for a frame that is not known: said
             void Said(string why, Action<JsonObject, StructuralModel> change) { var (content, model) = (Content(s), s.Model()); change(content, model); Make(s, folder, content, model); Check(Notes("U02", 0).Single().Contains("a live load that is reduced, by a factor", StringComparison.Ordinal), why); }
             Said("no table", (c, _) => c["tables"]!.AsObject().Remove("Tributary Area and LLRF"));
-            Said("all forces", (_, m) => m.Controls.Add("  RLLF  METHOD \"ASCE7-10\"  USEDEFAULTMIN \"YES\"  COLUMNALLFORCES \"YES\"  "));
-            Said("an overwrite", (_, m) => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Concrete Column Overwrites - ACI 318-19"] = [new() { ["UniqueName"] = "C100", ["LLRF"] = "0.8" }]);
+            Said("an overwrite of a frame that is not in the table", (c, _) => c["tables"]!["Concrete Column Overwrites - ACI 318-19"] = new JsonObject { ["fields"] = new JsonArray("UniqueName", "LLRF"), ["rows"] = new JsonArray(new JsonArray("None", "0.8")) });
 
             // a load case of a dead load with live loads beside it (the large model's steel): nothing of its own, but beside a live load it was not seen
             var mixed = s.Model();
