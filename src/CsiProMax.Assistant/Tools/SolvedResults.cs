@@ -1426,7 +1426,7 @@ internal sealed partial class SolvedResults
         o[6] = (g23 * v13 - both * v23) / held; o[7] = (g13 * v23 - both * v13) / held;
     }
 
-    /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains.</summary>
+    /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains. A membrane has no bending at all, and its strains are listed without one (WA5 of RS23).</summary>
     private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && !sec.Membrane && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
 
     /// <summary>

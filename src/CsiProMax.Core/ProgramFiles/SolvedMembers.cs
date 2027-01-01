@@ -33,6 +33,8 @@ public sealed class SolvedMembers
         internal SolvedSheet? Sheet { get; init; }
         /// <summary>What each stress (11, 22, 33, 12, 13, 23) strains one by that is not the same all ways, six by six, and what a degree does; null for an isotropic or uniaxial one.</summary>
         internal (double[,] Strain, double[] Warmth)? Ways { get; init; }
+        /// <summary>Anisotropic: a shear ties with a stretch or another shear. ETABS 23.2 itself did not analyse a model with one (RX7, 2027-01-01), an orthotropic one it does.</summary>
+        internal bool Aslant => Ways is { } ways && Enumerable.Range(0, 6).Any(i => Enumerable.Range(3, 3).Any(j => i != j && ways.Strain[i, j] != 0));
         /// <summary>What a shell's stiffness is a share of: E over 1 less the square of Poisson's ratio, or 1 where <see cref="Sheet"/> holds the stiffness itself.</summary>
         internal double Flat => Sheet is null ? E / (1 - Nu * Nu) : 1;
         internal double Skew => Sheet?.C33 ?? (1 - Nu) / 2;
@@ -583,7 +585,7 @@ public sealed class SolvedMembers
         // the two bendings of an angle on its legs, or of any section alike on neither side of an axis, go together (RS17's angle, 2027-01-01)
         var i23 = Math.Abs(At(19)) > 1e-9 * Math.Sqrt(i22 * i33) ? At(19) : 0;
         for (var k = 0; k < 6; k++) if (!(Mod(k) >= 0)) return No($"section {name} has a modifier under 0");
-        return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { I23 = i23 * Math.Sqrt(Mod(4) * Mod(5)), Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
+        return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial || Materials[mat].Ways is not null ? null : Materials[mat].Why) { I23 = i23 * Math.Sqrt(Mod(4) * Mod(5)), Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
     }
 
     /// <summary>
@@ -658,6 +660,35 @@ public sealed class SolvedMembers
             return (g.From, new(Here(a), Here(b), g.Root33, g.Root22) { From = a, To = b, Warm = Warm }, null);
         }
         return No("its place on its section is not known");
+    }
+
+    /// <summary>
+    /// The stretches of an ETABS frame on a nonprismatic section, which stays one element whatever segments it lies on and however its ends are offset: the segments are laid over its
+    /// clear length, and each offset has the section beside it (FN2P to PMN11B of RX7L, ETABS 23.2, 2027-01-01).
+    /// </summary>
+    /// <param name="start">Where its clear part begins, of the whole frame's clear length.</param>
+    private (int Section, SolvedVaried.Ends Ends, string? Why) Stretches(Section s, double start, double length, double whole, double offI, double offJ)
+    {
+        double fixedOnes = s.Segments!.Where(g => !g.Shared).Sum(g => g.Length), shares = s.Segments!.Where(g => g.Shared).Sum(g => g.Length), clear = length - offI - offJ, from = 0;
+        (int, SolvedVaried.Ends, string?) No(string why) => (0, default, why);
+        if (!(clear > 0) || (shares == 0 ? Math.Abs(fixedOnes - whole) > 1e-6 * whole : fixedOnes >= whole)) return No($"the segments of section {s.Name} are not its length");
+        var list = new List<SolvedVaried.Stretch>(); var first = -1;
+        foreach (var g in s.Segments!)
+        {
+            var l = g.Shared ? (whole - fixedOnes) * g.Length / shares : g.Length;
+            double a = Math.Max(0, (start - from) / l), b = Math.Min(1, (start + clear - from) / l), at = from;
+            from += l;
+            if (!(b - a > 1e-9)) continue;
+            if (Along(s, at + a * l, (b - a) * l, whole) is var (of, ends, why) && why is not null) return No(why);
+            if (first < 0) first = of;
+            double e = Materials[Sections[of].Material].E / Materials[Sections[first].Material].E, h = Materials[Sections[of].Material].G / Materials[Sections[first].Material].G;
+            Section As(Section x) => e == 1 && h == 1 ? x : x with { A = x.A * e, As2 = x.As2 * h, As3 = x.As3 * h, J = x.J * h, I22 = x.I22 * e, I33 = x.I33 * e };
+            list.Add(new((offI + at + a * l - start) / length, (offI + at + b * l - start) / length, As(ends.I), As(ends.J), ends.Root33, ends.Root22, false, ends.Warm!(ends.From), ends.Warm(ends.To)));
+        }
+        if (list.Count == 0) return No("its place on its section is not known");
+        if (offI > 0) { var x = list[0]; list.Insert(0, new(0, x.From, x.I, x.I, 1, 1, true, x.Alpha0, x.Alpha0)); }
+        if (offJ > 0) { var x = list[^1]; list.Add(new(x.To, 1, x.J, x.J, 1, 1, true, x.Alpha1, x.Alpha1)); }
+        return (first, new(list[0].I, list[^1].J, 1, 1) { Parts = [.. list] }, null);
     }
 
     private static int Diagonal(int k) => k * (k + 3) / 2;
@@ -766,11 +797,16 @@ public sealed class SolvedMembers
     /// Leaves to the program the sections and elements that only SAP2000's own results have shown (RS17, 2027-01-01). Members whose stiffness is away from their
     /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
     /// </summary>
-    public void LeaveAway(bool safe = false)
+    /// <param name="safe">Of a SAFE run, whose own numbers of these have not been seen.</param>
+    /// <param name="masses">For the masses, whose share at each end of a frame that changes along its length ETABS has not shown yet.</param>
+    public void LeaveAway(bool safe = false, bool masses = false)
     {
-        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01), SAFE's have not been seen
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || safe && Sections[g.Section].I23 != 0 || Materials[Sections[g.Section].Material].Ways is not null)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Materials[of.Material].Sheet is not null)) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes, a frame that changes along its length and a material unlike along its axes are ETABS's
+        // own numbers too (RX7L and RX7N, 23.2, 2027-01-01), a shell with a modifier of 0 is not, once it is warmed
+        bool Other(int material) => Materials[material] is var m && (m.Aslant || safe && m.Ways is not null);
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && ((masses || safe) && g.Varies is not null || safe && Sections[g.Section].I23 != 0 || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
+        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Modifiers.Contains(0) || of.Shear13 == 0 || of.Shear23 == 0)) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} has a modifier of 0" };
         for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
     }
 
@@ -840,7 +876,18 @@ public sealed class SolvedMembers
         if (pieces)
         {
             double whole = F64(b, r + 113), share = F64(b, r + 105);
-            if (oi != 0 || oj != 0)
+            double Side(int k) => Xyz[3 * j + k] - Xyz[3 * i + k];
+            // ETABS leaves the length out where the element is the whole frame (RX7 of ETABS 23.2, 2027-01-01)
+            var etabs = whole == 0 && share == 0;
+            if (etabs) whole = Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)) - oi - oj;
+            var far = Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2));
+            if (etabs || (oi != 0 || oj != 0) && oi + oj < far * (1 - 1e-6))
+            {
+                var (on, ends, why) = Stretches(Sections[sec], share * whole, far, whole, oi, oj);
+                if (why is not null) return No(why);
+                (sec, varies) = (on, ends);
+            }
+            else if (oi != 0 || oj != 0)
             {
                 // the frame's rigid ends are pieces of their own: the end's section, rigid in bending over 0.99 of what the zone factor says (RS19, SAP2000 26.3, 2027-01-01)
                 if (oi != 0 && oj != 0) return No($"it is rigid at both ends, and its section {Sections[sec].Name} is not a prismatic one");
@@ -853,7 +900,6 @@ public sealed class SolvedMembers
             }
             else
             {
-                double Side(int k) => Xyz[3 * j + k] - Xyz[3 * i + k];
                 var (on, ends, why) = Along(Sections[sec], share * whole, Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)), whole);
                 if (why is not null) return No(why);
                 (sec, varies) = (on, ends);

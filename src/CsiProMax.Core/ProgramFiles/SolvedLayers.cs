@@ -233,16 +233,22 @@ internal static class SolvedLayers
     }
 
     /// <summary>The eight forces at each of the four points, less what warmth alone would give; <paramref name="strain"/>, when asked for, the eight strains that make them.</summary>
-    /// <param name="still">Without what the shears across it add to the plane's, as the pull of a P-delta case leaves it out (WLA of RS23, SAP2000 26.3, 2027-01-01).</param>
-    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false, bool still = false)
+    /// <param name="pull">As the pull of a P-delta case has them in the plane: the ties to the shears across whole, not by <see cref="Shared"/>, and less what warmth shears it by across
+    /// (WLA of RS23 in the linear case after NP, SAP2000 26.3, to the last digit, 2027-01-01).</param>
+    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false, bool pull = false)
     {
         Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8], e = stackalloc double[32];
         if (!Strains(corners, xy, b, turn, change, w)) return false;
         Stiffness(m, layers, d, warm, listed);
         Strained(b, um, ub, e);
-        if (still) for (var g = 0; g < 4; g++) e[8 * g + 6] = e[8 * g + 7] = 0;
         for (var g = 0; g < 4; g++)
             for (var i = 0; i < 8; i++) { var s = -hot * warm[i]; for (var j = 0; j < 8; j++) s += d[8 * i + j] * e[8 * g + j]; f[8 * g + i] = s; }
+        if (pull)
+            foreach (var l in layers)
+                if (l.Kind != 1 && m.Materials[l.Material].Sheet is { Ties: { } ties } own)
+                    for (var g = 0; g < 4; g++)
+                        for (var i = 0; i < 3; i++)
+                            for (var j = 0; j < 2; j++) f[8 * g + i] += (l.Kind == 2 ? 0 : l.Thickness) * ties[2 * i + j] * ((1 - Shared) * e[8 * g + 6 + j] - hot * (j == 0 ? own.Slant.One : own.Slant.Two));
         if (!strain.IsEmpty) e.CopyTo(strain);
         return true;
     }

@@ -22,8 +22,8 @@ internal static class EarlyEnergy
         // (an area of SAP2000's has one name, its label, whatever story it lies in: RS24's group of a slab and solids)
         var names = model.AreaAssigns.GroupBy(a => a.UniqueName is { Length: > 0 } own ? own : a.Label).ToDictionary(g => g.Key, g => (g.First().Label, g.First().Story), StringComparer.Ordinal);
         var whose = SolvedResults.ObjectsOf(solved.Members.Shells.Select(s => s.Name).ToList(), always: false).Select(o => names.GetValueOrDefault(o.Trim(), (o.Trim(), ""))).ToArray();
-        // (a solid and a plane spend nothing: groups of theirs are all 0 in SAP2000 26.3's own table, RS24, 2027-01-01)
-        var known = true;
+        // (a solid spends nothing: groups of theirs are all 0 in SAP2000 26.3's own table. With planes that table leaves groups out, the whole model's too, and not every group of planes, so it is left to it: RS24, 2027-01-01)
+        var known = solved.Members.Planes.Count == 0;
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return [];

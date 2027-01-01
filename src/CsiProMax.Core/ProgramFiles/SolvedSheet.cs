@@ -8,6 +8,8 @@ internal sealed record SolvedSheet(double C11, double C12, double C22, double C1
 {
     /// <summary>What ties the stresses in the plane (11, 22, 12) to the two shears across (13, 23), three rows of two: an anisotropic material's alone. A layered shell has them in it, a plain plate none (WLA, WA2 and WA23 of RS23, SAP2000 26.3, to the last digit, 2027-01-01).</summary>
     public double[]? Ties { get; init; }
+    /// <summary>What a degree shears it by across, 13 and 23: counted by the pull of a P-delta case alone (<see cref="SolvedLayers.Forces"/>).</summary>
+    public (double One, double Two) Slant { get; init; }
 
     /// <summary>Three forces of three strains, with the shell's modifiers from <paramref name="from"/> on, as <see cref="SolvedShells.Stiff"/>.</summary>
     public void Stiff(double c, double[] mods, int from, double a, double b, double s, Span<double> o)
@@ -51,6 +53,7 @@ internal sealed record SolvedSheet(double C11, double C12, double C22, double C1
         return new(c11, c12, c22, c13, c23, c33, c[4, 4], c[5, 5], c[4, 5], One(0), One(1), 2 * m * n * (alpha[0] - alpha[1]) + (m * m - n * n) * alpha[3])
         {
             Ties = new[] { c[0, 4], c[0, 5], c[1, 4], c[1, 5], c[3, 4], c[3, 5] } is var ties && ties.Any(x => Math.Abs(x) > 1e-12 * c11) ? ties : null,
+            Slant = (m * alpha[4] - n * alpha[5], n * alpha[4] + m * alpha[5]),
         };
     }
 

@@ -357,7 +357,7 @@ static class SapRunTests
         // materials that are not the same all ways, orthotropic and anisotropic: thin, thick, membrane and layered walls, turned 0, 20 and 30 degrees, and frames; frames of two materials
         // whose ends are rigid over a short and a long way, turned round, at factors 0, 0.5 and 1, warmed; frames that change along their length, rigid at both ends (Ahmed 2027-01-01)
         yield return ("sap2000's own run: orthotropic and anisotropic materials and frames of two materials with rigid ends are SAP2000's own (RS23, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS23", folder, solved,
-            ["WA1", "WA13", "WA2", "WA23", "WA5", "WLA", "WO2", "FA", "FO", "FNO", "F2O-1", "F2O-2", "F2O-3", "F2R-3", "F2S-1", "F2T-2", "F25-3", "F20-2", "FW0-3", "FW1-1", "FW3-3", "FW4-1", "FW5-3"], null, 2), "solved-sap-ways"));
+            ["WA1", "WA13", "WA2", "WA23", "WA5", "WLA", "WO2", "FA-1", "FO-1", "FNO-1", "F2O-1", "F2O-2", "F2O-3", "F2R-3", "F2S-1", "F2T-2", "F25-3", "F20-2", "FW0-3", "FW1-1", "FW3-3", "FW4-1", "FW5-3"], null, 2), "solved-sap-ways"));
         // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
         yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
             Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
