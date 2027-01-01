@@ -610,7 +610,8 @@ public static class EtabsObjects
     public static void Turn(CurveData c)
     {
         if (c.Points.Count < 2) return;
-        if (c.Type == "Circular Curve") (c.Points[0], c.Points[1]) = (c.Points[1], c.Points[0]);
+        // SAP2000's own curves hold the two ends first as well, then the third point.
+        if (c.Type == "Circular Curve" || SapCurve.Types.Any(t => t.Name == c.Type)) (c.Points[0], c.Points[1]) = (c.Points[1], c.Points[0]);
         else c.Points.Reverse();
     }
 

@@ -13,6 +13,10 @@ public static partial class ModelOps
 {
     static bool Etabs(StructuralModel m) => m.Target is "" or ProgramOptions.Etabs;
 
+    /// <summary>The programs whose frames share out what lies along them when divided, joined or reversed: all three. SAP2000 and SAFE follow
+    /// the rules ETABS's saves showed until their own saves say otherwise (Ahmed 2027-01-01).</summary>
+    static bool Shares(StructuralModel m) => Etabs(m) || m.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe;
+
     static double? Word(List<string> tokens, string word) => E2kText.Value(tokens, word) is { } v && E2kText.TryNumber(v, out var n) ? n : null;
 
     static void SetWord(List<string> tokens, string word, double value)
@@ -112,7 +116,8 @@ public static partial class ModelOps
     static (LineObject Line, string Story) LineBetween(StructuralModel m, LineObject like, (string Point, int Level) i, (string Point, int Level) j)
     {
         var story = m.Stories[Math.Max(i.Level, j.Level)].Name;
-        var line = m.Lines.Find(l => l.Kind == like.Kind && l.Label != like.Label && l.StoriesBelowI == j.Level - i.Level && l.PointI == i.Point && l.PointJ == j.Point);
+        // Each SAP2000 frame is an object of its own: no label stands on two stories there.
+        var line = m.Target == ProgramOptions.Sap2000 ? null : m.Lines.Find(l => l.Kind == like.Kind && l.Label != like.Label && l.StoriesBelowI == j.Level - i.Level && l.PointI == i.Point && l.PointJ == j.Point);
         if (line is not null && m.LineOn(line.Label, story) is not null) throw new ArgumentException($"{line.Label}@{story} already stands where a frame of {like.Label} would go.");
         if (line is null)
             m.Lines.Add(line = new LineObject
