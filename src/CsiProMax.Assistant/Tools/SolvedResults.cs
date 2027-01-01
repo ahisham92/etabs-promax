@@ -100,13 +100,17 @@ internal sealed partial class SolvedResults
     /// <summary>Shown before the program has answered (<see cref="EarlyResults"/>): the rows are laid out from the model's own records, not from the program's.</summary>
     private bool _early;
 
+    private readonly bool _hinged; // SAP2000's frames with hinges: elastic in a linear static load case, and not known in any other
+
     private SolvedResults(RunResults y, SolvedMembers m, string folder, IReadOnlyList<string> cases, Dictionary<string, List<(string, double)>?> loads, double force, double length)
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
+        if (_sap) m.LetHinges();
+        _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {
             _frameAt.TryAdd(m.Frames[k].Frame.Name, k);
-            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatFramePatterns.Add(l.Pattern); else if (l.Kind is SolvedMembers.LoadKind.Point or SolvedMembers.LoadKind.PointMoment) _pointPatterns.Add(l.Pattern);
+            foreach (var l in m.Frames[k].Frame.Loads) if (l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain) _heatFramePatterns.Add(l.Pattern); else if (l.Kind is SolvedMembers.LoadKind.Point or SolvedMembers.LoadKind.PointMoment) _pointPatterns.Add(l.Pattern);
         }
         foreach (var s in m.Shells) foreach (var l in s.Loads) if (l.Kind == SolvedMembers.LoadKind.Temperature) _heatShellPatterns.Add(l.Pattern); else if (l.Kind == SolvedMembers.LoadKind.Unknown) _pressedPatterns.Add(l.Pattern);
         _flat = m.Shells.Select(s => (s.Name, Sine: Corner(m, s.Joints))).Where(s => s.Sine < Flat).OrderBy(s => s.Sine).Select(s => s.Name).ToList();
@@ -297,6 +301,7 @@ internal sealed partial class SolvedResults
             // -1 for an end that is fixed: JSON has no word for endless
             if (_spectra.Count > 0) o["spectra"] = SpectraJson();
             if (_steps.Count > 0) o["histories"] = TimesJson();
+            if (_stepLoads.Count > 0) o["step_loads"] = StepLoadsJson();
             if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
@@ -330,7 +335,7 @@ internal sealed partial class SolvedResults
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
-                made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject));
+                made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject), StepLoadsFrom(o["step_loads"] as JsonObject));
                 if (o["releases"] is JsonObject { Count: > 0 } releases)
                 {
                     made._releases = releases.ToDictionary(x => x.Key, x => ((JsonArray)x.Value!).Select(v => v!.GetValue<double>() is var s && s < 0 ? double.PositiveInfinity : s).ToArray(), StringComparer.Ordinal);
@@ -482,10 +487,13 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
+        // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
+        if (_hinged && !IsJoint(call) && !IsShell(call) && (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal ?? _y.Case(loadCase)) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.Modal, From: "" }) return null;
         if (Parts(loadCase) is { } spectrum) return IsJoint(call) || StartOf(spectrum.Modal) is not null ? Spectral : null;
         // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
-        // SAP2000's element joint forces of one also have the elements' own masses, pushed along, which its files do not say (RS2U, 2026-12-31)
-        if (_sap && call is "FrameJointForce" or "AreaJointForceShell" && HistoryOf(loadCase) is not null) return null;
+        // SAP2000's element joint forces of one also have the elements' own masses, pushed along (SolvedMasses.cs)
+        if (HasOwnMass(call) && HistoryOf(loadCase) is { } own && !OwnMassKnown(own)) return null;
+        if (!IsJoint(call) && HistoryOf(loadCase) is { } loaded && !LoadsKnown(call, loaded)) return null;
         if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
@@ -734,14 +742,17 @@ internal sealed partial class SolvedResults
     /// </summary>
     private double[]? Factors(string loadCase, RunCase c, int step)
     {
-        if (_loads.GetValueOrDefault(loadCase) is not { } loads) return null;
+        var stepped = _stepLoads.GetValueOrDefault(loadCase);
+        if ((stepped is null ? _loads.GetValueOrDefault(loadCase) : LoadsAt(stepped, step)) is not { } loads) return null;
         var f = new double[_m.Patterns.Count];
+        // the files keep 32 characters of a name: two that start alike cannot be told apart
+        int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
+        // a pattern of several steps of its own is there under other names: when it acts is not known, also where a range leaves it out
+        if (stepped?.Exists(l => Find(l.Pattern) < 0) == true) return null;
         foreach (var (pattern, factor) in loads)
         {
-            // the files keep 32 characters of a name: two that start alike cannot be told apart
-            int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
             int at;
-            if (c.Kind == RunCaseKind.LinearMultiStep)
+            if (c.Kind == RunCaseKind.LinearMultiStep && stepped is null)
             {
                 if (loads.Count != 1) return null;
                 at = Find(string.Create(CultureInfo.InvariantCulture, $"{pattern.Trim()}({step + 1}/{c.Steps})"));
@@ -929,7 +940,9 @@ internal sealed partial class SolvedResults
         {
             // each program's own word for it in its results
             var history = HistoryOf(loadCase);
-            Fill(read, call, l, rows, names, history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1)),
+            var values = history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1));
+            if (history is not null) foreach (var (on, of) in Besides(call, history, l, worked)) for (var k = 0; k < worked; k++) for (var i = 0; i < rows; i++) values[k][i] += of[step - 1] * on[k][i];
+            Fill(read, call, l, rows, names, values,
                 Enumerable.Repeat(!_sap ? "Step By Step" : history is null && c.Code != 509 ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
             Principal.Work(call, read);
         }
@@ -977,9 +990,18 @@ internal sealed partial class SolvedResults
             var loadCase = c.Name;
             var (framed, plates) = state ?? WorkOf(c);
             double force = _force, moment = _force * _length;
+            var tied = frames.Any(f => f >= _m.Frames.Count + _m.JointNames.Count) ? TiedFor(c) : [];
             Parallel.For(0, made.Length, i =>
             {
                 var isFrame = i < frames.Count;
+                if (isFrame && frames[i] - _m.Frames.Count - _m.JointNames.Count is >= 0 and var tie)
+                {
+                    // a tie's beam: its forces on its first end, the joint it holds and its last end
+                    var (js, pulls) = tied[tie]; var on = new double[18];
+                    for (var r = 0; r < 18; r++) { for (var k = 0; k < 18; k++) on[r] += pulls[r, k] * u[js[k / 6]][k % 6]; on[r] *= r % 6 < 3 ? force : moment; }
+                    made[i] = on;
+                    return;
+                }
                 if (isFrame && frames[i] >= _m.Frames.Count)
                 {
                     // a joint's own mass: what moving it takes, as an end that pulls back; at rest nothing, and not known in a case that moves with time
@@ -994,6 +1016,30 @@ internal sealed partial class SolvedResults
             });
         }
         return made;
+    }
+
+    private readonly List<(int[] Joints, Func<double[][]?, double[,]> Pulls)> _tied = [];
+    private readonly Dictionary<string, List<(int[] Joints, double[,] Pulls)>> _tiedFrom = new(StringComparer.Ordinal);
+
+    /// <summary>Keeps the beam that ties a joint to an edge's two ends (<see cref="Ties"/>), and gives the number its forces are asked by among the frames: past the last frame and a number for each joint.</summary>
+    /// <param name="joints">The edge's first end, the joint and the edge's last end.</param>
+    /// <param name="pulls">Its forces on the three from how the three are moved, in the file's units, by where the P-delta case a load case starts from moved the joints (null for none).</param>
+    internal int TieBeam(int[] joints, Func<double[][]?, double[,]> pulls)
+    {
+        lock (_tied) { _tied.Add((joints, pulls)); return _m.Frames.Count + _m.JointNames.Count + _tied.Count - 1; }
+    }
+
+    /// <summary>The ties' beams as they pull in one load case, worked out once for all that start from the same P-delta case.</summary>
+    private List<(int[] Joints, double[,] Pulls)> TiedFor(RunCase c)
+    {
+        var start = c.Kind == RunCaseKind.NonlinearStatic ? null : StartOf(c)?.Start;
+        lock (_tied)
+        {
+            var from = start is null ? "" : c.From;
+            if (!_tiedFrom.TryGetValue(from, out var had)) _tiedFrom[from] = had = [];
+            for (var i = had.Count; i < _tied.Count; i++) had.Add((_tied[i].Joints, _tied[i].Pulls(start)));
+            return [.. had]; // another thread can be keeping more meanwhile
+        }
     }
 
     /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>
@@ -1019,7 +1065,7 @@ internal sealed partial class SolvedResults
         if (modes is null) return null; // Ritz modes keep no eigenvalues where the others do
         of ??= [.. Enumerable.Range(0, only + 1).Select(m => m == only ? 1.0 : 0)];
         var moved = Shape("JointDispl", modal, [.. of.Select((f, m) => f * modes[m].Eigenvalue)]);
-        return [.. frames.Select(f => f < _m.Frames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
+        return [.. frames.Select(f => f < _m.Frames.Count || f >= _m.Frames.Count + _m.JointNames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
     }
 
     private double[]?[] ShellForces(double[][] u, double[] factors, IReadOnlyList<int> shells)
@@ -1211,7 +1257,7 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
-    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null)
+    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null, double[]? loads = null)
     {
         var rows = l.Elm.Length;
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
@@ -1225,7 +1271,7 @@ internal sealed partial class SolvedResults
             return v;
         }
         // a mode has no load on it: its forces are those of its own shape
-        var factors = kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+        var factors = loads is not null ? loads : kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];

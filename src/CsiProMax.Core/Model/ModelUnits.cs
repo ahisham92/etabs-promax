@@ -355,7 +355,9 @@ public static partial class ModelUnits
             // A punching overwrite's lines: its perimeter's corners, support size, user depth and openings are lengths (a
             // perimeter made in m on a model in mm kept its X and Y, 2026-12-23).
             var punching = heading.StartsWith("CONCRETE SLAB DESIGN PUNCHING OVERWRITES", StringComparison.Ordinal) && PunchingLengths.Contains(mt.Groups[2].Value);
-            var d = sd || tendon || punching ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
+            // A section cut's place and a drawn cut's corners are lengths: in m on a model in mm they stayed 71100 (RS9, 2027-01-01).
+            var cut = heading == ProgramFiles.EdbSectionCuts.Heading && mt.Groups[2].Value is ("X" or "Y" or "Z" or "QUADX" or "QUADY" or "QUADZ");
+            var d = sd || tendon || punching || cut ? Dim.Len : mt.Groups[2].Value.Length < 2 ? Dim.None : KeywordDim(mt.Groups[2].Value);
             if (d.IsNone || !double.TryParse(mt.Groups[4].Value, NumberStyles.Float, Inv, out var v)) return mt.Value;
             return mt.Groups[1].Value + mt.Groups[2].Value + mt.Groups[3].Value + Text(v * k(d));
         });

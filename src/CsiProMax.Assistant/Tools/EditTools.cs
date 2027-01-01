@@ -187,7 +187,7 @@ public static class EditTools
         var section = a.Need("section");
         var wall = a.Text("wall_section") is { Length: > 0 } w ? w : null;
         foreach (var name in new[] { section, wall }.OfType<string>())
-            if (!link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
+            if (!(name == "None" && link.Model.Target is "" or "etabs") && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
         return Core(() => link.Edit(m =>
         {
             var diaphragm = m.NewFloorDiaphragm(); // a floor's, as Draw Floor gives it

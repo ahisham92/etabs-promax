@@ -101,7 +101,7 @@ internal static class EarlyTables
                 {
                     max = max is null ? r : max.Zip(r, Math.Max).ToArray();
                     min = min is null ? r : min.Zip(r, Math.Min).ToArray();
-                    if (!sap) reactionSteps.Add([called[c], "LinStatic", StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), .. r.Select(F), "0", "0", z]);
+                    reactionSteps.Add([called[c], sap ? Type(c) : "LinStatic", StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), .. r.Select(F), "0", "0", z]);
                 }
                 else reactions.Add([called[c], Type(c), c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? "Mode" : "", c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
             }

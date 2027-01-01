@@ -709,20 +709,25 @@ same run. What it builds, keeps and sends back, and how each part is checked her
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not.
 
-## Load cases of several steps, step by step, in ETABS
+## Load cases of several steps, step by step, in ETABS and SAP2000
 
 Proven on 2026-12-31 on one building of ETABS 23.2 (a wind of 12 directions, a seismic load of 6, and its plain load cases), every value of ETABS's own tables, none different:
 joints, reactions, frames, shells (about 990,000 values), base reactions, piers, walls, story forces, story drifts, joint drifts, largest over average drifts and displacements,
 the displacements of the diaphragms' centres of mass and their drifts. The tables are named "... (Step by Step)", and the Engine offers each step as "case · Step n". A run shows a
 step's rows only where the plain rows and the largest and smallest made the same way are the program's own, and otherwise says which table has none.
 
+SAP2000's multi-step static load cases, proven on 2027-01-01 on one small model of SAP2000 26.3 (RS7: one of four steps and one of two, each load with its own start, staying on or not): every
+step of joints, reactions, frames (fifteen with hinges), shells, base reactions and a section cut by a group, and two combinations of them (16,460 values, none different).
+
 | What is not proven | Why | What would prove it |
 | --- | --- | --- |
 | Spandrels step by step | The building has none | A small building with a spandrel and a wind of several directions, its tables with every step |
 | Section cuts step by step | The building has none; the same sum gives their plain, largest and smallest rows, which are held against the program's before the steps are shown | A run with a cut by a group and a wind of several directions, its table with every step |
-| A Run on a PC that shows the steps | Only tested on the files of a run that was done | One Run with a wind of several directions |
-| The forces that tie a slab's edge to other joints, on slopes of 16 to 30 degrees | ETABS is asked for the diaphragm forces of such a slope | One small run with such a slope (the thread of the diaphragm forces has it) |
-| SAP2000's and SAFE's steps | No solved model of theirs with such a load case; their steps are read as before | One solved model of each |
+| Diaphragm Forces of a slab or wall that slopes between 19.9 and 20.1 degrees: ETABS takes a steeper one for a wall and a gentler one for a floor (its own 56 ramps and walls, 2026-12-31), and the slope where it changes is not known closer | ETABS is asked for the table of such a model | One small run with slopes of 19.95, 20 and 20.05 degrees |
+| SAP2000's wave loads, step by step | Can't be proven here: waves need a SAP2000 Ultimate licence, and the PC has Plus. Their results are read from SAP2000 | A PC with SAP2000 Ultimate: one small model with a wave, run there, and its files and tables sent |
+| ETABS's fast nonlinear time histories (FNA: a nonlinear modal history, links or dampers), step by step | Can't be proven here: they need a licence above Plus. The samples we have are all zero. Their results are read from ETABS | A PC with ETABS Advanced or Ultimate: one small model with a damper, run there, and its files and tables sent |
+| SAP2000's plane areas: their own rows of `Element Joint Forces - Areas` | Their stresses are worked out and proven in every kind of load case (RS6, RS10). Their joint forces are read from SAP2000, whose table names a plane's third and fourth joints the wrong way round | Nothing to prove: they are SAP2000's own rows |
+| SAFE's steps | No solved model of SAFE's with such a load case; its steps are read as before | One solved model |
 
 ## A large ETABS model's results shown right after a Run
 
@@ -745,7 +750,8 @@ stiffness (but for shears under 0.0001 kN across the load, which are 0 here). Wh
 | --- | --- | --- |
 | The first results shown before the program's own (`EarlyResults.cs`): once the program has answered its analysis, while it designs. Not sooner: on one Run of the large model, read from the moment the .LOG said complete, ETABS was still writing its `.Y` files, answered 1 and held no results (whether our reading was the cause is not proven) | Every table of them is the same as ETABS's on ten small models (one saved by ETABS 20.1, one by 22) and as SAP2000's on six. The Run after that one, with the early reading, had no such error | A few more Runs of large models |
 | `Story Forces` of a story whose wall stops at a level beside one that goes through it, each with a joint on the other's edge | How ETABS shares the forces between the two is not known, so that story, and such a pier, comes with ETABS's own table (one story of eight on the large model). The other stories are ETABS's own | Two walls side by side, one a story higher, with its tables |
-| SAP2000's plane areas of three joints | SAP2000 26.3 stops at them with "Error in recovering Plane results" and gives no stresses, so the whole table is left to it. Those of four joints, and solids, are proven (RS6, 2027-01-01) | Nothing to prove until SAP2000 gives them |
+| `Design Forces - Beams`, `- Columns` and `- Braces` after a Run (2027-01-01) | Made from the frame forces, as ETABS takes many minutes for each. All 80,276 rows of a small model with 28 combinations, and those of a second one, are the same as ETABS's (ACI 318-19, AISC 360-16), and so are the 1,344,300 rows of the large one. Not held against ETABS yet: live load beside snow, temperature or another kind of load; crack width combinations with live load. Named and not given: a reducible live load, and load cases of several steps in a design whose preferences do not say "Step-by-Step - All" |
+| SAP2000's plane areas of three joints | SAP2000 26.3 stops at them with "Error in recovering Plane results" and gives no stresses; they are named and have no rows. Those of four joints beside them, and solids, are given and proven (RS6, 2027-01-01) | Nothing to prove until SAP2000 gives them |
 | A copy with a finished analysis opened a second time when ETABS ends while opening it (2026-12-31) | ETABS ended once so, and the analysis of 35 minutes was removed with the copy | It happening again: the run window says "tried once more" |
 | SAP2000 that answers no table any more is said at the end of the Run (2026-12-31) | Three Runs in a SAP2000 window that had failed a text import: every table was listed as empty, and the Run said that everything came back | The same line shown by such a Run |
 | A shell result of a mode after the first few (8 of 30 on the large model), given when it is picked | The same rows as in the whole, on m5 and s5 | A look at one of them after a Run |
@@ -862,6 +868,12 @@ follows is in no picture, save or table:
 | SAP2000's stress items in that form: the number of each stress point is its place in SAP2000's table (Point 0 the centroid, as pictured) | The pictured items; the table's rows | The same beam's table |
 | SAP2000's Joint Displacements form on a right click on the deformed shape: the Engine gives it ETABS's layout | ETABS 23.2's form | A picture |
 | ETABS's line widths and line types beside Solid and "1 Pixel (Regular)" in Quick Plot Function Display Settings; what Tendon Calculated Loads draws after a run (the form says it is not shown yet). Material Usage is in none of ETABS 23.2's menus, so it stays in Engine Commands (Ctrl+Alt+E) | The pictured forms (FORMS336, 2027-01-01) | The two lists opened; a run model with tendons |
+| ETABS's Time Dependent Properties for Concrete: Show Plot draws only the curves seen equal to ETABS 23.2's (CEB-FIP 90 all four; ACI 209R-92 all four, moist cured, in 40 to 80% humidity, its creep loaded at 7 days). The other codes' curves were not pictured, so the form says so and draws nothing. | ETABS 23.2's forms and the largest value it prints under each plot (LAYOUT/F, 2027-01-01) | The largest value under each plot |
+| The same in SAFE's `.FDB`: taken as ETABS's, whose record it is (Ahmed 2027-01-01: assume SAFE and check later) | ETABS's TD1 | One SAFE save with a GL2000 concrete and one with user curves |
+| Frame Property Export to XML File: the file has the form of ETABS's own property libraries and our import reads it back; ETABS itself has not opened one. A section of a library ETABS has already is refused, as are shapes in none of the libraries | ETABS 23.2's library files and its form | Import New Properties of a file the Engine wrote |
+| Merge Shells of ETABS: floors of more than one story or section merge each among themselves, and what Hide Common Edges hides in the preview | ETABS 23.2's form and its preview of one merged area | The form with floors of two stories and two sections |
+| Recalculate Coefficients of ETABS's damping forms with "Specify as Period/Frequency Ratio" ticked: the coefficients follow the mode's own period, which the Engine leaves to the program's run | ETABS 23.2's forms | The form after a run, with the ratio ticked |
+| ETABS's ties between elements that don't share joints (piers, stories, spandrels, section cuts made from its files): how stiff a tie's beam is about the edge where Poisson's ratio is not 0.2; how it leans in a nonlinear case's own steps (no lean is taken); a joint within 10 mm of two different ends | The large building's whole Run, ETABS 23.2 (2027-01-01): every pier force and wall reaction, stories to 0.005, each shell there with a ratio of 0.2 | A small model with a wall of another ratio and a joint on its side; the steps of a nonlinear case of it |
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
 | SAP2000's File > Import > AutoCAD .dxf File: which layers' lines become what, and whether it makes supports | It opens ETABS's 3D model form; lines become plain frames, closed lines plain areas (2026-12-31) | SAP2000's form and a .SDB saved after its own import |
@@ -924,5 +936,18 @@ read as their forms showed them.
 ## A new model's .EDB and .SDB
 
 Since 2027-01-01 the Engine ships with ETABS 23.2's and SAP2000 26.3's own saves of a small model, and a new model is written into a copy of one. Every New Model
-template was saved and read back the same by our reader. Not yet opened in ETABS or SAP2000. A new ETABS or SAFE model with no story is saved
+template was saved and read back the same by our reader. ETABS 23.2 opened two of them on 2027-01-01, saved them the same and analysed one; SAP2000 26.3 opened three, saved them the same but for the design procedure of concrete areas (put right since) and analysed two. Its Define forms showed good values and no message, and a new file with the correction was saved by SAP2000 with nothing different. A new ETABS or SAFE model with no story is saved
 with one, as the program keeps no model without.
+
+## CSI ProMax in the Tools menu, a recent model that is gone
+
+Seen in ETABS 23.2 on 2027-01-01: it stops reading ETABS.ini at a recent model that is no longer on the disk, and leaves out the plug-ins. Such a model is taken out of
+the list. Seen for the fifth recent model. Not seen: another place in the list, SAFE, SAP2000 and other versions of ETABS. A model on a network drive or a stick that is
+not connected is left in the list, so there the Tools menu may still miss CSI ProMax. Writing the plug-ins before the recent models was tried: ETABS then reads neither.
+
+## CSI ProMax in SAP2000 26's Tools menu
+
+SAP2000 26.3 takes no file from our line in its .ini, and then cannot open CSI ProMax. The repair gives the entry SAP2000 wrote in SAP2000v26.settings its file. The entry it
+writes is, character for character, the one SAP2000 26.3 wrote itself on 2027-01-01 and opened CSI ProMax from; SAP2000 then started and opened CSI ProMax from its menu twice, with a normal close between (2027-01-01).
+An empty list, as on a PC where CSI ProMax is new, gets the same entry in SAP2000 26.3; that first click is not seen yet. In another SAP2000 26 or later the .ini names
+CSI ProMax then, and it opens only once SAP2000 was closed normally and started again. Other versions of SAP2000 were not tried.

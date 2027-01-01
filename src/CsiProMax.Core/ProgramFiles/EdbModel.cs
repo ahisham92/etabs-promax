@@ -525,7 +525,7 @@ public static partial class EdbModel
         {
             Line("MATERIAL", name, "", "FC", N(c.Field("Fc")!.Double));
             if (m.Field("Damping") is { Items: not null } damping && damping.Items[0].Double != 0) Line("MATERIAL", name, "MODALRATIO", N(damping.Items[0].Double));
-            var timeDep = c.Field("TimeDepType")!.Number switch { 1 => "CEBFIP90", 2 => "CEBFIP2010", 3 => "ACI209R-92", 4 => "EUROCODE2-2004", 5 => "AS3600-2009", 6 => "GL2000", 7 => "NZS3101-2006", 8 => "USER", _ => null };
+            var timeDep = EdbEdits.TimeCodeText(c.Field("TimeDepType")!.Number);
             if (timeDep is not null) Line("MATERIAL", name, "TIMEDEPCONCCODE", Q(timeDep));
             var hys = c.Field("HysType")!.Number;
             // A user curve (type 0) has no strain at f'c, ultimate strain or final slope on that line: its points follow it

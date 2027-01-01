@@ -10,7 +10,7 @@ namespace CsiProMax.Assistant;
 /// every start of CSI ProMax puts keep-plugins.ps1 (inside this program) in %LOCALAPPDATA%\CsiProMax, kept the same as
 /// this version's, and when it is not set up yet for the installed folder, has it set itself up: a hidden task at
 /// every Windows sign-in (or a Startup shortcut where tasks are not allowed) that looks at the lists once a minute and
-/// adds CSI ProMax back to each closed program that lost it. A PC updated only by the updater gets it this way; the
+/// adds CSI ProMax back to each program that lost it. A PC updated only by the updater gets it this way; the
 /// install line sets it up too. Never throws.
 /// </summary>
 public static class MenuKeeper

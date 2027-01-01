@@ -30,21 +30,36 @@ internal static class StepRows
     private const string Centres = "Diaphragm Center Of Mass Displacements";
 
     /// <summary>The tables with their steps after them, each in a table of its own.</summary>
-    internal static List<(string Name, TableData Data)> Beside(IEnumerable<(string Name, TableData Data)> tables, IReadOnlyDictionary<string, List<string[]>> steps) =>
-        tables.SelectMany(t => steps.TryGetValue(t.Name, out var each) && each.Count > 0 ? new[] { t, (t.Name + PackTables.StepSuffix, new TableData(t.Data.Fields, each)) } : [t]).ToList();
+    internal static List<(string Name, TableData Data)> Beside(IEnumerable<(string Name, TableData Data)> tables, IReadOnlyDictionary<string, List<string[]>> steps, CsiProgram program) =>
+        tables.SelectMany(t => steps.TryGetValue(t.Name, out var each) && each.Count > 0 ? new[] { t, (t.Name + PackTables.StepSuffix, new TableData(t.Data.Fields, InWords(each, t.Data.Fields, program))) } : [t]).ToList();
+
+    /// <summary>The steps with the program's own word for one: SAP2000's tables of a pushover and of a multi-step static
+    /// load case say "Step" (its runs of 2026-12-31 and RS7 of 2027-01-01).</summary>
+    private static List<string[]> InWords(List<string[]> rows, IReadOnlyList<string> fields, CsiProgram program)
+    {
+        var at = fields.ToList().IndexOf("StepType");
+        if (program.Key != CsiProgram.Sap2000.Key || at < 0) return rows;
+        return rows.ConvertAll(r => { var x = (string[])r.Clone(); if (x[at] == Type) x[at] = "Step"; return x; });
+    }
 
     /// <summary>What names a row, whatever order a table has its fields in.</summary>
-    private static readonly string[] Naming = ["Story", "Pier", "Spandrel", "WallBay", "SectionCut", "StripObject", "Station", "UniqueName", "Diaphragm", "OutputCase", "StepType", "StepNumber", "Direction", "Item", "Location"];
+    private static readonly string[] Naming = ["Story", "Pier", "Spandrel", "WallBay", "SectionCut", "StripObject", "Station", "UniqueName", "Diaphragm", "OutputCase", "StepType", "StepNumber", "StepNum", "Direction", "Item", "Location"];
 
     /// <summary>
     /// Null when the program's rows are the ones made, of each load case that is not a combination or a mode: every value to the last digit the
     /// program writes. Else the first that is not.
     /// </summary>
-    internal static string? Differs(TableData theirs, IReadOnlyList<string> fields, IEnumerable<string[]> made)
+    /// <remarks>Half of the last digit the made rows are written to is no difference: a program can write more (SAP2000 gives every digit, and -7E-15 for a
+    /// force of nothing; ETABS 2.31E-05 kN in a large building's base reactions, where ours is rounded to 0: large Run 12, 2027-01-01).</remarks>
+    internal static string? Differs(TableData theirs, IReadOnlyList<string> fields, IEnumerable<string[]> rows)
     {
+        var made = rows.ToList();
         List<string> f = [.. theirs.Fields], g = [.. fields];
         var names = Naming.Where(n => f.Contains(n) && g.Contains(n)).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n))).ToArray();
         var values = f.Where(n => g.Contains(n) && !Naming.Contains(n) && n is not ("CaseType" or "Label")).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n), Name: n)).ToArray();
+        static int Digits(string v) => v.Contains('E') || v.IndexOf('.') is not (>= 0 and var dot) ? 0 : v.Length - dot - 1;
+        var digits = values.Select(v => made.Count == 0 ? 0 : made.Max(m => Digits(m[v.Ours]))).ToArray();
+        var written = digits.Select(d => (d > 0 ? d : digits.DefaultIfEmpty(0).Max()) is > 0 and var n ? 0.51 * Math.Pow(10, -Math.Max(4, n)) : 0).ToArray();
         var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var r in theirs.Rows) by.TryAdd(string.Join("\u0001", names.Select(n => n.Theirs < r.Length ? Named(n.Ours, r[n.Theirs]) : "")), r);
         var seen = 0;
@@ -55,11 +70,15 @@ internal static class StepRows
             var who = string.Join(", ", names.Select(n => m[n.Ours]).Where(x => x.Length > 0));
             if (!by.TryGetValue(key, out var r)) return $"it does not list {who}";
             seen++;
-            var rough = f.Contains("StripObject") ? EarlyStrips.Rough * values.Max(v => Math.Abs(Value(m[v.Ours]) ?? 0)) : 0;
-            foreach (var (a, b, name) in values)
+            // forces and moments are sums of far larger ones: the same allowance as where a table is first held against the program's (MadeTables.Against; the
+            // large building's Run 12: a pier's M2 -20.7262 and made -20.7259, a story's MY 0.4572 and made 0.457, 2027-01-01)
+            var most = values.Max(v => Math.Abs(Value(m[v.Ours]) ?? 0));
+            var rough = f.Contains("StripObject") ? EarlyStrips.Rough * most : g.Contains("P") || g.Contains("FX") ? 0.0051 + 1e-9 * most : 0;
+            for (var k = 0; k < values.Length; k++)
             {
+                var (a, b, name) = values[k];
                 var (x, y) = (a < r.Length ? r[a] : "", m[b]);
-                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough)) return $"{who}: {name} {x}, made {y}";
+                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough + written[k])) return $"{who}: {name} {x}, made {y}";
             }
         }
         return seen > 0 ? null : "none of its load cases can be compared";
@@ -88,8 +107,8 @@ internal static class StepRows
     /// </summary>
     internal static List<string> Add(OfflineEtabs model, CsiProgram program, SolvedResults solved, JsonObject tables, Func<bool>? stop = null)
     {
-        var several = model.Model.LoadCases.Select(c => c.Name).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
-        if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key) return [];
+        var several = SolvedResults.CasesOf(model.Model).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
+        if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key && program.Key != CsiProgram.Sap2000.Key) return [];
         var edb = solved.ModelFile;
         var steps = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
         var own = EarlyResults.Tables(model, program, edb, [], steps, combine: false);
@@ -111,7 +130,7 @@ internal static class StepRows
             {
                 ["name"] = name + PackTables.StepSuffix,
                 ["fields"] = new JsonArray(data.Fields.Select(x => (JsonNode)x).ToArray()),
-                ["rows"] = new JsonArray(each.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+                ["rows"] = new JsonArray(InWords(each, data.Fields, program).Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
             };
             put.Add(name);
         }

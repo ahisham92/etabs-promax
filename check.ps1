@@ -86,6 +86,20 @@ function Test-CsiProMax {
         return $entries
     }
 
+    # The program's second list, in <Program>v<number>.settings: ETABS 23 and SAP2000 26 move what the .ini names there when they
+    # close, and the repair keeps SAP2000 26's entry there (2027-01-01). Each entry is XML inside XML inside XML.
+    function Get-SettingsEntries([string]$text) {
+        foreach ($m in [regex]::Matches([regex]::Match($text, '(?s)<PlugIn>.*?</PlugIn>').Value, '(?s)&lt;string&gt;(.*?)&lt;/string&gt;')) {
+            $of = @{}
+            foreach ($word in 'm_name', 'm_Text', 'm_Path', 'm_Hide') {
+                $raw = [regex]::Match($m.Groups[1].Value, "(?s)&amp;lt;$word&amp;gt;(.*?)&amp;lt;/$word&amp;gt;").Groups[1].Value
+                foreach ($i in 1..3) { $raw = $raw.Replace('&lt;', '<').Replace('&gt;', '>').Replace('&quot;', '"').Replace('&apos;', "'").Replace('&amp;', '&') }
+                $of[$word] = $raw.Trim()
+            }
+            if ($of['m_Path'] -and $of['m_Hide'] -ine 'true') { [pscustomobject]@{ Name = $of['m_name']; Menu = $of['m_Text']; Path = $of['m_Path'] } }
+        }
+    }
+
     function Get-Place([string]$path) {
         if ($path -match '^\\\\') { return 'a network folder' }
         foreach ($name in 'OneDrive', 'OneDriveCommercial', 'OneDriveConsumer') {
@@ -358,6 +372,12 @@ catch {
             }
             foreach ($line in $lines) { $report.Add('    ' + $line.TrimEnd()) }
             $ours = @(@(Get-PlugInEntries $lines) | Where-Object { ($_.Path -split '[\\/]')[-1] -ieq $plugin.Dll -or $_.Name -ieq $plugin.Name })
+            if ($ours.Count -eq 0) {
+                foreach ($second in @(Get-ChildItem -LiteralPath (Split-Path -Parent $program.Ini) -File -Filter "$($plugin.Program)*.settings" -ErrorAction SilentlyContinue)) {
+                    try { $ours = @(Get-SettingsEntries ([IO.File]::ReadAllText($second.FullName)) | Where-Object { ($_.Path -split '[\\/]')[-1] -ieq $plugin.Dll }) } catch { $ours = @() }
+                    if ($ours.Count -gt 0) { $report.Add("  Its second list names CSI ProMax: $($second.FullName)"); break }
+                }
+            }
             if ($ours.Count -eq 0) {
                 $finding.Reasons += 'CSI ProMax is not in this list. Close the program and run the install line, or add it by hand in Tools > Add/Show Plugins.'
                 $report.Add('  NOT IN THE TOOLS MENU: ' + $finding.Reasons[0])

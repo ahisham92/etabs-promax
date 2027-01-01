@@ -28,8 +28,9 @@ internal static class EarlyMembers
     /// <summary>In place of an element, in a cut whose forces can't be told from the files: no row of it is made, and the program's own table has it.</summary>
     private const int NotKnown = int.MaxValue;
 
-    /// <summary>A place where members are cut: whose joint forces are added up, about where, and how the six sums become the table's values.</summary>
-    private sealed record Cut(string[] Who, string Location, string[] After, List<(int Element, int Corner, double X, double Y, double Z, double S, double[]? Edge)> At, Func<double[], double[]> As);
+    /// <summary>A place where members are cut: whose joint forces are added up, about where, and how the six sums become the table's values.
+    /// What comes through a tie has its way there, 6 x 6 (<see cref="Ties.Arriving"/>).</summary>
+    private sealed record Cut(string[] Who, string Location, string[] After, List<(int Element, int Corner, double X, double Y, double Z, double[]? Way)> At, Func<double[], double[]> As);
 
     /// <summary>A vertical area of the model with its labels, in the units shown.</summary>
     private sealed record Wall(string Name, string Story, string Label, string Pier, double Thick, (double X, double Y) A, (double X, double Y) B, double Low, double High, IReadOnlyList<(double X, double Y, double Z)> Corners)
@@ -83,7 +84,7 @@ internal static class EarlyMembers
         int F(int k) { if (!frameAt.TryGetValue(k, out var at)) { frameAt[k] = at = frameList.Count; frameList.Add(k); } return at; }
         int S(int k) { if (!shellAt.TryGetValue(k, out var at)) { shellAt[k] = at = shellList.Count; shellList.Add(k); } return ~at; }
 
-        ILookup<(long, long, long), int>? plan = null; ILookup<int, (bool Frame, int Element, int Corner)>? meeting = null;
+        var ties = new Ties(solved, near);
         var piers = Piers(); var spandrels = Spandrels(); var reactions = Reactions(); var stories = Stories();
         if (piers.Count + spandrels.Count + reactions.Count + stories.Count == 0) return tables;
 
@@ -160,7 +161,7 @@ internal static class EarlyMembers
             var cuts = sets[set];
             // a member that is not worked out in one load case is left out in all, so a combination never lacks a part of it; modes are in no combination
             var missing = Enumerable.Range(0, cuts.Count).Where(i => order.Any(k => k.Type != "Mode" && values[k][set][i] is null)).Select(i => string.Join("\t", cuts[i].Who)).ToHashSet();
-            if (set == 3 && order.Any(k => values[k][set].Where((v, i) => v is null && !cuts[i].At.Any(a => a.Element == NotKnown)).Any())) return; // a story's sum needs all its members, and the building all its stories
+            if (set == 3 && order.Any(k => k.Type != "Mode" && values[k][set].Where((v, i) => v is null && !cuts[i].At.Any(a => a.Element == NotKnown)).Any())) return; // a story's sum needs all its members, and the building all its stories (a mode's row is left out by itself)
             List<string[]> rows = [], each = [];
             for (var i = 0; i < cuts.Count;)
             {
@@ -207,7 +208,14 @@ internal static class EarlyMembers
                     if (ex < -1e-9 || Math.Abs(ex) <= 1e-9 && ey < 0) (ex, ey) = (-ex, -ey); // ETABS's angle goes from -90 to 90
                     var axes = new[] { new[] { 0, 0, 1.0 }, [ex, ey, 0], [-ey, ex, 0] };
                     var pair = new List<Cut>();
-                    foreach (var (where, z, sign) in new[] { ("Top", levels[i].Z, 1), ("Bottom", levels[i + 1].Z, -1) })
+                    // one that goes through a level is a pier of its own story only, cut at its own foot (ES1, ES2); beside walls that don't, it has not been seen
+                    var foot = levels[i + 1].Z;
+                    if (pier.Any(w => w.Low < foot - near))
+                    {
+                        if (columns.Count > 0 || pier.Any(w => Math.Abs(w.Low - pier[0].Low) > near)) continue;
+                        foot = pier[0].Low;
+                    }
+                    foreach (var (where, z, sign) in new[] { ("Top", levels[i].Z, 1), ("Bottom", foot, -1) })
                     {
                         double all = 0, mx = 0, my = 0;
                         foreach (var w in pier)
@@ -224,7 +232,7 @@ internal static class EarlyMembers
                         var (x, y) = (mx / all, my / all);
                         var at = Joints(pier.SelectMany(w => w.Elements), z, x, y);
                         foreach (var k in columns.SelectMany(c => c!.Value.Pieces)) foreach (var (j, corner) in new[] { (solved.Members.Frames[k].Frame.I, 0), (solved.Members.Frames[k].Frame.J, 1) })
-                            if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j) - x, Y(j) - y, Z(j) - z, 1, null));
+                            if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j) - x, Y(j) - y, Z(j) - z, null));
                         pair.Add(new([levels[i].Name, key], where, [], at, v => Along(v, axes, sign)));
                     }
                     if (pair.Count == 2) cuts.AddRange(pair);
@@ -232,7 +240,8 @@ internal static class EarlyMembers
             return cuts;
         }
 
-        // Beams with a spandrel label, cut at their two ends. Beams with a length off at an end have not been seen in ETABS yet.
+        // Beams and panels with a spandrel label, cut at the two ends. A beam with lengths off at its ends is cut at its joints, not at the faces, and several
+        // beams or panels in a row with one label are cut once, at the first one's left end and the last one's right (ES1, ETABS 23.2, 2027-01-01).
         List<Cut> Spandrels()
         {
             var labels = model.WallLabels().Where(l => l.Spandrel.Length > 0).ToList();
@@ -241,19 +250,16 @@ internal static class EarlyMembers
             var areas = labels.Where(l => l.Type == "a").Select(l => l.Spandrel).ToHashSet(StringComparer.Ordinal);
             var frames = solved.Members.Frames;
             var cuts = new List<Cut>();
-            // a level panel of its own in a story: cut at its two upright edges, about the middle of each
+            // the level panels of a story, in one line: cut at the two outer upright edges, about the middle of each
             var piecesOf = labels.Where(l => l.Type == "a").ToDictionary(l => l.Name, l => l.Spandrel, StringComparer.Ordinal);
             foreach (var group in walls.Where(w => piecesOf.ContainsKey(w.Name)).GroupBy(w => (w.Story, Label: piecesOf[w.Name])))
             {
-                if (group.Count() != 1 || names.ContainsValue(group.Key.Label)) continue; // several panels together have not been seen in ETABS
-                var w = group.First();
-                if (!w.Whole || w.Elements.Count == 0 || w.Corners.Count != 4) continue;
-                var (a, b) = (w.A, w.B);
-                double dx = b.X - a.X, dy = b.Y - a.Y;
-                if (dx < -1e-9 * w.Long || Math.Abs(dx) <= 1e-9 * w.Long && dy < 0) (a, b, dx, dy) = (b, a, -dx, -dy);
-                var axes = new[] { new[] { dx / w.Long, dy / w.Long, 0 }, [0, 0, 1.0], [dy / w.Long, -dx / w.Long, 0] };
+                // beams and panels together have not been seen in ETABS
+                if (names.ContainsValue(group.Key.Label) || group.Any(w => !w.Whole || w.Elements.Count == 0 || w.Corners.Count != 4)) continue;
+                if (InRow(group.Select(w => (w.A, w.B)).ToList(), touching: false, near) is not { } row) continue;
+                var axes = new[] { new[] { row.Ex, row.Ey, 0 }, [0, 0, 1.0], [row.Ey, -row.Ex, 0] };
                 var pair = new List<Cut>();
-                foreach (var (where, end, sign) in new[] { ("Left", a, -1), ("Right", b, 1) })
+                foreach (var (where, end, sign, w) in new[] { ("Left", row.Left, -1, group.ElementAt(row.First)), ("Right", row.Right, 1, group.ElementAt(row.Last)) })
                 {
                     var side = w.Corners.Where(c => Math.Abs(c.X - end.X) <= near && Math.Abs(c.Y - end.Y) <= near).ToList();
                     if (side.Count != 2) break;
@@ -263,23 +269,19 @@ internal static class EarlyMembers
             }
             foreach (var group in model.Frames().Where(f => names.ContainsKey(f.Name)).GroupBy(f => (f.Story, Label: names[f.Name])).OrderBy(g => levels.ToList().FindIndex(l => l.Name == g.Key.Story)).ThenBy(g => g.Key.Label, StringComparer.Ordinal))
             {
-                if (group.Count() != 1 || areas.Contains(group.Key.Label)) continue;
-                var f = group.First();
-                var (a, b) = ((X: f.X1, Y: f.Y1, Z: f.Z1), (X: f.X2, Y: f.Y2, Z: f.Z2));
-                double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
-                if (length <= near || Math.Abs(a.Z - b.Z) > near) continue;
-                if (dx < -1e-9 * length || Math.Abs(dx) <= 1e-9 * length && dy < 0) (a, b, dx, dy) = (b, a, -dx, -dy);
-                double ex = dx / length, ey = dy / length;
-                bool On(int j) => Math.Abs(Z(j) - a.Z) <= near && (X(j) - a.X) * ex + (Y(j) - a.Y) * ey is var t && t >= -near && t <= length + near && Math.Abs((X(j) - a.X) * ey - (Y(j) - a.Y) * ex) <= near;
+                if (areas.Contains(group.Key.Label) || group.Any(f => Math.Abs(f.Z1 - f.Z2) > near || Math.Abs(f.Z1 - group.First().Z1) > near)) continue;
+                if (InRow(group.Select(f => ((f.X1, f.Y1), (f.X2, f.Y2))).ToList(), touching: true, near) is not { } row) continue;
+                var z = group.First().Z1;
+                double ex = row.Ex, ey = row.Ey, length = (row.Right.X - row.Left.X) * ex + (row.Right.Y - row.Left.Y) * ey;
+                bool On(int j) => Math.Abs(Z(j) - z) <= near && (X(j) - row.Left.X) * ex + (Y(j) - row.Left.Y) * ey is var t && t >= -near && t <= length + near && Math.Abs((X(j) - row.Left.X) * ey - (Y(j) - row.Left.Y) * ex) <= near;
                 var mine = Enumerable.Range(0, frames.Count).Where(k => On(frames[k].Frame.I) && On(frames[k].Frame.J)).ToList();
-                if (mine.Count == 0 || mine.Any(k => frames[k].Frame.OffsetI != 0 || frames[k].Frame.OffsetJ != 0)) continue;
                 var axes = new[] { new[] { ex, ey, 0 }, [0, 0, 1.0], [ey, -ex, 0] };
                 var pair = new List<Cut>();
-                foreach (var (where, end, sign) in new[] { ("Left", a, -1), ("Right", b, 1) })
+                foreach (var (where, end, sign) in new[] { ("Left", row.Left, -1), ("Right", row.Right, 1) })
                 {
-                    var at = new List<(int, int, double, double, double, double, double[]?)>();
+                    var at = new List<(int, int, double, double, double, double[]?)>();
                     foreach (var k in mine) foreach (var (j, corner) in new[] { (frames[k].Frame.I, 0), (frames[k].Frame.J, 1) })
-                        if (Math.Abs(X(j) - end.X) <= near && Math.Abs(Y(j) - end.Y) <= near) at.Add((F(k), corner, 0, 0, 0, 1, null));
+                        if (Math.Abs(X(j) - end.X) <= near && Math.Abs(Y(j) - end.Y) <= near) at.Add((F(k), corner, 0, 0, 0, null));
                     if (at.Count == 1) pair.Add(new([group.Key.Story, group.Key.Label], where, [], at, v => Along(v, axes, sign)));
                 }
                 if (pair.Count == 2) cuts.AddRange(pair);
@@ -299,7 +301,8 @@ internal static class EarlyMembers
                 if (edge.Count < 2) continue;
                 var (a, b) = Ends(edge);
                 double x = (a.X + b.X) / 2, y = (a.Y + b.Y) / 2;
-                cuts.Add(new([w.Story, w.Label, names[w.Elements[0]].Trim()], "", [Shown(x), Shown(y), Shown(z)], Joints(w.Elements, z, x, y), v => v));
+                // the wall's own corners only: what a panel's joint on the wall's side puts into the wall's end is in the pier's force, not here (RS3, ES1)
+                cuts.Add(new([w.Story, w.Label, names[w.Elements[0]].Trim()], "", [Shown(x), Shown(y), Shown(z)], Joints(w.Elements, z, x, y).Where(p => p.Item6 is null && p.Item1 < 0).ToList(), v => v));
             }
             return [.. cuts.OrderBy(c => c.Who[2].Length).ThenBy(c => c.Who[2], StringComparer.Ordinal)];
         }
@@ -353,84 +356,66 @@ internal static class EarlyMembers
                 {
                     var at = Joints(by[i].Shells, z, 0, 0);
                     foreach (var (first, last) in by[i].Frames) foreach (var (k, j, corner) in new[] { (first, frames[first].Frame.I, 0), (last, frames[last].Frame.J, 1) })
-                        if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j), Y(j), 0, 1, null));
+                        if (Math.Abs(Z(j) - z) <= near) at.Add((F(k), corner, X(j), Y(j), 0, null));
                     cuts.Add(new([levels[i].Name], where, [], at, v => [sign * v[2], sign * v[0], sign * v[1], sign * v[5], sign * v[3], sign * v[4]]));
                 }
             return cuts;
         }
 
-        // The joints that lie on an element's edge between its two ends: the program ties them to the two, so what other elements put on them goes into the
-        // element's own ends by how near they are (as a beam between the two would carry it), and is no part of what is cut there. Every value of two walls with
-        // a panel between them, whose lower corners stand on the walls' edges (RS3, 2027-01-01).
-        IEnumerable<(int Joint, double Share)> Held(int from, int to)
-        {
-            long Cell(double v) => (long)Math.Floor(v / (1000 * near));
-            plan ??= Enumerable.Range(0, solved.Members.Xyz.Length / 3).ToLookup(j => (Cell(X(j)), Cell(Y(j)), Cell(Z(j))));
-            double[] a = [X(from), Y(from), Z(from)], d = [X(to) - a[0], Y(to) - a[1], Z(to) - a[2]];
-            var length = Math.Sqrt(d.Sum(v => v * v));
-            (long, long) Range(int k) => (Cell(Math.Min(a[k], a[k] + d[k]) - near), Cell(Math.Max(a[k], a[k] + d[k]) + near));
-            var (x0, x1) = Range(0); var (y0, y1) = Range(1); var (z0, z1) = Range(2);
-            for (var i = x0; i <= x1; i++) for (var k = y0; k <= y1; k++) for (var n = z0; n <= z1; n++)
-                foreach (var j in plan[(i, k, n)])
-                {
-                    double px = X(j) - a[0], py = Y(j) - a[1], pz = Z(j) - a[2], t = (px * d[0] + py * d[1] + pz * d[2]) / length;
-                    if (t > near && t < length - near && px * px + py * py + pz * pz - t * t <= near * near) yield return (j, t / length);
-                }
-        }
-
-        int[] Beside(int shell, int corner) { var js = shells[shell].Joints; return [js[(corner + 1) % js.Length], js[(corner + js.Length - 1) % js.Length]]; }
-
-        // every element's end at each joint
-        ILookup<int, (bool Frame, int Element, int Corner)> Meeting() => meeting ??= Enumerable.Range(0, solved.Members.Frames.Count).SelectMany(k => new[] { (J: solved.Members.Frames[k].Frame.I, Of: (true, k, 0)), (J: solved.Members.Frames[k].Frame.J, Of: (true, k, 1)) })
-            .Concat(Enumerable.Range(0, shells.Count).SelectMany(k => shells[k].Joints.Select((j, c) => (J: j, Of: (false, k, c))))).ToLookup(x => x.J, x => x.Of);
-
         // The ends at a level, or at the end of a spandrel, of some shell elements, with their arms about a place.
-        List<(int, int, double, double, double, double, double[]?)> Joints(IEnumerable<int> elements, double z, double x, double y) => JointsOf(elements, j => Math.Abs(Z(j) - z) <= near, x, y, z);
-        List<(int, int, double, double, double, double, double[]?)> JointsOf(IEnumerable<int> elements, Func<int, bool> cut, double x, double y, double z)
+        List<(int, int, double, double, double, double[]?)> Joints(IEnumerable<int> elements, double z, double x, double y) => JointsOf(elements, j => Math.Abs(Z(j) - z) <= near, x, y, z);
+        List<(int, int, double, double, double, double[]?)> JointsOf(IEnumerable<int> elements, Func<int, bool> cut, double x, double y, double z)
         {
-            var at = new List<(int, int, double, double, double, double, double[]?)>();
+            var at = new List<(int, int, double, double, double, double[]?)>();
             var held = new HashSet<(int, int)>();
             foreach (var k in elements)
                 for (var c = 0; c < shells[k].Joints.Length; c++)
                 {
                     var js = shells[k].Joints; var j = js[c];
                     if (!cut(j)) continue;
-                    at.Add((S(k), c, X(j) - x, Y(j) - y, Z(j) - z, 1, null));
-                    foreach (var other in Beside(k, c))
+                    at.Add((S(k), c, X(j) - x, Y(j) - y, Z(j) - z, null));
+                    foreach (var other in ties.Beside(k, c))
                         if (!cut(other) && held.Add((Math.Min(j, other), Math.Max(j, other))))
-                            foreach (var (on, share) in Held(other, j))
+                            foreach (var on in ties.Held(other, j))
                             {
-                                // the two hold each other (a wall that stops at a roof beside one that goes through it, each with a joint on the other's edge):
-                                // how ETABS shares between them is not known yet, so that cut stays ETABS's own (the large building, 2027-01-01)
-                                if (Meeting()[on].Where(m => !m.Frame).SelectMany(m => Beside(m.Element, m.Corner)).Distinct().Any(next => Held(on, next).Any(h => h.Joint == j))) { at.Add((NotKnown, 0, 0, 0, 0, 0, null)); continue; }
-                                double[] edge = [X(j) - X(other), Y(j) - Y(other), Z(j) - Z(other)];
-                                foreach (var (frame, element, corner) in Meeting()[on]) at.Add((frame ? F(element) : S(element), corner, X(j) - x, Y(j) - y, Z(j) - z, share, edge));
-                                // what moves the joint's own mass in a mode does not go through the tie
-                                if (solved.Massed?[on] != false) at.Add((F(solved.Members.Frames.Count + on), 0, X(j) - x, Y(j) - y, Z(j) - z, share, edge));
+                                // what it puts on this end, and all of it where it is fixed to this end
+                                if (ties.Arriving(on, other, j) is not { } parts) { at.Add((NotKnown, 0, 0, 0, 0, null)); continue; }
+                                foreach (var (frame, element, corner, way) in parts) at.Add((frame ? F(element) : S(element), corner, X(j) - x, Y(j) - y, Z(j) - z, way));
                             }
                 }
             return at;
         }
     }
 
+    /// <summary>Members of one spandrel in plan: where the row starts and ends from left to right, and which of them stand there. Null when they are not in
+    /// one line, lie over each other, or (beams) leave a gap.</summary>
+    internal static ((double X, double Y) Left, (double X, double Y) Right, double Ex, double Ey, int First, int Last)? InRow(IReadOnlyList<((double X, double Y) A, (double X, double Y) B)> of, bool touching, double near)
+    {
+        var (a, b) = of[0];
+        double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length <= near) return null;
+        if (dx < -1e-9 * length || Math.Abs(dx) <= 1e-9 * length && dy < 0) (dx, dy) = (-dx, -dy);
+        double ex = dx / length, ey = dy / length;
+        double Along((double X, double Y) p) => (p.X - a.X) * ex + (p.Y - a.Y) * ey;
+        if (of.Any(m => new[] { m.A, m.B }.Any(p => Math.Abs((p.X - a.X) * ey - (p.Y - a.Y) * ex) > near))) return null;
+        var row = of.Select((m, i) => Along(m.A) <= Along(m.B) ? (Left: m.A, Right: m.B, At: i) : (Left: m.B, Right: m.A, At: i)).OrderBy(m => Along(m.Left)).ToList();
+        for (var i = 1; i < row.Count; i++) if (Along(row[i].Left) - Along(row[i - 1].Right) is var gap && (gap < -near || touching && gap > near)) return null;
+        return (row[0].Left, row[^1].Right, ex, ey, row[0].At, row[^1].At);
+    }
+
     /// <summary>The six sums of a cut: forces, and moments about its middle. Null when one of its elements is not worked out.</summary>
     private static double[]? Sum(Cut cut, double[]?[] forces, int frames)
     {
         var v = new double[6];
-        foreach (var (element, corner, x, y, z, s, along) in cut.At)
+        foreach (var (element, corner, x, y, z, way) in cut.At)
         {
             if (element == NotKnown) return null;
             if (forces[element >= 0 ? element : frames + ~element] is not { } f) return null;
             double fx = f[6 * corner], fy = f[6 * corner + 1], fz = f[6 * corner + 2], mx = f[6 * corner + 3], my = f[6 * corner + 4], mz = f[6 * corner + 5];
-            if (along is not null)
+            if (way is not null) // through a tie
             {
-                // on an edge, s of the way to its end: the end's share as a beam bends, and evenly along the edge and about it
-                var length = Math.Sqrt(along[0] * along[0] + along[1] * along[1] + along[2] * along[2]);
-                double ex = along[0] / length, ey = along[1] / length, ez = along[2] / length, pull = (fx * ex + fy * ey + fz * ez), twist = mx * ex + my * ey + mz * ez;
-                double move = s * s * (3 - 2 * s), turn = 6 * s * (1 - s) / length, lean = length * s * s * (s - 1), bend = s * (3 * s - 2);
-                var (gx, gy, gz) = (move * fx + (s - move) * pull * ex + turn * (my * ez - mz * ey), move * fy + (s - move) * pull * ey + turn * (mz * ex - mx * ez), move * fz + (s - move) * pull * ez + turn * (mx * ey - my * ex));
-                (mx, my, mz) = (bend * mx + (s - bend) * twist * ex + lean * (ey * fz - ez * fy), bend * my + (s - bend) * twist * ey + lean * (ez * fx - ex * fz), bend * mz + (s - bend) * twist * ez + lean * (ex * fy - ey * fx));
-                (fx, fy, fz) = (gx, gy, gz);
+                double On(int r) => way[r] * fx + way[r + 1] * fy + way[r + 2] * fz + way[r + 3] * mx + way[r + 4] * my + way[r + 5] * mz;
+                (fx, fy, fz, mx, my, mz) = (On(0), On(6), On(12), On(18), On(24), On(30));
             }
             v[0] += fx; v[1] += fy; v[2] += fz;
             v[3] += mx + y * fz - z * fy; v[4] += my + z * fx - x * fz; v[5] += mz + x * fy - y * fx;

@@ -26,7 +26,7 @@ static class SafeFormsRound2Tests
                 "if (safeProps) rows.splice(0, rows.length, ...fsPropRows.filter(r => ![\"I23\", \"Cw\", \"SCOffset3\", \"SCOffset2\"].includes(r[0])));",
                 "if (program === \"safe\") { q(d, \"#imF\").value = \"AISC14\"; fillMats(); load(\"AISC14\"); return d; }",
                 "extras.NotAuto = shape === \"Concrete Rectangular\" && m.D > 0 && m.B > 0 ? String(m.D * m.B / (m.D + m.B))",
-                "if (program === \"safe\") t.querySelectorAll(\"#tEf, #tCf, #tSf, #tCn\")" })
+                "if (program !== \"sap2000\") t.querySelectorAll(\"#tEf, #tCf, #tSf, #tCn\")" })
                 Check(html.Contains(w, StringComparison.Ordinal), "a SAFE Define sub-form is not as pictured: " + w);
         });
         yield return ("safe forms 12-21: Beam Design Overwrites and the results Choose Tables are SAFE's", () =>

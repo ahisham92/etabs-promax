@@ -23,18 +23,34 @@ namespace CsiProMax.ProgramFiles;
 public sealed class SolvedMembers
 {
     /// <summary>A material: elastic modulus, shear modulus, Poisson's ratio, thermal expansion, weight per volume.</summary>
-    public sealed record Material(string Name, double E, double G, double Nu, double Alpha, double Weight, string? Why);
+    public sealed record Material(string Name, double E, double G, double Nu, double Alpha, double Weight, string? Why)
+    {
+        /// <summary>It works along one direction only, as a tendon's.</summary>
+        public bool Uniaxial { get; init; }
+        /// <summary>Its mass per volume, which stands beside its weight (RS8 of SAP2000 26.3, 2027-01-01).</summary>
+        public double Mass { get; init; }
+    }
 
     /// <summary>A frame section with its modifiers applied (<c>Weight</c>: per length, of its material).</summary>
-    public sealed record Section(string Name, int Material, double A, double As2, double As3, double J, double I22, double I33, double WeightPerLength, string? Why);
+    public sealed record Section(string Name, int Material, double A, double As2, double As3, double J, double I22, double I33, double WeightPerLength, string? Why)
+    {
+        /// <summary>A tendon's section: its elements carry a force along them and their own weight between their joints, and do not bend from one to the next.</summary>
+        public bool Tendon { get; init; }
+        /// <summary>Its mass per length, with its modifier.</summary>
+        public double MassPerLength { get; init; }
+    }
 
     /// <summary>
     /// A shell section: its thicknesses, its six stiffness modifiers (f11 f22 f12 m11 m22 m12) and its weight per area;
     /// for a thick one also the modifiers of its two transverse shears.
     /// </summary>
-    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why, bool Thick = false, double Shear13 = 1, double Shear23 = 1);
+    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why, bool Thick = false, double Shear13 = 1, double Shear23 = 1)
+    {
+        /// <summary>Its mass per area, with its modifier.</summary>
+        public double MassPerArea { get; init; }
+    }
 
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment }
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -54,6 +70,8 @@ public sealed class SolvedMembers
         public double[]? Springs { get; init; }
         public double[]? Modifiers { get; init; }
         public bool Let { get; init; }
+        /// <summary>It has hinges and nothing else that is not known (<see cref="LetHinges"/>).</summary>
+        public bool Hinged { get; init; }
     }
 
     /// <summary>A shell element: 3 or 4 joints round its edge, section, local axes (9 values; null for the global ones) and loads.</summary>
@@ -101,7 +119,18 @@ public sealed class SolvedMembers
     public List<int> Unmet { get; } = [];
     private static readonly HashSet<int> Met = [0xBB80, TagJoint, 0x4A39, 0x1B5A, TagFrame, TagShell, 0x1B5B, TagPattern, TagMaterial, TagSection, TagShellSection];
 
-    private const string Released = "it has end releases or a spring at its end";
+    private const string Released = "it has end releases or a spring at its end", Within = "it has springs, hinges or tendons";
+    private const int Hinge = 22002; // in the second list of a frame's record, one for each hinge (RS7, 2027-01-01)
+
+    /// <summary>
+    /// SAP2000 takes a hinge as rigid in a linear static load case, so its frame is an elastic one there: all 5,580 values of its seventeen frames, fifteen
+    /// with hinges, are its own in RS7 (SAP2000 26.3, 2027-01-01). Nothing is said of its modes, or of a case that goes on from a nonlinear one.
+    /// </summary>
+    public void LetHinges()
+    {
+        for (var k = 0; k < Frames.Count; k++)
+            if (Frames[k].Frame is { Hinged: true, Let: false } f) Frames[k] = (Frames[k].Index, f with { Why = null });
+    }
 
     /// <summary>
     /// Fills in the end releases of the elements whose record says they have some, from what the model itself has for the
@@ -120,7 +149,7 @@ public sealed class SolvedMembers
         for (var k = 0; k < Frames.Count; k++)
         {
             var (index, f) = Frames[k];
-            if (!f.Let) continue;
+            if (!f.Let || f.Hinged) continue;
             // a frame that is not cut can have a dash in a name of its own
             var (o, n) = Of(f.Name);
             var whole = ends(f.Name);
@@ -169,8 +198,8 @@ public sealed class SolvedMembers
         }
     }
 
-    private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B;
-    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011;
+    private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B, TagJointPattern = 0x1389;
+    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011;
 
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
@@ -302,6 +331,7 @@ public sealed class SolvedMembers
         ReadJoints(b, lists);
         foreach (var (at, _) in Of(TagPattern)) Patterns.Add(Str(b, at + 16).Text.Trim());
         ReadJointLoads(b, Of(TagJointHeld));
+        foreach (var (at, size) in Of(TagJointPattern)) ReadJointPattern(b, at, size);
         foreach (var (at, size) in Of(TagMaterial)) Materials.Add(ReadMaterial(b, at, size));
         foreach (var (at, size) in Of(TagSection)) Sections.Add(ReadSection(b, at, size));
         foreach (var (at, size) in Of(TagShellSection)) ShellSections.Add(ReadShellSection(b, at, size));
@@ -368,6 +398,19 @@ public sealed class SolvedMembers
         }
     }
 
+    /// <summary>The joint patterns by their numbers, each joint's own value in them. SAP2000 makes one for a tendon's force after its losses (Tendon1; RS5, RS6 and RS8 of 26.3, 2027-01-01).</summary>
+    private readonly Dictionary<int, Dictionary<int, double>> _jointPatterns = [];
+
+    private void ReadJointPattern(byte[] b, int at, int size)
+    {
+        var number = I32(b, at + 8);
+        var (_, q) = Str(b, at + 12);
+        if (q + 5 > at + size || b[q] != 1 || I32(b, q + 1) is var count && (count < 0 || q + 5 + 12L * count != at + size)) return; // a load that goes by it is then not known
+        var of = new Dictionary<int, double>();
+        for (var k = 0; k < count; k++) of[I32(b, q + 5 + 12 * k) - 1] = F64(b, q + 9 + 12 * k);
+        _jointPatterns[number] = of;
+    }
+
     private static Material ReadMaterial(byte[] b, int at, int size)
     {
         var (name, q) = Str(b, at + 16);
@@ -377,9 +420,12 @@ public sealed class SolvedMembers
         // ETABS works an isotropic material's elements from its first E, and its Poisson's ratio, even
         // where the other two E and the G of the record are older values (capture model m5's C30, 2026-12-23).
         bool Same(int k) => Math.Abs(F64(b, q + k) - F64(b, q + k + 8)) <= 1e-9 * Math.Abs(F64(b, q + k));
+        // a tendon's material works along it only: one E, and nothing in the other directions (RS6 of SAP2000 26.3, 2027-01-01)
+        var uniaxial = b[q + 1] == 3 && e > 0 && Zero(b, q + 86, 16) && Zero(b, q + 114, 16) && Zero(b, q + 134, 24);
+        if (uniaxial) return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), $"material {name.Trim()} is not isotropic") { Uniaxial = true, Mass = F64(b, q + 58) };
         if (!(e > 0) || !Same(86) || !Same(106) || !Same(114) || !Same(134) || !Same(142))
             why = $"material {name.Trim()} is not isotropic";
-        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why);
+        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
     }
 
     private Section ReadSection(byte[] b, int at, int size)
@@ -400,7 +446,7 @@ public sealed class SolvedMembers
             for (var row = 0; row <= col; row++, k++)
                 if (row != col && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
         for (var k = 0; k < 6; k++) if (!(Mod(k) > 0)) return No($"section {name} has a modifier of 0");
-        return new(name, mat, a * Mod(0), a2 * Mod(1), a3 * Mod(2), j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, Materials[mat].Why);
+        return new(name, mat, a * Mod(0), a2 * Mod(1), a3 * Mod(2), j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
     }
 
     private static int Diagonal(int k) => k * (k + 3) / 2;
@@ -426,7 +472,7 @@ public sealed class SolvedMembers
         double t = F64(b, p + 20), tb = F64(b, p + 28);
         if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
         return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why,
-            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1);
+            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1) { MassPerArea = t * Materials[mat].Mass * (n == 10 ? F64(b, p + 48 + 64) : 1) };
     }
 
     /// <summary>A list inside an element's record: int32 2006 or 2007, 1, 2, a byte 1, a count and the records.</summary>
@@ -525,10 +571,12 @@ public sealed class SolvedMembers
         }
         if (!laid) return No("its record is not laid out as expected");
         if (let) springs = null;
+        if (Sections[sec].Tendon && !let) springs = [double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, 0, 0, 0, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, 0, 0, 0];
         p += lists;
         List<(int Tag, int At, int Size)> first = [], second = [], loads = [], last = [];
         if (!Nested(b, ref p, end, first) || !Nested(b, ref p, end, second) || !Nested(b, ref p, end, loads) || !Nested(b, ref p, end, last) || p != end) return No("its record is not laid out as expected");
-        if (first.Count + second.Count + last.Count > 0) return No("it has springs, hinges or tendons");
+        var hinged = first.Count + last.Count == 0 && second.Count > 0 && second.All(x => x.Tag == Hinge && x.Size == 28);
+        if (!hinged && first.Count + second.Count + last.Count > 0) return No(Within);
         var list = new List<Load>(loads.Count);
         foreach (var (tag, t, n) in loads)
         {
@@ -539,6 +587,10 @@ public sealed class SolvedMembers
                 // along Z, or along X or Y where a pattern carries part of the weight sideways (a notional load; DIA, ETABS 23.2, 2026-12-31)
                 case LoadSelfWeight when kind == 1 && dir is >= 21 and <= 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])); break;
                 case LoadTemperature when kind == 4 && dir == 0 && n == 28: list.Add(new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], [])); break;
+                // what a tendon is shortened by, to have its force: a part of its length, by a joint pattern, the two joints' mean
+                case LoadStrain when kind == 1 && dir == 41 && n == 28 && _jointPatterns.GetValueOrDefault(I32(b, t + 16)) is { } by:
+                    list.Add(new(LoadKind.Strain, pattern, false, 0, [F64(b, t + 20) * (by.GetValueOrDefault(i) + by.GetValueOrDefault(j)) / 2], []));
+                    break;
                 // 11-13 forces along the local axes, 21-23 along X, Y and Z, 14 a moment about axis 1
                 case LoadDistributed when kind == 1 && dir is (>= 11 and <= 14) or (>= 21 and <= 23):
                     var c = I32(b, t + 20);
@@ -558,7 +610,7 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], let ? Released : null) { Rigid = rigid, Let = let, Springs = springs, Modifiers = own };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)

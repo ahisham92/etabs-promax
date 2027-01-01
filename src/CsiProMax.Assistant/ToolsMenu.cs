@@ -65,11 +65,11 @@ public static class ToolsMenu
         {
             State.Added => $"{Label}: CSI ProMax was missing from the Tools menu and is added now. Open {Label} again to see it.",
             State.Moved => $"{Label}: the Tools menu named a CSI ProMax file that is gone or a copy outside the installed folder, or named CSI ProMax twice, and names this install now, once.",
-            State.Shown => $"{Label}: {Label} had marked CSI ProMax as hidden in its own settings, so the Tools menu left it out. That mark is taken away now. Open {Label} again to see it.",
+            State.Shown => $"{Label}: something in {Label}'s own settings could keep CSI ProMax out of the Tools menu (a second entry of it, or a recent model that is gone). It is put right now. Open {Label} again to see it.",
             State.Already => $"{Label}: CSI ProMax is in the Tools menu.",
             State.Missing => $"{Label}: CSI ProMax is not in the Tools menu, and can be added.",
             State.Running => $"{Label}: CSI ProMax is in the Tools menu: this window was opened from it. {Label} writes its plug-in list to its settings file when it closes, so the file does not list it yet; if it is still missing after {Label} closes, CSI ProMax adds it then.",
-            State.Open => $"{Label}: CSI ProMax is not in the Tools menu, and {Label} is open, so its plug-in list is left alone. Close {Label}, then open CSI ProMax again (from another program, or the Modeler): it adds itself.",
+            State.Open => $"{Label}: CSI ProMax is not in the Tools menu, and {Label} wrote its settings just now, so its plug-in list is left alone for the moment. CSI ProMax adds itself within a few minutes; {Label} can stay open, and its next window shows it.",
             State.Others => $"{Label}: CSI ProMax is not in the Tools menu, and {Label} has other plug-ins, so its list is left alone. Add it in {Label}: Tools > Add/Show Plugins, plug-in name {Name(Program)}, menu text {MenuText}, file {Path}.",
             _ => $"{Label}: its settings file was not understood, so it is left alone. Add CSI ProMax in {Label}: Tools > Add/Show Plugins, plug-in name {Name(Program)}, menu text {MenuText}, file {Path}.",
         };
@@ -183,8 +183,15 @@ public static class ToolsMenu
                 State state;
                 try
                 {
-                    state = Register(ini, plugIn.Name, installFolder is null ? null : path, () => isOpen(plugIn.Program, number), change, mine);
-                    if (state is State.Already or State.Added or State.Moved && Show(folder, plugIn, () => isOpen(plugIn.Program, number), change) is { } shown) state = shown;
+                    if (ByItsList(folder, ini, plugIn, number, installFolder is null ? null : path, () => isOpen(plugIn.Program, number), change, mine) is { } listed) state = listed;
+                    else
+                    {
+                        state = Register(ini, plugIn.Name, installFolder is null ? null : path, () => isOpen(plugIn.Program, number), change, mine);
+                        if (state is State.Already or State.Added or State.Moved && Show(folder, plugIn, () => isOpen(plugIn.Program, number), change) is { } shown) state = shown;
+                    }
+                    // The .ini was written by this look a moment ago: then it is not the program that is writing it.
+                    var written = state is State.Added or State.Moved or State.Shown;
+                    if (state is not (State.Open or State.Unknown) && WithoutGoneFiles(ini, () => !written && isOpen(plugIn.Program, number), change) is { } recent && state is State.Already) state = recent;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException) { state = State.Unknown; }
                 // Missing from the file of the very program this window was started from: the program has it.
@@ -221,7 +228,7 @@ public static class ToolsMenu
         // A folder name with letters outside plain ASCII cannot be written safely into a file with no encoding mark.
         if (plain && path.Any(c => c < 0x20 || c > 0x7E)) return State.Unknown;
         if (!change) return State.Missing;
-        if (open()) return State.Open;
+        if (Busy(ini, open)) return State.Open;
         var backup = ini + ".before-csi-promax";
         if (!File.Exists(backup)) File.Copy(ini, backup);
         var body = encoding.GetBytes(edited);
@@ -290,12 +297,111 @@ public static class ToolsMenu
     }
 
     /// <summary>
+    /// A program that goes by the list in its .settings file. SAP2000 26.3 takes only the name and menu text from a line of
+    /// ours in its .ini, not the file: Tools > CSI ProMax was there, and picking it said "Cannot create ActiveX component";
+    /// with the file given in Add/Show Plugins it opened (Ahmed's PC, 2027-01-01). So for SAP2000 26 and later our entry,
+    /// with its file, is kept in .settings and out of the .ini. An entry with ClassVersion 1 made SAP2000 26.3 end while
+    /// starting, so an empty list gets one only in SAP2000 26.3, with the 2 it writes itself. Another 26 or later writes one
+    /// itself, without the file, when it closes after a start with our line in the .ini; the next look gives that one its file. In an older SAP2000, where its own .settings list shows
+    /// CSI ProMax with its file, it is left so; otherwise the .ini names it, as before. Null: this rule does not hold here.
+    /// </summary>
+    private static State? ByItsList(string folder, string ini, PlugIn plugIn, int number, string? path, Func<bool> open, bool change, bool prefer)
+    {
+        if (plugIn.Program.Key != "sap2000") return null;
+        foreach (var file in Directory.GetFiles(folder, plugIn.Program.Name + "*.settings").OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+        {
+            var text = Encoding.Latin1.GetString(File.ReadAllBytes(file));
+            if (!SettingsList.IsMatch(text)) continue;
+            var ours = Ours(text, plugIn);
+            var shown = ours is [{ Hidden: false } one] && (one.Path.Equals(path, StringComparison.OrdinalIgnoreCase) || !(prefer && path is not null) && File.Exists(one.Path));
+            if (!shown && (number < 26 || path is null)) return null;
+            var edited = shown ? null : WithOurs(text, plugIn, path!);
+            if (!shown && edited is null) return null;
+            var iniText = Encoding.Latin1.GetString(File.ReadAllBytes(ini));
+            var emptied = iniText.Contains('\0') ? null : WithoutOursInIni(iniText, plugIn);
+            if (edited is null && emptied is null) return State.Already;
+            if (!change) return State.Missing;
+            if (edited is not null && Busy(file, open) || emptied is not null && Busy(ini, open)) return State.Open;
+            foreach (var (at, now) in new[] { (file, edited), (ini, emptied) })
+            {
+                if (now is null) continue;
+                if (!File.Exists(at + ".before-csi-promax")) File.Copy(at, at + ".before-csi-promax");
+                File.WriteAllBytes(at, Encoding.Latin1.GetBytes(now));
+            }
+            return ours.Count == 0 && edited is not null ? State.Added : State.Shown;
+        }
+        return null;
+    }
+
+    /// <summary>Our entries in a .settings text read byte for byte: the file each names and whether it is hidden.</summary>
+    internal static List<(string Path, bool Hidden)> Ours(string text, PlugIn plugIn) =>
+        [.. SettingsEntry.Matches(SettingsList.Match(text).Value).Select(m => m.Groups[1].Value).Where(e => IsOurs(e, plugIn)).Select(e => (EntryValue(e, "m_Path"), EntryValue(e, "m_Hide").Equals("true", StringComparison.OrdinalIgnoreCase)))];
+
+    private static readonly Regex SettingsEntry = new(@"\r?\n?[ \t]*&lt;string&gt;(.*?)&lt;/string&gt;", RegexOptions.Singleline | RegexOptions.CultureInvariant);
+
+    /// <summary>One value of an entry, as text: the file is UTF-8 and the entry is XML inside XML inside XML.</summary>
+    private static string EntryValue(string entry, string word)
+    {
+        var raw = Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(Regex.Match(entry, $"&amp;lt;{word}&amp;gt;(.*?)&amp;lt;/{word}&amp;gt;", RegexOptions.Singleline).Groups[1].Value));
+        for (var i = 0; i < 3; i++) raw = System.Net.WebUtility.HtmlDecode(raw);
+        return raw.Trim();
+    }
+
+    /// <summary>What CsiProMaxSapPlugin.dll says of itself (cPlugin.Info), which SAP2000 keeps in the entry.</summary>
+    internal const string SapInfo = "CSI ProMax: an AI assistant beside SAP2000. Ask about the model, read results and design from SAP2000, and add or change joints, frames, areas, supports and loads. It runs on Claude Code on your own Claude plan.";
+
+    private static bool IsOurs(string entry, PlugIn plugIn) => EntryValue(entry, "m_Path") is { Length: > 0 } path
+        ? FileName(path).Equals(plugIn.Dll, StringComparison.OrdinalIgnoreCase) : EntryValue(entry, "m_name").Equals(plugIn.Name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The .settings text with one entry of ours at the end of the list, shown and naming <paramref name="path"/>, written as SAP2000 26.3 writes one. Its ClassVersion is the one this program gave our entry or another in the list, and in an empty list 2 for SAP2000 26.3, which writes 2 itself; null when there is none to go by.</summary>
+    /// <param name="release">For tests: the version of a program file ("26.3"). Left out: asked of Windows.</param>
+    internal static string? WithOurs(string text, PlugIn plugIn, string path, Func<string, string>? release = null)
+    {
+        var entries = SettingsEntry.Matches(SettingsList.Match(text).Value).Select(m => m.Groups[1].Value).ToList();
+        var version = (entries.Find(e => IsOurs(e, plugIn)) ?? entries.FirstOrDefault()) is { } written ? EntryValue(written, "ClassVersion") : "";
+        if (entries.Count == 0)
+        {
+            var home = Regex.Match(text, @"<DefaultFunctionPath>\s*(.*?)\s*</DefaultFunctionPath>").Groups[1].Value;
+            home = System.Net.WebUtility.HtmlDecode(Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(home)));
+            if (home.Length > 0 && (release ?? Release)(home.TrimEnd('\\') + @"\SAP2000.exe") == "26.3") version = "2";
+        }
+        if (!Regex.IsMatch(version, @"^\d+$")) return null;
+        text = WithoutOurs(text, plugIn) ?? text;
+        var list = SettingsList.Match(text);
+        static string Xml(string s) => s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+        var entry = "\uFEFF" + Xml($"<?xml version=\"1.0\" encoding=\"utf-8\"?><PlugIn><ClassID>S_PlugIn</ClassID><ClassVersion>{version}</ClassVersion><m_name>{plugIn.Name}</m_name><m_Path>{Xml(path)}</m_Path><m_Text>{MenuText}</m_Text><m_found>true</m_found><m_Info>{SapInfo}</m_Info><m_Hide>false</m_Hide></PlugIn>");
+        entry = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes("  " + Xml($"<string>{entry}</string>") + "\r\n"));
+        var held = Regex.Replace(list.Value, @"(&lt;ArrayOfString[^&]*?)\s*/&gt;", "$1&gt;\r\n&lt;/ArrayOfString&gt;");
+        const string end = "&lt;/ArrayOfString&gt;";
+        var at = held.LastIndexOf(end, StringComparison.Ordinal);
+        return at < 0 ? null : text[..list.Index] + held[..at] + entry + held[at..] + text[(list.Index + list.Length)..];
+    }
+
+    private static string Release(string file)
+    {
+        try { var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(file); return $"{info.FileMajorPart}.{info.FileMinorPart}"; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return ""; }
+    }
+
+    /// <summary>The .ini text without our entry, when its list holds nothing else (NumberPlugIns=0, as the program writes an empty one); null otherwise.</summary>
+    internal static string? WithoutOursInIni(string text, PlugIn plugIn)
+    {
+        const RegexOptions Any = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        var section = Regex.Match(text, @"^[ \t]*\[PlugIn\][ \t]*\r?\n(?:(?![ \t]*\[).*(?:\n|$))*", Any | RegexOptions.Multiline);
+        var paths = Regex.Matches(section.Value, @"^\s*PlugInPath\w*\s*=\s*(.*?)\s*$", Any | RegexOptions.Multiline);
+        if (paths.Count == 0 || paths.Any(p => !FileName(p.Groups[1].Value.Trim('"')).Equals(plugIn.Dll, StringComparison.OrdinalIgnoreCase))) return null;
+        var left = Regex.Replace(section.Value, @"^[ \t]*PlugIn\w*[ \t]*=.*(?:\n|$)", "", Any | RegexOptions.Multiline);
+        left = Regex.Replace(left, @"(NumberPlugIns\s*=\s*)\d+", "${1}0", Any);
+        return text[..section.Index] + left + text[(section.Index + section.Length)..];
+    }
+
+    /// <summary>
     /// The program's second plug-in list. ETABS 23 and SAP2000 26 keep one in &lt;Program&gt;v&lt;number&gt;.settings as well, take
     /// what the .ini names into it, and write the .ini back with NumberPlugIns=0. On Ahmed's PC (2026-12-31 02:50) both
     /// held CSI ProMax with m_Hide true: the .ini named it again before ETABS 23 was started, and the Tools menu still
-    /// left it out, and Add/Show Plugins > Add did nothing. So an entry of ours that is marked hidden is taken out, which
-    /// leaves the two files as they are after a first install; an entry that is not hidden, and every other plug-in's,
-    /// stays as it is. Null: nothing was hidden.
+    /// left it out, and Add/Show Plugins > Add did nothing. So our entry is taken out of this list whatever
+    /// it says, which leaves the two files as they are after a first install, the state ETABS 23.2 was seen to show CSI
+    /// ProMax from (SAP2000 26: see <see cref="ByItsList"/>); every other plug-in's entry stays as it is. Null: ours was not there.
     /// </summary>
     private static State? Show(string folder, PlugIn plugIn, Func<bool> open, bool change)
     {
@@ -303,9 +409,9 @@ public static class ToolsMenu
         foreach (var file in Directory.GetFiles(folder, plugIn.Program.Name + "*.settings"))
         {
             // Every byte is kept as it is: the names looked for are plain ASCII.
-            if (WithoutHidden(Encoding.Latin1.GetString(File.ReadAllBytes(file)), plugIn.Dll) is not { } edited) continue;
+            if (WithoutOurs(Encoding.Latin1.GetString(File.ReadAllBytes(file)), plugIn) is not { } edited) continue;
             if (!change) return State.Missing;
-            if (open()) return State.Open;
+            if (Busy(file, open)) return State.Open;
             var backup = file + ".before-csi-promax";
             if (!File.Exists(backup)) File.Copy(file, backup);
             File.WriteAllBytes(file, Encoding.Latin1.GetBytes(edited));
@@ -314,31 +420,72 @@ public static class ToolsMenu
         return state;
     }
 
+    /// <summary>
+    /// The list of recent models in the .ini, without the ones that are gone. ETABS 23.2 stops reading ETABS.ini at a recent
+    /// model that is no longer there, shows only the recent models before it, and leaves out every plug-in the user added,
+    /// whatever its plug-in lists say (Ahmed's PC, 2027-01-01: the fifth was a deleted run copy, and CSI ProMax stayed out
+    /// of the Tools menu at every start until that line was emptied). The ones that are there move up and the rest is empty,
+    /// as the program writes the list itself. A file on a drive that is not there now, or on the network, is left. Null: nothing to do.
+    /// </summary>
+    private static State? WithoutGoneFiles(string ini, Func<bool> open, bool change)
+    {
+        var bytes = File.ReadAllBytes(ini);
+        if (bytes.Contains((byte)0)) return null; // UTF-16: no program was seen to write its .ini so
+        if (WithoutGoneFiles(Encoding.Latin1.GetString(bytes), Gone) is not { } edited) return null;
+        if (!change) return State.Missing;
+        if (Busy(ini, open)) return State.Open;
+        if (!File.Exists(ini + ".before-csi-promax")) File.Copy(ini, ini + ".before-csi-promax");
+        File.WriteAllBytes(ini, Encoding.Latin1.GetBytes(edited));
+        return State.Shown;
+    }
+
+    /// <summary>The same on a text, with <paramref name="gone"/> saying which file is gone; null when none is.</summary>
+    internal static string? WithoutGoneFiles(string text, Func<string, bool> gone)
+    {
+        var lines = Regex.Matches(text, @"^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).ToList();
+        var kept = lines.Select(l => l.Groups[2].Value).Where(f => f.Length > 0 && !gone(f)).ToList();
+        if (kept.Count == lines.Count(l => l.Groups[2].Length > 0)) return null;
+        for (var i = lines.Count - 1; i >= 0; i--)
+            text = text[..lines[i].Index] + lines[i].Groups[1].Value + (i < kept.Count ? kept[i] : "") + text[(lines[i].Index + lines[i].Length)..];
+        return text;
+    }
+
+    /// <summary>True for a file on a fixed drive of this PC that is not there. A name with letters outside plain ASCII may be read wrong here, so it counts as there.</summary>
+    private static bool Gone(string file)
+    {
+        if (!Regex.IsMatch(file, @"^[A-Za-z]:\\[ -~]*$")) return false;
+        try { return new DriveInfo(file[..1]) is { DriveType: DriveType.Fixed, IsReady: true } && !File.Exists(file); }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>The PlugIn element of a .settings file: a list of strings, each a plug-in written as XML, so escaped twice.</summary>
     internal static readonly Regex SettingsList = new(@"<PlugIn>.*?</PlugIn>", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
-    /// <summary>The .settings text without the entries of <paramref name="dll"/> that are marked hidden; null when there is none.</summary>
-    internal static string? WithoutHidden(string text, string dll)
+    /// <summary>The .settings text without our entry, told by its file, or by its name when it has no path; null when there is none.</summary>
+    internal static string? WithoutOurs(string text, PlugIn plugIn)
     {
         var list = SettingsList.Match(text);
         if (!list.Success) return null;
-        var kept = Regex.Replace(list.Value, @"\r?\n?[ \t]*&lt;string&gt;(.*?)&lt;/string&gt;", m =>
-        {
-            var path = Regex.Match(m.Groups[1].Value, @"&amp;lt;m_Path&amp;gt;(.*?)&amp;lt;/m_Path&amp;gt;", RegexOptions.Singleline);
-            var hidden = Regex.IsMatch(m.Groups[1].Value, @"&amp;lt;m_Hide&amp;gt;\s*true\s*&amp;lt;/m_Hide&amp;gt;", RegexOptions.IgnoreCase);
-            return hidden && path.Success && FileName(path.Groups[1].Value.Trim()).Equals(dll, StringComparison.OrdinalIgnoreCase) ? "" : m.Value;
-        }, RegexOptions.Singleline);
+        var kept = SettingsEntry.Replace(list.Value, m => IsOurs(m.Groups[1].Value, plugIn) ? "" : m.Value);
         if (kept == list.Value) return null;
         // A list with nothing left in it, as the program itself writes one.
         kept = Regex.Replace(kept, @"(&lt;ArrayOfString[^&]*)&gt;\s*&lt;/ArrayOfString&gt;", "$1 /&gt;");
         return text[..list.Index] + kept + text[(list.Index + list.Length)..];
     }
 
+    /// <summary>
+    /// True when a settings file must wait: its program is open and wrote the file in the last seconds, so it may be
+    /// writing still. A program that is open does not hold a repair up otherwise: it reads its lists when it starts and
+    /// writes them only when it closes the normal way, so one left open for days, or closed by force, would keep CSI
+    /// ProMax out of every window opened after it (Ahmed's PC, 2027-01-01). Asked after the file was read, so a write in
+    /// between is seen too, and what the program wrote is never lost.
+    /// </summary>
+    private static bool Busy(string file, Func<bool> open) => DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < TimeSpan.FromSeconds(20) && open();
+
     private static string FileName(string path) => path.Replace('\\', '/').Split('/').Last();
 
     /// <summary>
-    /// True when this version of the program is open, or may be: a program rewrites its settings file when it closes,
-    /// so the file of an open program is never changed. The version is told from the folder the program runs from
+    /// True when this version of the program is open, or may be. The version is told from the folder the program runs from
     /// (...\ETABS 23\ETABS.exe); a window whose folder cannot be read counts as open.
     /// </summary>
     /// <summary>Whether an open copy of the program's version <paramref name="number"/> has CSI ProMax's plug-in file loaded.</summary>

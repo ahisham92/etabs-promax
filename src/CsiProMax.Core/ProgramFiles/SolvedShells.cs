@@ -155,6 +155,25 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// <summary>And of the corners turning against each other (1, -1, 1, -1).</summary>
     private const double Hourglass = 5e-5;
 
+    /// <summary>The area each corner of an element holds, by which its own weight and its mass are shared; null for one that is not worked out.</summary>
+    public double[]? Shares(int at)
+    {
+        var el = members.Shells[at];
+        if (el.Why is not null) return null;
+        var n = el.Joints.Length;
+        Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4], tx = stackalloc double[4], ty = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], jac = stackalloc double[5];
+        if (!Plane(el, r, xy, off)) return null;
+        var share = new double[n];
+        for (var g = 0; g < n; g++)
+        {
+            double x = n == 4 ? QuadX[g] : TriX[g], y = n == 4 ? QuadY[g] : TriY[g];
+            Slopes(n, x, y, tx, ty, cx, cy);
+            Jacobian(n, xy, tx, ty, jac);
+            for (var k = 0; k < n; k++) share[k] += jac[4] * (n == 4 ? 0.25 * (1 + CornerX[k] * x) * (1 + CornerY[k] * y) : (k == 0 ? 1 - x - y : k == 1 ? x : y) / 6);
+        }
+        return share;
+    }
+
     /// <summary>
     /// The forces and moments an element's corners take from their joints, in global axes, six for each corner: its
     /// stiffness times its movements, less its own loads, shared by the area each corner holds. The stiffness has what

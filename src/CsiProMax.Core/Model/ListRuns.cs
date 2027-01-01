@@ -15,8 +15,9 @@ public static class ListRuns
         var runs = new List<ListRun>();
         if (ReferenceEquals(was, now)) return runs;
         int i = 0, j = 0, endI = was.Count, endJ = now.Count;
-        while (i < endI && j < endJ && same(was[i], now[j])) { i++; j++; }
-        while (endI > i && endJ > j && same(was[endI - 1], now[endJ - 1])) { endI--; endJ--; }
+        i = j = Agree(Math.Min(endI, endJ), k => same(was[k], now[k]));
+        var tail = Agree(Math.Min(endI, endJ) - i, k => same(was[endI - 1 - k], now[endJ - 1 - k]));
+        endI -= tail; endJ -= tail;
         long looks = 4_000_000; // then the rest is one run
         while (i < endI || j < endJ)
         {
@@ -37,5 +38,24 @@ public static class ListRuns
             i += stepI; j += stepJ;
         }
         return runs;
+    }
+
+    // How many agree from the start on. A long list in pieces side by side: the undo step of a tower's edit compares its 51,240 frames twice.
+    private static int Agree(int count, Func<int, bool> same)
+    {
+        const int piece = 2048;
+        if (count < 4 * piece) { var i = 0; while (i < count && same(i)) i++; return i; }
+        var first = count;
+        Parallel.For(0, (count + piece - 1) / piece, (p, loop) =>
+        {
+            for (int i = p * piece, end = Math.Min(count, i + piece); i < end; i++)
+            {
+                if (i >= Volatile.Read(ref first)) return;
+                if (same(i)) continue;
+                int had; while (i < (had = Volatile.Read(ref first)) && Interlocked.CompareExchange(ref first, i, had) != had) { }
+                loop.Break(); return;
+            }
+        });
+        return first;
     }
 }

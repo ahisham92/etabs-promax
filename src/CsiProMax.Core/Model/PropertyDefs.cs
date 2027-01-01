@@ -181,7 +181,9 @@ public static class PropertyDefs
         if (old is null) m.Materials.Add(mat);
         mat.Name = name;
         mat.Lines = lines;
+        var timeWas = mat.Tables?.GetValueOrDefault("Concrete Data") is [var before] ? before.GetValueOrDefault("TimeType") : null;
         if (tables is not null) ProgramTables.SetMaterialTables(mat, tables);
+        if (type == "Concrete" && m.Target != ProgramOptions.Sap2000) ProgramFiles.EdbSave.TimeCodeLine(mat, mat.Tables?.GetValueOrDefault("Concrete Data") is [var own] && own.GetValueOrDefault("TimeType") == timeWas ? texts.GetValueOrDefault("TIMEDEPCONCCODE") : null);
         if (was is not null && was != name)
         {
             MaterialRenamed(m, was, name);

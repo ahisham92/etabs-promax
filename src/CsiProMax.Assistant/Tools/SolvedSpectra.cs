@@ -46,28 +46,29 @@ internal sealed partial class SolvedResults
     /// <summary>The response spectrum and time history cases of the model that was analysed; before <see cref="Take"/>.</summary>
     internal void Give(StructuralModel model)
     {
-        Give(SpectraOf(model), TimesOf(model));
+        Give(SpectraOf(model), TimesOf(model), StepLoadsOf(model));
         foreach (var c in model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)))
             if (!AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)) _bends.Add(c.Name);
     }
 
-    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times)
+    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null)
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
+            foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;
         }
     }
 
     // ---- time histories from modes ----
 
     private JsonObject TimesJson() => new(_steps.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)new JsonArray(s.Value.Steps, s.Value.Size,
-        new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Way is null ? null : new JsonArray(l.Way.Select(w => (JsonNode)w).ToArray()), l.Function, l.Factor, l.Arrival)).ToArray())))));
+        new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Way is null ? null : new JsonArray(l.Way.Select(w => (JsonNode)w).ToArray()), l.Function, l.Factor, l.Arrival, l.Pattern)).ToArray())))));
 
     private static Dictionary<string, Timed> TimesFrom(JsonObject? o) => (o ?? []).ToDictionary(h => h.Key, h => new Timed(h.Value![0]!.GetValue<int>(), h.Value[1]!.GetValue<double>(),
-        [.. h.Value[2]!.AsArray().Select(l => new TimedLoad(l![0]?.AsArray().Select(w => w!.GetValue<double>()).ToArray(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>()))]), StringComparer.Ordinal);
+        [.. h.Value[2]!.AsArray().Select(l => new TimedLoad(l![0]?.AsArray().Select(w => w!.GetValue<double>()).ToArray(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>(), l.AsArray().Count > 4 ? l[4]!.GetValue<string>() : ""))]), StringComparer.Ordinal);
 
     internal const string Historic = "time history";
 
@@ -75,13 +76,18 @@ internal sealed partial class SolvedResults
     /// A time history from modes: each mode's share at every step, and the time between two of them. <see cref="Ground"/>: how the ground is
     /// accelerated, each way with its amount at every step; null when the files do not say, and then its reactions are left to the program.
     /// </summary>
-    internal sealed record History(RunCase Modal, double[][] Of, double Size, List<(double[] Way, double[] Of)>? Ground) { public int Steps => Of[0].Length; }
+    internal sealed record History(RunCase Modal, double[][] Of, double Size, List<(double[] Way, double[] Of)>? Ground)
+    {
+        public int Steps => Of[0].Length;
+        /// <summary>The load patterns on it and how much of each at every step; null when it has some and the files do not say how much.</summary>
+        public List<(string Pattern, double[] Of)>? Loads { get; init; } = [];
+    }
 
     /// <summary>A time history as the model has it: its steps, its start included, the time of one, and its loads in the model's order (<see cref="TimedLoad"/>).</summary>
     internal sealed record Timed(int Steps, double Size, IReadOnlyList<TimedLoad> Loads);
 
     /// <summary>One load of a time history. Way: where the ground moves; none for a load pattern, null for the ground turning or a load not known.</summary>
-    internal sealed record TimedLoad(double[]? Way, string Function, double Factor, double Arrival);
+    internal sealed record TimedLoad(double[]? Way, string Function, double Factor, double Arrival, string Pattern = "");
 
     private readonly Dictionary<string, Timed> _steps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, History?> _histories = new(StringComparer.Ordinal);
@@ -92,7 +98,7 @@ internal sealed partial class SolvedResults
         var made = new Dictionary<string, Timed>(StringComparer.Ordinal);
         foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c) is var type && type.Contains("History", StringComparison.OrdinalIgnoreCase)))
             if (AnalysisDefs.ReadCase(c) is { Steps: > 0 and < 1_000_000, StepSize: > 0 } d)
-                made[c.Name] = new(d.Steps + 1, d.StepSize, [.. d.Loads.Select(l => new TimedLoad(WayOf(l), l.Function is { } f ? E2kText.Unquote(f) : "", l.Factor, l.Arrival))]);
+                made[c.Name] = new(d.Steps + 1, d.StepSize, [.. d.Loads.Select(l => new TimedLoad(WayOf(l), l.Function is { } f ? E2kText.Unquote(f) : "", l.Factor, l.Arrival, l.Kind == "accel" ? "" : E2kText.Unquote(l.Name)))]);
         return made;
 
         static double[]? WayOf(CaseLoad l)
@@ -106,22 +112,53 @@ internal sealed partial class SolvedResults
     /// How the ground is accelerated in a history (<see cref="History.Ground"/>). The case keeps its loads' own amounts at every step; where it has
     /// several, each is held against the function the model gives it, so none is taken for another.
     /// </summary>
-    private static List<(double[] Way, double[] Of)>? GroundOf(RunResults y, Timed t, double[][] given)
+    private static (List<(double[] Way, double[] Of)>? Ground, List<(string Pattern, double[] Of)>? Loads) GroundOf(RunResults y, Timed t, double[][] given)
     {
-        if (given.Length == 0 || given.Length != t.Loads.Count || t.Loads.Any(l => l.Way is null)) return null;
-        double? scale = null;
-        for (var k = 0; k < given.Length && given.Length > 1; k++)
+        if (given.Length == 0 || t.Loads.Any(l => l.Way is null)) return default;
+        var lines = new List<(double[] Way, string Pattern, double[] Of)>();
+        foreach (var l in t.Loads)
         {
-            if (y.FunctionPoints(t.Loads[k].Function) is not { Times.Length: > 1 } f) return null;
-            var own = Enumerable.Range(0, t.Steps).Select(s => t.Loads[k].Factor * At(f.Times, f.Values, s * t.Size - t.Loads[k].Arrival)).ToArray();
-            double most = own.Max(Math.Abs), had = given[k].Max(Math.Abs);
-            if (most == 0 || had == 0) { if (most != had) return null; continue; }
-            var by = had / most;
-            if (own.Zip(given[k], (a, b) => Math.Abs(a * by - b)).Max() > 1e-4 * had && own.Zip(given[k], (a, b) => Math.Abs(a * -by - b)).Max() > 1e-4 * had) return null;
-            // a load pattern's amount has no length in it, so only the ground's are of one scale
-            if (t.Loads[k].Way is { Length: > 0 }) { if (scale is { } was && Math.Abs(was - by) > 1e-4 * was) return null; scale = by; }
+            if (y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) lines.Add((l.Way!, l.Pattern, [.. Enumerable.Range(0, t.Steps).Select(s => l.Factor * At(f.Times, f.Values, s * t.Size - l.Arrival))]));
+            else if (given.Length == 1 && t.Loads.Count == 1 && l.Way is not [not 0, not 0, _]) return Split([(l.Way!, l.Pattern, given[0])], [0]); // one load is the one line there is
+            else return default;
         }
-        return [.. given.Select((g, k) => (t.Loads[k].Way!, g)).Where(g => g.Item1.Length > 0)];
+        if (given.Length == lines.Count && Fits(lines, [.. Enumerable.Range(0, lines.Count)])) return Split(lines, [.. Enumerable.Range(0, lines.Count)]);
+        // SAP2000 adds up what moves the ground along each of X, Y and Z, and then has the load patterns in an order of its own, each once (LMB of RS8 and HG3 and HGL
+        // of RS10, 26.3, 2027-01-01)
+        var added = new List<(double[] Way, string Pattern, double[] Of)>();
+        for (var a = 0; a < 3; a++)
+            if (lines.Where(l => l.Way.Length > 0 && Math.Abs(l.Way[a]) > 1e-12).ToList() is { Count: > 0 } along)
+                added.Add(([a == 0 ? 1 : 0, a == 1 ? 1 : 0, a == 2 ? 1 : 0], "", [.. Enumerable.Range(0, t.Steps).Select(s => along.Sum(l => l.Way[a] * l.Of[s]))]));
+        var ground = added.Count;
+        foreach (var g in lines.Where(l => l.Way.Length == 0).GroupBy(l => l.Pattern)) added.Add(([], g.Key, [.. Enumerable.Range(0, t.Steps).Select(s => g.Sum(l => l.Of[s]))]));
+        if (given.Length != added.Count) return default;
+        var order = Enumerable.Range(0, ground).ToList(); var free = Enumerable.Range(ground, added.Count - ground).ToList();
+        foreach (var l in added.Skip(ground))
+        {
+            var k = free.FindIndex(n => l.Of.Zip(given[n], (a, b) => Math.Abs(a - b)).Max() <= 1e-4 * l.Of.Max(Math.Abs));
+            if (k < 0) return default;
+            order.Add(free[k]); free.RemoveAt(k);
+        }
+        return Fits(added, order) ? Split(added, order) : default;
+
+        (List<(double[], double[])>?, List<(string, double[])>?) Split(List<(double[] Way, string Pattern, double[] Of)> loads, List<int> at) =>
+            ([.. loads.Select((l, k) => (l.Way, given[at[k]])).Where(g => g.Way.Length > 0)], [.. loads.Select((l, k) => (l.Way, l.Pattern, given[at[k]])).Where(g => g.Way.Length == 0).Select(g => (g.Pattern, g.Item3))]);
+
+        bool Fits(List<(double[] Way, string Pattern, double[] Of)> loads, List<int> at)
+        {
+            double? scale = null;
+            for (var k = 0; k < loads.Count && loads.Count > 1; k++)
+            {
+                double[] own = loads[k].Of, there = given[at[k]];
+                double most = own.Max(Math.Abs), had = there.Max(Math.Abs);
+                if (most == 0 || had == 0) { if (most != had) return false; continue; }
+                var by = had / most;
+                if (own.Zip(there, (a, b) => Math.Abs(a * by - b)).Max() > 1e-4 * had && own.Zip(there, (a, b) => Math.Abs(a * -by - b)).Max() > 1e-4 * had) return false;
+                // a load pattern's amount has no length in it, so only the ground's are of one scale
+                if (loads[k].Way.Length > 0) { if (scale is { } was && Math.Abs(was - by) > 1e-4 * was) return false; scale = by; }
+            }
+            return true;
+        }
 
         static double At(double[] times, double[] values, double at)
         {
@@ -135,7 +172,8 @@ internal sealed partial class SolvedResults
 
     /// <summary>A history as the files have it (<see cref="History"/>); null when it is not from modes or is not whole.</summary>
     internal static History? HistoryIn(RunResults y, string loadCase, Timed t) =>
-        y.Case(loadCase) is { } c && y.GetHistory(c, t.Steps) is { } h ? new(h.Modal, h.Of, t.Size, GroundOf(y, t, h.Given)) : null;
+        y.Case(loadCase) is { } c && y.GetHistory(c, t.Steps) is { } h
+            ? GroundOf(y, t, h.Given) is var (ground, loads) ? new(h.Modal, h.Of, t.Size, ground) { Loads = loads ?? (h.Given.Length > 0 && t.Loads.Any(l => l.Way is { Length: 0 }) ? null : []) } : null : null;
 
     /// <summary>What a history's reactions have besides its modes': the supports' own masses, pushed along with the ground. One shape a way, and its amount at every step. Null when the files do not say.</summary>
     internal static List<(double[][] Shape, double[] Of)>? Pushed(RunResults y, History h)
@@ -179,8 +217,8 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>The program's word for a load case's kind in its tables.</summary>
-    internal string TypeOf(string loadCase, IReadOnlySet<string> ritz) => IsModes(loadCase) ? ritz.Contains(loadCase) ? "LinModRitz" : "LinModEigen" : IsSpectrum(loadCase) ? "LinRespSpec"
-        : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", _ => "LinStatic" };
+    internal string TypeOf(string loadCase, IReadOnlySet<string> ritz) => IsModes(loadCase) ? _sap ? "LinModal" : ritz.Contains(loadCase) ? "LinModRitz" : "LinModEigen" : IsSpectrum(loadCase) ? "LinRespSpec"
+        : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", 518 when _sap => "LinMSStat", _ => "LinStatic" };
 
     /// <summary>What a step is called: its number, or a time history's time.</summary>
     internal double StepName(string loadCase, int step) => StepName(_y.Case(loadCase), _steps.GetValueOrDefault(loadCase), step);
@@ -207,6 +245,7 @@ internal sealed partial class SolvedResults
             var last = l.Parts[to - 1].From + l.Parts[to - 1].Count;
             var part = new Layout { Elm = l.Elm[first..last], ElmSta = l.ElmSta.Length > 0 ? l.ElmSta[first..last] : [], Parts = [.. l.Parts.GetRange(p, to - p).Select(x => (x.At, x.From - first, x.Count))] };
             var of = shapes.Select((u, m) => Work(call, h.Modal.Name, h.Modal, Math.Min(m, h.Of.Length - 1), part, worked, worked, u)).ToArray();
+            var ground = Besides(call, h, part, worked);
             Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, last - first), range =>
             {
                 var line = new double[steps];
@@ -224,6 +263,7 @@ internal sealed partial class SolvedResults
                             for (var s = 0; s < v.Length; s++) v[s] += by[s] * x;
                             for (var s = v.Length * System.Numerics.Vector<double>.Count; s < steps; s++) line[s] += q[s] * x;
                         }
+                        foreach (var (pushed, amount) in ground) if (pushed[k][i] is var x and not 0) for (var s = 0; s < steps; s++) line[s] += amount[s] * x;
                         double a = line[0], b = a;
                         foreach (var x in line) { if (x > a) a = x; if (x < b) b = x; }
                         max[k][first + i] = a; min[k][first + i] = b;
@@ -238,11 +278,16 @@ internal sealed partial class SolvedResults
     internal IEnumerable<double[][]> HistorySums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
     {
         var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
-        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToArray();
+        var amounts = h.Of.ToList();
+        var made = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToList();
+        foreach (var (pattern, amount) in LoadsOn(h)) { made.Add(of(EndForces(h.Modal, Still(), pattern, frames, shells, inside: inside))); amounts.Add(amount); }
+        if (_sap && !inside)
+            foreach (var (way, amount) in h.Ground ?? throw new IOException($"how the ground moves in {loadCase} is not in the program's result files")) { made.Add(of(GroundOn(way, frames, shells))); amounts.Add(amount); }
+        var modes = made.ToArray();
         return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
         {
             var sum = new double[modes.Any(m => m[k].Length == 0) ? 0 : c.Length];
-            for (var m = 0; m < modes.Length && sum.Length > 0; m++) { var f = h.Of[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
+            for (var m = 0; m < modes.Length && sum.Length > 0; m++) { var f = amounts[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
             return sum;
         }).ToArray());
     }
@@ -261,7 +306,7 @@ internal sealed partial class SolvedResults
     internal bool IsSpectrum(string loadCase) => Parts(loadCase) is not null;
 
     /// <summary>Whether the member forces of a response spectrum's modes can be worked out.</summary>
-    internal bool HasEndForcesOfModes(string loadCase) => (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal) is { } modal && StartOf(modal) is not null;
+    internal bool HasEndForcesOfModes(string loadCase) => (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal) is { } modal && StartOf(modal) is not null && (!_hinged || modal.From.Length == 0) && (HistoryOf(loadCase) is not { } h || OwnMassKnown(h) && LoadsKnown(ShellCorners, h));
 
     /// <summary>
     /// A response spectrum as sums of its modes: each part has a factor for every mode, and a result is found from the same result of

@@ -252,6 +252,61 @@ static class ExtrasTests
                 Check(said == "Modal · Mode 1=10; Modal · Mode 2=20; Dead=5; Modal · Mode 1=3; Modal · Mode 2=4; Dead=9", step + ": " + said);
             }
         });
+        yield return ("extras: the time-dependent curves of a concrete are ETABS 23.2's own numbers, and a curve not seen equal is not drawn (pictures F2, 2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
+            var js = Line("const matTimeItems = ") + Fn("function matTimeCurve(") + "\n" +
+                "const ceb = {CementCoeff: '0.25', RelHumid: '50', BetaSC: '5', ShrinkStart: '0'}, aci = {A: '2.3', Beta: '0.92', RelHumid: '50', ShrinkStart: '0', CuringType: 'Moist', SlumpIn: 2.7, FineAgg: '50', AirContent: '6', CementCont: '700'};\n" +
+                "const top = (c, i, v, age, h, to) => { const p = matTimeCurve(c, matTimeItems[i], v, 27.57903, 24855.57806, h || 300, age || 7, 0, to || 10000); return p ? p.length + ':' + p[p.length - 1][1].toPrecision(6) : 'none'; };\n" +
+                "console.log([0, 1, 2, 3].map(i => top('CEB-FIP 90', i, ceb)).join(' ') + ' | ' + [0, 1, 2, 3].map(i => top('ACI 209R-92', i, aci)).join(' ') + ' | ' + top('ACI 209R-92', 2, {...aci, CuringType: 'Steam'}) + ' ' + top('ACI 209R-92', 2, aci, 28) + ' ' + top('GL2000', 0, aci) + ' | ' + top('ACI 209R-92', 3, aci, 7, 1) + ' ' + top('ACI 209R-92', 3, aci, 7, 300, 35));";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
+            var parts = said.Split(" | ");
+            void Near(string got, params double[] want)
+            {
+                var v = got.Split(' ').Where(x => x != "none").Select(x => double.Parse(x[(x.IndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                Check(v.Length == want.Length && v.Zip(want).All(z => Math.Abs(z.First - z.Second) < 2e-4 * z.Second + 5e-7), "got " + got + ", ETABS has " + string.Join(" ", want));
+            }
+            // ETABS's own "Max:" lines for 4000Psi at 10000 days.
+            Near(parts[0], 45.08, 27979.38, 3.06413, 0.000511); Near(parts[1], 29.97, 25910.49, 1.475267, 0.000409); Near(parts[3], 0.000829, 0.000205);
+            Check(parts[2] == "none none none", "a curve was drawn that was not seen equal: " + said);
+        });
+        yield return ("extras: Merge Shells puts together the floors that touch, story by story and section by section (picture F6, 2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            var at = html.IndexOf("\nconst eteStoryOf = ", StringComparison.Ordinal);
+            var js = "const tol = () => 1e-6;" + html[at..html.IndexOf('\n', at + 1)] + Fn("function eteAddEdgePoints(") + Fn("function eteUnion(") + Fn("function eteMergedAreas(") + "\n" +
+                "const sq = (n, x, y, s) => ({name: n, section: s || 'S1', pts: [[x, y, 0], [x + 6, y, 0], [x + 6, y + 6, 0], [x, y + 6, 0]]});\n" +
+                "const r = eteMergedAreas([sq('F1@L1', 0, 0), sq('F2@L1', 6, 0), sq('F3@L1', 0, 6), sq('F4@L1', 30, 0), sq('F5@L1', 12, 0, 'S2'), sq('F1@L2', 0, 0), sq('F2@L2', 6, 0)]);\n" +
+                "console.log(r.map(([l, o]) => l.map(x => x.name).sort().join('+') + ':' + o.length).join(' '));";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return;
+            Check(said == "F1@L1+F2@L1+F3@L1:6 F1@L2+F2@L2:4", "merged: " + said);
+        });
+        yield return ("extras: Export to XML File writes a section as the program's own property libraries have it, and our import reads the same size back (2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            string To(string start, string end) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf(end, i + 1, StringComparison.Ordinal) + end.Length)]; }
+            var js = "const progLabel = p => p, program = 'etabs';" + To("const etLibShapes = ", "];\n") + To("const etLibFields = ", "};\n") + To("const etLibKind = ", "\n") + Fn("function etLibNot(") + Fn("function etLibText(") + Fn("function etLibSection(") + "\n" +
+                "const all = [['Steel I/Wide Flange', {D: 500, B: 300, TF: 25, TW: 12.5}], ['Steel Double Angle', {D: 100, B: 75, TF: 10, TW: 10, DIS: 8}], ['Steel Pipe', {D: 219.1, TW: 8}], ['Concrete Rectangular', {D: 600, B: 400}]].map(([shape, dims], i) => ({name: 'S' + i, shape, dims, material: 'M'}));\n" +
+                "const out = all.map(s => { const t = etLibText(s, 1 / 25.4, null, all), f = {}; t.replace(/<(\\w+)>([^<\\n]*)<\\/\\1>/g, (_, k, v) => (f[k] = v, '')); const b = etLibSection({label: f.LABEL, kind: etLibKind(s), shape: s.shape, f, list: []}, 25.4, 'M'); return Object.keys(s.dims).every(k => Math.abs(b.dims[k] - s.dims[k]) < 1e-3 * s.dims[k]) ? 'same' : t + JSON.stringify(b); });\n" +
+                "const two = {name: 'U', shape: 'Steel I/Wide Flange', dims: {D: 500, B: 300, TF: 25, TW: 12, BBOTTOM: 400, TFBOTTOM: 25}}, lib = {...all[0], library: {source: 'AISC14'}}, odd = {name: 'X', shape: 'Concrete Cross', dims: {}};\n" +
+                "console.log(out.join(' ') + ' | ' + [all[0], two, lib, odd].map(s => etLibNot(s, all) ? 'no' : 'yes').join(' '));";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return;
+            Check(said == "same same same same | yes no no no", said);
+        });
+        yield return ("extras: the damping forms of the time history cases stand as ETABS 23.2's (pictures F10, 2027-01-01): a period and a frequency turn over, and Recalculate Coefficients works", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            foreach (var part in new[] { "Specify as Period Ratio, T/T_mode, for This Mode\", show: \"ProBy=Period\"", "if (k === \"recalc\")", "for (const t of [\"ProTimeVal1\", \"ProTimeVal2\"]) if (+s[t] > 0) s[t] = String(", "s.MaxFreq = \"100\"", "if (it.items && !it.cols)" })
+                Check(html.Contains(part, StringComparison.Ordinal), "viewer.html lost " + part);
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            // 5% at 1 and at 10 cycles/sec: 2 x 0.05 x w1 w2 / (w1 + w2) x 2 and 2 x 0.05 x 2 / (w1 + w2).
+            if (SapTableFormatTests.Node(Fn("function sapRayleigh(") + "\nconsole.log(sapRayleigh(1, 0.05, 10, 0.05).map(x => x.toFixed(6)).join(' '));") is not { Length: > 0 } said) return;
+            Check(said == "0.571199 0.001447", "the coefficients: " + said);
+        });
         yield return ("extras: a slab strip's design diagram stands on the strip in 3-D, top bars up and bottom bars down, with no line where no bars are wanted; a force's line runs along the whole strip (L13 and L12b, 2026-12-31)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

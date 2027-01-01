@@ -86,7 +86,7 @@ internal sealed class MadeTables
             {
                 var watch = Stopwatch.StartNew();
                 var info = new OfflineEtabs(model.Model).Info();
-                var cases = model.Model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
+                var cases = SolvedResults.CasesOf(model.Model);
                 var loads = model.Model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf, StringComparer.Ordinal);
                 if (SolvedResults.Early(files, Path.GetDirectoryName(files)!, cases, loads, info.Force, info.Length, out var why) is not { } solved) { say($"The {what} come with {program.Name}'s own tables ({why})."); return; }
                 var made = EarlyResults.Cuts(solved, model, program, designing ? EarlyResults.Automatic(model.Model) : [], () => _stop);
@@ -94,6 +94,7 @@ internal sealed class MadeTables
                 ready(made, watch.Elapsed);
                 if (etabs && made.FirstOrDefault(t => t.Name == "Story Forces").Data is { } sums && model.Stories().Select(s => s.Name).Except(sums.Rows.Select(r => r[0])).ToList() is { Count: > 0 } without)
                     say($"Story Forces of {string.Join(", ", without)} come with {program.Name}'s own table: walls there are joined on each other's edges.");
+                if (made.Exists(t => t.Name == EarlyPlanes.Stresses) && EarlyPlanes.Without(solved, program) is { Length: > 0 } three) say(three);
                 // a combination of a spectrum or a nonlinear load case, or one there is no room for: the program's own table has it
                 var combos = model.Model.Combos.Count;
                 // (the steps one by one and the stiffness have load cases only, in the program's own too)

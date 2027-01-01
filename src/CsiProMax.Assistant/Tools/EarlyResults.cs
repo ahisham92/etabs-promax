@@ -128,7 +128,7 @@ internal sealed class EarlyResults : IDisposable
             else if (OperatingSystem.IsWindows()) { if (!CreateHardLink(to, from, IntPtr.Zero)) { why = $"{Path.GetFileName(from)} could not be used beside the program"; return null; } }
             else Copy(from, to);
         }
-        var cases = model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
+        var cases = SolvedResults.CasesOf(model);
         var loads = model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, LoadsOf, StringComparer.Ordinal);
         var units = new OfflineEtabs(model).Info();
         var solved = SolvedResults.Early(Path.Combine(early, Path.GetFileName(edb)), Results(early), cases, loads, units.Force, units.Length, out why);
@@ -213,7 +213,7 @@ internal sealed class EarlyResults : IDisposable
         var shears = new Dictionary<(string, int), double[]?[]>();
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
         var levels = etabs ? Levels(model) : [];
-        var cases = model.Model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
+        var cases = SolvedResults.CasesOf(model.Model);
         var made = EarlyMembers.Make(solved, model, cases, levels, Ritz(model), stop, shears, steps);
         if (EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, steps) is { } cuts) made.Add((EarlyCuts.Name, cuts));
         if (etabs && EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } strips) made.Add((EarlyStrips.Name, strips));
@@ -222,7 +222,7 @@ internal sealed class EarlyResults : IDisposable
         if (defs.Count > 0) made = made.AsParallel().AsOrdered().Select(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name))).ToList();
         if (made.Any(t => t.Name == "Story Forces") && EarlyTables.Stiffness(model, solved.ModelFile, levels, shears) is { } stiff) made.Add(("Story Stiffness", stiff));
         made.AddRange(solids);
-        return combine ? StepRows.Beside(made, steps) : made;
+        return combine ? StepRows.Beside(made, steps, program) : made;
     }
 
     private static HashSet<string> Ritz(OfflineEtabs model) => model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -248,8 +248,8 @@ internal sealed class EarlyResults : IDisposable
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
         var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
         steps ??= new(StringComparer.Ordinal);
-        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
-        return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps);
+        var made = EarlyTables.Make(files, program, SolvedResults.CasesOf(model.Model), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
+        return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps, program);
     }
 
     /// <summary>Takes a run copy's folder away (a file still open goes with the next run's).</summary>

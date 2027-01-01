@@ -13,7 +13,13 @@ namespace CsiProMax.ProgramFiles;
 public sealed partial class EdbEdits
 {
     static readonly string[] MaterialHysteresis = ["Elastic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading", "Isotropic"];
-    static readonly string[] TimeDependentCodes = ["", "CEBFIP90", "CEBFIP2010", "ACI209R-92", "EUROCODE2-2004", "AS3600-2009", "GL2000", "NZS3101-2006", "USER"];
+    /// <summary>The time dependent codes by TimeDepType's number: the form's name and the text file's word, both ETABS 23.2's own (TD1, one concrete
+    /// of each code, 2027-01-01). 4 is none the form lists. Until then the numbers from 4 up and the words with a dash were guesses, and wrong.</summary>
+    static readonly (long Number, string Form, string Text)[] TimeCodes =
+    [
+        (0, "User", "User"), (1, "CEB-FIP 90", "CEBFIP90"), (2, "CEB-FIP 2010", "CEBFIP2010"), (3, "ACI 209R-92", "ACI209R92"), (5, "Eurocode 2-2004", "Eurocode22004"),
+        (6, "AS 3600-2009", "AS36002009"), (7, "GL2000", "GL2000"), (8, "NZS 3101-2006", "NZS31012006"), (9, "AS 3600-2018", "AS36002018"),
+    ];
     static readonly string[] AcceptanceWords = ["IOTENSION", "LSTENSION", "CPTENSION", "IOCOMPRESSION", "LSCOMPRESSION", "CPCOMPRESSION"];
 
     /// <summary>The stress-strain curve types of each material type by the number its record keeps; 0 is the user's own.</summary>
@@ -90,9 +96,9 @@ public sealed partial class EdbEdits
             }
             else if (word == "TIMEDEPCONCCODE" && type == "Concrete")
             {
-                var c = Array.IndexOf(TimeDependentCodes, text);
-                if (c < 1) throw Refused($"material {name} with time dependent code {text}");
-                m.Field(type)!.Field("TimeDepType")!.Number = c;
+                var c = Array.Find(TimeCodes, t => t.Text == text);
+                if (c.Text is null) throw Refused($"material {name} with time dependent code {text}");
+                m.Field(type)!.Field("TimeDepType")!.Number = c.Number;
             }
             else throw Refused($"{word} on {type.ToLowerInvariant()} material {name}");
         }
@@ -117,12 +123,21 @@ public sealed partial class EdbEdits
     static Value? MaterialHysteresisItem(Value material, string type, int at) =>
         material.Field(type)?.Items?.FirstOrDefault(v => v.Class == "MaterialPropertyHysteresisParameters") is { Items: { Count: > 11 } h } ? h[at] : null;
 
-    /// <summary>What a value of a material's form tables is in its record: a number, a Yes or No, or a colour by name.</summary>
-    internal enum MaterialValueKind { Number, YesNo, Colour }
+    /// <summary>What a value of a material's form tables is in its record: a number, a Yes or No, a colour by name, or a word of a list.</summary>
+    internal enum MaterialValueKind { Number, YesNo, Colour, Word }
 
     /// <summary>The values of a material's form tables that no line of the text file holds: the table, the field, what it is,
     /// the value a material starts with (null where it depends on the units or the material), and its place.</summary>
-    internal sealed record MaterialPlace(string Table, string Key, MaterialValueKind Kind, double? Start, Func<Value, string, Value?> At);
+    internal sealed record MaterialPlace(string Table, string Key, MaterialValueKind Kind, double? Start, Func<Value, string, Value?> At)
+    {
+        /// <summary>A list's words by their number in the file.</summary>
+        public IReadOnlyList<(long Number, string Word)> Words { get; init; } = [];
+    }
+
+    /// <summary>The text file's word for a code of the form, or the form's for the text file's; null for another.</summary>
+    internal static string? TimeCodeWord(string form) => Array.Find(TimeCodes, t => t.Form == form).Text;
+    internal static string? TimeCodeName(string code) => Array.Find(TimeCodes, t => t.Text == code).Form;
+    internal static string? TimeCodeText(long number) => Array.Find(TimeCodes, t => t.Number == number).Text;
 
     internal static readonly IReadOnlyList<MaterialPlace> MaterialPlaces = Places();
 
@@ -147,6 +162,28 @@ public sealed partial class EdbEdits
             foreach (var (key, at, start) in values) Add("Time Dependence - " + table, key, start, (m, _) => m.Field("Concrete")?.Field(field)?.Items is { } c && c.Count > at ? c[at] : null);
         }
         Code("ACI 209R-92", "ACI209", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("A", 2, 2.3), ("Beta", 3, 0.92), ("Slump", 5, null), ("FineAgg", 6, 50), ("AirContent", 7, 6), ("CementCont", 8, 700));
+        // The lists of the codes and what of a concrete follows time, as ETABS 23.2 saved one concrete of each code (TD1, 2027-01-01). What it did not save
+        // there (the strengths and classes between, Type I and III, Interior) is SAP2000's number, whose records of these codes are the same ones.
+        void Word(string table, string key, double start, Func<Value, string, Value?> at, params (long, string)[] words) => all.Add(new(table, key, MaterialValueKind.Word, start, at) { Words = words });
+        Func<Value, string, Value?> CodeAt(string field, int at) => (m, _) => m.Field("Concrete")?.Field(field)?.Items is { } c && c.Count > at ? c[at] : null;
+        (long, string)[] strengths = [(1, "32.5N"), (2, "32.5R"), (3, "42.5N"), (4, "42.5R"), (5, "52.5N"), (6, "52.5R")], environments = [(1, "Arid"), (2, "Interior"), (3, "Temperate Inland"), (4, "Tropical/Near-coastal")];
+        Word("Concrete Data", "TimeType", 1, Concrete("TimeDepType"), [.. TimeCodes.Select(t => (t.Number, t.Form))]);
+        foreach (var (flag, at, factor, factorAt) in new[] { ("TimeE", 11, "EFact", 42), ("TimeCreep", 13, "CreepFact", 43), ("TimeShrink", 18, "ShrinkFact", 44) })
+        {
+            Add("Concrete Data", flag, 0, ConcreteAt(at), MaterialValueKind.YesNo);
+            Add("Concrete Data", factor, 1, ConcreteAt(factorAt));
+        }
+        Word("Concrete Data", "CreepType", 0, CodeAt("Creep", 0), (0, "Full Integration"), (1, "Dirichlet Series"));
+        Add("Concrete Data", "CreepTerms", 10, CodeAt("Creep", 1));
+        Word("Time Dependence - ACI 209R-92", "CuringType", 1, CodeAt("ACI209", 4), (1, "Moist"), (2, "Steam"));
+        Word("Time Dependence - CEB-FIP 2010", "CementType", 3, CodeAt("CEBFIP2010", 2), strengths);
+        Word("Time Dependence - CEB-FIP 2010", "LtwtGrade", 1, CodeAt("CEBFIP2010", 3), (1, "LC8 to LC16"), (2, "LC20 to LC80"));
+        Word("Time Dependence - Eurocode 2-2004", "LtwtGrade", 2, CodeAt("EC2", 3), (1, "LC 16/18 and lower"), (2, "LC 20/22 and higher"));
+        Word("Time Dependence - Eurocode 2-2004", "CementType", 1, CodeAt("EC2", 2), (1, "Class R"), (2, "Class N"), (3, "Class S"));
+        Word("Time Dependence - GL2000", "CementType", 2, CodeAt("GL2000", 2), (1, "Type I"), (2, "Type II"), (3, "Type III"), (0, "User Defined"));
+        Word("Time Dependence - NZS 3101-2006", "CementType", 3, CodeAt("NZS3101", 5), strengths);
+        Word("Time Dependence - AS 3600-2009", "Environment", 3, CodeAt("AS3600", 1), environments);
+        Word("Time Dependence - AS 3600-2018", "Environment", 3, CodeAt("AS3600b", 1), environments);
         Code("CEB-FIP 90", "CEBFIP90", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("BetaSC", 2, 5), ("CementCoeff", 3, 0.25));
         Code("CEB-FIP 2010", "CEBFIP2010", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("LtwtDensity", 4, 2200));
         Code("Eurocode 2-2004", "EC2", ("RelHumid", 0, 50), ("ShrinkStart", 1, 0), ("LtwtDensity", 4, 2200));
@@ -175,8 +212,17 @@ public sealed partial class EdbEdits
     {
         MaterialValueKind.Colour => EdbModel.ColourNames.Where(kv => kv.Value.Equals(text, StringComparison.OrdinalIgnoreCase)).Select(kv => (double?)kv.Key).FirstOrDefault()
             ?? (int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var rgb) ? rgb : null),
+        MaterialValueKind.Word => place.Words.Where(w => w.Word.Equals(text, StringComparison.OrdinalIgnoreCase)).Select(w => (double?)w.Number).FirstOrDefault(),
         MaterialValueKind.YesNo => text is "Yes" ? 1 : text is "No" ? 0 : null,
         _ => CsiProMax.E2k.E2kText.TryNumber(text, out var v) ? v : null,
+    };
+
+    /// <summary>A held value as the form words it.</summary>
+    internal static string MaterialTextOf(MaterialPlace place, double value) => place.Kind switch
+    {
+        MaterialValueKind.YesNo => value != 0 ? "Yes" : "No",
+        MaterialValueKind.Word when place.Words.Any(w => w.Number == value) => place.Words.First(w => w.Number == value).Word,
+        _ => CsiProMax.E2k.E2kText.Number(value),
     };
 
     /// <summary>What the file holds at that place of a material.</summary>
@@ -190,6 +236,19 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>A concrete's own curves (time dependent type User) as rows of ETABS's tables, the scaling's a, b and ho on each row.</summary>
+    internal static Dictionary<string, List<Dictionary<string, string>>> UserTimeDependence(ProgramModel model, string name)
+    {
+        var tables = new Dictionary<string, List<Dictionary<string, string>>>();
+        if (MaterialIn(model, name)?.Field("Concrete") is not { Items: { Count: > 39 } own } concrete || concrete.Field("TimeDepType")?.Number != 0 || concrete.Field("User") is not { Items: not null } user) return tables;
+        static string N(Value v) => CsiProMax.E2k.E2kText.Number(v.Double);
+        void Add(string table, IEnumerable<Dictionary<string, string>> rows) { if (rows.ToList() is { Count: > 0 } r) tables["Time Dependence - User " + table] = r; }
+        if (user.Field("Stiffness")?.Items is [_, var stiff]) Add("Stiffness", (stiff.Items ?? []).Select(p => new Dictionary<string, string> { ["Age"] = N(p.Field("Time")!), ["Multiplier"] = N(p.Field("Value")!) }));
+        if (user.Field("Shrinkage")?.Items is [var a, var b, var ho, _, var shrink]) Add("Shrinkage", (shrink.Items ?? []).Select(p => new Dictionary<string, string> { ["A"] = N(a), ["B"] = N(b), ["Ho"] = N(ho), ["Age"] = N(p.Field("Time")!), ["ShrinkStrn"] = N(p.Field("Value")!) }));
+        Add("Creep", (user.Field("Creep")?.Items ?? []).SelectMany(c => (c.Items![2].Items ?? []).Select(p => new Dictionary<string, string> { ["A"] = N(own[37]), ["B"] = N(own[38]), ["Ho"] = N(own[39]), ["AgeAtLoad"] = N(c.Items[0]), ["Days"] = N(p.Field("Time")!), ["CreepCoeff"] = N(p.Field("Value")!) })));
+        return tables;
+    }
+
     /// <summary>A user time dependence's points (Stiffness: age and multiplier; Shrinkage: age and strain; Creep: days and
     /// coefficient for one age at loading), in place of the ones the material has.</summary>
     internal void SetUserTimeDependence(string name, string table, IReadOnlyList<Dictionary<string, string>> rows)
@@ -198,8 +257,9 @@ public sealed partial class EdbEdits
         double? Of(Dictionary<string, string> r, string key) => r.TryGetValue(key, out var t) && t.Length > 0 ? CsiProMax.E2k.E2kText.TryNumber(t, out var v) ? v : throw Refused($"{key} of {t} on material {name}") : null;
         void Points(Value list, Value count, IEnumerable<(double, double)> points)
         {
-            var like = list.Items?.FirstOrDefault() ?? throw NoTemplate("a point of a user time dependence");
-            list.Items = [.. points.Select(p => { var c = like.Clone(); SetDouble(c.Field("Time")!, p.Item1); SetDouble(c.Field("Value")!, p.Item2); return c; })];
+            // A concrete that never had its own curve has no point to take after: a point is made as ETABS 23.2 writes one (TD-USR, 2027-01-01).
+            static Value D(string field, double v) { var x = new Value { Kind = Kind.Double, Name = field, Bytes = new byte[8] }; SetDouble(x, v); return x; }
+            list.Items = [.. points.Select(p => new Value { Kind = Kind.Record, Class = "S_TimeDependentConcreteUserCurvePoint", Format = 1, Items = [D("Time", p.Item1), D("Value", p.Item2)] })];
             count.Number = list.Items.Count;
         }
         List<(double, double)> Pairs(IEnumerable<Dictionary<string, string>> of, string x, string y)
@@ -225,14 +285,14 @@ public sealed partial class EdbEdits
             var concrete = MaterialNamed(name).Field("Concrete")!.Items!;
             foreach (var (key, at) in new[] { ("A", 37), ("B", 38), ("Ho", 39) }) if (rows.Select(r => Of(r, key)).FirstOrDefault(v => v is not null) is { } v) SetDouble(concrete[at], v);
             var list = user.Field("Creep")!;
-            var like = list.Items?.FirstOrDefault() ?? throw NoTemplate("a user creep curve");
             var made = new List<Value>();
             foreach (var g in rows.GroupBy(r => Of(r, "AgeAtLoad")).OrderBy(g => g.Key ?? 0))
                 if (Pairs(g, "Days", "CreepCoeff") is { Count: > 0 } p)
                 {
-                    var c = like.Clone();
-                    SetDouble(c.Items![0], g.Key ?? c.Items[0].Double);
-                    Points(c.Items[2], c.Items[1], p);
+                    var age = new Value { Kind = Kind.Double, Bytes = new byte[8] };
+                    SetDouble(age, g.Key ?? 1);
+                    var c = new Value { Kind = Kind.Record, Class = "S_TimeDependentConcreteUserCreep", Format = 1, Items = [age, new Value { Kind = Kind.Int32 }, new Value { Kind = Kind.List }] };
+                    Points(c.Items![2], c.Items[1], p);
                     made.Add(c);
                 }
             if (made.Count > 0) { list.Items = made; user.Items![2].Number = made.Count; }
