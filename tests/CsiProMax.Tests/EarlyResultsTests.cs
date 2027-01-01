@@ -529,11 +529,24 @@ static partial class SolvedResultsTests
                 }
                 Check(pack!["manifest"]!["deferred"]!.AsArray().Count == EarlyResults.Names[CsiProgram.Etabs.Key].Length, "every joint, frame and shell table is named: " + pack["manifest"]!["deferred"]!.ToJsonString());
                 Check(pack["manifest"]!["program"]!.GetValue<string>() == "ETABS" && pack["manifest"]!["model_stamp"]!.GetValue<string>() == "M", "for the program and the model that ran");
+                var whole = File.ReadAllBytes(Path.Combine(folder, "m5.Y_"));
                 // the program writes its own small files again and the shown ones stay as they were
                 File.WriteAllBytes(Path.Combine(folder, "m5.Y_"), [0]);
                 Check(NumericResults.Load(EarlyResults.Results(EarlyResults.Folder(folder, copy)), "FrameForce", 0).Rows > 0, "still shown");
                 EarlyResults.Remove(EarlyResults.Folder(folder, copy));
                 Check(!Directory.Exists(EarlyResults.Folder(folder, copy)), "taken away");
+                // a kept analysis's files are older than the Run that designs on it, and are shown as well (Ahmed 2027-01-01: the design's tables had nothing to be put with for 74 s)
+                File.WriteAllBytes(Path.Combine(folder, "m5.Y_"), whole);
+                foreach (var f in Directory.GetFiles(folder, "m5.*")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-1));
+                pack = null;
+                using (var early = new EarlyResults(() => true, DateTime.MinValue, model, CsiProgram.Etabs, folder, copy, "S", "M", null, p => pack = p, w => said = w)) early.Shown(TimeSpan.FromSeconds(20));
+                Check(pack is not null, "an earlier Run's analysis is shown: " + said);
+                // the first results the program has answered for are the Engine's own model, with the combinations as the program has them
+                var own = EarlyResults.Build(model, CsiProgram.Etabs, ["Joint Displacements"], null, "M", ["DWal1", "C1"]).Content;
+                Check(own["model"]!["combinations"]!.ToJsonString() == "[\"DWal1\",\"C1\"]" && own["manifest"]!["deferred"]!.ToJsonString() == "[\"Joint Displacements\"]" && own["manifest"]!["analysis_run"]!.GetValue<bool>(), own["manifest"]!.ToJsonString());
+                var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+                Check(run.Contains("designing: true, kept: true)"), "the Run shows a kept analysis while the program designs");
+                File.WriteAllBytes(Path.Combine(folder, "m5.Y_"), [0]); foreach (var f in Directory.GetFiles(folder, "m5.*")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow);
                 // nothing usable: said in words, and nothing is shown
                 pack = null;
                 File.SetLastWriteTimeUtc(Path.Combine(folder, "m5.Y_"), DateTime.UtcNow);
