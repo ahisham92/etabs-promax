@@ -98,12 +98,13 @@ internal static class DesignForces
 
     private static double? First(JsonObject? table, string field) => RowsOf(table, field).FirstOrDefault() is { } r && double.TryParse(r[0], NumberStyles.Float, Inv, out var v) ? v : null;
 
-    private const string Live = "live", Reduced = "reduced", Other = "other", Lateral = "lateral", Unknown = "unknown";
+    private const string Live = "live", Reduced = "reduced", Other = "other", Lateral = "lateral", Mixed = "dead and live", Unknown = "unknown";
 
     /// <summary>
     /// What a load case is of, for the second set of a combination with live load (<see cref="Sets"/>). The roof's live load counts as
     /// live. A wind load leaves the second set out (a design of 2026-12-31); that an earthquake's does is taken from it. What a load of
-    /// another kind does (snow, temperature) is not known, and is said.
+    /// another kind does (snow, temperature) is not known, and is said. A case of a dead or other load first, with live loads beside
+    /// it, gives no second set of its own (the large model, 2027-01-01: its frames of steel, every row of two combinations the same).
     /// </summary>
     private static string LoadsOf(StructuralModel model, LoadCase c)
     {
@@ -112,7 +113,7 @@ internal static class DesignForces
         {
             "Live" or "Roof Live" => Live, "Reducible Live" => Reduced, "Dead" or "Super Dead" or "Other" => Other, "Wind" or "Seismic" => Lateral, _ => Unknown,
         }).Distinct().ToList();
-        return kinds.Count == 1 ? kinds[0] : kinds.Contains(Lateral) ? Lateral : kinds.Contains(Live) || kinds.Contains(Reduced) ? Unknown : kinds.Contains(Unknown) ? Unknown : Other;
+        return kinds.Count == 1 ? kinds[0] : kinds.Contains(Lateral) ? Lateral : kinds.Count == 2 && kinds[0] == Other && kinds[1] == Live ? Mixed : kinds.Contains(Live) || kinds.Contains(Reduced) ? Unknown : kinds.Contains(Unknown) ? Unknown : Other;
     }
 
     /// <summary>The rows of the frame forces of one load case: each frame's places there, and the six forces.</summary>
@@ -208,7 +209,7 @@ internal static class DesignForces
                 foreach (var (c, by) in leaves) if (!several.Contains(c)) (stepped.Count == 0 && loads(c) == Live ? _live : _sum).Add((reads[c], by));
                 if (stepped.Count > 0) (_steps, _stepFactor) = ([.. stepped], leaves[several[0]]);
                 else if (_live.Count > 0 && leaves.Keys.Any(c => loads(c) == Lateral)) { _sum.AddRange(_live); _live.Clear(); }
-                Unsure = stepped.Count == 0 && leaves.Keys.Any(c => loads(c) == Unknown);
+                Unsure = stepped.Count == 0 && leaves.Keys.Any(c => loads(c) == Unknown || _live.Count > 0 && loads(c) == Mixed); // a mixed case beside a live one was not in them
                 _at = _low = Places(reads.First(r => !several.Contains(r.Key) || reads.Count == 1).Value, several.Count == reads.Count ? "Max" : "");
                 if (several.Count == reads.Count) _at = _low = Places(_steps[0], "");
                 return;

@@ -199,6 +199,13 @@ static class DesignForcesTests
             Check(Notes("U10", 0).Single().Contains("\"Envelopes\"", StringComparison.Ordinal), "steps");
             Check(Notes("U04", 1).Single().Contains("not proven", StringComparison.Ordinal), "a snow load beside live load");
             Check(Notes("U01", 1).Count == 0, "and the others are given");
+
+            // a load case of a dead load with live loads beside it (the large model's steel): nothing of its own, but beside a live load it was not seen
+            var mixed = s.Model();
+            mixed.LoadCases.Single(c => c.Name == "Dead").Lines.Add(["LOADPAT", "\"LIV\"", "SF", "1"]);
+            Make(s, folder, Content(s), mixed);
+            Check(Notes("U11", 1).Count == 0, "a case of dead and live loads without a live load beside it");
+            Check(Notes("U01", 1).Single().Contains("not proven", StringComparison.Ordinal), "and with one");
         }));
 
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES") is { Length: > 0 } real)
