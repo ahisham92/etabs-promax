@@ -381,7 +381,7 @@ public static class Pack
             if (objects && objectCombos!.Count == 0) continue;
             // Joint and member tables of an Engine run: for the load cases only (Ahmed 2026-11-29: the combinations are built from them).
             var onlyCases = objectCasesOnly && Later(t);
-            if (PackTables.Kind(t) is null or "result" && !DesignResults.IsDesignTable(t.Name) && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
+            if (PackTables.Kind(t) is null or "result" && !DesignResults.IsDesignTable(t.Name) && PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
             // A table of sums of the load cases (story, base forces...) of a large Engine run: read for the load cases, its
             // combinations built from them (Ahmed 2026-12-02: the program's time went into working out 497 combinations).
             var sum = buildCombos is not null && Combos.IsSumTable(t.Name) && combos.Count > 0;
@@ -610,7 +610,7 @@ public static class Pack
             if (tables.ContainsKey(t.Name)) continue;
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
-            if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
+            if (kind == "result" && PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
             // one a large model's run makes itself once the other tables are in (DiaphragmTable, 2026-12-31)
             if (kind == "result" && Made?.Invoke(t.Name) == true) { cutForTime.Enqueue(t.Name); continue; }
             // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
@@ -662,7 +662,7 @@ public static class Pack
         TableData ReadOne(ICsiLink by, TableName t)
         {
             // Past the results budget a result table is not started (an empty table is left out of the pack).
-            if (PastBudget()) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
+            if (PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
             var (cases, combos) = forTable(t);
             return TooBig(by, t, known, cases, combos, new JsonObject(), timing) ? ByCase(by, t, cases, combos, timing, notes, tables) : timing.Read(by, t, cases, combos);
         }
@@ -755,6 +755,9 @@ public static class Pack
 
     /// <summary>Whether the results read of this pack is past <see cref="ResultsBudget"/>.</summary>
     internal static bool PastBudget() => Interlocked.Read(ref _resultsUntil) is var until && until > 0 && DateTime.UtcNow.Ticks > until;
+
+    /// <summary>A table a run with a time limit never asks for (<see cref="ResultsCheck.IsFrameDesignForces"/>), however much time is left.</summary>
+    private static bool TooSlow(string name) => Interlocked.Read(ref _resultsUntil) > 0 && ResultsCheck.IsFrameDesignForces(name);
 
     /// <summary>A time limit for a table read a load case at a time outside a pack, until disposed.</summary>
     internal static IDisposable Within(TimeSpan most)
