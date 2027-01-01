@@ -29,6 +29,7 @@ public sealed partial class EdbEdits
         // One that runs downwards, as Reverse Frame Connectivity leaves it, has the number negative and is on its upper end's story all
         // the same (REV1 of refused-5, 2027-01-01).
         // SAFE keeps the same record: assumed from ETABS's, not seen in SAFE (docs/NOT-PROVEN.md, Ahmed 2027-01-01).
+        if (delta < 0 && !IsEtabsFile) NotProven("a column or brace running downwards, written as ETABS keeps it");
         var upper = delta < 0 ? i : j;
         var top = upper.Items!;
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;

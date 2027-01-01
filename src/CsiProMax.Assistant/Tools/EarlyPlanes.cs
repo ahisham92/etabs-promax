@@ -32,7 +32,7 @@ internal static class EarlyPlanes
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return null;
-            if (EarlySolids.Worked(solved, name, four.Count, 4 * SolvedPlanes.PerJoint, (i, u, f, v) => work.Work(four[i], u, f, v), k => k % SolvedPlanes.PerJoint < 4 ? stress : force) is not { } all) continue;
+            if (EarlySolids.Worked(solved, name, four.Count, 4 * SolvedPlanes.PerJoint, (i, u, f, v) => work.Work(four[i], u, f, v), k => k % SolvedPlanes.PerJoint < 4 ? stress : force, pull: (i, u, f, v) => work.Pull(four[i], u, f, v)) is not { } all) continue;
             var type = solved.TypeOf(name, EarlySolids.Ritz);
             foreach (var (step, number, values) in all)
             {

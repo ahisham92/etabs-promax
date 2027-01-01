@@ -70,6 +70,7 @@ public sealed partial class EdbEdits
         // One turned about its axis keeps its angle, its axes worked out again from the other end (B18 of REV1, 30 degrees, 2027-01-01).
         var angle = f[FAngle].Double;
         // The same for a SAFE file, whose frame record is the same: assumed, not seen in SAFE (docs/NOT-PROVEN.md, Ahmed 2027-01-01).
+        if (angle != 0 && !IsEtabsFile) NotProven($"beam {frame}, turned about its axis, reversed as ETABS does it");
         if (angle != 0) SetFrameAngle(frame, 0);
         var curve = f[FCurve].Items!;
         var level = curve[6].Items![0].Double == curve[6].Items![1].Double;

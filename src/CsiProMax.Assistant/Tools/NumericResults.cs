@@ -1501,7 +1501,8 @@ internal static class NumericResults
                             if (i < 0 || !Have(folder, g.Key, i)) throw new KeyNotFoundException(complete ? "not read in the run" : "still being read");
                             if (!InFolder(folder, g.Key, i) && Worked(folder, g.Key, i) is { } from) waits ??= from.From.Unproven(g.Key, lc);
                             return Whole(Load(folder, g.Key, i), lc);
-                        });
+                        }, lc => index.Cases.IndexOf(lc) is >= 0 and var i && Worked(folder, g.Key, i) is { } by && by.From.StepsShown(g.Key, lc) is > 1 and var n
+                            ? new(n, s => Whole(by.From.Step(g.Key, lc, s + 1), lc, s + 1)) : null);
                     }
                     catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not built: {ex.Message}."); continue; }
                     if (!checks.TryGetValue(def.Type, out var said)) notes.Add($"{name} for {c}: {ComboNotProven}");

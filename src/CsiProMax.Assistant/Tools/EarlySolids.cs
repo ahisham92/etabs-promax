@@ -62,7 +62,7 @@ internal static class EarlySolids
                     }
                 });
                 // the elements' own masses, pushed along with the ground, are in the forces at their joints: when those are not known, a time history's are the program's own
-                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) || solved.Pulls(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
+                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) || solved.LeansFrom(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
             }
         }
         if (rows[0].Count == 0) return [];
@@ -79,7 +79,7 @@ internal static class EarlySolids
         })];
 
         List<(string Step, string Number, double[][] Values)>? Of(string name) => Worked(solved, name, m.Solids.Count, SolvedSolids.Values, (i, u, f, v) => work.Work(i, u, f, v),
-            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force, Pushed(name) ? Push : null);
+            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force, Pushed(name) ? Push : null, pull: (i, u, f, v) => work.Pull(i, u, f, v));
 
         // each joint's share of a solid's own mass pushed along with the ground, as a frame's and a shell's is (RS8; of solids RS10)
         bool Pushed(string name) => solved.HistoryOf(name)?.Ground is { } ground && (ground.Count == 0 || solved.SolidMasses() is not null);
@@ -94,9 +94,10 @@ internal static class EarlySolids
     internal delegate bool Worker(int element, double[][] moved, double[] factors, double[] values);
 
     /// <summary>A load case's values of each element, a set for each mode, or the largest and smallest; null when it is not worked out.</summary>
-    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null, int only = 0)
+    /// <param name="pull">Adds to an element's joint forces what its stresses pull it with under P-delta.</param>
+    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null, int only = 0, Worker? pull = null)
     {
-        double[][]? At(double[][] u, double[] factors)
+        double[][]? At(double[][] u, double[] factors, bool bent = false)
         {
             var made = new double[count][];
             var well = true;
@@ -104,6 +105,7 @@ internal static class EarlySolids
             {
                 var v = made[i] = new double[values];
                 if (!work(i, u, factors, v)) { well = false; return; }
+                if (bent && pull?.Invoke(i, u, factors, v) == false) { well = false; return; }
                 for (var k = 0; k < v.Length; k++) v[k] *= scale(k);
             });
             return well ? made : null;
@@ -136,9 +138,9 @@ internal static class EarlySolids
         {
             // the model says whether its tables show such a case's largest and smallest or its last step (RS14, 26.3, both, 2027-01-01)
             double[][]? big = null, little = null;
-            foreach (var (u, factors) in states)
+            foreach (var (u, factors, bent) in states)
             {
-                if (At(u, factors) is not { } v) return null;
+                if (At(u, factors, bent) is not { } v) return null;
                 if (only > 0) return [("", "", v)];
                 big = big is null ? v : [.. big.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; little = little is null ? v : [.. little.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
             }
