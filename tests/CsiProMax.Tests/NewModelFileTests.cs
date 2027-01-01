@@ -187,6 +187,18 @@ static class NewModelFileTests
             yield return ($"new model file: a new ETABS model ({template}) saves as .EDB", () => Saves(New("etabs", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : Floor), ".EDB"));
         foreach (var template in (string[])["empty", "blank", "grid_only", "concrete_frame", .. SapTemplates.Kinds])
             yield return ($"new model file: a new SAP2000 model ({template}) saves as .SDB", () => Saves(New("sap2000", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : template.StartsWith("sap_") || template == "empty" ? "" : Grids), ".SDB"));
+        yield return ("new model file: a concrete slab of a new SAP2000 model says Concrete Shell Design, as SAP2000 26.3 put it (2027-01-01)", () =>
+        {
+            var to = Path.Combine(Path.GetTempPath(), "cpm-shell-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
+            try
+            {
+                var o = New("sap2000", "concrete_frame", "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2,");
+                o.SaveAsProgramFile(to);
+                var rows = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(to)).Text)["AREA DESIGN PROCEDURES"];
+                Check(rows.Count == 4 && rows.All(r => r["DesignProc"] == "Concrete Shell Design"), string.Join("; ", rows.Select(r => r["Area"] + " " + r["DesignProc"])));
+            }
+            finally { File.Delete(to); }
+        });
         yield return ("new model file: a new SAP2000 model takes its first live pattern, rectangles and combination, in its first save and in a later one", () =>
         {
             void Add(OfflineEtabs l, string n)

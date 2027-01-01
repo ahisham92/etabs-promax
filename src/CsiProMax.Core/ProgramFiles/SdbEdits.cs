@@ -5278,6 +5278,12 @@ public sealed partial class SdbEdits
         WithoutAreaAssigns(area);
         f[ASection].Number = shellPlace;
         f[AAnalysed].Number = 0;
+        // The copied area's design procedure is not its own: with a concrete section it is Concrete Shell Design (11), as all 48,561 such areas
+        // looked at in SAP2000's saves have it and as SAP2000 26.3 put it in a new model of ours that said No Design (new-3, 2027-01-01). 0 is
+        // how SAP2000 20 to 25 leave it.
+        if (f[1].Bytes is { Length: > 11 } own && own[11] == 9 && List("ShellSections")[shellPlace - 1].Field("Material")?.Number is { } made && made >= 1 && made <= List("Materials").Count
+            && List("Materials")[(int)made - 1].Field("Type")?.Number == 2)
+            f[1].Bytes = [.. own[..11], 11, .. own[12..]];
         // The copied area's edge releases are not its own: all 0, as each of the 405,812 edges with none in SAP2000's saves has them.
         static void NoRelease(Value v) { if (v.Items is { } items) items.ForEach(NoRelease); else if (v.Kind == Kind.Double) SetDouble(v, 0); else v.Number = 0; }
         foreach (var edge in (f[AEdgeReleases].Items ?? []).Where(NotZero)) edge.Items!.ForEach(NoRelease);
