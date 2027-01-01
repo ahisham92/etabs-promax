@@ -5110,6 +5110,14 @@ public static partial class SdbSave
                         Handled(overwrites, gone);
                         Do($"frame {frame}'s concrete design overwrites taken off, as it has no design", e => e.RemoveConcreteOverwrite(frame));
                     }
+            // Overwrites reset (SAP2000's Reset All Overwrites) leave the frame with no row at all until its design is asked for again (REF9's O2-6, 2027-01-01).
+            if (kind == "Concrete")
+                foreach (var (frame, gone) in had.Where(h => !ByKey(now, overwrites, "Frame").ContainsKey(h.Key) && ByKey(now, "CONNECTIVITY - FRAME", "Frame").ContainsKey(h.Key)
+                    && designed.TryGetValue(h.Key, out var still) && S(still, "DesignProc") != "No Design" && !T(now, "FRAME DESIGN PROCEDURES").Any(p => S(p, "Frame") == h.Key && S(p, "DesignProc") == "No Design")))
+                {
+                    Handled(overwrites, gone);
+                    Do($"frame {frame}'s concrete design overwrites reset", e => e.RemoveConcreteOverwrite(frame));
+                }
             foreach (var (frame, r) in ByKey(now, overwrites, "Frame"))
             {
                 var old = had.GetValueOrDefault(frame);
