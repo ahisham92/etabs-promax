@@ -2427,6 +2427,16 @@ public sealed partial class SdbEdits
         AddLimitStateEntries(states);
     }
 
+    /// <summary>A copied case starts from zero, whatever the case it was copied from starts from; the save gives it its own start after
+    /// (<see cref="SetInitialCase"/>). A new modal history and a new hyperstatic case kept the copied case's P-DELTA and the save was
+    /// refused (the 0.5.2 test on s5.sdb, 2027-01-01).</summary>
+    static void FromZero(Value loadCase)
+    {
+        if (loadCase.Items![6] is not { Kind: Kind.Raw, Bytes.Length: >= 4 } six) return;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes, 0);
+    }
+
     /// <summary>A new case after the last: a copy of the model's last linear static case of one pattern with no run block
     /// and its own place (what <see cref="AddStaticCase"/> starts from).</summary>
     Value CopyStaticCase(string name)
@@ -2437,6 +2447,7 @@ public sealed partial class SdbEdits
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate("a linear static case of one load pattern");
         var loadCase = Fresh(template);
+        FromZero(loadCase);
         SetText(loadCase.Field("Name")!, name);
         SetText(loadCase.Field("Name2")!, name);
         var bytes = CaseBytes(loadCase);
@@ -4885,7 +4896,8 @@ public sealed partial class SdbEdits
         // Its uniform loads and assigns stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
         var kept = AreaKept(record, areas.IndexOf(record) + 1);
         if (root.Field("AreaPressureLoads")?.Items?.Exists(l => l.Field("Area")?.Number == areas.IndexOf(record) + 1) == true) NotProven($"area {name} turned over with a surface pressure, which stays on the same face");
-        // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
+        // So do its local axes when they are turned or advanced, on other joints (C2d A-AX, moved on new joints, 2026-12-23) and when it is
+        // only turned over: the angle of an area reversed was gone and the save refused (the 0.5.2 test on s5.sdb, 2027-01-01).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
         // Each edge keeps its releases: the edge between the same two joints, or the same edge when it goes to other joints.
@@ -4901,7 +4913,7 @@ public sealed partial class SdbEdits
         AddArea(order, section, name, record);
         areas = List("Areas"); // taking the only area off takes the list with it
         if (edges is not null) areas[^1].Items![AEdgeReleases].Items = edges;
-        if ((moved || order.Count != joints.Count) && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
+        if (angle != 0 || axes is not null) SetLocalAxes("Area", name, angle, axes);
         kept(areas[^1], areas.Count);
         PerCorner(areas[^1], order.Count);
     }
@@ -6082,6 +6094,7 @@ public sealed partial class SdbEdits
         var place = 2;
 
         var loadCase = Fresh(caseTemplate);
+        FromZero(loadCase);
         SetText(loadCase.Field("Name")!, name);
         SetText(loadCase.Field("Name2")!, name);
         loadCase.Field("Loads")!.Items![0].Field("LoadPattern")!.Number = place;

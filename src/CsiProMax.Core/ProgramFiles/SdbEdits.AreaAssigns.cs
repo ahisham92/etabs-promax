@@ -37,7 +37,7 @@ public sealed partial class SdbEdits
     public const long TemperatureFrame = 2, TemperatureArea = 3;
 
     // S_AREAOBJECTS: how the thickness and the joint offsets are overwritten, each with its joint pattern (4) and factor (8), then the corners' values.
-    const int AEdgeThick = 22, AThick = 23, AOffsetHow = 24, AOffsets = 25;
+    const int AMaterial = 8, AEdgeThick = 22, AThick = 23, AOffsetHow = 24, AOffsets = 25;
 
     /// <summary>Gives an area what its rows of one of <see cref="AreaAssignTables"/> say; no rows takes it off.</summary>
     public void SetAreaAssign(string table, string area, IReadOnlyList<Dictionary<string, string>> rows)
@@ -242,13 +242,13 @@ public sealed partial class SdbEdits
         Recounted(list);
     }
 
-    /// <summary>What an area has of its own beside its record (loads, modifiers, mass, mesh, temperature) and in it (overwrites, edge
+    /// <summary>What an area has of its own beside its record (loads, modifiers, mass, mesh, temperature) and in it (overwrites, its material too, edge
     /// constraint, rebar ratio), to be put back on it under another place, as when it is reversed.</summary>
     Action<Value, long> AreaKept(Value area, long place)
     {
         var lists = AreaLists.Select(n => (Name: n.List, Field: n.Area, Its: (root.Field(n.List)?.Items ?? []).Where(x => x.Field(n.Area)?.Number == place).Select(Clone).ToList()))
             .Append((Name: "MaterialTemperatures", Field: "Object", Its: (root.Field("MaterialTemperatures")?.Items ?? []).Where(x => x.Field("Object")!.Number == place && x.Field("Kind")!.Number == TemperatureArea).Select(Clone).ToList())).ToList();
-        var own = new[] { AEdgeThick, AThick, AOffsetHow, AOffsets, area.Items!.FindIndex(x => x.Name == "RebarRatio") }.Where(at => at >= 0).Select(at => (at, Clone(area.Items[at]))).ToList();
+        var own = new[] { AMaterial, AEdgeThick, AThick, AOffsetHow, AOffsets, area.Items!.FindIndex(x => x.Name == "RebarRatio") }.Where(at => at >= 0).Select(at => (at, Clone(area.Items[at]))).ToList();
         return (put, to) =>
         {
             foreach (var (at, v) in own) put.Items![at] = v;
