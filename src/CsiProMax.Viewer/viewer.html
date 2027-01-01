@@ -4956,6 +4956,14 @@ function auxLines(p) {
     if (p.mode === "plan" && (zPlan === null || Math.abs(sp.p[2] - zPlan) > tol() * 10)) continue;
     if (p.mode === "plan" && program === "sap2000") { sym(sp.p, [[-9, 0], [9, 0], [0, -9], [0, 9]]); continue; } // a green cross
     if (p.mode === "plan") { sym(sp.p, [[-7, -7], [7, -7], [7, -7], [7, 7], [7, 7], [-7, 7], [-7, 7], [-7, -7]].concat(sp.kind === "fixed" ? [[-7, -7], [7, 7], [7, -7], [-7, 7]] : [])); continue; }
+    // SAP2000's own symbols outside plan, in the model's size and standing in both directions: two crossed rectangles under a fixed joint, two crossed triangles under a pinned one
+    // (measured on DM's elevation: 0.0486 of the model's largest side wide, the rectangle from a quarter of that width under the joint to 0.72 of it; 2027-01-02).
+    if (program === "sap2000" && (sp.kind === "fixed" || sp.kind === "pinned")) {
+      const w = size * 0.0486, at = (k, u, z) => { const q = [...sp.p]; q[k] += u * w; q[2] -= z * w; return q; }, down = sp.kind === "fixed" ? 0.25 : 0;
+      for (const k of [0, 1]) { const c = down ? [at(k, -0.5, down), at(k, 0.5, down), at(k, 0.5, 0.72), at(k, -0.5, 0.72)] : [sp.p, at(k, 0.5, 0.72), at(k, -0.5, 0.72)]; c.forEach((q, i) => seg(S, q, c[(i + 1) % c.length], 0)); }
+      if (down) seg(S, sp.p, at(0, 0, 0.72), 0);
+      continue;
+    }
     if (sp.kind === "fixed") { const h = [[-8, 0], [8, 0]]; for (let x = -7; x <= 9; x += 4) h.push([x, 0], [x - 4, -5]); sym(sp.p, h); }
     else { const b = sp.kind === "roller" ? -13 : -10; sym(sp.p, [[0, 0], [-6, -10], [-6, -10], [6, -10], [6, -10], [0, 0], [-9, b], [9, b]]); }
   }
@@ -5406,7 +5414,7 @@ function drawScene(p, M, R, dpr, mode) {
   // The mesh on the ground is in the program's 3-D view only; SAP2000 has none.
   if (p.aux && opt.horizon && p.mode === "3d" && program !== "sap2000") { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
   if (opt.arch) archDraw(p, M);
-  const savedK = curDefK, ownAreas = !!(p.diag && p.diag.areas);
+  const savedK = curDefK, vwAreas = !!(p.diag && p.diag.areas), sapLines = !vwAreas && sapResView() && !contourOn && !extrude, ownAreas = vwAreas || sapLines;
   // The shape before loading, faint behind the deformed one.
   if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
   // In plan and elevation the floors and walls lie under the members, faint, so every beam stays readable.
@@ -5420,7 +5428,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if ((!see || contourOn) && !ownAreas) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid && !sapResView()) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
@@ -5429,6 +5437,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sapFill) { thin(bufs.sapEown, 1); thin(bufs.sapEblack, 1, T.dark ? undefined : [0, 0, 0]); }
   // SAP2000's mesh over a contour is black and two dots wide (a1, a12).
   if (opt.edges && contourOn && program === "sap2000" && !extrude) { const v = gl.getParameter(gl.VIEWPORT); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, [0, 0, 0]); } gl.viewport(...v); }
+  else if (sapLines) { const v = gl.getParameter(gl.VIEWPORT), ink = res.mode === "design" ? [1, 0, 0] : [0.5, 0, 0]; for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, ink); } gl.viewport(...v); }
   else if (opt.edges && !overFaces && !ownAreas) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
   if (facesSeen) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -5585,10 +5594,13 @@ function drawPicked(p, g, M, T) {
   }
   g.restore();
 }
+// SAP2000 draws no grid in a window that shows results or a design, and its areas there as outlines alone, dark red, two dots wide, and red beside a design
+// (DM, RS2U and RS6, 26.3, 2027-01-01). A contour has its own black mesh.
+const sapResView = () => program === "sap2000" && ["deformed", "contour", "forces", "shell", "reactions", "energy", "design"].includes(res.mode);
 function overlay(p, g, M, T, w, h) {
   const to = M.to, font = s => g.font = lookFont(s);
   g.lineJoin = "round"; g.setLineDash([]); drawPicked(p, g, M, T);
-  if (opt.grid && p.auxInfo) {
+  if (opt.grid && p.auxInfo && !sapResView()) {
     for (const b of p.auxInfo.bub) {
       const a = to(b.at), c = to(b.from), dx = a[0] - c[0], dy = a[1] - c[1], l = Math.hypot(dx, dy);
       if (l < 4) continue;
@@ -5606,7 +5618,7 @@ function overlay(p, g, M, T, w, h) {
     if (opt.levels) p.auxInfo.lev.forEach((s, i) => { if (i % every && i !== p.auxInfo.lev.length - 1) return; const q = to(s.at); if (gap < 28) { g.fillText(s.name, q[0] - 6, q[1]); return; } g.fillText(s.name, q[0] - 6, q[1] - 7); g.fillStyle = T.dark ? "#8f9aa1" : "#6b7880"; g.fillText(num(s.z) + (unit ? " " + unit : ""), q[0] - 6, q[1] + 7); g.fillStyle = T.text; });
   }
   if (opt.arch && p.mode === "plan") archTexts(p, g, M, w, h);
-  if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan") drawDims(g, to, T, p.auxInfo.bub);
+  if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan" && !sapResView()) drawDims(g, to, T, p.auxInfo.bub);
   if (p.mode === "plan" && !opt.extrude) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
   drawAssigns(p, g, to, T);

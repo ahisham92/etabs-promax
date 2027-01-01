@@ -848,6 +848,7 @@ value no save holds:
 | SAFE: bar sizes of quick cracking, least compression ratio | ETABS 23.2's file with 16 and 20 | A SAFE save with other sizes |
 | SAFE: grid systems, reference points, uniform load sets, dimension lines, the order of load cases | ETABS's records | One of each |
 | SAP2000's Virtual Work Diagram: the numbers of areas (an area with stiffness modifiers, layers or a membrane or plate section gets none; SAP2000 writes no number on an area, only its colour, and on RS2U every area is in the lowest band, as here; a thickness overwrite is not counted); frames warmed or strained by a load, whose axial part SAP2000 may take without the load's own; released ends; the decimals in units other than kN, m (4) and N, mm (2) | Frames are SAP2000's own on RS2U, SDL and EX, in both units (2027-01-01): the work of the forces the joints' movements give, a load's own bending between the joints left out, each mesh piece by itself, over area times length | The same picture with a warmed frame and a beam released at one end, and an area with a colour above the lowest |
+| SAP2000's support symbols outside plan: a joint held in some directions only (still our triangle), and the symbols' size on a model of other proportions | Fixed and pinned ones are measured on DM's elevation (26.3, 2027-01-01) and look alike on RS2U in 3-D | A picture of joints held one direction at a time |
 
 Not in the program's own file:
 
