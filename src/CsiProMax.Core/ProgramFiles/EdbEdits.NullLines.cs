@@ -20,7 +20,7 @@ public sealed partial class EdbEdits
         if (i == j) throw Refused("a null line from a joint to itself");
         var (fi, fj) = (i.Items!, j.Items!);
         if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
-            throw Refused("a null line between two levels; R26 proved one on a level");
+            return fi[JZ].Double < fj[JZ].Double ? AddBrace(jointI, jointJ, "None", name, line: true) : AddBrace(jointJ, jointI, "None", name, line: true);
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
             {

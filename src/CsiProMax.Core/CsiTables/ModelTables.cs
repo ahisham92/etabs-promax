@@ -767,7 +767,7 @@ public static class ModelTables
                 {
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
                     if (x.Section.Length > 0 && !x.Section.Equals("None", StringComparison.OrdinalIgnoreCase) && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
-                    if (m.StoryIndex(x.Story) < line.StoriesBelowI) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
+                    if (m.StoryIndex(x.Story) < Math.Abs(line.StoriesBelowI)) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
                     var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     assigns.Add(a);
@@ -953,7 +953,7 @@ public static class ModelTables
         var points = m.Points.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
         bool Fits(string story, int below) => m.StoryIndex(story) is var i && i >= 0 && i >= below;
 
-        var n = m.LineAssigns.RemoveAll(a => !lines.TryGetValue(a.Label, out var l) || !Fits(a.Story, l.StoriesBelowI));
+        var n = m.LineAssigns.RemoveAll(a => !lines.TryGetValue(a.Label, out var l) || !Fits(a.Story, Math.Abs(l.StoriesBelowI)));
         if (n > 0) notes.Add($"{n} frame assignment{(n == 1 ? "" : "s")} pointed at a frame or story no longer there and {(n == 1 ? "was" : "were")} removed.");
         n = m.AreaAssigns.RemoveAll(a => !areas.TryGetValue(a.Label, out var x) || !Fits(a.Story, x.StoriesBelow.DefaultIfEmpty(0).Max()));
         if (n > 0) notes.Add($"{n} area assignment{(n == 1 ? "" : "s")} pointed at an area or story no longer there and {(n == 1 ? "was" : "were")} removed.");

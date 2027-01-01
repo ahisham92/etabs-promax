@@ -164,7 +164,7 @@ public static partial class EdbSave
             if (!area)
             {
                 var lines = m.Lines.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
-                foreach (var a in m.LineAssigns) if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is >= 0 and var s) places[(a.Label, a.Story)] = $"{l.Kind} {a.Section} {At(l.PointI, s - l.StoriesBelowI)} {At(l.PointJ, s)}";
+                foreach (var a in m.LineAssigns) if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is >= 0 and var s) places[(a.Label, a.Story)] = $"{l.Kind} {a.Section} {At(l.PointI, s - l.BelowI)} {At(l.PointJ, s - l.BelowJ)}";
                 return places;
             }
             var areas = m.Areas.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());

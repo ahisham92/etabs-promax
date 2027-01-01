@@ -602,7 +602,7 @@ public static class EditTools
             return Core(() => link.Edit(m =>
             {
                 // Only the frames, walls and ramps that span more than one story are broken; one selected with them that does not stays.
-                bool Many(ModelOps.Obj o) => o.Line ? m.Line(o.Label)!.StoriesBelowI > 1 : m.Area(o.Label)!.StoriesBelow is { Count: > 0 } b && b.Max() - b.Min() > 1;
+                bool Many(ModelOps.Obj o) => o.Line ? Math.Abs(m.Line(o.Label)!.StoriesBelowI) > 1 : m.Area(o.Label)!.StoriesBelow is { Count: > 0 } b && b.Max() - b.Min() > 1;
                 var many = objects.Where(Many).ToList();
                 if (many.Count == 0) throw new ArgumentException("None of the selected objects spans more than one story: no story level lies between their ends.");
                 return (JsonNode)new JsonObject { ["parts"] = Names(many.SelectMany(o => o.Line ? ModelOps.DivideAtLevels(m, o) : ModelOps.DivideAreaAtLevels(m, o)).ToList()) };
