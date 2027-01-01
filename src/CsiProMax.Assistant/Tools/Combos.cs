@@ -137,6 +137,8 @@ public static class Combos
         public readonly double[]?[] Max = new double[]?[fields];
         public readonly double[]?[] Min = new double[]?[fields];
         public bool Multi;
+        /// <summary>Whether its largest and smallest are of a nonlinear case's steps, which the program adds up step by step.</summary>
+        public bool Stepped;
     }
 
     /// <summary>Does something for all of so many rows, on every processor when there are many of them.</summary>
@@ -292,7 +294,7 @@ public static class Combos
                 _first = (r, take, tk, sk);
             }
             var to = Places(r, tk, sk);
-            var part = new Part(Fields.Length) { Multi = steps.Count > 0 };
+            var part = new Part(Fields.Length) { Multi = steps.Count > 0, Stepped = steps.Count > 0 && r.Nonlinear };
             var at = Fields.Select(f => After.Contains(f) ? -1 : values.FindIndex(v => v.Name == f)).ToArray();
             // one value a row, in the combination's own order: the load case's own columns
             var own = steps.Count == 0 && to.Length == Rows;
@@ -363,7 +365,10 @@ public static class Combos
         inside.Remove(name);
         var rows = shape.Rows;
         var fields = shape.Fields.Length;
-        var o = new Part(fields) { Multi = def.Type != "linear" || parts.Any(p => p.Part.Multi) };
+        // Two nonlinear cases are added step by step: the largest of the sums at the steps, not the sum of each one's largest (SAP2000 26.3: 1.2 NS1 + 0.5 NP + EX of RS14,
+        // stresses, strains and joint forces, 2027-01-01). Their largest and smallest alone do not give that, so the program's own rows are shown.
+        if (def.Type != "envelope" && parts.Count(p => p.Part.Stepped) > 1) throw new NotBuilt("the program adds its nonlinear cases step by step");
+        var o = new Part(fields) { Multi = def.Type != "linear" || parts.Any(p => p.Part.Multi), Stepped = parts.Any(p => p.Part.Stepped) };
         for (var f = 0; f < fields; f++)
         {
             if (shape.After.Contains(shape.Fields[f])) continue;
@@ -666,7 +671,7 @@ public static class Combos
                 // No value and no step: nothing to the largest and nothing to the smallest.
                 rows = [.. rows, .. whole.Where(w => own?.ContainsKey(w.Key) != true).Select(w => { var x = new string[f.Count]; Array.Fill(x, ""); foreach (var k in keys) x[k] = k < w.Value.Length ? w.Value[k] : ""; return x; })];
             }
-            var r = new NumericResults.Read { Rows = rows.Count };
+            var r = new NumericResults.Read { Rows = rows.Count, Nonlinear = ct >= 0 && rows.Exists(x => ct < x.Length && x[ct] is "NonStatic" or "Nonlinear Static") };
             foreach (var k in keys) r.Texts.Add((f[k], rows.Select(x => k < x.Length ? x[k] : "").ToArray()));
             r.Texts.Add(("LoadCase", rows.Select(_ => c).ToArray()));
             r.Texts.Add(("StepType", rows.Select(x => st >= 0 && st < x.Length ? x[st] : "").ToArray()));

@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
 using CsiProMax.ProgramFiles;
 
 namespace CsiProMax.Assistant.Tools;
@@ -117,6 +119,28 @@ internal sealed partial class SolvedResults
         lock (_lock) return (FramesOf(n, n.Geometric ? _y.GetFrameEndForces(n.Case, step)! : []), ShellsOf(n, _y.GetDisplacements(n.Case, step)!));
     }
 
+    /// <summary>
+    /// The joints' movements and the load patterns' factors of each step of a nonlinear case, for the solids and planes (SAP2000 26.3: RS14's five cases, 2027-01-01). With
+    /// <paramref name="only"/> the one step. Null when it is no such case, when it is not known which rows the program's tables have of it, or when its frames say that it is
+    /// one that is not worked out (a model without frames can't say so, and is left to the program).
+    /// </summary>
+    internal List<(double[][] U, double[] Factors)>? NonlinearStates(string loadCase, int only = 0)
+    {
+        if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || NonlinearOf(loadCase) is not { } n || _m.Frames.Count == 0 || !MostAre(n)) return null;
+        // without a step: the last one, or all of them for the largest and smallest, as the model's tables show such a case
+        var rows = RowsOfNonlinear(c);
+        if (only == 0 && rows is not (1 or 3) || only > c.Steps) return null;
+        if (only == 0 && rows == 3) only = c.Steps;
+        try { return [.. Enumerable.Range(only > 0 ? only - 1 : 0, only > 0 ? 1 : c.Steps).Select(s => (Joints("JointDispl", c, s), n.Factors[s]))]; }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
+    /// <summary>
+    /// Whether a case is a nonlinear one with P-delta. The stresses and strains of solids and planes in it are worked out, their joint forces are not: those hold what the
+    /// stresses pull sideways with, which SAP2000 has to its own convergence only (within 0.01 % of ours in RS14, 2027-01-01), so they are left to the program.
+    /// </summary>
+    internal bool Pulls(string loadCase) => _y.Case(loadCase)?.Code is 502 or 509 && _bends.Contains(loadCase);
+
     /// <summary>How many steps of a load case can be shown one by one for a call: of a load case of several, a time history, a nonlinear case. 0 for another.</summary>
     internal int StepsShown(string call, string loadCase)
     {
@@ -128,9 +152,54 @@ internal sealed partial class SolvedResults
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;
-        // those that could be held against the kept ends at all: a frame with a hinge inside (SAP2000's way) is not worked out
+        return MostAre(n1) ? c.Steps : 0;
+    }
+
+    /// <summary>Whether most of a nonlinear case's frames are as the program kept them, of those that could be held against it at all: a frame with a hinge inside (SAP2000's way) is not worked out.</summary>
+    private bool MostAre(Nonlinear n)
+    {
         var known = Enumerable.Range(0, _m.Frames.Count).Where(f => _m.Frames[f].Frame is { Why: null, Hinged: false }).ToList();
-        return known.Count > 0 && 2 * known.Count(n1.Differ.Contains) < known.Count ? c.Steps : 0;
+        return known.Count > 0 && 2 * known.Count(n.Differ.Contains) < known.Count;
+    }
+
+    /// <summary>
+    /// Whether the largest and smallest of every row of a nonlinear case can be taken from its steps (Ahmed 2027-01-01: nothing that is shown is left to be
+    /// read from the program): every step is shown, and no frame is without stations.
+    /// </summary>
+    private bool HasEverySteps(string call, string loadCase)
+    {
+        if (_y.Case(loadCase) is not { } c || RowsOfNonlinear(c) is not (1 or 3)) return false;
+        if (IsJoint(call)) return IsReaction(call) is false || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
+        if (NonlinearOf(loadCase) is not { } n || !MostAre(n)) return false;
+        if (call != "FrameForce" || n.Differ.Count == 0) return true;
+        // those that the kept ends don't give every station of are found in the last step, whose loads are all there
+        try { Work(call, loadCase, c, c.Steps - 1, LayoutOf(call), Fields[call].Worked, Fields[call].Names.Length, kept: n); } catch (IOException) { return false; }
+        return n.Left.IsEmpty;
+    }
+
+    private (int Static, int Direct) _nonlinearRows;
+
+    /// <summary>
+    /// What the program gives of a nonlinear case, as its model is set: 1 the largest and smallest of its steps, 2 every step, 3 the last; 0 while it is not known.
+    /// SAP2000 26.3 had 3 for our model RS2U and 1 for RS11 (2027-01-01), so it is asked and never taken for granted.
+    /// </summary>
+    internal int RowsOfNonlinear(RunCase c) => c.Code == 509 ? _nonlinearRows.Direct : _nonlinearRows.Static;
+
+    internal int RowsOfNonlinear(string loadCase) => _y.Case(loadCase) is { Code: 502 or 509 } c ? RowsOfNonlinear(c) : 0;
+
+    internal void GiveNonlinearRows(int ofStatic, int ofDirect) => _nonlinearRows = (ofStatic, ofDirect);
+
+    private void AskNonlinear(ICsiLink link)
+    {
+        if (!_cases.Any(c => _y.Case(c) is { HasResults: true, Code: 502 or 509 })) return;
+        _nonlinearRows = RowsAsked(link);
+    }
+
+    /// <summary>Which rows the model's tables have of its nonlinear static cases and direct time histories: 1 the largest and smallest, 2 every step, 3 the last step; 0 when it does not say.</summary>
+    internal static (int Static, int Direct) RowsAsked(ICsiLink link)
+    {
+        int Ask(string call) { try { return CsiTools.Try(link, "read how a nonlinear case's results are given", call) is { } got && (got["values"] as JsonObject)?.Select(v => ApiCall.Number(v.Value)).FirstOrDefault(double.IsFinite) is >= 1 and <= 3 and var v ? (int)v : 0; } catch (Exception ex) when (ex is InvalidOperationException or System.Reflection.TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return 0; } }
+        return (Ask("Results.Setup.GetOptionNLStatic"), Ask("Results.Setup.GetOptionDirectHist"));
     }
 
     /// <summary>The frames left out of a nonlinear case's steps (<see cref="OfEnds"/>); null for any other.</summary>
