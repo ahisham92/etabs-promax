@@ -50652,7 +50652,7 @@ function sapFmtTest(op, v, x) {
   x = x == null ? "" : String(x); if (/^IsN/.test(op)) return (x === "") === (op === "IsNull");
   const cmp = (a, b) => isNum(a) && isNum(b) ? a - b : a.localeCompare(b, "en", {sensitivity: "base"}), not = /^Not/.test(op);
   if (/Like$/.test(op)) return not !== new RegExp("^" + v.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*").replace(/[_?]/g, ".") + "$", "i").test(x);
-  if (/Between$/.test(op)) { const p = sapFmtPair(v); return !p || not !== (cmp(x, p[0]) >= 0 && cmp(x, p[1]) <= 0); }
+  if (/Between$/.test(op)) { const p = sapFmtPair(v); return !p || (not ? cmp(x, p[0]) < 0 || cmp(x, p[1]) > 0 : cmp(x, p[0]) > 0 && cmp(x, p[1]) < 0); } // the two values themselves are left out: SAP2000 makes it "U1 > 50 And U1 < 200" (RS2U, 2027-01-02)
   const d = cmp(x, v); return op === "=" ? d === 0 : op === "<>" ? d !== 0 : op === ">" ? d > 0 : op === "<" ? d < 0 : op === ">=" ? d >= 0 : d <= 0;
 }
 // A format as a named report kept it before 2026-12-31: one filter with "contains", one sort.
@@ -50678,8 +50678,8 @@ function sapWriterRows(t, f) {
   return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i])),
     heads: keep.map(i => of(f.heads, i) || t.fields[i]), cols: keep.map(i => ({w: of(f.widths, i), align: of(f.align, i), dec: of(f.decimals, i), dig: of(f.digits, i), key: has(f.keys, i), keyed: !!f.keys, end: has(f.parts, i)}))};
 }
-// The filter in words, as SAP2000 says it over a table: Z <= 0.001.
-const sapWriterSaid = (f, t) => { f = sapFmtNow(f); const w = f.mode === "Advanced" ? f.where || "" : sapFmtRows(f).map(x => `${x.field} ${x.op}${/Null$/.test(x.op) ? "" : " " + sapFmtShown(x.value, t && t.units[t.fields.indexOf(x.field)])}`).join(" And "); return w && `Filter: ${w}`; };
+// The filter in words, as SAP2000 says it over a table: Joint = 'LT0' AND U1 > 50 And U1 < 200 (RS2U, 2027-01-02).
+const sapWriterSaid = (f, t) => { f = sapFmtNow(f); const w = f.mode === "Advanced" ? f.where || "" : sapFmtRows(f).map(x => { const c = t ? t.fields.indexOf(x.field) : -1, q_ = v => c >= 0 && !t.units[c] && sapFmtWordy(t, c) ? `'${v}'` : v, v = sapFmtShown(x.value ?? "", c >= 0 && t.units[c]), p = x.op === "Between" && sapFmtPair(v); return p ? `${x.field} > ${q_(p[0])} And ${x.field} < ${q_(p[1])}` : `${x.field} ${x.op}${/Null$/.test(x.op) ? "" : " " + q_(v)}`; }).join(" AND "); return w && `Filter: ${w}`; };
 // A value with a unit is a real number, to the right and with its point ("3.", "1.5"); the rest stands in the middle (SF1d.rtf).
 // A column with a format has its own decimals, and an exponent where they leave fewer digits than the format asks for (5 and 3 without one).
 const sapWriterCell = (v, unit, c) => { const t = v == null ? "" : String(v), own = c && c.dec != null; if (!(unit || own) || !isNum(t) || typeof etrUnf !== "undefined" && etrUnf) return t; const n = +t, a = Math.abs(n), dec = own ? c.dec : 5, dig = own ? c.dig : 3; if (own && !dig && a < 1e8) return n.toFixed(dec); return a && (a < 10 ** (dig - 1 - dec) || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(dec)); };
