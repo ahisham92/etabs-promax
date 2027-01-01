@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
@@ -35,6 +36,27 @@ static class AssignTablesTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("information forms: the automatic end offsets and the design's rebar ratio are those ETABS keeps in the file (gap 103, C1, 2027-01-01)", () =>
+        {
+            var file = Path.Combine(Path.GetTempPath(), "cpm-info-forms.EDB");
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "samples", "info-forms.zip"))) zip.Entries[0].ExtractToFile(file, true);
+            var link = new CsiProMax.Assistant.Etabs.OfflineEtabs();
+            link.Replace((CsiProMax.Assistant.Etabs.ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read")).Model, "");
+            string Of(string name, string key, double length)
+            {
+                var o = Run(link, "property_definitions", new { objects = new[] { name } })["objects"]![0]!;
+                return o["worked_out"]?[key] is { } v ? Math.Round(v.GetValue<double>() * length, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "none";
+            }
+            double Long(string label)
+            {
+                var l = link.Model.Line(label)!; var (i, j) = (link.Model.Point(l.PointI)!, link.Model.Point(l.PointJ)!);
+                return Math.Sqrt((i.X - j.X) * (i.X - j.X) + (i.Y - j.Y) * (i.Y - j.Y));
+            }
+            // ETABS 23.2's own forms (103-beam, -column, -brace and -wall-assignments-open.jpg).
+            var said = string.Join(" ", Of("B2@L2", "offset_i", Long("B2")), Of("B2@L2", "offset_j", Long("B2")), Of("C2@L1", "offset_i", 4000), Of("C2@L1", "offset_j", 4000), Of("D1@L2", "offset_i", 1), Of("D1@L2", "offset_j", 1), Of("C2@L1", "rebar_ratio", 1), Of("W1@L2", "rebar_ratio", 1));
+            Check(said == "200 200 0 600 0 0 0.023565 0.0025", said);
+            File.Delete(file);
+        });
         yield return ("etabs: one end offset or a rigid zone factor alone keeps both ends' user lengths, as ETABS's own text does (0.4.115 every-option test)", () =>
         {
             var link = Frame(); var m = link.Model;
