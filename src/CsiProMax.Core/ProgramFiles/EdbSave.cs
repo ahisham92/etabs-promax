@@ -428,7 +428,7 @@ public static partial class EdbSave
         // Frames given a label of their own because a story deleted or inserted runs past them alone (EdbSave.LineSplits.cs).
         var lineSplits = LineSplits(before, planned, names);
         // A wall, slab or deck given no section, or an area that had none a section, goes by a label of the other kind.
-        if (!safe20 && !safe227) lineSplits.AddRange(NoSectionTurns(before, planned, names));
+        lineSplits.AddRange(NoSectionTurns(before, planned, names));
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -457,6 +457,12 @@ public static partial class EdbSave
             foreach (var n in planned.Lines.Where(l => l.Kind == LineKind.Beam && l.StoriesBelowI == 0 && !lineLabels.ContainsKey(l.Label) && !lineLabels.ContainsValue(l.Label)))
                 if (before.Line(n.Label) is { Kind: LineKind.Beam, StoriesBelowI: 0 } w && w.PointI != n.PointI && w.PointJ != n.PointJ
                     && before.Point(w.PointI)?.Below != planned.Point(n.PointI)?.Below && before.Point(w.PointJ)?.Below != planned.Point(n.PointJ)?.Below && !lineKeys.Contains(LineKey(before, w)))
+                    lineLabels[n.Label] = "CPM~gone~" + n.Label;
+        // A brace or a sloping beam with an end at another joint (Draw > Reshape Object, 2027-01-01): the same way, the file's goes and the
+        // Engine's is drawn new under its label.
+        if (safe20 || safe227)
+            foreach (var n in planned.Lines.Where(l => (l.Kind == LineKind.Brace || l.Kind == LineKind.Beam && l.StoriesBelowI != 0) && !lineLabels.ContainsKey(l.Label) && !lineLabels.ContainsValue(l.Label)))
+                if (before.Line(n.Label) is { } w && w.Kind == n.Kind && (w.PointI != n.PointI || w.PointJ != n.PointJ || w.StoriesBelowI != n.StoriesBelowI) && !lineKeys.Contains(LineKey(before, w)))
                     lineLabels[n.Label] = "CPM~gone~" + n.Label;
         // The same for a wall or floor whose label now stands for one at another place, in a way no reshape writes (a wall divided
         // and Auto Relabel All in one save: W42 is another piece, the same test, 2026-12-23).
@@ -1310,7 +1316,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^label [^ ]+ for area [^ ]+ on |^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
         // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
         + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
@@ -2225,7 +2231,7 @@ public static partial class EdbSave
             // its level (DZ): its joints are added first where the file has none.
             // A column inside one story between two points (a vertical member drawn as a brace, kept as ETABS keeps it, R32)
             // goes the same way: the writer makes a vertical one a column.
-            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Beam && line.StoriesBelowI != 0 && !names.Safe20 && !names.Safe227 || line.Kind == LineKind.Column && (line.PointI != line.PointJ || line.StoriesBelowI > 1 || line.StoriesBelowI < 0 || now.Point(line.PointI) is { Below: not 0 })) && si - Math.Abs(line.StoriesBelowI) >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
+            if ((line.Kind == LineKind.Brace || line.Kind == LineKind.Beam && line.StoriesBelowI != 0 || line.Kind == LineKind.Column && (line.PointI != line.PointJ || line.StoriesBelowI > 1 || line.StoriesBelowI < 0 || now.Point(line.PointI) is { Below: not 0 })) && si - Math.Abs(line.StoriesBelowI) >= 0 && now.Point(line.PointI) is { } bi && now.Point(line.PointJ) is { } bj2)
             {
                 var (below, upTo) = (now.Stories[si - line.BelowI].Name, now.Stories[si - line.BelowJ].Name); // a reversed one has its I end on top (REV1)
                 var (zb, zt) = (now.Elevation(si - line.BelowI), now.Elevation(si - line.BelowJ));
@@ -2379,13 +2385,16 @@ public static partial class EdbSave
             }
             // Any other opening (O01 to O08 of refused-5, 2027-01-01): three corners or five, clockwise, on joints the file has, or upright
             // over a story's level: an area with no section, drawn as one is, and then marked an opening.
-            var hole = SlabDefs.IsOpening(a) && !names.Safe20 && (area is null or { Kind: AreaKind.Null });
+            var hole = SlabDefs.IsOpening(a) && (area is null or { Kind: AreaKind.Null });
+            // SAFE's, which has no save of an area without a section: drawn as a slab or wall is, and turned into an opening where it
+            // stands, the step ETABS's FS17 and AS1b's W7 show (not proven in SAFE, Ahmed 2027-01-01).
+            var safeHole = hole && (names.Safe20 || names.Safe227) ? now.ShellSections.FirstOrDefault()?.Name ?? "" : null;
             if (hole && area is null) area = SlabDefs.OpeningAreas(now).Find(o => o.Area.Label == a.Label && o.Story == a.Story).Area;
-            if (area is null || (hole ? "None" : a.Section) is not { Length: > 0 } prop) { No(label); continue; }
+            if (area is null || (hole ? safeHole ?? "None" : a.Section) is not { Length: > 0 } prop) { No(label); continue; }
             // A level area with no section (Property None) is drawn as a floor is (F6 of refused-3, 2026-12-31).
             // So is an upright one, as a wall is (N2 of refused-4, 2027-01-01).
-            var upright = area.Kind == AreaKind.Wall || area.Kind == AreaKind.Null && prop == "None" && (hole || !SlabDefs.IsOpening(a)) && (area.StoriesBelow.Any(b => b != 0) || area.PointNames.Select(n => now.Point(n)?.Below ?? 0).Distinct().Count() > 1);
-            var level = area.Kind == AreaKind.Floor || area.Kind == AreaKind.Null && prop == "None" && (hole || !SlabDefs.IsOpening(a)) && !upright;
+            var upright = area.Kind == AreaKind.Wall || area.Kind == AreaKind.Null && (hole || prop == "None" && !SlabDefs.IsOpening(a)) && (area.StoriesBelow.Any(b => b != 0) || area.PointNames.Select(n => now.Point(n)?.Below ?? 0).Distinct().Count() > 1);
+            var level = area.Kind == AreaKind.Floor || area.Kind == AreaKind.Null && (hole || prop == "None" && !SlabDefs.IsOpening(a)) && !upright;
             var si = StoryIndex(a.Story);
             var (lab, astory) = (a.Label, a.Story);
             // A wall's insertion point as the Engine has it (add_walls gives MIDDLE; the floor the wall copies has TOP).
@@ -2447,7 +2456,7 @@ public static partial class EdbSave
                         EngineBaseRestraint(e, j, c.P.Name, c.Story);
                         return newJoints[(c.P.Name, c.Story)] = j;
                     }).ToList();
-                    e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false);
+                    e.NewLabel = safeHole is null ? lab : null; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); if (!hole) e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false);
                 });
                 continue;
             }
@@ -2466,12 +2475,16 @@ public static partial class EdbSave
                 });
             }
             else if (upright && area.StoriesBelow.Count >= 3 && area.StoriesBelow.All(b => b >= 0))
-                Do($"{label}: wall {prop}", e => { e.NewLabel = lab; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false); });
+                Do($"{label}: wall {prop}", e => { e.NewLabel = safeHole is null ? lab : null; var wall = newAreas[(lab, astory)] = e.AddWall(list, prop); e.NewLabel = null; e.SetAreaInsertionTop(wall, wallTop); if (!hole) e.SetWallMeshType(wall, wallMesh); if (wallNoEdges) e.SetWallEdgeRestraints(wall, false); });
             else No($"{label} ({area.Kind})");
         }
         foreach (var a in now.AreaAssigns)
             if (holes.Contains((a.Label, a.Story)))
-                Do($"new area {a.Label} at {a.Story}: made an opening", e => e.NullAreaToOpening(newAreas[(a.Label, a.Story)]));
+                Do($"new area {a.Label} at {a.Story}: made an opening", e =>
+                {
+                    var made = newAreas[(a.Label, a.Story)];
+                    if (names.Safe20 || names.Safe227) e.FloorToOpeningInPlace(made, a.Label); else e.NullAreaToOpening(made);
+                });
 
         SecondFrameSteps(was, now, names, newFrames, Do, No);
 
