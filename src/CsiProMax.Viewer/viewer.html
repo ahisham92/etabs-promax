@@ -8737,7 +8737,7 @@ function etrStripForcesView() {
   const t = etrStripTable(), S = res.etrSt; if (!t || !S) return;
   const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), of = etrStripLayers(), [ni, si, vi, x, y, z] = [["StripObject", "Strip"], ["Story"], [S.comp], ["GlobalX", "X"], ["GlobalY", "Y"], ["GlobalZ", "Z"]].map(a => col(f, ...a)), by = new Map(), labels = [], strips = []; let hi = 0;
   if (c < 0 || vi < 0 || x < 0 || y < 0) return;
-  for (const r of t.rows) { if (caseKey(t, r, c, st, sn) !== res.case || S.layers[of(String(r[ni]))] === false) continue; const k = (si < 0 ? "" : r[si]) + "|" + r[ni]; if (!by.has(k)) by.set(k, []); by.get(k).push([[+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : elevOf(String(r[si])) ?? slabLevel()], parseFloat(r[vi]) || 0]); }
+  for (const r of t.rows) { if (caseKey(t, r, c, st, sn) !== res.case || S.layers[of(String(r[ni]))] === false) continue; const k = (si < 0 ? "" : r[si]) + "|" + r[ni]; if (!by.has(k)) by.set(k, []); by.get(k).push([[+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : elevationOf(String(r[si])) ?? slabLevel()], parseFloat(r[vi]) || 0]); }
   for (const rows of by.values()) { const v = rows.map(r => r[1]); hi = Math.max(hi, ...v.map(Math.abs)); if (rows.length > 1) strips.push({at: rows.map(r => r[0]), v});
     if (S.vals) for (const i of new Set([v.indexOf(Math.max(...v)), v.indexOf(Math.min(...v))])) if (v[i]) labels.push({at: rows[i][0], pt: true, text: fmt(v[i]), dy: v[i] > 0 ? -1 : 1, objs: []}); }
   const U = etrUnits(), name = (etrStripComps.find(k => k[0] === S.comp) || ["", ""])[1];
@@ -12445,9 +12445,11 @@ function buildTree() {
   // tree (File > Create Report, its block below), the Engine's own summaries under Engine Extras; the summaries alone in
   // SAP2000 and SAFE.
   const flat = list => list.flatMap(i => !i ? [] : Array.isArray(i[1]) ? flat(i[1]) : [i]);
-  const display = flat(viewerMenus().Display).filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
+  // The items this program has (forProgram): an item of other programs has no name of its own, and a SAP2000 pack did not open for it from v0.4.127 to 0.5.1.
+  const items = flat(forProgram(viewerMenus()).Display);
+  const display = items.filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
   // SAP2000's Display tab (picture of 2026-12-23): its windows, then six of the Display menu's own commands.
-  const menuOf = t => flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, "").replace("Curves", "Curve")) || flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, ""));
+  const menuOf = t => items.find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, "").replace("Curves", "Curve")) || items.find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, ""));
   const sapDisplay = () => node("wins", "Model Windows", null, "") + `<details data-k="plots" open><summary>Plots and Tables</summary>${["Show Load Case Tree...", "Show Response Spectrum Curves...", "Show Plot Functions...", "Show Static Pushover Curves...", "Show Hinge Results...", "Show Tables..."].map(t => { const i = menuOf(t); return `<div class="leaf ${i && !i[3] ? `go" data-act="${esc(i[1])}` : "off"}">${t}</div>`; }).join("")}</details>`;
   const kindOf = name => { const t = P.tables[name]; return famOf(name) !== null || /design|punch/.test(norm(name)) ? "design" : t.from === "input" || /definition|assign|propert|load(pattern|case|combo)|grid|story|material|section|^model|quantit|loads-/.test(norm(name)) ? "model" : "results"; };
   const all = Object.keys(P.tables).sort(), leaf = t => `<div class="leaf go" data-table="${esc(t)}">${esc(t)}</div>`;
