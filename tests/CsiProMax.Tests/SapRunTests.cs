@@ -239,7 +239,7 @@ static class SapRunTests
         {
             var defs = Combos.Mark(Combos.Of(model.Model.Combos), model.Model); var odd = new List<string>(); int same = 0; var left = new HashSet<string>();
             // an angle and a frame that changes along its length, and a layered wall: SAP2000's own rows are taken of those
-            string[] Left = ["FANG-1|", "FNPR-1|", "FNPR-2|", "WLAY|"]; var seen = new SortedSet<string>(StringComparer.Ordinal);
+            var seen = new SortedSet<string>(StringComparer.Ordinal);
             Check(Combos.Whole(defs).Contains("SHH") && Combos.Whole(defs).Contains("SAB"), "two histories or two nonlinear cases are taken for plain ones");
             solved.GiveNonlinearRows(1, 1);
             foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
@@ -251,10 +251,6 @@ static class SapRunTests
                 var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
                 foreach (var g in rows.GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
                 {
-                    // the reactions of P-delta over an area's springs, and of a history whose loads stand on a member that is not worked out, are left to SAP2000;
-                    // so are the largest forces along the frames with P-delta, for the beam with both a release and a rigid end
-                    if (call == "JointReact" && g.Key is ("NP" or "SAA" or "H1" or "H2" or "SHH" or "SHN") || call == "FrameForce" && g.Key is ("NP" or "SAA")) { Check(defs.ContainsKey(g.Key) || solved.KindOf(call, g.Key) is null, $"{call} {g.Key} is ours"); continue; }
-                    if (g.Key == "LP" && call is not ("JointDispl" or "JointReact")) { Check(solved.KindOf(call, "LP") is null, $"{call} LP is ours"); continue; } // its frames away from their joints
                     if (!defs.ContainsKey(g.Key) && solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                     NumericResults.Read read;
                     try { read = defs.ContainsKey(g.Key) ? Combos.Build(call, g.Key, defs, Load, Steps) : solved.Rows(call, g.Key); }
@@ -271,13 +267,32 @@ static class SapRunTests
                         var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
                         foreach (var who in g.GroupBy(r => Key(n => r[Array.IndexOf(f, n)], place < 0 ? null : Num(r[place]))))
                         {
-                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (Left.Any(l => who.Key.StartsWith(l, StringComparison.Ordinal)) || place >= 0 && by.Keys.Any(k => k.StartsWith(who.Key[..who.Key.IndexOf('|')] + "|", StringComparison.Ordinal))) left.Add(who.Key); else odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
+                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place >= 0 && by.Keys.Any(k => k.StartsWith(who.Key[..who.Key.IndexOf('|')] + "|", StringComparison.Ordinal))) left.Add(who.Key); else odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
                             foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) same++; else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
                         }
                     }
                 }
             }
-            Console.WriteLine($"      RS17: {string.Join(" ", seen)}, {same:N0} values, {odd.Count} differ, {left.Count} places left to SAP2000");
+            // in a run: the first of the combinations that add two nonlinear cases is read from SAP2000, the others are made here once that one is the same (NumericResults.Sums)
+            foreach (var call in new[] { "JointDispl", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" }) // the stations along a frame are not all known before SAP2000 has answered
+            {
+                var (f, rows) = Table(folder, call); string[] sums = ["SAB", "SBA", "SABC"]; var kept = new Dictionary<int, NumericResults.Read>(); var asked = new List<int>(); var off = 1.0;
+                NumericResults.Read? Own(int i)
+                {
+                    asked.Add(i); var of = rows.Where(r => r[Array.IndexOf(f, "LoadCase")] == sums[i]).ToList(); var read = new NumericResults.Read { Rows = of.Count };
+                    for (var c = 0; c < f.Length; c++)
+                        if (f[c] is "Obj" or "Elm" or "PointElm" or "LoadCase" or "StepType") read.Texts.Add((f[c], [.. of.Select(r => r[c])]));
+                        else read.Numbers.Add((f[c], [.. of.Select(r => Num(r[c]) * (f[c] is "ObjSta" or "ElmSta" or "StepNum" ? 1 : off))]));
+                    return read;
+                }
+                var (made, said) = NumericResults.Sums(call, [0, 1, 2], i => sums[i], defs, solved, "SAP2000", _ => true, Own, (i, r) => kept[i] = r);
+                Console.WriteLine($"      {call}: {made} made, {said}");
+                Check(asked.SequenceEqual([0]) && kept.Count == 2 && made == 2, $"{call}: asked {asked.Count}, {made} made");
+                off = 1.01; kept.Clear();
+                (made, said) = NumericResults.Sums(call, [0, 1, 2], i => sums[i], defs, solved, "SAP2000", _ => true, Own, (i, r) => kept[i] = r);
+                Check(made == 0 && kept.Count == 0, $"{call}: made although SAP2000's own is another");
+            }
+            Console.WriteLine($"      RS17: {string.Join(" ", seen)}, {same:N0} values, {odd.Count} differ, {left.Count} places along frames that are known once SAP2000 has answered");
             if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
             Check(odd.Count == 0 && seen.Count >= 15, $"{odd.Count} differ{Few(odd)}");
         }, "solved-sap-sums"));
