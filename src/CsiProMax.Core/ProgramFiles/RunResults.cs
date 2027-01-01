@@ -597,10 +597,10 @@ public sealed class RunResults : IDisposable
 
     /// <summary>
     /// A modal case's participation as the program's two tables of it have it: each mode's eigenvalue (that of a Ritz vector without mass is the program's largest),
-    /// its factor each way, and of each ground acceleration (1 to 6 the way) how much of it the modes take, static and dynamic, as a part of the whole. Null when
-    /// the case has another kind of starting load, or is laid out in a way not met yet. From RS2N, RS6 and RS10 (SAP2000 26.3, 2027-01-01).
+    /// its factor each way, and how much of each load the modes take, static and dynamic, as a part of the whole: a ground acceleration (102, 1 to 6 the way), a load
+    /// pattern (101, its number) or a link's own (110). Null when it is laid out in a way not met yet. From RS2N, RS6, RS10 and RS15 (SAP2000 26.3, 2027-01-01).
     /// </summary>
-    public (double[] Eigenvalues, double[][] Factor, List<(int Way, double Static, double Dynamic)> Taken)? GetParticipation(RunCase c)
+    public (double[] Eigenvalues, double[][] Factor, List<(int Mark, int Of, double Static, double Dynamic)> Taken)? GetParticipation(RunCase c)
     {
         if (c.Kind != RunCaseKind.Modal || !c.HasResults || Participation(c) is not { } own) return null;
         if ((SolverResults.EigenvaluesAt(_index, (int)c.RecordOffset, c.Steps) ?? SolverResults.EigenvaluesAt(_index, (int)c.RecordOffset, c.Steps, mark: 1002)) is not { } ev) return null;
@@ -609,11 +609,11 @@ public sealed class RunResults : IDisposable
 
     /// <summary>
     /// The program's own participation of a modal case, in its "Case" file: a block of a count and that many pairs (102,
-    /// the direction 1 to 6), then a block for each direction of 4 values a mode and 2 more: the factors first, the mass
+    /// the direction 1 to 6; Ritz vectors can start from load patterns, 101, and links, 110, too), then a block for each direction of 4 values a mode and 2 more: the factors first, the mass
     /// ratios third. Found again from the files alone (2026-12-31): ETABS's own table of mass ratios of five small models was
     /// looked for in every place of their files, and each direction's column stands once in each larger one, at these places.
     /// </summary>
-    private (double[][] Factor, double[][] Ratio, List<(int Way, double Static, double Dynamic)> Taken)? Participation(RunCase c)
+    private (double[][] Factor, double[][] Ratio, List<(int Mark, int Of, double Static, double Dynamic)> Taken)? Participation(RunCase c)
     {
         if (!c.Results.TryGetValue("Case", out var blocks) || FileOf("Case") is not { } f) return null;
         var n = c.Steps;
@@ -621,22 +621,23 @@ public sealed class RunResults : IDisposable
         {
             var (start, end) = blocks[b];
             var count = (end - start - 4) / 8;
-            if (count is < 1 or > 6 || 4 + 8 * count != end - start || b + count >= blocks.Count || end > f.Length) continue;
+            if (count < 1 || 4 + 8 * count != end - start || b + count >= blocks.Count || end > f.Length) continue;
             var head = new byte[end - start];
             f.Position = start;
             f.ReadExactly(head);
             var directions = Enumerable.Range(0, (int)count).Select(i => (Mark: BitConverter.ToInt32(head, 4 + 8 * i), Of: BitConverter.ToInt32(head, 8 + 8 * i))).ToList();
-            if (BitConverter.ToInt32(head, 0) != count || directions.Any(d => d.Mark != 102 || d.Of is < 1 or > 6)) continue;
+            if (BitConverter.ToInt32(head, 0) != count || !directions.Exists(d => d.Mark == 102) || directions.Any(d => d.Mark is not (101 or 102 or 110) || d.Of < 1 || d.Mark == 102 && d.Of > 6)) continue;
             double[][] factor = [.. Enumerable.Range(0, 6).Select(_ => new double[n])], ratio = [.. Enumerable.Range(0, 6).Select(_ => new double[n])];
-            var taken = new List<(int, double, double)>();
+            var taken = new List<(int, int, double, double)>();
             for (var i = 0; i < count; i++)
             {
                 var (from, to) = blocks[b + 1 + i];
                 if (to - from != 8L * (4 * n + 2) || to > f.Length) return null;
                 var v = Doubles(f, from, 4 * n + 2);
+                taken.Add((directions[i].Mark, directions[i].Of, v[(3 * n)..(4 * n)].Sum(), v[(2 * n)..(3 * n)].Sum()));
+                if (directions[i].Mark != 102) continue;
                 v.AsSpan(0, n).CopyTo(factor[directions[i].Of - 1]);
                 v.AsSpan(2 * n, n).CopyTo(ratio[directions[i].Of - 1]);
-                taken.Add((directions[i].Of, v[(3 * n)..(4 * n)].Sum(), v[(2 * n)..(3 * n)].Sum()));
             }
             return (factor, ratio, taken);
         }

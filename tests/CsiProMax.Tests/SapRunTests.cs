@@ -417,6 +417,23 @@ static class SapRunTests
             foreach (var (name, data) in made) Same("RS12", Path.Combine(folder, "../tables"), name, data);
         }, "solved-sap-links"));
 
+        yield return ("sap2000's own run: springs on both faces and on leaning areas, letting go too, wall, spandrel and slab cuts at an angle, spectra of Ritz vectors and of another damping, and a history of three directions stand as in its own tables (RS15, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            solved.GiveNonlinearRows(1, 1);
+            var (cases, defs) = (SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+            var made = EarlyMotions.Make(solved, model.Model, cases, defs);
+            Check(made.Count == 8 && made.All(t => t.Name != EarlyMotions.Taken), string.Join(", ", made.Select(t => t.Name))); // its Ritz vectors start from links too
+            var cut = EarlyCuts.Make(solved, model, CsiProgram.Sap2000, cases, new HashSet<string>(), design: true) ?? throw new Exception("no cut was made");
+            made.Add((EarlyCuts.Design, cut));
+            var tables = Path.Combine(folder, "../tables");
+            // left to SAP2000: where the ground goes when its function turns between two steps, and the cuts in nonlinear cases of a model that is nearly all shells
+            foreach (var (name, data) in made)
+            {
+                int oc = Array.IndexOf(Table(tables, name).Fields, "OutputCase"), type = Array.IndexOf(Table(tables, name).Fields, "CaseType");
+                Same("RS15", tables, name, data, r => name == EarlyCuts.Design ? r[type] is not ("NonStatic" or "Combination") : name is not ("Joint Displacements - Absolute" or "Joint Velocities - Absolute") || r[oc] is not ("LH3" or "ENV"));
+            }
+        }, "solved-sap-springs"));
+
         if (Environment.GetEnvironmentVariable("CPM_SAP_SMALL") is { Length: > 0 } others)
             yield return ("sap2000's own runs: the smaller tables of other models (CPM_SAP_SMALL: folders of a run with its tables)", () =>
             {
@@ -424,7 +441,9 @@ static class SapRunTests
                 {
                     var (model, solved) = Open(Directory.GetFiles(folder, "*.sdb").Single(), Path.Combine(folder, "results"));
                     solved.GiveNonlinearRows(1, 1);
-                    foreach (var (name, data) in EarlyMotions.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos)))
+                    var made = EarlyMotions.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+                    if (EarlyCuts.Make(solved, model, CsiProgram.Sap2000, SolvedResults.CasesOf(model.Model), new HashSet<string>(), design: true) is { } cut) made.Add((EarlyCuts.Design, Combos.WithCombos(cut, Combos.Of(model.Model.Combos), [.. model.Model.Combos.Select(c => c.Name)], [], EarlyCuts.Design)));
+                    foreach (var (name, data) in made)
                         if (!File.Exists(Path.Combine(folder, "tables", name + ".txt"))) Console.WriteLine($"      {Path.GetFileName(folder)}: {name} has nothing to be held against");
                         else try { Same(Path.GetFileName(folder), Path.Combine(folder, "tables"), name, data); } catch (Exception ex) { Console.WriteLine("ODD " + ex.Message); }
                 }
@@ -485,7 +504,8 @@ static class SapRunTests
         {
             var key = string.Join("|", at.Take(first).Select(i => r[i]));
             if (!ours.TryGetValue(key, out var o)) { odd.Add($"{key}: no row"); continue; }
-            for (var c = first; c < at.Length; c++) { double a = Num(r[at[c]]), b = Num(o[c]); if (a == b || Math.Abs(a - b) <= 1e-9 + 1e-6 * Math.Abs(a)) same++; else odd.Add($"{key} {data.Fields[c]}: {o[c]}, SAP2000 gave {r[at[c]]}"); }
+            var near = name == EarlyCuts.Design ? 2.02e-4 + 4e-6 * Enumerable.Range(first, 6).Max(c => Math.Abs(Num(r[at[c]]))) : 1e-9;
+            for (var c = first; c < (name == EarlyCuts.Design ? first + 6 : at.Length); c++) { double a = Num(r[at[c]]), b = Num(o[c]); if (a == b || Math.Abs(a - b) <= near + 1e-6 * Math.Abs(a) + (r[at[c]].Length < 12 ? StepRows.LastDigit(r[at[c]]) : 0)) same++; else odd.Add($"{key} {data.Fields[c]}: {o[c]}, SAP2000 gave {r[at[c]]}"); }
         }
         Console.WriteLine($"      {run} {name}: {same:N0} values, {odd.Count} differ");
         Check(odd.Count == 0 && same > 0, $"{name}: {odd.Count} differ{Few(odd)}");

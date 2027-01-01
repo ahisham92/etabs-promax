@@ -468,7 +468,7 @@ static partial class SolvedResultsTests
             Check(other.StartsWith("Pier Forces: 1 of 2 values") && other.Contains("first other value: S1 P1 Dead LinStatic Top P: 5, ETABS 5.02"), other);
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("tables: {...st.more_tables, ...engine.res.tables}"), "the page keeps the program's own beside them");
-            // SAFE has none of these tables (SAP2000 has its joints' in every model since 2027-01-01): nothing is made
+            // the run copy is another program's: nothing is made
             var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Safe, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
         });
 

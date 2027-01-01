@@ -20,6 +20,8 @@ internal static class EarlyCuts
 
     internal sealed record Def(string Name, string Group, (double X, double Y, double Z)? At)
     {
+        /// <summary>A cut for design: the three axes its P, V2 and V3 are along, a row each.</summary>
+        public double[][]? Design { get; init; }
         /// <summary>The turns of its axes about Z, then its own second, then its own first, in degrees.</summary>
         public double[] Turn { get; init; } = [0, 0, 0];
         /// <summary>The drawn areas, four corners each; null for a cut by its group alone.</summary>
@@ -29,8 +31,8 @@ internal static class EarlyCuts
     }
 
     /// <summary>The cuts that can be made, and how many of the model's cannot.</summary>
-    /// <param name="design">The cuts for design instead, of SAP2000: those
-    /// as a wall at no angle, which are all that was held against its own table (SGD of RS8, 2027-01-01).</param>
+    /// <param name="design">The cuts for design instead, of SAP2000, a
+    /// wall's, a spandrel's and a slab's (SGD of RS8 and six of RS15, 2027-01-01).</param>
     internal static (List<Def> Cuts, int Left) Defs(StructuralModel m, bool design = false)
     {
         static double N(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
@@ -58,12 +60,15 @@ internal static class EarlyCuts
             if (V("Name") is not { } name || cuts.Any(c => c.Name == name)) continue;
             // anything it says beyond these (axes of its own) is left to the program
             string[] plain = ["Name", "ResultType", "ResultLoc", "LocX", "LocY", "LocZ", "RotAboutZ", "RotAboutY", "RotAboutX", "DefinedBy", "Quads", "ElemSide", .. design ? new[] { "DesignType", "DesignAngle" } : []];
-            if (design && (V("DesignType") != "Wall" || N(V("DesignAngle")) != 0 || N(V("RotAboutZ")) != 0 || N(V("RotAboutY")) != 0 || N(V("RotAboutX")) != 0)) { left++; continue; }
+            if (design && (V("DesignType") is not ("Wall" or "Spandrel" or "Slab") || N(V("RotAboutZ")) != 0 || N(V("RotAboutY")) != 0 || N(V("RotAboutX")) != 0)) { left++; continue; }
+            // a wall's P is upright and V2 along it, a spandrel's and a slab's P along it and V2 upright (RS15, both angles)
+            var (sin, cos) = Math.SinCos(N(V("DesignAngle")) * Math.PI / 180);
+            double[][]? axes = !design ? null : V("DesignType") == "Wall" ? [[0, 0, 1], [cos, sin, 0], [-sin, cos, 0]] : [[cos, sin, 0], [0, 0, 1], [sin, -cos, 0]];
             bool Said(string k) => V(k) is { Length: > 0 } v && !(k == "AdvanceAxes" && v == "No");
             var drawn = V("DefinedBy") is { } by && by.StartsWith("Quad", StringComparison.Ordinal);
             double[][][]? quads = drawn ? [.. (V("Quads") ?? "").Split('|').Select(q => q.Split(';').Select(p => p.Split(',').Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray()).ToArray())] : null;
             if (r.Keys.Except(plain).Any(Said) || groups.GetValueOrDefault(name) is not { Length: > 0 } g || V("DefinedBy") is { Length: > 0 } and not "Group" && !drawn || quads is not null && !Whole(quads)) { left++; continue; }
-            cuts.Add(new(name, g, V("ResultLoc") is "Default" or null ? null : (N(V("LocX")), N(V("LocY")), N(V("LocZ")))) { Turn = [N(V("RotAboutZ")), N(V("RotAboutY")), N(V("RotAboutX"))], Quads = quads, Negative = V("ElemSide")?.StartsWith("Neg", StringComparison.Ordinal) == true });
+            cuts.Add(new(name, g, V("ResultLoc") is "Default" or null ? null : (N(V("LocX")), N(V("LocY")), N(V("LocZ")))) { Turn = [N(V("RotAboutZ")), N(V("RotAboutY")), N(V("RotAboutX"))], Quads = quads, Negative = V("ElemSide")?.StartsWith("Neg", StringComparison.Ordinal) == true, Design = axes });
         }
         static bool Whole(double[][][] quads) => quads.Length > 0 && quads.All(q => q.Length == 4 && q.All(p => p.Length == 3 && p.All(double.IsFinite)));
         return (cuts, left);
@@ -375,7 +380,7 @@ internal static class EarlyCuts
                 v[0] += fx; v[1] += fy; v[2] += fz;
                 v[3] += mx + arm[1] * fz - arm[2] * fy; v[4] += my + arm[2] * fx - arm[0] * fz; v[5] += mz + arm[0] * fy - arm[1] * fx;
             }
-            if (design) return [v[2], v[0], v[1], v[5], -v[3], v[4]]; // a wall's: P upright, V2 along X, V3 along Y, and the moments about them by its signs
+            if (made[i].Def.Design is { } d) return [Dot(d[0], v), Dot(d[1], v), Dot(d[2], v), Dot(d[0], v[3..]), -Dot(d[1], v[3..]), Dot(d[2], v[3..])];
             return made[i].Def.Turn is [0, 0, 0] ? v : Turned(v, made[i].Def.Turn);
         }
         var all = rows.Where((_, i) => whole2[i]).SelectMany(r => r).ToList();
