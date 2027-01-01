@@ -218,8 +218,8 @@ ETABS 23.2 Plus does not take it: the table has no fields to fill there, and set
 panel then. Support lines have no table.
 
 Proportional damping by a period or frequency ratio of a mode is as SAP2000 saved it in both direct histories (CD1, 2026-12-23), in both modal
-histories and as a direct history's additional modal damping, whose constant, proportional and interpolated kinds and overrides by mode are the
-same too (NPQ10 M1 to M4, 2026-12-31). A response spectrum's by such a ratio is in no save, and the save says so.
+histories, in response spectra (S1, 2027-01-01) and as a direct history's additional modal damping, whose constant, proportional and interpolated kinds and overrides by mode are the
+same too (NPQ10 M1 to M4, 2026-12-31).
 
 Consider Collapse is as SAP2000 saved it for everything it can remove: groups, joints, frames and areas (CD2, CD3), cables, tendons,
 solids and links (CK3-collapse, 2026-12-31), byte for byte.
@@ -390,7 +390,6 @@ shell design are SAP2000's own records, their notes among them: it opened the En
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
-| A hinge with yield values on a cold formed L, box, pipe, I or T, or on a trapezoid | SAP2000 kept the hinges on every other shape and a double symmetric P-M2-M3 surface as the Engine writes them (NQ1 to NQ4, NPQ8, NPQ10, NPQ14). It deletes a hinge with yield values from a General section and a cold formed C or Z, so the Engine refuses it there by name. A circular P-M2-M3 surface of the user's own is not offered: SAP2000 26.3's tables refuse it, and its form stops the program when User Definition is picked on such a hinge (2026-12-31) | One of each |
 | A field of something the model has changed alone, where no save shows that one field changed (the save names each one) | SAP2000 opened, kept and listed 446 of them: 182 on 2026-12-24 (NP5) and 264 on 2026-12-31 (NPQ13), every one that our files have and one place holds. A named release's other ends and a plane section's incompatible modes were corrected and kept too (NPQ14). Left are fields no file of ours has | The field changed in its form, OK, save |
 | A tube's shear areas with a corner radius: up to 3.7% off, a channel's or an angle's with a fillet up to 3.2 and 6.6% (105 sections in cm, ft and inches, NPQ12), and up to half where a corner ends on one of the 100 slices. An angle's plastic modulus about 2 with a fillet: up to 4.3% off. A channel's torsion constant with a fillet and a web thicker than its flanges: up to 1.8% under | 161 tubes, 180 angles and 341 channels made by SAP2000 26.3 (2026-12-31), whose other values are the same; the Engine's Run has SAP2000 work it out itself before the analysis, so results are on SAP2000's own value | The rule SAP2000 has for these |
 | A frame's concrete design overwrites (ACI 318-19), changed or set back to the program | w006 to w008 for the values set; the program's own as a new frame of Model-B has them (N01 to N04) | Each overwrite set, then cleared, saved |
@@ -493,7 +492,7 @@ The 68 edits that were refused are proven: SAP2000 26.3 opened, saved and ran th
 
 | What | Built from | What would prove it |
 | --- | --- | --- |
-| A reversed frame's releases, end offsets and hinges change ends with it, its loads stay at their relative distance | ETABS 23.2's REV1. SAP2000's API call (ChangeConnectivity, N3) only changes the two joints, so there the releases stay at I and J | Edit > Edit Lines > Reverse Connectivity in SAP2000's own window on a beam with a release at I and a hinge at 0.1 |
+| A reversed SAP2000 frame's loads in its local directions, and those of a column | SAP2000's own Reverse Connectivity of three beams (R1, 2027-01-01): releases, end offsets and hinges change ends, and a trapezoid load stays where it stands. A point load is taken to do the same; its size and direction are kept here for the local directions too | The same click on a beam with a load in local 3 and on a column |
 
 ## SAP2000's concrete rebar and steel joists (.SDB)
 
@@ -898,7 +897,7 @@ follows is in no picture, save or table:
 | Recalculate Coefficients of ETABS's damping forms with "Specify as Period/Frequency Ratio" ticked: the coefficients follow the mode's own period, which the Engine leaves to the program's run | ETABS 23.2's forms | The form after a run, with the ratio ticked |
 | Design components of the concrete shells other than As, Asw, the spacing and Crack Phi | The table's fields | A picture of each |
 | Drawing Sheet Setup: whether a Metric (ISO) sheet's sizes are in inches in the file | Every size of every type is as pictured (2026-12-31); the Engine keeps inches, as for the other types | A file saved with A4 |
-| SAP2000's File > Import > AutoCAD .dxf File: which layers' lines become what, and whether it makes supports | It opens ETABS's 3D model form; lines become plain frames, closed lines plain areas (2026-12-31) | SAP2000's form and a .SDB saved after its own import |
+| SAP2000's File > Import > AutoCAD .dxf File: proven on D7.dxf with every layer ticked (2027-01-01) but for two places where the Engine brings more: SAP2000 leaves out the last side of an open polyline, and a 3D face taken as frames gets its diagonal in place of two of its sides. Here every side drawn is a frame | Nothing drawn is lost; a frame's I end is its lower, left or nearer end as there | The engineer's choice |
 | The CSI Calculator: the key that opens it, its functions, its View and Edit menus | One picture of the form. ETABS 23.2's Tools and Options menus have no entry for it (pictures of 2026-12-31). In Drawing Sheet Setup, Shift+Enter pressed OK and opened nothing (ETABS 23.2, 2026-12-31), so the Engine opens it only in a number cell of the design grids | A picture of each menu open, and the key |
 
 ## The results windows of 2026-12-31 (pushover, spectra of joints, hinges, energy, ratios on the model)
