@@ -106,7 +106,7 @@ internal static class DesignForces
         }
         var ready = names.Where(n => made[ResultTools.Norm(n)]!.AsArray().Count > 0).ToList();
         if (ready.Count == 0) return said;
-        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))), ["types"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c)))) }.ToJsonString());
+        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["columns"] = AllOfColumns(model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))), ["types"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c)))) }.ToJsonString());
         for (var i = cut.Count - 1; i >= 0; i--) if (ready.Contains(cut[i]?.ToString() ?? "")) cut.RemoveAt(i);
         if (cut.Count == 0) manifest.Remove("left_out_for_time");
         if (manifest["deferred"] is not JsonArray later) manifest["deferred"] = later = [];
@@ -127,25 +127,33 @@ internal static class DesignForces
     private static double? First(JsonObject? table, string field) => RowsOf(table, field).FirstOrDefault() is { } r && double.TryParse(r[0], NumberStyles.Float, Inv, out var v) ? v : null;
 
     /// <summary>
-    /// The factor each beam's and column's live load is reduced by, from the program's own table of them (its braces are not in it, and are not reduced: DF1, 2027-01-01). Null when
-    /// it was not read, when a frame was given a factor of its own, or when the columns' moments and shears are to be reduced too, which no designed model has shown.
+    /// The factor each beam's and column's live load is reduced by, from the program's own table of them (its braces are not in it, and are not reduced: DF1, 2027-01-01), or the
+    /// one the engineer gave the frame in its design overwrites. Null when the table was not read, or when a factor of the engineer's is for a frame that is not known here.
     /// </summary>
     private static JsonObject? Reductions(JsonObject tables, StructuralModel model)
     {
         if (tables["Tributary Area and LLRF"] is not JsonObject table) return null;
-        static bool Own(string? v) => v is { Length: > 0 } && !(double.TryParse(v, NumberStyles.Float, Inv, out var n) && n is 0 or 1);
-        var lines = model.Controls.Concat(model.UnparsedLines.GetValueOrDefault("CONTROLS") ?? []).Concat(model.Passthrough.SelectMany(r => r.Lines)).Select(l => E2kText.Tokenize(l)).ToList();
-        if (lines.Any(w => w.Count > 1 && w[0] == "RLLF" && w.IndexOf("COLUMNALLFORCES") is > 0 and var at && at + 1 < w.Count && E2kText.Unquote(w[at + 1]).Equals("YES", StringComparison.OrdinalIgnoreCase))) return null;
-        if (model.Kept?.GetValueOrDefault(EtabsDesignTools.LlrfKept)?.Exists(r => r.GetValueOrDefault("Columns")?.StartsWith("All", StringComparison.Ordinal) == true) == true) return null;
+        static double? Own(string? v) => double.TryParse(v, NumberStyles.Float, Inv, out var n) && n is not (0 or 1) ? n : null;
         static bool Frames(string name) => name.Contains("Overwrites", StringComparison.Ordinal) && !name.Contains("Slab", StringComparison.Ordinal) && !name.Contains("Wall", StringComparison.Ordinal);
-        if (model.DefinitionTables?.Any(t => Frames(t.Key) && t.Value.Exists(r => Own(r.GetValueOrDefault("LLRF")) || Own(r.GetValueOrDefault("RLLF")))) == true) return null;
-        if (tables.Any(t => Frames(t.Key) && (RowsOf(t.Value as JsonObject, "LLRF").Any(r => Own(r[0])) || RowsOf(t.Value as JsonObject, "RLLF").Any(r => Own(r[0]))))) return null;
-        if (lines.Any(w => w.Count > 2 && w[0] is not "RLLF" && !w[0].StartsWith("SLAB", StringComparison.Ordinal) && !w[0].StartsWith("PIER", StringComparison.Ordinal) && !w[0].StartsWith("SPANDREL", StringComparison.Ordinal)
-            && Enumerable.Range(1, w.Count - 2).Any(i => w[i] is "RLLF" or "LLRF" && Own(E2kText.Unquote(w[i + 1]))))) return null;
         var made = new JsonObject();
-        foreach (var r in RowsOf(table, "Type", "UniqueName", "LLRF")) if (r[0] is "Beam" or "Column" or "Brace" && double.TryParse(r[2], NumberStyles.Float, Inv, out var f)) made[r[1]] = f;
+        var at = new Dictionary<(string, string), string>();
+        foreach (var r in RowsOf(table, "Type", "UniqueName", "LLRF", "Story", "Label"))
+            if (r[0] is "Beam" or "Column" or "Brace" && double.TryParse(r[2], NumberStyles.Float, Inv, out var f)) { made[r[1]] = f; at[(r[3], r[4])] = r[1]; }
+        foreach (var a in model.LineAssigns)
+            foreach (var t in a.Tables ?? [])
+                if (Frames(t.Key)) foreach (var row in t.Value)
+                    if ((Own(row.GetValueOrDefault("LLRF")) ?? Own(row.GetValueOrDefault("RLLF"))) is { } own) { if (!at.TryGetValue((a.Story, a.Label), out var name)) return null; made[name] = own; }
+        foreach (var t in tables)
+            if (Frames(t.Key)) foreach (var field in new[] { "LLRF", "RLLF" }) foreach (var r in RowsOf(t.Value as JsonObject, field, "UniqueName"))
+                if (Own(r[0]) is { } own) { if (!made.ContainsKey(r[1])) return null; made[r[1]] = own; }
         return made;
     }
+
+    /// <summary>Whether the columns' moments and shears are reduced with their axial force (Design > Live Load Reduction Factors, Application to Columns: All Forces/Components).</summary>
+    private static bool AllOfColumns(StructuralModel model) =>
+        model.Kept?.GetValueOrDefault(EtabsDesignTools.LlrfKept)?.Exists(r => r.GetValueOrDefault("Columns")?.StartsWith("All", StringComparison.Ordinal) == true) == true
+        || model.Controls.Concat(model.UnparsedLines.GetValueOrDefault("CONTROLS") ?? []).Concat(model.Passthrough.SelectMany(r => r.Lines)).Select(l => E2kText.Tokenize(l))
+            .Any(w => w.Count > 1 && w[0] == "RLLF" && w.IndexOf("COLUMNALLFORCES") is > 0 and var at && at + 1 < w.Count && E2kText.Unquote(w[at + 1]).Equals("YES", StringComparison.OrdinalIgnoreCase));
 
     private const string Live = "live", Roof = "roof live", Reduced = "reduced", Other = "other", Lateral = "lateral", Mixed = "dead and live", Unknown = "unknown";
 
@@ -418,6 +426,7 @@ internal static class DesignForces
             Members: d["members"]!.AsArray().Select(m => new Member(m![0]!.ToString(), m[1]!.ToString(), m[2]!.ToString(), m.AsArray().Count > 3 ? m[3]!.GetValue<double>() : 0)).ToList())).ToList();
         var types = (state["types"] as JsonObject)?.ToDictionary(t => t.Key, t => t.Value!.ToString(), StringComparer.Ordinal);
         var loads = state["loads"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToString(), StringComparer.Ordinal);
+        var whole = state["columns"]?.GetValue<bool>() == true;
         var factors = (state["reduced"] as JsonObject)?.ToDictionary(f => f.Key, f => f.Value!.GetValue<double>(), StringComparer.Ordinal);
         string[] fields = ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces];
         var rows = new List<string[]>();
@@ -437,7 +446,7 @@ internal static class DesignForces
             if (lessened.TryGetValue(r, out var made)) return made;
             var of = Text(r, "Obj") ?? throw new Combos.NotBuilt("the frame forces are not in the form known");
             var by = of.Select(f => factors!.GetValueOrDefault(f, 1)).ToArray();
-            bool Takes(string field) => Kind(name) == "Beam" ? Forces.Contains(field) : Kind(name) == "Column" && field == "P";
+            bool Takes(string field) => Kind(name) == "Beam" ? Forces.Contains(field) : Kind(name) == "Column" && (field == "P" || whole && Forces.Contains(field));
             return lessened[r] = new NumericResults.Read { Rows = r.Rows, Width = r.Width, Nonlinear = r.Nonlinear, Texts = r.Texts, Numbers = [.. r.Numbers.Select(n => Takes(n.Name) ? (n.Name, n.Values.Zip(by, (v, f) => v * f).ToArray()) : n)] };
         }
         static string N(double v) => (Math.Abs(v) < 5e-5 ? 0 : Math.Round(v, 4)).ToString(Inv);
