@@ -523,7 +523,7 @@ static class RunMonitorTests
             Check(run.Contains("if (need > 0 && !readLater &&"), "no helper windows (each a copy of the run's files) when they are read later");
             Check(run.Contains("_laterIdle.Change(LaterIdle, Timeout.InfiniteTimeSpan);") && run.Contains("CloseLater();\n            if (!Check("), "the program opened to read them closes when idle, and before a new run");
             var host = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs"));
-            Check(host.Contains("EngineRun.Later(model, names, cases, Flag(\"kept\"))"), "the page asks through POST run {\"later\"}");
+            Check(host.Contains("EngineRun.Later(model, names, cases, Flag(\"kept\"), columns)"), "the page asks through POST run {\"later\"}");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains(": {later: names, cases: [c], columns: true})") && page.Contains("function laterEnsure()") && page.Contains("laterEnsure();\n  if (waiting) return;"), "the page asks for the case it shows");
             Check(page.Contains("{later: names, cases: [c], kept: true, columns: true}") && page.Contains("later.rows + later.largest > laterRowsMost") && run.Contains("if (live && keptOnly && _early is null) return") && run.IndexOf("if (keptOnly) return", StringComparison.Ordinal) is > 0 and var ahead && ahead < run.IndexOf("LaterWork(program, model, folder, copyName, copy, names, cases)", StringComparison.Ordinal), "the other load cases are read ahead, within a limit, and no program is opened for it (Ahmed 2026-12-31)");
