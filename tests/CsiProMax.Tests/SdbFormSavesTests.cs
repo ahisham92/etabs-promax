@@ -16,6 +16,21 @@ static class SdbFormSavesTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("sap2000 hinges: a frame hinge's results are read empty and after a run, so a model with a hinge that has run opens (NSET1, SAP2000 26.3, 2027-01-02)", () =>
+        {
+            // Two records in one list: one of a model not run (P12, all 0) and one of a model run, as NSET1 has them.
+            static byte[] Rec(bool run)
+            {
+                using var o = new MemoryStream(); var w = new BinaryWriter(o);
+                w.Write((byte)1); w.Write((byte)18); w.Write("S_FrameHingeResult"u8); w.Write(3);
+                foreach (var size in new[] { 4, 4, 8, 8 }) { w.Write((byte)(run ? 1 : 0)); if (run) { w.Write(6); w.Write(new byte[6 * size]); } }
+                w.Write(new byte[24]); w.Write(run ? 1 : 0);
+                return o.ToArray();
+            }
+            byte[] data = [1, 2, 0, 0, 0, .. Rec(false), .. Rec(true)];
+            var line = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "CsiProMax.Core", "Seeds", "layouts-sap2000.txt")).Single(l => l.StartsWith("S_FrameHingeResult@3:", StringComparison.Ordinal));
+            Check(new RecordReader(data, RecordLayouts.Parse("Section@1: L(o):Results\n" + line), 2622).CheckSection(1, 0, data.Length), "the results");
+        });
         yield return ("sap2000 combinations: a design's number in the file is SAP2000's own, 7 for aluminum and 8 for cold formed", () =>
         {
             Check(SdbEdits.DesignNumber("Steel") == 1 && SdbEdits.DesignNumber("Concrete") == 2 && SdbEdits.DesignNumber("Aluminum") == 7 && SdbEdits.DesignNumber("Cold Formed") == 8, "numbers");
