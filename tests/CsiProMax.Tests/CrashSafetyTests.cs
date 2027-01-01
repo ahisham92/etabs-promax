@@ -85,6 +85,48 @@ static class CrashSafetyTests
                 var away = AutoSave.PutAway(copy!);
                 Check(away is not null && File.Exists(away) && AutoSave.Copies().Count == 0, "a copy refused at the start was not kept with the earlier ones");
             }));
+        // The same test: every opened .EDB without a title ran in Documents\CSI ProMax\Models\Untitled run, each over the last one's results.
+        yield return ("engine run: an opened program file runs in a folder of its own beside it, named after the file", () => InFolder(folder =>
+        {
+            OfflineEtabs Opened(string name, string program)
+            {
+                var file = Path.Combine(folder, name.Split('/')[0], name.Split('/')[1]); Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllText(file, name);
+                return new OfflineEtabs(new CsiProMax.Model.StructuralModel { Title = "Untitled", Target = program, OpenedFrom = new() { Path = file } });
+            }
+            string At(params string[] parts) => Path.Combine([folder, .. parts]);
+            foreach (var (name, program) in new[] { ("a/E1.EDB", "etabs"), ("b/S1.sdb", "sap2000"), ("c/F1.FDB", "safe") })
+            {
+                var (e, dir, stem) = (Opened(name, program), name.Split('/')[0], name.Split('/')[1].Split('.')[0]);
+                Check(CsiProMax.Assistant.Tools.EngineRun.RunFolder(e) == At(dir, stem + " run"), "the folder: " + CsiProMax.Assistant.Tools.EngineRun.RunFolder(e));
+                Check(CsiProMax.Assistant.Tools.EngineRun.RunName(e) == stem, "the run copy's name: " + CsiProMax.Assistant.Tools.EngineRun.RunName(e));
+                Check(CsiProMax.Assistant.Tools.EngineRun.PackFiles(e).Pack == At(dir, stem + " run", stem + ".cpmx"), "the results' file: " + CsiProMax.Assistant.Tools.EngineRun.PackFiles(e).Pack);
+            }
+            Check(CsiProMax.Assistant.Tools.EngineRun.RunFolder(new OfflineEtabs(new CsiProMax.Model.StructuralModel { Title = "Tower" }, At("t.e2k"))) == At("Tower run"), "an .e2k's folder changed");
+            // No .EDB written again and no connection in it: not waited for 3 minutes.
+            var still = At("still.EDB"); File.WriteAllText(still, "x");
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Check(CsiProMax.ProgramFiles.ConnectionResults.ReadSaved(still, File.GetLastWriteTimeUtc(still), TimeSpan.Zero, TimeSpan.FromSeconds(30), read: _ => [], unwritten: TimeSpan.FromMilliseconds(300)).Count == 0 && clock.Elapsed < TimeSpan.FromSeconds(10), "a model with no connection was waited for");
+        }));
+        // The PC's test of 0.5.2 (2027-01-01): an update with a SAP2000 model open came back with an empty ETABS one.
+        yield return ("Crash safety: after an update the same model is open again, in its own program, with its unsaved changes", () => InFolder(folder =>
+        {
+            static string Next(string[] args, OfflineEtabs e) => string.Join("|", CsiProMax.Assistant.Program.InPlace(args, e));
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, "S051.sdb"); File.WriteAllText(file, "x");
+            var e = new OfflineEtabs(new CsiProMax.Model.StructuralModel { Target = "sap2000", OpenedFrom = new() { Path = file } });
+            Check(Next(["--modeler"], e) == "--modeler|" + file, "the open file is not given: " + Next(["--modeler"], e));
+            Check(Next(["--modeler", "/first.EDB", "--model-for", "safe", "--no-ai"], e) == "--modeler|" + file + "|--no-ai", "the first file is given: " + Next(["--modeler", "/first.EDB", "--model-for", "safe", "--no-ai"], e));
+            Check(Next(["--program", "SAFE"], e) == "--program|SAFE", "a window beside a program is changed");
+            Check(Next(["--modeler"], new OfflineEtabs { ChooseProgram = true }) == "--modeler", "a program is named that nobody chose");
+            var fresh = new OfflineEtabs(); fresh.StartFor("sap2000");
+            Check(Next(["--modeler"], fresh) == "--modeler|--model-for|sap2000", "a new model's program is lost");
+            Check(!AutoSave.TakeBack(new OfflineEtabs()), "changes came back where there were none");
+            var changed = Changed("sap2000"); changed.Model.Title = "S051";
+            Check(Next(["--modeler", file], changed) == "--modeler|--model-for|sap2000", "a file is opened over the changes: " + Next(["--modeler", file], changed));
+            AutoSave.Save(changed); // what the closing window does (Stop)
+            var back = new OfflineEtabs();
+            Check(AutoSave.TakeBack(back) && back.Unsaved && back.Model.Title == "S051" && back.Model.Target == "sap2000", "the changes did not come back");
+        }));
         yield return ("Crash safety: a model with nothing unsaved is not copied", () => InFolder(_ => Check(AutoSave.Rescue(new OfflineEtabs()) is null && AutoSave.Rescue(null) is null, "a copy was made of a saved model")));
         yield return ("Crash safety: a copy made inside a change comes after the autosaved one", () => InFolder(folder =>
         {

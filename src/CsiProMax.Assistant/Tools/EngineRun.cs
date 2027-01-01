@@ -34,7 +34,7 @@ public static class EngineRun
     private static readonly List<string> Lines = [];
     /// <summary>The results this run could not bring back or prove, in words: the Run Report names them, and never says "no warnings" then.</summary>
     private static readonly List<string> _short = [];
-    private static string _phase = "", _program = "", _error = "", _packFile = "";
+    private static string _phase = "", _program = "", _error = "", _packFile = "", _packOf = "";
     private static bool _running, _done;
 
     /// <summary>
@@ -172,7 +172,7 @@ public static class EngineRun
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
             Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _more = null; _made = new(); _early = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
-            _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
+            _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.FilePath };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
             try { check = FromStructural.Read(model.Model, program.Key); } catch (Exception ex) when (ex is not OutOfMemoryException) { _mon.Skip("check", "the model could not be read for the check: " + ex.Message); }
@@ -205,9 +205,20 @@ public static class EngineRun
 
     private static CsiProgram ProgramOf(OfflineEtabs model) => model.Model.Target switch { "sap2000" => CsiProgram.Sap2000, "safe" => CsiProgram.Safe, _ => CsiProgram.Etabs };
 
-    /// <summary>Where a run's files go: a folder beside the model's own file, named after it (Ahmed 2026-11-25: packs in the model's folder).</summary>
+    /// <summary>
+    /// Where a run's files go: a folder beside the model's own file, named after it (Ahmed 2026-11-25: packs in the model's folder). A model opened
+    /// from a program's own file (.EDB, .SDB, .FDB) is named after that file, not after its title: until 0.5.2 all such files with one title
+    /// ("Untitled", the copies of one building) shared a folder in Documents, and each Run wrote over the last one's (the PC's test, 2027-01-01).
+    /// </summary>
     internal static string RunFolder(OfflineEtabs model)
     {
+        if (model.Path.Length == 0 && OpenedFile(model) is { } own)
+        {
+            var (at, stem) = (Path.GetDirectoryName(own)!, Path.GetFileNameWithoutExtension(own));
+            // A folder nothing can be written in (the program's own examples): in Documents, apart from another file of that name.
+            return Writable.GetOrAdd(at, CanWrite) ? Path.Combine(at, stem + " run")
+                : Path.Combine(OfflineEtabs.DefaultFolder, $"{stem} run {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(own.ToUpperInvariant())))[..6]}");
+        }
         var name = Safe(model.Model.Title);
         var root = model.Path.Length > 0 ? Path.GetDirectoryName(model.Path)! : OfflineEtabs.DefaultFolder;
         return Path.Combine(root, name + " run");
@@ -219,7 +230,38 @@ public static class EngineRun
     /// so its run was written under that name (0.4.70 full test, 2026-11-27).
     /// </summary>
     internal static string RunName(OfflineEtabs model) =>
-        model.Path.Length > 0 && Path.GetFileNameWithoutExtension(model.Path.Replace('\\', '/')) is { Length: > 0 } own ? Safe(own) : Safe(model.Model.Title);
+        model.FilePath.Length > 0 && Path.GetFileNameWithoutExtension(model.FilePath.Replace('\\', '/')) is { Length: > 0 } own ? Safe(own) : Safe(model.Model.Title);
+
+    /// <summary>The program's own file (.EDB, .SDB, .FDB) the model was opened from or saved to; null when it has none, or an .e2k of its own.</summary>
+    private static string? OpenedFile(OfflineEtabs model) =>
+        model.Path.Length == 0 && model.FilePath is { Length: > 0 } file && Path.GetDirectoryName(file) is { Length: > 0 } && File.Exists(file) ? file : null;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Writable = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool CanWrite(string folder)
+    {
+        try { using var _ = new FileStream(Path.Combine(folder, $"cpm-{Guid.NewGuid():N}.tmp"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException) { return false; }
+    }
+
+    /// <summary>
+    /// The mark of the program's file the kept results belong to (its SHA-256), beside them: a model read again from its .EDB is the same one even
+    /// where a number comes back with another last digit than the model in memory had at the Run.
+    /// </summary>
+    private static string FileMark(OfflineEtabs model) => Path.Combine(RunFolder(model), RunName(model) + ".cpm-file");
+
+    private static string? HashOf(string file)
+    {
+        try { using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The results are of the model as its program file holds it now: that file is marked, so they come back when it is opened again.</summary>
+    private static void MarkFile(OfflineEtabs model)
+    {
+        try { if (!model.Unsaved && OpenedFile(model) is { } own && Directory.Exists(RunFolder(model)) && HashOf(own) is { } hash) File.WriteAllText(FileMark(model), hash); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 
     private static string Safe(string title)
     {
@@ -957,7 +999,7 @@ public static class EngineRun
                     var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), () => _cancel).Count;
                     if (_cancel) { }
                     else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
-                    else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
+                    else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
             // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
@@ -981,9 +1023,10 @@ public static class EngineRun
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)
             {
-                _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision; _packStamp = _startStamp; _packInput = _startInput;
+                _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision; _packStamp = _startStamp; _packInput = _startInput; _packOf = _model!.FilePath;
                 Lines.Add($"{built.Tables.Count} tables read ({built.Frames} frames, {built.Areas} areas)" + (packFile.Length > 0 ? $"; review pack: {packFile}" + (comments.Count > 0 ? $" ({comments.Count} comments kept)" : "") : ""));
             }
+            MarkFile(_model!);
             // The results stay with the model's file only once the file holds the model that ran (EngineRun.Saved).
             if (packFile.Length > 0 && _model!.Unsaved)
                 lock (Gate) Lines.Add("Save the model (File > Save) to keep these results with its file: opened again, it then shows them, locked.");
@@ -1299,7 +1342,7 @@ public static class EngineRun
             var open = sp.OpenWindows();
             mon.Windows(open.Count == 0 ? "" : string.Join(" | ", open));
             var quiet = (DateTime.Now - mon.LastHeard).TotalSeconds;
-            if (quiet < 30) { mon.Wait(""); return; }
+            if (quiet < 30 || !sp.Asks()) { mon.Wait(""); return; }
             // Quiet for half a minute: what the program shows is said, so a box nobody answered is never a silent wait.
             mon.Wait(open.Count == 0 ? "" : open.Any(t => t.Contains("licen", StringComparison.OrdinalIgnoreCase))
                 ? $"{mon.Program} is showing a licence message: " + string.Join(" | ", open) + ". Press Show program window and answer it there."
@@ -1983,7 +2026,7 @@ public static class EngineRun
     /// <summary>The pack and its Viewer page: beside the model's own file, named after it; in the run folder for a model never saved.</summary>
     internal static (string Pack, string Page) PackFiles(OfflineEtabs model) => model.Path.Length > 0
         ? (Packs.AutoPack.PackFile(model.Path), Packs.AutoPack.PageFile(model.Path))
-        : (Path.Combine(RunFolder(model), Safe(model.Model.Title) + ".cpmx"), Path.Combine(RunFolder(model), Safe(model.Model.Title) + " viewer.html"));
+        : (Path.Combine(RunFolder(model), RunName(model) + ".cpmx"), Path.Combine(RunFolder(model), RunName(model) + " viewer.html"));
 
     /// <summary>
     /// The model changed after its run (a hand edit, the chat, Undo): it has no results any more, so its pack is removed at
@@ -2007,6 +2050,7 @@ public static class EngineRun
         if (ran is not null && AnalysisInput.Same(ran, model.History.AsItStands(), out var design))
         {
             lock (Gate) if (ReferenceEquals(_packModel, model)) _packRevision = at;
+            if (SameFile(model)) MarkFile(model);
             return new JsonObject { ["removed"] = "", ["kept"] = true, ["design_changed"] = !design };
         }
         // Saved (File > Save counts as a new revision) or shown in other units, the model is still the one that ran: its results stay.
@@ -2016,10 +2060,22 @@ public static class EngineRun
         if (now is not null && now == was)
         {
             lock (Gate) if (ReferenceEquals(_packModel, model)) _packRevision = model.Revision;
+            if (SameFile(model)) MarkFile(model);
             return new JsonObject { ["removed"] = "", ["kept"] = true };
         }
+        // Another file is open in the window now: the first one's results stay with it, for when it is opened again (2027-01-01).
+        lock (Gate)
+            if (ReferenceEquals(_packModel, model) && !SameFile(model))
+            {
+                _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null; _packOf = "";
+                if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
+                return new JsonObject { ["removed"] = "", ["kept"] = false };
+            }
         return Unlock(model, "the model changed");
     }
+
+    /// <summary>Whether the window still has the file whose results it holds (a model never saved has none: it is the same one).</summary>
+    private static bool SameFile(OfflineEtabs model) => _packOf.Length == 0 || string.Equals(_packOf, model.FilePath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Analyze > Unlock Model: the results are removed (the pack and page beside the model, comments kept), and the next design analyses again.</summary>
     public static JsonObject Unlock(OfflineEtabs model, string why = "the model was unlocked")
@@ -2029,7 +2085,7 @@ public static class EngineRun
         {
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
             (pack, page) = _packFile.Length > 0 && ReferenceEquals(_packModel, model) ? (_packFile, _packPage) : PackFiles(model);
-            _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null;
+            _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null; _packOf = "";
             if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
         }
         // The kept copy's analysis is not read again either: the next run analyses the model afresh, as after Unlock in the program.
@@ -2055,21 +2111,23 @@ public static class EngineRun
     public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp)
     {
         var none = new JsonObject { ["ok"] = true };
-        if (model.Path.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
+        if (model.FilePath.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
         lock (Gate) if (_running) return none;
         var (pack, page) = PackFiles(model);
         if (!File.Exists(pack)) return none;
         string? made;
         try { made = PackStamp(pack); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return none; }
-        if (made is null || made != stamp()) return none;
+        var now = stamp();
+        // An opened .EDB, .SDB or .FDB is known by its file too, as it was when the results were kept (MarkFile).
+        if (made is null || now is null || made != now && !(!model.Unsaved && OpenedFile(model) is { } own && File.Exists(FileMark(model)) && HashOf(own) is { } hash && hash == File.ReadAllText(FileMark(model)).Trim())) return none;
         JsonObject content;
         try { content = Pack.Read(File.ReadAllBytes(pack)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return new JsonObject { ["ok"] = false, ["error"] = $"The results kept in {Path.GetFileName(pack)} could not be read: {ex.Message}" }; }
         lock (Gate)
         {
             if (_running) return none;
-            _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = made; _packInput = model.History.AsItStands();
+            _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = model.Revision; _packStamp = now; _packInput = model.History.AsItStands(); _packOf = model.FilePath;
         }
         return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
     }

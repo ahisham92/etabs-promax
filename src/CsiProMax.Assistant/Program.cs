@@ -26,6 +26,13 @@ public static class Program
         if (file is not null && File.Exists(file))
             try { var opened = OfflineEtabs.Open(file); return new OfflineEtabs(opened.Model, OfflineEtabs.SavesTo(file, opened)); }
             catch (Exception ex) when (ex is IOException or CsiProMax.E2k.E2kFormatException or System.Text.Json.JsonException or InvalidDataException) { Note("modeler file", ex); }
+        // In place of a window that had an empty new model (an update): the same program again, with no question.
+        if (Array.IndexOf(args, "--model-for") is var of and >= 0 && of + 1 < args.Length && args[of + 1] is "etabs" or "sap2000" or "safe")
+        {
+            var empty = new OfflineEtabs();
+            empty.StartFor(args[of + 1]);
+            return empty;
+        }
         // Started with no file (the Engine's shortcut): the window first asks which program to work in. A file given
         // (a double-click on it) says its program itself, so nothing is asked.
         return new OfflineEtabs { ChooseProgram = true };
@@ -92,6 +99,28 @@ public static class Program
 
     /// <summary>The folder of a newer downloaded version to run instead of this one, or null (also when this one was started as "this version").</summary>
     private static string? Newer(string[] args) => args.Contains("--this-version") ? null : Updater.NewestDownloaded(Updater.Current);
+
+    /// <summary>
+    /// The arguments for the Engine window that takes this one's place (an update, the AI chat switched), so the model that is open
+    /// comes back: its file, or the program of a new model that holds nothing yet. Changes not saved come back from the copy the closing
+    /// window keeps (AutoSave.TakeBack). Until 0.5.2 the new window got what the first one was started with: after an update an open
+    /// SAP2000 model was gone and an empty ETABS one stood in its place (the PC's test of 0.5.2, 2027-01-01). // ETABS itself
+    /// </summary>
+    internal static string[] InPlace(string[] args, OfflineEtabs? model)
+    {
+        if (model is null || Array.IndexOf(args, "--modeler") < 0) return args;
+        var next = new List<string>();
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--model-for") { i++; continue; }
+            next.Add(args[i]);
+            if (args[i] != "--modeler") continue;
+            if (ModelerFileArg(args) is not null) i++;
+            if (!model.Unsaved && File.Exists(model.FilePath)) next.Add(Path.GetFullPath(model.FilePath));
+        }
+        if (!model.ChooseProgram && (model.Unsaved || !File.Exists(model.FilePath))) next.AddRange(["--model-for", model.Model.Target is { Length: > 0 } t ? t : "etabs"]);
+        return [.. next];
+    }
 
     /// <summary>
     /// How a downloaded version is started in place of this one: the same arguments, told not to look for a newer one
@@ -336,7 +365,7 @@ public static class Program
                 if (Environment.ProcessPath is not { } exe) return;
                 try
                 {
-                    var next = Start(exe, folder, args, Environment.ProcessId);
+                    var next = Start(exe, folder, InPlace(args, link as OfflineEtabs), Environment.ProcessId);
                     next.CreateNoWindow = true;
                     window.KeepPlace = true;
                     Process.Start(next)?.Dispose();
@@ -350,7 +379,7 @@ public static class Program
                 if (Environment.ProcessPath is not { } exe) return;
                 try
                 {
-                    var next = Start(exe, AppContext.BaseDirectory, args.Where(a => a != "--no-ai").ToArray(), Environment.ProcessId);
+                    var next = Start(exe, AppContext.BaseDirectory, InPlace(args.Where(a => a != "--no-ai").ToArray(), link as OfflineEtabs), Environment.ProcessId);
                     next.CreateNoWindow = true;
                     window.KeepPlace = true;
                     Process.Start(next)?.Dispose();
