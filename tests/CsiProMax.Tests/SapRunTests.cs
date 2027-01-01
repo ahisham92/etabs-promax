@@ -375,12 +375,14 @@ static class SapRunTests
             foreach (var g in rows.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
             {
                 if (g.Key[0] == 'S' && g.Key != "SDL") continue; // the models' combinations, which are added up from these elsewhere
-                if (call == "JointReact" && g.Key == "NZ") continue; // the last case's last bytes are not in the sample
+                if (g.Key == "NZ" && (call == "JointReact" || solved.KindOf(call, g.Key) is null)) continue; // the last case's last bytes are not in the samples
                 // SAP2000's own stresses there are not those of the forces, where a layered wall is warmed
                 if (call is "AreaStressShell" or "AreaStrainShell" && g.Key[0] is 'H' or 'N' && solved.KindOf(call, g.Key) is null) continue;
                 if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                 var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
                 var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
+                // what comes out as nothing beside the case's other forces is rounding: a hundred millionth of the largest
+                var none = call == "FrameJointForce" ? 1e-8 * g.Max(r => Enumerable.Range(0, 3).Max(k => Math.Abs(Num(r[Array.IndexOf(f, "F1") + k])))) : 0;
                 foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle" or "EAngleTop" or "EAngleBot" or "GAngleAvg")))
                 {
                     var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
@@ -388,7 +390,7 @@ static class SapRunTests
                     {
                         // the places under a point load are known once SAP2000 has answered
                         if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place < 0) odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
-                        foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + none + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
                     }
                 }
             }

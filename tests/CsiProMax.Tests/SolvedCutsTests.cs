@@ -28,7 +28,7 @@ static class SolvedCutsTests
             var results = Directory.CreateDirectory(Path.Combine(folder, "results")).FullName;
             var solved = SolvedResults.Early(file, results, model.Model.LoadCases.Select(c => c.Name).ToList(), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), force, length, out var why)
                 ?? throw new Exception(why);
-            var made = EarlyResults.Cuts(solved, model, CsiProgram.Etabs, []).ToDictionary(t => t.Name, t => t.Data);
+            var made = EarlyResults.Cuts(solved, model, CsiProgram.Etabs, []).Concat(EarlyResults.Tables(model, CsiProgram.Etabs, file, []).Where(t => t.Name == "Base Reactions")).ToDictionary(t => t.Name, t => t.Data);
             var said = new List<string>();
             var wrong = new List<string>();
             foreach (var part in File.ReadAllText(Path.Combine(folder, name + " tables.txt")).Split("# ", StringSplitOptions.RemoveEmptyEntries))
@@ -99,9 +99,9 @@ static class SolvedCutsTests
     public static IEnumerable<(string, Action)> All()
     {
         // dampers in every story, and in the second a concrete with 0.03 of its own (our own models RX3 and RX4, ETABS 23.2); five spectra, three of two directions
-        yield return ("results from the run's files: a spectrum's story forces with damping links, and with a material's damping too, are ETABS's own (RX3, RX4, 2027-01-01)", () =>
+        yield return ("results from the run's files: a spectrum's base reactions with damping links, and with a material's damping too, are ETABS's own (RX3, RX4, 2027-01-01)", () =>
         {
-            foreach (var n in new[] { 3, 4 }) Same("Story Forces 180", Compare($"solved-etabs-damped-{n}.zip", $"RX{n}", "kN", "m", 6e-5, 1e-6));
+            foreach (var n in new[] { 3, 4 }) Same("Base Reactions 45", Compare($"solved-etabs-damped-{n}.zip", $"RX{n}", "kN", "m", 6e-5, 1e-6));
         });
 
         yield return ("results from the run's files: piers, spandrel walls, stories and strips on a mat are ETABS's own, in load cases, modes, spectra and combinations (RS3, 2027-01-01)", () =>

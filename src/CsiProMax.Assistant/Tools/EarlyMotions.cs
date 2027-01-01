@@ -110,7 +110,7 @@ internal static class EarlyMotions
     {
         /// <summary>
         /// What it gives more where a case bends the structure's own shape (P-delta), for each unit of its movement along D and of the corner's turn: half its force, turned with the
-        /// corner. 0 for a spring square to the area, and not known for one by a link property (T1 to T3 of RS20, SAP2000 26.3, 2027-01-01).
+        /// corner, of a link the force along it alone. 0 for a spring square to the area (T1 to T3 and U4 of RS20, SAP2000 26.3, 2027-01-01).
         /// </summary>
         public double[] Turned { get; init; } = [0, 0, 0];
     }
@@ -167,7 +167,7 @@ internal static class EarlyMotions
             _ => null,
         };
         var gives = Times(k1 * Dot(n, d), d);
-        if (Math.Abs(Dot(n, d)) > 1 - 1e-12) return new(gives, d, way);
+        if (Math.Abs(Dot(n, d)) > 1 - 1e-12) return new(gives, d, way); // square to the area: turning with the corner takes nothing off
         // where the spring itself is upright its second axis was not seen: it says nothing only when both are as stiff
         var upright = Math.Abs(d[2]) > 1 - 1e-9;
         if (upright && k2 != k3) return null;
@@ -175,7 +175,7 @@ internal static class EarlyMotions
         third = Cross(d, second);
         var (sin, cos) = Math.SinCos(Number(s, "Axis2Angle") * Math.PI / 180);
         double[] d2 = Plus(Times(cos, second), Times(sin, third)), d3 = Cross(d, d2);
-        return new(Plus(gives, Plus(Times(k2 * Dot(n, d2), d2), Times(k3 * Dot(n, d3), d3))), d, way);
+        return new(Plus(gives, Plus(Times(k2 * Dot(n, d2), d2), Times(k3 * Dot(n, d3), d3))), d, way) { Turned = Times(k1 / 2, Cross(d, n)) };
     }
 
     /// <summary>
