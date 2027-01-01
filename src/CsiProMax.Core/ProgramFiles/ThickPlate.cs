@@ -103,7 +103,7 @@ public static class ThickPlate
     }
 
     /// <summary>Six forces at each inner point, with the free turns at rest; <paramref name="s"/> is [point, part].</summary>
-    private static bool Rest(int n, ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s)
+    private static bool Rest(int n, ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s, SolvedMembers.ShellSection? shown = null)
     {
         int points = PointsOf(n), free = FreeOf(n), size = points * Parts;
         Span<double> e = stackalloc double[Points * Parts], one = stackalloc double[Points * Parts], held = stackalloc double[Inner * Points * Parts], k = stackalloc double[Inner * Inner], f = stackalloc double[Inner];
@@ -121,6 +121,10 @@ public static class ThickPlate
         }
         if (!Solve(free, k, f)) return false;
         for (var i = 0; i < free; i++) for (var a = 0; a < size; a++) s[a] += f[i] * held[i * Points * Parts + a];
+        // the same strains as another section's forces, where the free turns are still this one's
+        if (shown is null || ReferenceEquals(shown, sec)) return true;
+        for (var i = 0; i < free; i++) for (var a = 0; a < size; a++) e[a] += f[i] * b[a * All + Corner + i];
+        Stresses(points, e, shown, mat, s);
         return true;
     }
 
@@ -132,10 +136,11 @@ public static class ThickPlate
     /// <param name="n">3 or 4 corners.</param>
     /// <param name="xy">The corners in the element's plane, whose axes are the element's own (its stiffness modifiers lie along them).</param>
     /// <param name="d">Each corner's movement across the plane and its two slopes.</param>
-    public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five)
+    /// <param name="shown">The section whose forces its strains are given as, when it is another.</param>
+    public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five, SolvedMembers.ShellSection? shown = null)
     {
         Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
-        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s)) return false;
+        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, shown)) return false;
         double v1 = 0, v2 = 0;
         for (var g = 0; g < n; g++) { v1 += s[g * Parts + 3] / n; v2 += s[g * Parts + 4] / n; }
         for (var g = 0; g < n; g++)
@@ -182,14 +187,20 @@ public static class ThickPlate
         return sum;
     }
 
-    /// <summary>Solves for a few unknowns in place, the largest pivot first; false when they are not held.</summary>
+    /// <summary>
+    /// Solves for a few unknowns in place, the largest pivot first; false when none is held. One that nothing holds, as the free turns of a shell
+    /// whose bending has a modifier of 0, stays where it is (RS22, SAP2000 26.3, 2027-01-01).
+    /// </summary>
     private static bool Solve(int n, Span<double> k, Span<double> f)
     {
+        double most = 0;
+        for (var c = 0; c < n; c++) most = Math.Max(most, Math.Abs(k[Inner * c + c]));
         for (var c = 0; c < n; c++)
         {
             var p = c;
             for (var r = c + 1; r < n; r++) if (Math.Abs(k[Inner * r + c]) > Math.Abs(k[Inner * p + c])) p = r;
-            if (!(Math.Abs(k[Inner * p + c]) > 0)) return false;
+            if (!double.IsFinite(k[Inner * p + c])) return false;
+            if (!(Math.Abs(k[Inner * p + c]) > 1e-13 * most)) { for (var j = 0; j < n; j++) k[Inner * c + j] = k[Inner * j + c] = 0; k[Inner * c + c] = 1; f[c] = 0; continue; }
             if (p != c) { for (var j = 0; j < n; j++) (k[Inner * c + j], k[Inner * p + j]) = (k[Inner * p + j], k[Inner * c + j]); (f[c], f[p]) = (f[p], f[c]); }
             for (var r = c + 1; r < n; r++)
             {

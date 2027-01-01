@@ -546,7 +546,7 @@ public sealed class SolvedMembers
                 if (row != col && (row, col) != (4, 5) && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
         // the two bendings of an angle on its legs, or of any section alike on neither side of an axis, go together (RS17's angle, 2027-01-01)
         var i23 = Math.Abs(At(19)) > 1e-9 * Math.Sqrt(i22 * i33) ? At(19) : 0;
-        for (var k = 0; k < 6; k++) if (!(Mod(k) > 0) && !(k is 1 or 2 && Mod(k) == 0)) return No($"section {name} has a modifier of 0");
+        for (var k = 0; k < 6; k++) if (!(Mod(k) >= 0)) return No($"section {name} has a modifier under 0");
         return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { I23 = i23 * Math.Sqrt(Mod(4) * Mod(5)), Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
     }
 
@@ -625,16 +625,22 @@ public sealed class SolvedMembers
         // int32 50002, 1, 1, then one layer: its share (1), material, 0, type (1 thin, 2 thick), thickness, bending
         // thickness, two zeros, the count of modifiers (10, or 0 when all are 1) and the modifiers
         var i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x52, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
+        // (50003 where SAP2000 has the section by all its settings, laid out the same: RS22, 26.3, 2027-01-01)
+        if (i < 0) i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x53, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
         if (i < 0 || I32(b, at - 8) != TagShellSection) return No($"shell section {name} is not a single plate");
         var p = q + i + 12;
         if (p + 48 > at + size) return No($"shell section {name} is not a single plate");
-        int mat = I32(b, p + 8) - 1, type = I32(b, p + 16), n = I32(b, p + 44);
-        if (F64(b, p) != 1 || I32(b, p + 12) != 0 || I32(b, p + 36) != 0 || I32(b, p + 40) != 0 || n is not (0 or 10) || p + 48 + 8 * n > at + size)
+        int mat = I32(b, p + 8) - 1, kind = I32(b, p + 12), type = I32(b, p + 16), n = I32(b, p + 44);
+        // (before the count, the angle its material is turned by: nothing to one alike in all directions)
+        if (F64(b, p) != 1 || kind is < 0 or > 2 || n is not (0 or 10) || p + 48 + 8 * n > at + size)
             return No($"shell section {name} is not a single plate");
         if (type is not (1 or 2)) return No($"shell section {name} is neither a thin nor a thick shell");
         if (mat < 0 || mat >= Materials.Count) return No($"shell section {name} has no material");
         var mods = new double[] { 1, 1, 1, 1, 1, 1 };
         if (n == 10) for (var k = 0; k < 6; k++) mods[k] = F64(b, p + 48 + 8 * k);
+        // a membrane does not bend, a plate does nothing but
+        if (kind == 1) mods[3] = mods[4] = mods[5] = 0;
+        if (kind == 2) mods[0] = mods[1] = mods[2] = 0;
         double t = F64(b, p + 20), tb = F64(b, p + 28);
         if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
         return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why,
@@ -1035,6 +1041,12 @@ public sealed class SolvedMembers
             if (tag is LoadSelfWeight or LoadArea) list.Add(kind != 1 || dir is not (>= 21 and <= 23) ? new(LoadKind.Unknown, pattern, true, 2, [value], []) : new(tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, dir - 21, [value], []));
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
+        }
+        // SAP2000 divides by the 0 itself there and lists numbers of ten billions and more, a tiny number of its own in their place (RS22, 26.3, 2027-01-01)
+        if (ShellSections[sec] is { Layers: null } held)
+        {
+            if (held.Thick ? held.Shear13 == 0 != (held.Shear23 == 0) : held.Shear13 == 0 || held.Shear23 == 0) return NoWith("its shear across it has a modifier of 0, where the program's own shears are no numbers");
+            if (held.Modifiers[2] == 0 && held.Modifiers[0] + held.Modifiers[1] > 0 && list.Any(l => l.Kind == LoadKind.Temperature)) return NoWith("it is warmed and its shear in the plane has a modifier of 0, where the program's own forces are no numbers");
         }
         return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], ShellSections[sec].Layers is null ? null : Uneven(joints, away)) { Away = away, Mass = mass, Weight = weight };
     }

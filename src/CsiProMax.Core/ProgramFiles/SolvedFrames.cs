@@ -293,6 +293,16 @@ public sealed class SolvedFrames
                 Turn(c, c.M3, l, stiff[0], stiff[1], phi2, fv, onV);
                 Turn(c, -c.M2, l, stiff[2], stiff[3], phi3, fw, onW);
             }
+        // one with a modifier of 0 holds nothing that way: what pulls or twists it is all held by its first end, and it bends as between two hinges
+        // (RS22, SAP2000 26.3, 2027-01-01, every modifier of 0; Ahmed: no result is left to the program. A twisting load with a torsion modifier of 0 is taken the same way)
+        if (varied is null)
+        {
+            if (s.A == 0) { p0 += p1; p1 = 0; }
+            if (s.J == 0) { t0 += t1; t1 = 0; }
+            if (s.I33 == 0) Hinge(fv, l2);
+            if (s.I22 == 0) Hinge(fw, l3);
+        }
+        static void Hinge(Span<double> f, double l) { var q = (f[1] + f[3]) / l; f[0] -= q; f[2] += q; f[1] = f[3] = 0; }
         fixedEnds[0] = p0; fixedEnds[1] = p1; fixedEnds[2] = t0; fixedEnds[3] = t1;
         // a rigid end turns with its joint, also where the element is let go at it
         Span<double> ends = [0, d[5], 0, d[7], 0, d[9], 0, d[11]];

@@ -1381,7 +1381,7 @@ internal sealed partial class SolvedResults
                     case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
                     case "AreaStressShell" or "AreaStrainShell" when _m.ShellSections[_m.Shells[at].Section].Layered: ok = shells.Faces(at, u, factors, into, call == "AreaStrainShell"); break;
                     default:
-                        ok = shells.Work(at, u, factors, into);
+                        ok = call == "AreaStrainShell" && Idle(_m.ShellSections[_m.Shells[at].Section]) ? shells.Bare(at, u, factors, into) : shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);
                         if (ok && call != "AreaForceShell") for (var i = 0; i < count; i++) Face(call, at, into.Slice(8 * i, 8));
                         break;
@@ -1412,6 +1412,8 @@ internal sealed partial class SolvedResults
             return;
         }
         var mat = _m.Materials[sec.Material];
+        // (the forces of one with a modifier of 0 are given as if it had none)
+        if (Idle(sec)) sec = sec with { Modifiers = [1, 1, 1, 1, 1, 1], Shear13 = 1, Shear23 = 1 };
         var (e1, e2, e3) = Strain(mat, sec.Modifiers, 0, t, f1, f2, f3);
         var (k1, k2, k3) = Strain(mat, sec.Modifiers, 3, tb * tb * tb / 12, m1, m2, m3);
         var h = tb / 2;
@@ -1419,6 +1421,9 @@ internal sealed partial class SolvedResults
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
         o[6] *= 1.2 / (mat.G * tb * sec.Shear13); o[7] *= 1.2 / (mat.G * tb * sec.Shear23);
     }
+
+    /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains.</summary>
+    private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
 
     /// <summary>
     /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces

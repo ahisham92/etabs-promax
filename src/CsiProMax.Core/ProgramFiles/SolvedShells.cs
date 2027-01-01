@@ -440,6 +440,12 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     public bool Work(int at, double[][] u, double[] factors, Span<double> rows) => Work(at, u, factors, rows, -1, 0);
 
     /// <summary>
+    /// The same of an area some stiffness of which has a modifier of 0, as if it had none: what its strains come from, as no force tells how far a part
+    /// that holds nothing has moved. The shears stay those of its own moments (RS22, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    public bool Bare(int at, double[][] u, double[] factors, Span<double> rows) => Work(at, u, factors, rows, -1, 0, bare: true);
+
+    /// <summary>
     /// A layered element's stresses (or strains) at the top face of its uppermost layer and the bottom face of its lowest (11, 22, 12 each), then its two shears across it,
     /// which are the lowest's, at each corner; false where it is not one.
     /// </summary>
@@ -464,13 +470,14 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         return true;
     }
 
-    private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z, bool strains = false)
+    private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z, bool strains = false, bool bare = false)
     {
         var el = members.Shells[at];
         if (el.Why is not null) return false;
         var n = el.Joints.Length;
         var sec = members.ShellSections[el.Section];
         var mat = members.Materials[sec.Material];
+        var shown = bare ? sec with { Modifiers = [1, 1, 1, 1, 1, 1], Shear13 = 1, Shear23 = 1 } : sec;
 
         Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4];
         if (!Plane(el, r, xy, off)) return false;
@@ -506,7 +513,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         for (var g = 0; g < n; g++)
         {
             double a = sm[3 * g] - mean[0] / area - hot, b = sm[3 * g + 1] - mean[1] / area - hot, s = sm[3 * g + 2] - mean[2] / area;
-            Stiff(em, mat.Nu, sec.Modifiers, 0, a, b, s, f.Slice(8 * g, 3));
+            Stiff(em, mat.Nu, shown.Modifiers, 0, a, b, s, f.Slice(8 * g, 3));
             Stiff(eb, mat.Nu, sec.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
         }
         // a thick shell's bending has its own shear in it
@@ -534,7 +541,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
         else if (sec.Thick)
         {
-            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five)) return false;
+            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, shown)) return false;
             for (var g = 0; g < n; g++) five.Slice(5 * g, 3).CopyTo(f.Slice(8 * g + 3, 3));
         }
         // shears from the slope of the moments
@@ -553,6 +560,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             f[8 * g + 6] = q1; f[8 * g + 7] = q2;
         }
         if (sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) five.Slice(5 * g + 3, 2).CopyTo(f.Slice(8 * g + 6, 2));
+
+        if (bare && !sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) Stiff(eb, mat.Nu, shown.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
 
         // to the corners, then into the element's own axes
         ReadOnlySpan<double> ax = el.Axes ?? Global;
