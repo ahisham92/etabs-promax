@@ -74,6 +74,15 @@ static class ResultsWindowsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        yield return ("results windows: ETABS's plot axes, energy, spectrum table and hinge backbone as in its own pictures", () =>
+        {
+            var root = SourceText.Root(); var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+            int a = html.IndexOf("// ---- Results windows (Ahmed 2026-12-31", StringComparison.Ordinal), b = html.IndexOf("// ---- the results windows' numbers end here ----", StringComparison.Ordinal);
+            if (SpectrumFormCurveTests.Node(html[a..b] + "\n" + File.ReadAllText(Path.Combine(root, "tests/fixtures/results-etabs-rs1n-check.js")), Path.Combine(root, "tests/fixtures/results-etabs-rs1n.json")) is { } told) Check(told == "ok", told);
+            // The forms' own words (pictures of RS1N).
+            foreach (var t in new[] { "Nonlinear Viscous Damping", "Nonlinear Hysteretic Damping", "Maximum Energy in Plot", "Fill Plot", "Hinge Identification", "Hinge Response Curve", "Backbone Curve", "Current Step Data", "Link Object Hysteresis", "Response Recovery", "Shear 2-2 vs. U2 deformation" }) Check(html.Contains(t), "ETABS's results windows lost " + t);
+        });
+
         yield return ("results windows: every menu item opens a window that is there, and hinges and energy come step by step", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
