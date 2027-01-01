@@ -4182,13 +4182,30 @@ public sealed partial class EdbEdits
 
     /// <summary>Gives an area a pier label (127 of series 3: wall 2 to P1), the label's place in the pier list. A wall
     /// that has a label already gets the new one in the same field (R08 of the big test on Ahmed's run copy,
-    /// 2026-12-05: ETABS 23.2 moved wall 240 from C4 to BT-P by changing only this number, 5 to 27).</summary>
+    /// 2026-12-05: ETABS 23.2 moved wall 240 from C4 to BT-P by changing only this number, 5 to 27). A wall that leans out of its own plane gets none
+    /// from ETABS 23.2, whose answer is "done" all the same (LEAN0, 2027-01-01: five such walls, the least 300 mm in 4 m); one that leans along its plane does.</summary>
     public void SetAreaPier(string area, string pier)
     {
         var record = FindArea(area);
+        var leans = LeanOf(record);
+        if (leans > 0.05) throw Refused($"pier {pier} on wall {area}, which leans out of its own plane by {N(Math.Round(leans * 100, 1))} in 100: ETABS gives such a wall no pier either"); // ETABS itself
+        if (leans > 1e-3) NoSaveShows($"a pier on wall {area}, which leans a little out of its own plane");
         var field = record.Field("Pier")!;
         field.Number = PierIndex(pier);
         Changed();
+    }
+
+    /// <summary>How far an area leans out of an upright plane, as a share of its height: 0 for an upright wall, and for one with no area.</summary>
+    static double LeanOf(Value area)
+    {
+        var c = (area.Items![SCurves].Items ?? []).Select(k => (X: k.Items![4].Items![0].Double, Y: k.Items[5].Items![0].Double, Z: k.Items[6].Items![0].Double)).ToArray();
+        double x = 0, y = 0, z = 0;
+        for (var i = 0; i < c.Length; i++)
+        {
+            var (a, b) = (c[i], c[(i + 1) % c.Length]);
+            x += (a.Y - b.Y) * (a.Z + b.Z); y += (a.Z - b.Z) * (a.X + b.X); z += (a.X - b.X) * (a.Y + b.Y);
+        }
+        return Math.Sqrt(x * x + y * y) is > 0 and var level ? Math.Abs(z) / level : 0;
     }
 
     int PierIndex(string pier)

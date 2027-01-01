@@ -7,6 +7,10 @@ static class EtabsProof1231Tests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
+    static Dictionary<string, string> WallSections(ProgramModel m) => m.Section(8).All("WallSection").ToDictionary(
+                s => $"{s.Items![4].Number} {s.Items[5].Number} {s.Items[7].Number}",
+                s => string.Join(" ", s.Items!.Skip(1).Take(28).Select((v, i) => $"{i + 1}:" + string.Join(",", (v.Items ?? [v]).Select(x => x.Kind == RecordLayouts.Kind.Double ? (x.Double + 0.0).ToString("G6", System.Globalization.CultureInfo.InvariantCulture).Replace("-0,", "0,") is var d && d == "-0" ? "0" : d : x.Number.ToString())))));
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("etabs proof 1231: a concrete made a steel starts at a steel's own curve, not at the concrete's Mander one", () =>
@@ -144,19 +148,37 @@ static class EtabsProof1231Tests
             }
             finally { File.Delete(to); }
         });
+        // Ahmed 2027-01-01: "everything ETABS does we do". A wall that leans by a little was known from J05 (0.06 mm); these lean by 300 to 600 mm of 4 m.
+        yield return ("etabs proof 1231: the first overwrites of piers whose walls lean have ETABS's own sections (CPM_ETABS_LEAN)", () =>
+        {
+            // Set CPM_ETABS_LEAN to the folder of LEAN0.EDB (walls of six labels) and LEAN1.EDB (their first overwrites set in ETABS 23.2).
+            var lean = Environment.GetEnvironmentVariable("CPM_ETABS_LEAN") ?? "";
+            if (!File.Exists(Path.Combine(lean, "LEAN1.EDB"))) { Console.Write("(no folder) "); return; }
+            var model = ProgramModel.Open(Path.Combine(lean, "LEAN0.EDB"));
+            var edits = new EdbEdits(model);
+            // The pier itself: given to the two walls ETABS gave one, and to none of the five that lean out of their plane
+            string Said(string wall, string pier) { try { edits.SetAreaPier(wall, pier); return ""; } catch (Exception e) { return e.Message; } }
+            foreach (var (wall, pier) in new[] { ("13", "WA"), ("17", "WE") }) Check(Said(wall, pier) == "", $"{wall}: {Said(wall, pier)}");
+            foreach (var wall in new[] { "14", "15", "16", "18", "19" }) Check(Said(wall, "WB").Contains("leans out of its own plane"), $"{wall}: {Said(wall, "WB")}");
+            // ETABS took all six labels, and its own file and .e2k hold a pier only on a wall that stands upright or leans in its own plane: WA, and the upright one of WE's
+            // two. A wall that leans out of its plane is given none, whatever is asked
+            foreach (var pier in new[] { "WA", "WE" }) edits.SetWallOverwrites(true, "L1", pier, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
+            var (ours, theirs) = (WallSections(ProgramModel.Open(ProgramFile.Read(model.Write()))), WallSections(ProgramModel.Open(Path.Combine(lean, "LEAN1.EDB"))));
+            // Only the two that are made here: the walls with a section before keep it as it was, with the views it stood in (ten flags ETABS set back to 0 as it applied its table)
+            foreach (var old in WallSections(ProgramModel.Open(Path.Combine(lean, "LEAN0.EDB"))).Keys) ours.Remove(old);
+            Check(ours.Count == 2, $"{ours.Count} sections");
+            foreach (var (label, section) in ours) Check(theirs.GetValueOrDefault(label) == section, $"{label}\n  ETABS  {theirs.GetValueOrDefault(label)}\n  Engine {section}");
+        });
         yield return ("etabs proof 1231: the first overwrites of piers and spandrels on walls with a sloped top or bottom or three corners have ETABS's own sections (CPM_ETABS_WALLS)", () =>
         {
             // Set CPM_ETABS_WALLS to the folder of ER's W1.EDB (seven such walls with their labels) and W2.EDB (their design tables worked out by ETABS 23.2).
             var walls = Environment.GetEnvironmentVariable("CPM_ETABS_WALLS") ?? "";
             if (!File.Exists(Path.Combine(walls, "W2.EDB"))) { Console.Write("(no folder) "); return; }
-            static Dictionary<string, string> Sections(ProgramModel m) => m.Section(8).All("WallSection").ToDictionary(
-                s => $"{s.Items![4].Number} {s.Items[5].Number} {s.Items[7].Number}",
-                s => string.Join(" ", s.Items!.Skip(1).Take(28).Select((v, i) => $"{i + 1}:" + string.Join(",", (v.Items ?? [v]).Select(x => x.Kind == RecordLayouts.Kind.Double ? (x.Double + 0.0).ToString("G6", System.Globalization.CultureInfo.InvariantCulture).Replace("-0,", "0,") is var d && d == "-0" ? "0" : d : x.Number.ToString())))));
             var model = ProgramModel.Open(Path.Combine(walls, "W1.EDB"));
             var edits = new EdbEdits(model);
             for (var k = 1; k <= 5; k++) edits.SetWallOverwrites(true, "L1", "WP" + k, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
             for (var k = 1; k <= 2; k++) edits.SetWallOverwrites(false, "L1", "WS" + k, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
-            var (ours, theirs) = (Sections(ProgramModel.Open(ProgramFile.Read(model.Write()))), Sections(ProgramModel.Open(Path.Combine(walls, "W2.EDB"))));
+            var (ours, theirs) = (WallSections(ProgramModel.Open(ProgramFile.Read(model.Write()))), WallSections(ProgramModel.Open(Path.Combine(walls, "W2.EDB"))));
             Check(ours.Count >= 7, $"{ours.Count} sections");
             foreach (var (label, section) in ours) Check(theirs.GetValueOrDefault(label) == section, $"{label}\n  ETABS  {theirs.GetValueOrDefault(label)}\n  Engine {section}");
         });

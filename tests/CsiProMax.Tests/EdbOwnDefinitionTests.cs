@@ -234,7 +234,7 @@ static class EdbOwnDefinitionTests
                         var curves = area.Items![7].Items!;
                         foreach (var c in curves.Where(c => c.Items![6].Items![0].Double > 1))
                         {
-                            if (how == "leans") To(c.Items![5], c.Items[5].Items![0].Double + 500);
+                            if (how == "leans") To(c.Items![5], c.Items[5].Items![0].Double + (pier ? 100 : 500)); // ETABS gives a wall that leans more no pier (LEAN0, 2027-01-01)
                             if (how == "sloped top" && c.Items![4].Items![0].Double > 40000) To(c.Items[6], 4000);
                         }
                         if (how == "triangle") curves.RemoveAt(curves.FindIndex(c => c.Items![6].Items![0].Double > 1));
@@ -247,7 +247,7 @@ static class EdbOwnDefinitionTests
                         var made = string.Join(" ", new[] { 11, 13, 22, 23 }.Select(k => string.Join(",", Of(k).Select(v => Math.Round(v, 3)))));
                         var wanted = (how, pier) switch
                         {
-                            ("leans", true) => "0,3000 0,500 3000,3000 200,200", ("leans", false) => "1500,1500 250,250 3000,3000 200,200",
+                            ("leans", true) => "0,3000 0,100 3000,3000 200,200", ("leans", false) => "1500,1500 250,250 3000,3000 200,200",
                             ("sloped top", true) => "0,4000 0,0 3000,1 200,0", ("sloped top", false) => "1500,2000 0,0 3000,4000 200,200",
                             ("corner thicknesses", true) => "0,3000 0,0 3000,3000 400,300", ("corner thicknesses", false) => "1500,1500 0,0 3000,3000 350,350",
                             (_, true) => "0,3000 0,0 3000,1 200,0", _ => "",
