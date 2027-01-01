@@ -127,10 +127,13 @@ static class WindowSpeed
       // Until the picture shows the change; what the page asks for after it is let end before the next one. "handed over" is when the page
       // had given its picture to the graphics card: the rest is the drawing itself, long where there is no card.
       let shows = null, given = 0; const real = render; render = function () { const r = real.apply(this, arguments); if (shows && shows()) { shows = null; given = performance.now(); } return r; };
+      let listed = 0; const notes = drawComments; drawComments = function () { notes.apply(this, arguments); listed = performance.now(); }; // the last of the lists
       const step = async (label, run, seen) => {
         let going; const from = performance.now(); shows = seen;
+        listed = 0;
         await time(label, async () => { going = run(); while (shows) await wait(2); }, () => "handed over at " + Math.round(given - from) + " ms");
-        await going; await wait(700);
+        await going; await wait(1400); // the lists, and the whole drawing that follows a partly kept one 0.6 s later (sceneTimer), long where there is no card
+        if (listed) await tell({name: label + ", the lists beside it", ms: Math.round(listed - from)});
       };
       await step("Edit", () => hmRun("set_section", {frames: [name], section: other}), () => now() === other);
       await step("Undo", () => hmRun("undo"), () => now() === was);
