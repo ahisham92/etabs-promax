@@ -24,4 +24,10 @@ for (const {kind, name, p, at0, ...steps} of Z.sets) { const damp = 100 * (p.Bef
   if (r.vals) for (const [f, w] of Object.entries(at0)) near(r.vals, w, f); else none.push(kind.slice(0, 4) + name); if (r.unsure) throw new Error(`${kind} ${name} unsure`);
   for (const [k, x] of Object.entries(steps)) for (const [f, w] of Object.entries(x)) near(r.rows[+k.slice(2)], w, f); }
 if (none.join() !== "FEMAP4,ASCEP2,ASCEP4,ATC4P2,FEMAP2" || two < 350) throw new Error(`yielding: none for ${none}, ${two} numbers compared`);
+// The family of demand spectra, read from its pictures of the same frame (the flat parts in g, and the 5% curve between 2 and 3 s), and the steps' Alpha and PF of its ATC-40 table.
+const pic = (v, w, f) => { if (Math.abs(v - w) > 0.006) throw new Error(`family, ${f}: ${v}, its picture ${w}`); }, atc = rwnSapSpectral(Z.S, {ca: 0.4, cv: 0.4, damp: 5, kind: "B"}).rows, el = rwnSapSpectral(Z.S, {ca: 0.4, cv: 0.4, damp: 5}).rows;
+[[5, 1], [10, 0.776], [15, 0.646], [20, 0.554]].forEach(([b, w]) => pic(rwnSapFamily(0.4, 0.4, b, 1, g)[1][1], w, "damping " + b)); [[1, 1], [1.5, 0.935], [2, 0.679], [2.5, 0.637]].forEach(([mu, w]) => { const {b, m} = rwnSapDuctile(el, mu, el[0].Teff, 5); pic(rwnSapFamily(0.4, 0.4, b, m, g)[1][1], w, "ductility " + mu); });
+pic(rwnAt(rwnSapFamily(0.4, 0.4, 5, 1, g), 0.2418), 0.1704, "5% at 0.2418 m");
+for (const [i, a, f] of [[0, 1, 1], [1, 0.879981, 1.2471], [3, 0.859752, 1.258215], [13, 0.7595, 1.263464]]) if (Math.abs(atc[i].Alpha - a) > 6e-7 || Math.abs(atc[i].PFPhi - f) > 6e-7) throw new Error(`step ${i}: ${atc[i].Alpha}, ${atc[i].PFPhi}`);
+for (const [i, a] of [[0, 0], [3, 0.761126], [12, 0.081017]]) if (Math.abs(el[i].Alpha - a) > 6e-7) throw new Error(`step ${i}: ${el[i].Alpha}`);
 console.log("ok");
