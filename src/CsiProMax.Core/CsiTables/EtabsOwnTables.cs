@@ -101,7 +101,7 @@ public static partial class EtabsOwnTables
         foreach (var a in m.LineAssigns)
         {
             var s = m.StoryIndex(a.Story);
-            if (s < 0 || !lines.TryGetValue(a.Label, out var line) || LineTable(line.Kind) is not { } word || Joint(line.PointI, s - line.StoriesBelowI) is not { } i || Joint(line.PointJ, s) is not { } j) continue;
+            if (s < 0 || !lines.TryGetValue(a.Label, out var line) || LineTable(line.Kind) is not { } word || Joint(line.PointI, s - line.BelowI) is not { } i || Joint(line.PointJ, s - line.BelowJ) is not { } j) continue;
             var unique = N(++count);
             labels[('f', unique)] = (a.Label, a.Story);
             Add(word + " Object Connectivity", new() { ["UniqueName"] = unique, ["Story"] = a.Story, [(word == "Null Line" ? "Line" : word) + "Bay"] = a.Label, ["UniquePtI"] = i, ["UniquePtJ"] = j });

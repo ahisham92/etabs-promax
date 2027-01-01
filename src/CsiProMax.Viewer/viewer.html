@@ -1829,7 +1829,36 @@ function pcInfoLoad() { if (!window.cpmLive) return; fetch("pc-info", {cache: "n
 function appRun(id) { return fetch("app", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({id}), cache: "no-store"}).then(r => r.json()).catch(() => ({ok: false})); }
 function appItems(names) { return appMenu.filter(m => names.includes(m.menu)).map(m => [m.menu === "CSI ProMax" ? "CSI ProMax" : m.menu === "View" ? "Windows and Shortcuts" : m.menu, m.items.map(i => [i.label, "app:" + i.id])]); }
 function appHelp() { const h = appMenu.find(m => m.menu === "Help"); return h ? h.items.map(i => [i.label, "app:" + i.id]) : []; }
-function enginePost(b) { return fetch("run", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => r.json()); }
+function enginePost(b) { return fetch("run", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => /octet-stream/.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then(withColumns) : r.json()); }
+// An answer with the columns of a table of very many rows as numbers after its text (NumericResults.Columns, Ahmed 2027-01-01).
+function withColumns(buffer) {
+  const size = Number(new DataView(buffer).getBigInt64(0, true)), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, size))), from = 8 + Math.ceil(size / 8) * 8;
+  for (const t of Object.values(j.tables || {})) if (t.columns) {
+    t.columns = t.columns.map(c => c.names ? {names: c.names, at: new Int32Array(buffer, from + c.at, t.count)} : c.one !== undefined ? c : {digits: c.digits, values: new Float64Array(buffer, from + c.at, t.count)});
+    t.rows = columnRows(t);
+  }
+  return j;
+}
+// A number as the Engine writes it in text: so many figures, none of the noughts after them, and the power of ten of a small one in two digits.
+function figures(v, digits) {
+  if (!digits || !Number.isFinite(v) || v === 0) return Object.is(v, -0) ? "-0" : String(v);
+  const [m, e] = v.toExponential(digits - 1).split("e"), p = +e, short = m.includes(".") ? m.replace(/\.?0+$/, "") : m;
+  return p < -4 || p >= digits ? short + "E" + (p < 0 ? "-" : "+") + String(Math.abs(p)).padStart(2, "0") : String(Number(m + "e" + e).toFixed(Math.max(0, digits - 1 - p))).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+// The rows of such a table: a list as any other, but each row is made when it is looked at. Rows of more load cases can be added to it.
+function columnRows(t) {
+  const made = new Array(t.count), parts = [{from: 0, to: t.count, columns: t.columns, order: null}];
+  const row = i => { const p = parts.find(x => i >= x.from && i < x.to); if (!p) return undefined; const k = i - p.from, cell = c => !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits);
+    return p.order ? p.order.map(x => x < 0 ? "" : cell(p.columns[x])) : p.columns.map(cell); };
+  return new Proxy(made, {
+    get(a, n) {
+      if (n === "addColumns") return (more, order) => { const from = a.length; a.length = from + more.count; parts.push({from, to: a.length, columns: more.columns, order}); };
+      if (typeof n === "string" && a[n] === undefined && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return row(+n); // not kept: a whole table of them is what this is there to avoid
+      return a[n];
+    },
+    has: (a, n) => n in a || typeof n === "string" && /^\d+$/.test(n) && +n < a.length,
+  });
+}
 function engineSelected() {
   // The objects selected on the model, by their names (frames first, then areas), for a design of the selection only.
   return [...sel].map(i => i <= frames.length ? frames[i - 1] && frames[i - 1].name : areas[i - frames.length - 1] && areas[i - frames.length - 1].name).filter(Boolean);
@@ -2862,7 +2891,7 @@ function laterAsk(names, c, then, quiet) {
   if (quiet) { later.quiet = true; names.forEach(n => later.tried.add(n + "\u0001" + c)); }
   else if (typeof hmSay === "function") hmSay(`Reading ${names.join(", ")} for ${c} from the analysed model...`);
   const asked = later.asking;
-  enginePost(quiet ? {later: names, cases: [c], kept: true} : {later: names, cases: [c]}).then(j => {
+  enginePost(quiet ? {later: names, cases: [c], kept: true, columns: true} : {later: names, cases: [c], columns: true}).then(j => {
     // The run put newer results on the model meanwhile: these are of before, and the view asked again (or asks when shown).
     if (later.asking !== asked) return;
     names.forEach(n => later.asking.delete(n + "\u0001" + c));
@@ -2875,7 +2904,7 @@ function laterAsk(names, c, then, quiet) {
     const got = {};
     for (const [name, t] of Object.entries(j.tables || {})) {
       if (typeof t.text === "string") t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; // a line a row (NumericResults.Written)
-      got[name] = {name, fields: t.fields || [], rows: t.rows || []};
+      got[name] = {name, fields: t.fields || [], rows: t.rows || [], columns: t.columns, count: t.count};
       later.rows += got[name].rows.length; later.largest = Math.max(later.largest, got[name].rows.length);
       const have = P.tables[name];
       if (!have) P.tables[name] = {name, fields: t.fields || [], rows: t.rows || []};
@@ -2883,7 +2912,9 @@ function laterAsk(names, c, then, quiet) {
         // by the fields' names: a combination has no step number, so its values stand a column before a load case's
         for (const f of t.fields || []) if (!have.fields.includes(f)) have.fields = [...have.fields, f];
         const at = have.fields.map(f => (t.fields || []).indexOf(f)), same = at.every((x, i) => x === i);
-        for (const r of t.rows || []) have.rows.push(same ? r : at.map(i => i < 0 ? "" : r[i] === undefined ? "" : r[i])); }
+        if (t.columns && have.rows.addColumns) have.rows.addColumns(t, same ? null : at);
+        else if (t.columns && !have.rows.length) have.rows = at.length === t.columns.length && same ? t.rows : columnRows({count: t.count, columns: at.map(i => i < 0 ? null : t.columns[i])});
+        else for (const r of t.rows || []) have.rows.push(same ? r : at.map(i => i < 0 ? "" : r[i] === undefined ? "" : r[i])); }
     }
     // Worked out here and not found the same as the program's own (Ahmed 2026-12-23): the view's title says so for as long as it is shown.
     const unproven = (j.notes || []).filter(n => n.includes("not proven")), waits = unproven.some(n => n.includes("not proven yet"));
@@ -3063,6 +3094,7 @@ function readShells(only) {
     if (lack) { shellLacks.push(lack); continue; }
     const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
+    if (t.columns && readShellColumns(t, fields, {c, st, sn, j, u})) continue;
     for (const r of t.rows) {
       if (st >= 0 && /min/i.test(r[st])) continue;
       const k = caseKey(t, r, c, st, sn);
@@ -3078,6 +3110,40 @@ function readShells(only) {
       }
     }
   }
+}
+// The same from a table's columns (withColumns): every joint's name is looked up once, and each field is added up in one list of numbers. False when
+// its rows do not name joints, which are then gone through one by one.
+function readShellColumns(t, fields, at) {
+  const js = t.columns[at.j], cs = t.columns[at.c]; if (!js || !js.names || !cs || cs.one === undefined) return false;
+  const places = js.names.map(x => { const n = runName("p", x); return pointXyz.has(n) || meshPts.has(n) ? n : null; });
+  if (places.some(p => p === null)) return false;
+  const st = t.columns[at.st], sn = t.columns[at.sn], low = st && st.names ? st.names.map(x => /min/i.test(x)) : null, groups = new Map(), n = js.names.length;
+  const groupOf = i => { // the rows of one step, or of the case
+    const s = st ? st.names ? st.at[i] : 0 : 0, m = sn ? sn.values[i] : 0, id = s * 1e6 + m;
+    let g = groups.get(id); if (g) return g;
+    const r = []; r[at.c] = cs.one; if (at.st >= 0) r[at.st] = st.names ? st.names[s] : st.one; if (at.sn >= 0) r[at.sn] = String(m);
+    const k = caseKey(t, r, at.c, at.st, at.sn), same = [...groups.values()].find(x => x.k === k);
+    groups.set(id, g = same || {k, sums: fields.map(() => new Float64Array(n)), counts: fields.map(() => new Int32Array(n)), seen: new Uint8Array(n)}); return g; };
+  const values = fields.map(f => t.columns[f.i].values); if (values.some(v => !v)) return false;
+  let last = null, lastS = -1, lastM = NaN;
+  for (let i = 0; i < t.count; i++) {
+    if (low && low[st.at[i]]) continue;
+    const s = st && st.names ? st.at[i] : 0, m = sn ? sn.values[i] : 0; if (!last || s !== lastS || m !== lastM) { last = groupOf(i); lastS = s; lastM = m; }
+    const p = js.at[i]; last.seen[p] = 1;
+    for (let f = 0; f < values.length; f++) { const v = values[f][i]; if (v === v) { last.sums[f][p] += v; last.counts[f][p]++; } }
+  }
+  for (const g of new Set(groups.values())) {
+    let m = shellRes.get(g.k); if (!m) shellRes.set(g.k, m = new Map());
+    // a joint's values are looked up in the lists when they are asked for
+    function Place(i) { this.i = i; }
+    fields.forEach((f, q) => Object.defineProperty(Place.prototype, f.name, {get() { const i = this.i; return g.counts[q][i] ? [g.sums[q][i], g.counts[q][i]] : undefined; }, set(v) { Object.defineProperty(this, f.name, {value: v, writable: true, configurable: true, enumerable: true}); }}));
+    for (let p = 0; p < n; p++) if (g.seen[p]) {
+      const pn = places[p], a = m.get(pn);
+      if (!a) { m.set(pn, new Place(p)); continue; }
+      fields.forEach((f, q) => { if (!g.counts[q][p]) return; const e = a[f.name] || [0, 0]; a[f.name] = [e[0] + g.sums[q][p], e[1] + g.counts[q][p]]; });
+    }
+  }
+  return true;
 }
 // Contour Averaging at Nodes: None gives each shell element its own values at its corners, By Objects those of the
 // elements of one object, By Selected Groups those of the elements of a group picked (All: every shell at the joint, as

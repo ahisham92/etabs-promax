@@ -108,7 +108,7 @@ public static class ModelOps
         int Made(string label, string at) => m.LineAssigns.FindIndex(a => a.Label == label && a.Story == at);
         var it = new Obj(true, there.Label, story);
         var (own, on) = (m.Line(o.Label)!, m.StoryIndex(o.Story));
-        bool Kept(string point) => m.LineAssigns.Any(a => (a.Label, a.Story) != (o.Label, o.Story) && m.Line(a.Label) is { } x && m.StoryIndex(a.Story) is var k && (x.PointJ == point && k == on || x.PointI == point && k - x.StoriesBelowI == on))
+        bool Kept(string point) => m.LineAssigns.Any(a => (a.Label, a.Story) != (o.Label, o.Story) && m.Line(a.Label) is { } x && m.StoryIndex(a.Story) is var k && (x.PointJ == point && k - x.BelowJ == on || x.PointI == point && k - x.BelowI == on))
             || m.AreaAssigns.Any(a => m.Area(a.Label) is { } x && m.StoryIndex(a.Story) is var k && x.PointNames.Select((n, c) => n == point && k - x.StoriesBelow[c] == on).Any(y => y));
         var (keptI, keptJ) = (Kept(own.PointI), Kept(own.PointJ));
         if (keptI != keptJ) throw new ArgumentException($"{o} would land on {it}, and only one of its ends is shared with other members: which of the two beams stays is not known. Take one of them off first.");
@@ -143,7 +143,7 @@ public static class ModelOps
     /// <summary>A copy (dx, dy) on in plan and dz up, each joint at its own new height, whatever levels the model has.</summary>
     private static Obj CopyUp(StructuralModel m, Obj o, double dx, double dy, double dz)
     {
-        var deepest = o.Line ? m.Line(o.Label)!.StoriesBelowI : m.Area(o.Label)!.StoriesBelow.DefaultIfEmpty(0).Max();
+        var deepest = o.Line ? Math.Abs(m.Line(o.Label)!.StoriesBelowI) : m.Area(o.Label)!.StoriesBelow.DefaultIfEmpty(0).Max();
         var (from, to) = (m.StoryIndex(o.Story), Math.Max(deepest, m.PlacesOf([m.Elevation(m.StoryIndex(o.Story)) + dz])[0].Level));
         return CopyMapped(m, o, m.Stories[to].Name, false, (p, below) => m.PointAt(p.X + dx, p.Y + dy, m.Elevation(to - below) - (m.Elevation(from - below) - p.Below + dz)));
     }
@@ -226,8 +226,8 @@ public static class ModelOps
         if (o.Line)
         {
             var line = m.Line(o.Label)!;
-            if (line.StoriesBelowI > 0 && m.StoryIndex(story) < line.StoriesBelowI) throw new ArgumentException($"{o} runs from the story below; {story} has none below it.");
-            var (i, j) = (Moved(line.PointI, line.StoriesBelowI), Moved(line.PointJ, 0));
+            if (m.StoryIndex(story) < Math.Abs(line.StoriesBelowI)) throw new ArgumentException($"{o} runs from the story below; {story} has none below it.");
+            var (i, j) = (Moved(line.PointI, line.BelowI), Moved(line.PointJ, line.BelowJ));
             var target = same ? line : m.Lines.Find(l => l.Kind == line.Kind && l.StoriesBelowI == line.StoriesBelowI && l.PointI == i.Name && l.PointJ == j.Name);
             if (target is null)
             {

@@ -335,7 +335,7 @@ internal sealed partial class SolvedResults
                 var loads = (o["cases"] as JsonObject ?? []).ToDictionary(c => c.Key, c => (c.Value as JsonArray)?.Select(x => (x![0]!.GetValue<string>(), x[1]!.GetValue<double>())).ToList(), StringComparer.Ordinal);
                 // beside the results folder, where the run left the analysed copy
                 var edb = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(folder))!, o["model"]!.GetValue<string>());
-                if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
+                if (Open(edb, folder, NumericResults.Index(folder)?.Cases.Where(loads.ContainsKey).ToList() ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
                 made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject), StepLoadsFrom(o["step_loads"] as JsonObject), (o["bends"] as JsonArray)?.Select(b => b!.GetValue<string>()).ToList());
@@ -1249,8 +1249,9 @@ internal sealed partial class SolvedResults
 
     private double[][] Joints(string call, RunCase c, int step)
     {
-        double[][] all;
-        lock (_lock) all = (IsReaction(call) ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
+        double[]? read = null; double[][]? all = null;
+        lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
+        all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
         if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }

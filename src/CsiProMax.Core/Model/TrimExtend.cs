@@ -90,7 +90,7 @@ public static class TrimExtend
                 {
                     // SAP2000's joints stand at any height, and only the end that was picked goes, a column's too.
                     var l = m.Line(o.Label)!;
-                    var level = m.Elevation(m.StoryIndex(o.Story) - (was == i ? l.StoriesBelowI : 0));
+                    var level = m.Elevation(m.StoryIndex(o.Story) - (was == i ? l.BelowI : l.BelowJ));
                     var joint = m.PointAt(now[0], now[1], level - now[2]).Name;
                     if (was == i) l.PointI = joint; else l.PointJ = joint;
                     done = true;

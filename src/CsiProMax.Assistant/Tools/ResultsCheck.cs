@@ -139,7 +139,23 @@ internal static class ResultsCheck
     internal static JsonObject WithCombos(ICsiLink e, string name, JsonObject table, IReadOnlyDictionary<string, Combos.Def> defs, JsonObject manifest, List<string> notes, IReadOnlyCollection<string>? none = null)
     {
         static string[] Texts(JsonNode? row) => (row as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray();
-        var data = Combos.WithCombos(new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList()), defs, e.Combos(), notes, name, none);
+        var combos = e.Combos();
+        var given = new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList());
+        // Those that add nonlinear load cases step by step are asked of the program, and go in beside the load cases (Combos.Whole).
+        var oc = given.Fields.ToList().IndexOf("OutputCase");
+        if (oc >= 0 && Combos.Whole(defs).Where(c => combos.Contains(c) && !given.Rows.Any(r => r[oc] == c)).ToList() is { Count: > 0 } asked)
+            try
+            {
+                if (Pack.ReadLater(e, [name], [], asked, notes)[name] is JsonObject more && more["rows"] is JsonArray { Count: > 0 } rows)
+                {
+                    var all = new TablePieces();
+                    all.Add(given);
+                    all.Add(new TableData(Texts(more["fields"]), rows.Select(Texts).ToList()));
+                    given = all.Whole();
+                }
+            }
+            catch (EtabsException ex) { notes.Add($"'{name}' could not be read for {asked.Count} combinations ({ex.Message})."); }
+        var data = Combos.WithCombos(given, defs, combos, notes, name, none);
         if (manifest["combinations_built"] is not JsonArray built) manifest["combinations_built"] = built = [];
         if (!Names(built).Contains(name)) built.Add((JsonNode)name);
         var whole = Pack.TableJson(name, data, int.MaxValue, notes, null);

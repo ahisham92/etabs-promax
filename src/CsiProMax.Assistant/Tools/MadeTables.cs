@@ -15,6 +15,7 @@ internal sealed class MadeTables
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, (TableData Data, string Said)> _made = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, TableData> _own = new(StringComparer.Ordinal); // the program's own, read before the pack they belong to
     private HashSet<string>? _shown;      // the tables of the pack shown last; null before one is
     private Thread? _cuts;
     private volatile bool _stop;
@@ -23,7 +24,7 @@ internal sealed class MadeTables
     internal static string Said(CsiProgram program) => $"not proven yet (made from {program.Name}'s result files; its own table comes next)";
 
     /// <summary>A table as a pack holds it.</summary>
-    internal static JsonObject Json(string name, TableData data, string said) => new()
+    internal static JsonObject Json(string name, TableData data, string? said) => new()
     {
         ["name"] = name, ["said"] = said,
         ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(data.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
@@ -38,6 +39,7 @@ internal sealed class MadeTables
             // one it names to be read when it is opened is not put beside that
             var later = (pack["manifest"]?["deferred"] as JsonArray ?? []).Select(n => n?.ToString() ?? "").ToHashSet(StringComparer.Ordinal);
             foreach (var (name, t) in _made) if (!tables.ContainsKey(name) && !later.Contains(name)) tables[name] = Json(name, t.Data, t.Said);
+            foreach (var (name, t) in _own) if (!tables.ContainsKey(name) && !later.Contains(name)) tables[name] = Json(name, t, null);
             _shown = [.. tables.Select(t => t.Key), .. later];
             return pack;
         }
@@ -53,6 +55,21 @@ internal sealed class MadeTables
             {
                 _made[name] = (data, said);
                 if (_shown?.Add(name) == true) more[name] = Json(name, data, said);
+            }
+            return more.Count > 0 ? more : null;
+        }
+    }
+
+    /// <summary>Keeps tables of the program's own that were read before the others, its design's; what is to be put with the pack on the model, as <see cref="Add"/>.</summary>
+    internal JsonObject? Own(IEnumerable<(string Name, TableData Data)> tables)
+    {
+        lock (_lock)
+        {
+            var more = new JsonObject();
+            foreach (var (name, data) in tables)
+            {
+                _own[name] = data;
+                if (_shown?.Add(name) == true) more[name] = Json(name, data, null);
             }
             return more.Count > 0 ? more : null;
         }
@@ -81,8 +98,8 @@ internal sealed class MadeTables
     {
         if (_cuts is not null || _stop) return;
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
-        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model))) return;
-        var what = etabs ? "pier, wall and story forces" : EarlySolids.Any(model.Model) ? "section cuts', solids' and planes' results" : "section cuts' forces";
+        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model) && !EarlyLinks.Any(model.Model))) return;
+        var what = etabs ? "pier, wall and story forces" : EarlyLinks.Any(model.Model) ? "section cuts', solids', planes' and links' results" : EarlySolids.Any(model.Model) ? "section cuts', solids' and planes' results" : "section cuts' forces";
         _cuts = new Thread(() =>
         {
             try

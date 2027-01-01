@@ -933,7 +933,7 @@ public static partial class EdbSave
     public static bool StandsAt(StructuralModel m, string point, string story)
     {
         var at = m.StoryIndex(story);
-        return m.LineAssigns.Any(a => m.Line(a.Label) is { } l && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s == at || l.PointI == point && s - l.StoriesBelowI == at))
+        return m.LineAssigns.Any(a => m.Line(a.Label) is { } l && m.StoryIndex(a.Story) is var s && (l.PointJ == point && s - l.BelowJ == at || l.PointI == point && s - l.BelowI == at))
             || m.AreaAssigns.Any(a => m.Areas.Find(x => x.Label == a.Label) is { } f && m.StoryIndex(a.Story) is var s
                 && f.PointNames.Where((p, k) => p == point && s - f.StoriesBelow.ElementAtOrDefault(k) == at).Any());
     }

@@ -66,8 +66,8 @@ public static class FromStructural
         {
             var story = m.StoryIndex(la.Story);
             if (story < 0 || !lines.TryGetValue(la.Label, out var line)) continue;
-            var i = Joint(line.PointI, story - line.StoriesBelowI);
-            var j = Joint(line.PointJ, story);
+            var i = Joint(line.PointI, story - line.BelowI);
+            var j = Joint(line.PointJ, story - line.BelowJ);
             if (i is null || j is null) continue;
             var releases = new bool[12];
             var words = (Find(la.Extra, "RELEASE") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
