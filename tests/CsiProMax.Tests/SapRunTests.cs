@@ -273,6 +273,32 @@ static class SapRunTests
                     }
                 }
             }
+            // joint forces of solids and planes in a linear case and modes that start from a P-delta case: what that case's stresses pull is in them (Ahmed 2027-01-01)
+            var leant = 0;
+            void Forces(string what, List<string[]> own, Func<string, string, List<(string Elm, string Point, double[] F)>> ours)
+            {
+                foreach (var g in own.GroupBy(r => (Case: r[3], Step: r[5])))
+                {
+                    // by element and joint: a wedge's corners at one joint stand in the same order
+                    var mine = ours(g.Key.Case, g.Key.Step).OrderBy(r => r.Elm + "|" + r.Point, StringComparer.Ordinal).ToList(); var all = g.OrderBy(r => r[1] + "|" + r[2], StringComparer.Ordinal).ToList(); var most = all.Max(r => r.Skip(6).Take(3).Max(x => Math.Abs(Num(x))));
+                    if (!mine.Select(r => (r.Elm, r.Point)).SequenceEqual(all.Select(r => (r[1], r[2])))) { odd.Add($"{what} {g.Key}: {mine.Count} rows of {all.Count}"); continue; }
+                    for (var i = 0; i < mine.Count; i++)
+                        for (var k = 0; k < 3; k++)
+                            if (Math.Abs(mine[i].F[k] - Num(all[i][6 + k])) <= 1e-9 + 2e-6 * most) leant++; else odd.Add($"{what} {g.Key} {all[i][1]} {all[i][2]} F{k + 1}: {mine[i].F[k]:R}, SAP2000 gave {all[i][6 + k]}");
+                }
+            }
+            var solids = EarlySolids.Make(solved, ["LP", "MP"], new Dictionary<string, Combos.Def>()).FirstOrDefault(t => t.Name == "Element Joint Forces - Solids").Data?.Rows ?? [];
+            Forces("solids", Table(folder, "SolidJointForce").Rows, (c, step) => [.. solids.Where(r => r[3] == c && (r[6].Length == 0 ? "0" : r[6]) == step).Select(r => (r[1], r[2], new[] { Num(r[7]), Num(r[8]), Num(r[9]) }))]);
+            Forces("planes", Table(folder, "AreaJointForcePlane").Rows, (c, step) =>
+            {
+                if (solved.PlaneForces(c) is not { } read) return [];
+                string[] elm = read.Texts.First(x => x.Name == "Elm").Values, point = read.Texts.First(x => x.Name == "PointElm").Values;
+                double[] Of(string n) => read.Numbers.First(x => x.Name == n).Values; double[] at = Of("StepNum"), a = Of("F1"), b = Of("F2"), d = Of("F3");
+                return [.. Enumerable.Range(0, read.Rows).Where(i => at[i] == Num(step)).Select(i => (elm[i], point[i], new[] { a[i], b[i], d[i] }))];
+            });
+            Console.WriteLine($"      RS17 solids and planes from a P-delta case: {leant:N0} values equal");
+            Check(leant == 3 * 560 || odd.Count > 0, $"only {leant} of the solids' and planes' forces were compared");
+
             // in a run: the first of the combinations that add two nonlinear cases is read from SAP2000, the others are made here once that one is the same (NumericResults.Sums)
             foreach (var call in new[] { "JointDispl", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" }) // the stations along a frame are not all known before SAP2000 has answered
             {
