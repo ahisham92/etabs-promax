@@ -494,12 +494,11 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
    it gives every form the same boxes, buttons, ticks and frames; a form's own rules above still place its fields. */
 :root{--chrome2:#fdfdfd;--menu:#fafafa;--bars:#f0f0f0;--ftitle:#f3f3f3;--formline:#a6a6a6;--fbtn:#fdfdfd;--fbtnline:#d0d0d0;--fgroup:#dcdcdc;--fdef:#0067c0;--w-low:#bababa;--w-acc:#0067c0;--w-box:#ececec;--w-boxlow:#838383;--w-sunk:#a0a0a0;--w-lit:#fff;--w-list:#828790;--w-dis:#8d8d8d;--w-mark:#fff;--w-menuline:#8c8c8c;--w-pics:#e8eeec;--w-on:#c5e1f7;--w-online:#3a96dd;--w-gap:#d8d8d8;--w-tab:linear-gradient(#abc3db,#b5d1e7 35%,#9cb7d2 70%,#bcd1e4);
 --w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23505050' stroke-width='1.1'/%3E%3C/svg%3E")}
-:root[data-program=sap2000]{--cap:#f0f0f0;--captab:#f0f0f0;--w-gap:#f0f0f0}
 /* The shared look of menus, buttons and tabs in the three programs is Cobalt's (WinLook.cs, by Joey, with the author's approval;
    Ahmed 2026-12-31: "all front end use Yousef"): what the pointer is on, what is on, the column of icons, the active tab. */
 :root{--menu:#fcfcfc;--w-pics:#f0f2f5;--w-menuline:#a0a0a0;--hot:#cce8ff;--hotline:#99d1ff;--press:#b0d0f0;--pressline:#99d1ff;--w-on:#c4def8;--w-online:#99d1ff;--line2:#d0d0d0;--w-tab:linear-gradient(#9bb6d3,#b8d0e9 50%,#9bb6d3)}
 @media (prefers-color-scheme: dark){:root:not([data-theme=light]){--chrome2:#2f353a;--menu:#2a2f34;--bars:#24292d;--ftitle:#1f2327;--formline:#4a535a;--fbtn:#2f353a;--fbtnline:#4a535a;--fgroup:#3c444a;--fdef:#4f9be8;--w-low:#59636a;--w-acc:#4f9be8;--w-box:#3c444a;--w-boxlow:#8a949a;--w-sunk:#4a535a;--w-lit:#323a40;--w-list:#4a535a;--w-dis:#7d878d;--w-mark:#15191c;--w-menuline:#4a535a;--w-pics:#323a40;--w-on:#29496a;--w-online:#4f86bd;--w-gap:#1b1f22;--w-tab:linear-gradient(#35506d,#2b4560);
---w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23c0c8cd' stroke-width='1.1'/%3E%3C/svg%3E")}:root:not([data-theme=light])[data-program=sap2000]{--cap:#24292d;--captab:#24292d;--w-gap:#24292d}}
+--w-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M.8.8L5 5 9.2.8' fill='none' stroke='%23c0c8cd' stroke-width='1.1'/%3E%3C/svg%3E")}}
 /* A form: Windows's own frame, a picture and the title, the thin line around everything in it. */
 .dlg{font:11px/1.3 "Microsoft Sans Serif","Liberation Sans",Arial,sans-serif;border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.28),0 2px 8px rgba(0,0,0,.16)}
 .dlg .dt{border-radius:7px 7px 0 0;border-bottom:0;font:12px "Segoe UI",Tahoma,sans-serif}
@@ -729,8 +728,6 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 #tree details details::before{content:"";position:absolute;left:-7px;top:-4px;bottom:0;border-left:1px dotted #a5acb3}#tree details details:last-child::before{bottom:auto;height:12px}
 #tree details details::after{content:"";position:absolute;left:-7px;top:7px;width:8px;border-top:1px dotted #a5acb3}
 #tree .leaf.cur{font-weight:400}
-/* SAP2000's window tabs: blue on the active window, rounded, plain letters. */
-:root[data-program=sap2000] .pane .ptitle>span,:root[data-program=sap2000] #explorer>.dock>span{border-radius:4px 4px 0 0}
 /* Properties of Object while drawing. ETABS: a property sheet under a tab, white with a grey strip down its left side.
    SAP2000 (picture of 2026-12-23): a ruled grid, names on grey, values centred on white. The arrow of a list shows
    only on the row the pointer is on. */
@@ -754,7 +751,28 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
 :root[data-program=sap2000] #pobj .g2>*,:root[data-program=sap2000] #pobj .g2 span[style*=contents]>*{border-bottom:1px solid #8c8c8c;height:19px;line-height:18px}
 :root[data-program=sap2000] #pobj .g2 span:not([style*=contents]){padding:0 4px;background:var(--form);border-right:1px solid #8c8c8c}
 :root[data-program=sap2000] #pobj .g2 :is(select,input,b){text-align:center;text-align-last:center}
-:root[data-program=sap2000] .pane.act .ptitle>span{background:var(--w-tab);font-weight:400;box-shadow:none;border-color:#8f969c}
+/* The window as Cobalt draws it, the same in the three programs (Ahmed 2027-01-01: "what the user sees won't differentiate
+   between Joey and us"). Sizes and colours are Cobalt's own, WinLook.cs and DockLook.cs by Joey (cubicrootofi), with his approval:
+   a title strip 24 px high, a square tab 14 px in and 4 px down, the active window's white and bold over a blue line in a pale
+   halo, list and close boxes 16 x 15 that light up grey; the menu bar shaded; a toolbar's grip a band of metal with dots, its
+   greyed pictures at 35 %, and the darker grey where no toolbar stands. */
+:root{--tedge:#ababab;--tbase:#818181;--tline:#787878;--tblue:#3399ff;--thalo:#ddeeff;--thot:#ececec;--tpress:#fff;--mtop:#fbfbfb;--mlow:#f1f1f1;--mopen:#e8e8e8;--gdark:#d9d9d9;--glight:#fafafa;--gdot:#d0d0d0;--gshine:#fff;--tback:#cbcbcb}
+@media (prefers-color-scheme: dark){:root:not([data-theme=light]){--tedge:#4a535a;--tbase:#59636a;--tline:#59636a;--tblue:#4f9be8;--thalo:#29496a;--thot:#3c444a;--tpress:#15191c;--mtop:#2f353a;--mlow:#262b30;--mopen:#3c444a;--gdark:#1b1f22;--glight:#323a40;--gdot:#59636a;--gshine:#15191c;--tback:#1b1f22}}
+#menubar{background:linear-gradient(var(--mtop),var(--mlow))}.menu.open{background:var(--mopen)}
+.pane .ptitle,.pane.act .ptitle,#explorer>.dock,#chatp>.dock,#pobj.docked .dt{height:24px;padding:0 6px 0 14px;border-top:1px solid var(--tedge);border-bottom:1px solid var(--tbase);font-size:12px;box-sizing:border-box;background:var(--cap)}
+.pane .ptitle>span,#explorer>.dock>span,#chatp>.dock>button[data-tab],#pobj.docked .dt b{border:1px solid var(--tline);border-bottom:0;border-radius:0;background:var(--cap);height:20px;line-height:17px;padding:0 23px;font-size:12px;font-weight:400;box-sizing:border-box;margin-bottom:-1px}
+.pane.act .ptitle>span:not(.etfRvOff){font-weight:700;line-height:15px;box-shadow:none;background:linear-gradient(var(--tblue),var(--tblue)) 50% calc(100% - 2px)/calc(100% - 16px) 2px no-repeat,linear-gradient(var(--thalo),var(--thalo)) 50% calc(100% - 1px)/calc(100% - 16px) 4px no-repeat,var(--captabon)}
+:is(.ptitle,.dock,#pobj.docked .dt) :is(.dd,.x){width:16px;height:15px;line-height:13px;box-sizing:border-box;border:1px solid transparent;border-radius:0;align-self:center;padding:0}
+:is(.ptitle,.dock,#pobj.docked .dt) :is(.dd,.x):hover{background:var(--thot);border-color:var(--tline);color:var(--capink)}:is(.ptitle,.dock,#pobj.docked .dt) :is(.dd,.x):active{background:var(--tpress);border-color:var(--capink)}
+.ib:disabled svg{opacity:.35}
+:root .ib.visdd.visdd.visdd{color:var(--ink)}
+/* A panel with several pages, and panels that share a place: the page shown has the strip's grey, those behind a darker one. */
+#tabs{height:24px;box-sizing:border-box;padding:0 6px 0 14px;gap:2px;align-items:flex-end;background:var(--cap);border-top:1px solid var(--tedge);border-bottom:1px solid var(--tbase)}
+#tabs button.x{flex:none}#tabs button[data-tab]{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:17px;padding:0 9px;border:1px solid var(--tline);border-bottom:0;background:var(--tback);margin-bottom:0;height:19px;color:var(--capink);box-shadow:none}#tabs button[data-tab].on{background:var(--cap);font-weight:400;box-shadow:none;height:20px;margin-bottom:-1px}
+.dtabs button{border-radius:0;border-color:var(--tline);background:var(--tback)}.dtabs button.on{background:var(--cap);font-weight:400}.pane .ptitle>span.etfRvOff{background:var(--tback)}
+#iconsMore,#barsR,#barsB{background:var(--w-gap)}#iconsMore .tset,:is(#barsR,#barsB)>.tset{background:var(--bars)}
+.tgrip{width:6px;height:28px;margin:-2px 2px -2px 0;border:0;background:repeating-linear-gradient(transparent 0 2px,var(--gdot) 2px 4px) 1px 0/2px 100% no-repeat,repeating-linear-gradient(transparent 0 2px,var(--gshine) 2px 4px) 3px 0/1px 100% no-repeat,linear-gradient(var(--gdark),var(--glight))}
+:is(#strip,#barsR) .tgrip{width:28px;height:6px;margin:0 -2px 2px;border:0;background:repeating-linear-gradient(90deg,transparent 0 2px,var(--gdot) 2px 4px) 0 1px/100% 2px no-repeat,repeating-linear-gradient(90deg,transparent 0 2px,var(--gshine) 2px 4px) 0 3px/100% 1px no-repeat,linear-gradient(90deg,var(--gdark),var(--glight))}
 /* The pointers. Windows's arrow over everything, never a hand; in Draw mode its Alternate Select arrow, which stands
    upright (ETABS User's Guide, "Select mode" and "Draw mode"). A page cannot name that one, so it is drawn here. */
 button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:default}
@@ -1318,6 +1336,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
 <symbol id="i-standard-toolbar-perspective" viewBox="0 0 20 20"><path d="M10.25 3.75 L19 1 M15.25 9.75 L19 1" stroke="#8FA3BF" stroke-dasharray="2.5 1.5"/><path d="M1.5 6.5 L11.5 6.5 L15.25 3.75 L10.25 3.75 Z" fill="#E3E9F1" stroke="#2C3849" stroke-linejoin="round"/><path d="M11.5 6.5 L11.5 18.5 L15.25 9.75 L15.25 3.75 Z" fill="url(#ci-slate)" stroke="#2C3849" stroke-linejoin="round"/><rect x="1.5" y="6.5" width="10" height="12" fill="url(#ci-mist)" stroke="#2C3849"/><circle cx="19" cy="1" r="0.9" fill="#2C3849"/></symbol>
 <symbol id="i-standard-toolbar-rotate-3d-view" viewBox="0 0 20 20"><path d="M5.58 7.45 L10 10 L10 15.1 L5.58 12.55 Z" fill="url(#ci-mist)" stroke="#2C3849" stroke-linejoin="round"/><path d="M10 10 L14.42 7.45 L14.42 12.55 L10 15.1 Z" fill="url(#ci-slate)" stroke="#2C3849" stroke-linejoin="round"/><path d="M10 4.9 L14.42 7.45 L10 10 L5.58 7.45 Z" fill="#E3E9F1" stroke="#2C3849" stroke-linejoin="round"/><path d="M1.35 12.32 L1.11 11.02 L1.06 9.7 L1.2 8.38 L1.53 7.11 L2.05 5.89 L2.74 4.76 L3.59 3.75 L4.58 2.88 L5.69 2.16 L6.89 1.61 L8.16 1.24 L9.47 1.07 L10.79 1.08 L12.09 1.3 L13.35 1.7 L14.12 -0.2 L16.37 3.84 L11.95 5.18 L12.72 3.28 L11.7 2.95 L10.64 2.78 L9.57 2.76 L8.51 2.9 L7.48 3.2 L6.51 3.65 L5.61 4.23 L4.81 4.94 L4.12 5.76 L3.56 6.67 L3.14 7.66 L2.87 8.69 L2.75 9.76 L2.8 10.82 L3 11.88 Z" fill="url(#ci-etabs)" stroke="#24303C" stroke-linejoin="round" stroke-width="0.7"/><path d="M18.65 7.68 L18.89 8.98 L18.94 10.3 L18.8 11.62 L18.47 12.89 L17.95 14.11 L17.26 15.24 L16.41 16.25 L15.42 17.12 L14.31 17.84 L13.11 18.39 L11.84 18.76 L10.53 18.93 L9.21 18.92 L7.91 18.7 L6.65 18.3 L5.88 20.2 L3.63 16.16 L8.05 14.82 L7.28 16.72 L8.3 17.05 L9.36 17.22 L10.43 17.24 L11.49 17.1 L12.52 16.8 L13.49 16.35 L14.39 15.77 L15.19 15.06 L15.88 14.24 L16.44 13.33 L16.86 12.34 L17.13 11.31 L17.25 10.24 L17.2 9.18 L17 8.12 Z" fill="url(#ci-etabs)" stroke="#24303C" stroke-linejoin="round" stroke-width="0.7"/></symbol>
 <symbol id="i-standard-toolbar-rubber-band-zoom" viewBox="0 0 20 20"><path d="M12.18 12.18 L18.3 18.3" stroke="#2C3849" stroke-width="3.4" stroke-linecap="round"/><path d="M13.78 13.78 L17.9 17.9" stroke="#7189AA" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="8" r="5.8" fill="url(#ci-lens)" stroke="#2C3849" stroke-width="1.7"/><rect x="5.01" y="5.01" width="5.98" height="5.98" fill="none" stroke="#4A6389" stroke-width="1.2" stroke-dasharray="1.6 1"/></symbol>
+<symbol id="i-toolbar-object-shrink" viewBox="0 0 20 20"><rect x="1.5" y="1.5" width="17" height="17" fill="none" stroke="#4A6389" stroke-width="1.1" stroke-dasharray="2.2 1.3"/><rect x="6" y="6" width="8" height="8" fill="url(#ci-mist)" stroke="#2C3849"/><path d="M2.6 2.6 L4.19 4.19" stroke="#4A6389" stroke-width="1.4"/><path d="M2.49 5.18 L5.6 5.6 L5.18 2.49 Z" fill="#4A6389" stroke="#4A6389" stroke-linejoin="round" stroke-width="0.4"/><path d="M17.4 2.6 L15.81 4.19" stroke="#4A6389" stroke-width="1.4"/><path d="M14.82 2.49 L14.4 5.6 L17.51 5.18 Z" fill="#4A6389" stroke="#4A6389" stroke-linejoin="round" stroke-width="0.4"/><path d="M2.6 17.4 L4.19 15.81" stroke="#4A6389" stroke-width="1.4"/><path d="M5.18 17.51 L5.6 14.4 L2.49 14.82 Z" fill="#4A6389" stroke="#4A6389" stroke-linejoin="round" stroke-width="0.4"/><path d="M17.4 17.4 L15.81 15.81" stroke="#4A6389" stroke-width="1.4"/><path d="M17.51 14.82 L14.4 14.4 L14.82 17.51 Z" fill="#4A6389" stroke="#4A6389" stroke-linejoin="round" stroke-width="0.4"/></symbol>
 <symbol id="i-tools-active-instance-for-api" viewBox="0 0 20 20"><rect x="0.5" y="2.5" width="19" height="15.5" rx="1.2" fill="#FFFFFF" stroke="#2C3849"/><path d="M1 6.4 V3.7 Q1 3 1.7 3 H18.3 Q19 3 19 3.7 V6.4 Z" fill="url(#ci-blue)"/><path d="M0.5 6.6 H19.5" stroke="#2C3849"/><circle cx="16.6" cy="4.7" r="0.9" fill="#FFFFFF"/><circle cx="13.9" cy="4.7" r="0.9" fill="#FFFFFF"/><path fill="#3A5172" d="M5 10h1v1h-1zM4 11h1v1h-1zM6 11h1v1h-1zM4 12h1v1h-1zM5 12h1v1h-1zM6 12h1v1h-1zM4 13h1v1h-1zM6 13h1v1h-1zM4 14h1v1h-1zM6 14h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM8 11h1v1h-1zM10 11h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM8 13h1v1h-1zM8 14h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM13 11h1v1h-1zM13 12h1v1h-1zM13 13h1v1h-1zM12 14h1v1h-1zM13 14h1v1h-1zM14 14h1v1h-1z"/></symbol>
 <symbol id="i-tools-add-show-plugins" viewBox="0 0 20 20"><path d="M0.75 5.5 L3.9 5.5 A1.8 1.8 0 1 1 6.6 5.5 L9.75 5.5 L9.75 8.65 A1.8 1.8 0 1 1 9.75 11.35 L9.75 14.5 L6.6 14.5 A1.8 1.8 0 1 0 3.9 14.5 L0.75 14.5 L0.75 5.5 Z" fill="url(#ci-mist)" stroke="#2C3849" stroke-linejoin="round"/><path d="M9.75 5.5 L12.9 5.5 A1.8 1.8 0 1 0 15.6 5.5 L18.75 5.5 L18.75 14.5 L15.6 14.5 A1.8 1.8 0 1 1 12.9 14.5 L9.75 14.5 L9.75 11.35 A1.8 1.8 0 1 0 9.75 8.65 L9.75 5.5 Z" fill="url(#ci-etabs)" stroke="#24303C" stroke-linejoin="round"/></symbol>
 <symbol id="i-view-change-axes-location" viewBox="0 0 20 20"><path d="M2.5 18 L2.5 12.24" stroke="#A9B7CA" stroke-width="1.1"/><path d="M4.2 12.8 L2.5 10 L0.8 12.8 Z" fill="#A9B7CA" stroke="#A9B7CA" stroke-linejoin="round" stroke-width="0.4"/><path d="M2.5 18 L8.26 18" stroke="#A9B7CA" stroke-width="1.1"/><path d="M7.7 19.7 L10.5 18 L7.7 16.3 Z" fill="#A9B7CA" stroke="#A9B7CA" stroke-linejoin="round" stroke-width="0.4"/><path d="M2.5 18 L5.75 15.4" stroke="#A9B7CA" stroke-width="1.1"/><path d="M6.38 17.08 L7.5 14 L4.25 14.42 Z" fill="#A9B7CA" stroke="#A9B7CA" stroke-linejoin="round" stroke-width="0.4"/><path d="M8 12.5 L8 3.74" stroke="#2C3849" stroke-width="1.4"/><path d="M9.7 4.3 L8 1.5 L6.3 4.3 Z" fill="#2C3849" stroke="#2C3849" stroke-linejoin="round" stroke-width="0.4"/><path d="M8 12.5 L16.76 12.5" stroke="#2C3849" stroke-width="1.4"/><path d="M16.2 14.2 L19 12.5 L16.2 10.8 Z" fill="#2C3849" stroke="#2C3849" stroke-linejoin="round" stroke-width="0.4"/><path d="M8 12.5 L13.75 7.9" stroke="#2C3849" stroke-width="1.4"/><path d="M14.38 9.58 L15.5 6.5 L12.25 6.92 Z" fill="#2C3849" stroke="#2C3849" stroke-linejoin="round" stroke-width="0.4"/><circle cx="8" cy="12.5" r="1.3" fill="#2C3849"/></symbol>
@@ -1699,7 +1718,8 @@ function theme() {
 function themeOf() {
   // The model windows: black as analysis programs draw them, or white for printing.
   return bg === "black"
-    ? {canvas: [0, 0, 0], column: "#2f8ff7", beam: "#f0cf34", brace: "#ff8a3c", other: "#c79bff", floor: "#8d9aa4", wall: "#d4625c", grid: [0.42, 0.47, 0.52], gridText: "#c9d2d8", bubble: "#000000", ground: [0.1, 0.16, 0.25], level: [0.25, 0.29, 0.33], text: "#d5dde1", pick: "#ff4df0", support: "#35e06f", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#d5dde1", dark: true}
+    // ETABS 23.2's own Black Background, read off it on the PC (Ahmed 2027-01-01): columns, supports, links and words green, beams and braces yellow, walls red.
+    ? {canvas: [0, 0, 0], column: "#00ff00", beam: "#ffff00", brace: "#ffff00", other: "#00ff00", link: "#00ff00", floor: "#c0c0c0", wall: "#ff0000", grid: [0.5, 0.5, 0.5], gridText: "#808080", bubble: "#000000", ground: [0.17, 0.17, 0.17], level: [0.25, 0.29, 0.33], text: "#00ff00", pick: "#ff4df0", support: "#00ff00", lit: "#ffffff", pos: [1, 0.84, 0.24, 0.55], neg: [1, 0.33, 0.33, 0.55], posEdge: "#ffd83c", negEdge: "#ff6a6a", ghost: [0.42, 0.46, 0.5], edge: 0.45, joint: "#00ff00", dark: true}
     : {canvas: [1, 1, 1], column: "#4254a0", beam: "#4254a0", brace: "#4254a0", other: "#4254a0", floor: "#737373", wall: "#c4463c", grid: [0.78, 0.78, 0.78], gridText: "#9a9a9a", bubble: "#ffffff", ground: [0.85, 0.925, 1], support: "#7a7a7a", level: [0.8, 0.83, 0.85], text: "#2f3a40", pick: "#e6007a", lit: "#e2620d", pos: [0.16, 0.43, 0.86, 0.38], neg: [0.84, 0.2, 0.2, 0.38], posEdge: "#1c5fd0", negEdge: "#c62828", ghost: [0.7, 0.74, 0.77], edge: 0.55, joint: "#2f3a40", dark: false, ...(program === "sap2000" ? {...sapInk, ...sapOwnInk} : {}), ...look.ink, ...look.out};
 }
 // SAP2000's own colours on white, read from its window: every frame blue, every area dark red, grid lines grey with
@@ -2632,7 +2652,7 @@ function designColour(v) {
 function drawDesign(p, g, to, T) {
   if (dview && dview.strips) etgDrawStrips(p, g, to, T);
   if (!dview || !dview.labels.length) return;
-  g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   const taken = [];
   for (const l of dview.labels) {
     if (l.pt ? !ptShown(p, l.at) : !p.vis || !l.objs.some(o => p.vis[o.id])) continue;
@@ -4913,7 +4933,7 @@ function hScale(g, T, w, h, title, cols, label) {
   // ETABS writes the values on the bar itself, at the edges between its colours, and what is shown on the window's tab (2026-12-31).
   if (program === "etabs" && cols.length === (bandsOwn || bandsDef).length) {
     const eb = Math.min(34, (w - 30) / n), ex = (w - eb * n) / 2, ey = h - 24; for (let i = 0; i < n; i++) { g.fillStyle = cols[i]; g.fillRect(ex + i * eb, ey, eb + 0.5, 21); }
-    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#202020"; g.font = "11px Segoe UI, sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#202020"; g.font = lookFont(11);
     let last = -1e9; for (let i = 1; i < n; i++) { const t = label(i); if (t === undefined) continue; const tw = g.measureText(t).width, x = ex + i * eb; if (x - tw / 2 < last + 3) continue; last = x + tw / 2; g.fillText(t, x, ey + 11); }
     return;
   }
@@ -5146,7 +5166,7 @@ function drawPT(p, g, to, T) {
 let tenShow = null;
 function drawTendonLoads(p, g, to) {
   if (!tenShow || !tenShow.values || hidden.kind.has("tendon")) return;
-  g.fillStyle = theme().text; g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "bottom";
+  g.fillStyle = theme().text; g.font = lookFont(11); g.textAlign = "center"; g.textBaseline = "bottom";
   for (const t of tendons) {
     const v = tenShow.of.get(t.name); if (!v || t.pts.length < 2 || (p.mode === "plan" ? t.story !== p.story : p.mode === "elev" && p.line && !t.pts.every(q => onLine(q, p.line)))) continue;
     const at = t.pts.map((q, i) => i ? Math.hypot(...[0, 1, 2].map(k => q[k] - t.pts[i - 1][k])) : 0), half = at.reduce((a, b) => a + b, 0) / 2; let i = 1, s = 0; while (i < at.length - 1 && s + at[i] < half) s += at[i++];
@@ -6248,7 +6268,7 @@ const EI = {
 // drawn in its style (Ahmed 2026-12-31: "all front end use Yousef"). tools/icons/bring.py writes the sheet at the top of the
 // page and these two tables: a toolbar's picture by its short name, and each icon's menu commands.
 // icons: made by tools/icons/bring.py
-const iconBars = {"print": "file-print-graphics", "alive": "analyze-model-alive", "hand": "view-pan", "walk": "view-walk", "tnv": "x-view-named", "defsap": "display-deformed-shape", "frcsap": "display-force-stress-diagrams", "dspj": "draw-draw-joint-objects", "new": "file-new-model", "open": "file-open", "save": "file-save", "undo": "edit-undo", "redo": "edit-redo", "pencil": "draw-draw-beam-column-brace-objects", "lock": "analyze-lock-model", "run": "analyze-run-analysis", "zoom": "standard-toolbar-rubber-band-zoom", "fit": "view-restore-full-view", "zprev": "view-previous-zoom", "zin": "view-zoom-in-one-step", "zout": "view-zoom-out-one-step", "pan": "view-pan", "ptr": "draw-select-object", "t3d": "view-set-3d-view", "tpl": "view-set-plan-view", "tel": "view-set-elevation-view", "t2d": "x-two-d", "txy": "x-view-xy", "txz": "x-view-xz", "tyz": "x-view-yz", "tnd": "display-show-named-display", "rot": "standard-toolbar-rotate-3d-view", "persp": "standard-toolbar-perspective", "up": "standard-toolbar-move-up-in-list", "down": "standard-toolbar-move-down-in-list", "showall": "view-show-all-objects", "dispopt": "view-set-display-options", "loads": "display-load-assigns", "defsolid": "display-deformed-shape", "undef": "display-undeformed-shape", "react": "display-force-stress-diagrams-support-spring-reactions", "frc": "display-force-stress-diagrams-frame-forces", "story": "display-story-response-plots", "tbl": "display-show-tables", "modes": "x-mode-shape", "contour": "x-contour", "shellc": "x-contour-shell", "ratios": "x-bars", "inst": "analyze-check-model", "anim": "file-create-video-cyclic-animation", "dsteel": "design-steel-frame-design", "dconc": "design-concrete-frame-design", "dcomp": "design-composite-beam-design", "dcol": "design-composite-column-design", "dwall": "design-shear-wall-design", "dconn": "design-steel-connection-design", "select": "draw-select-object", "reshape": "draw-reshape-object", "dframe": "draw-draw-beam-column-brace", "dqbeam": "draw-quick-draw-beams-columns-the-draw-toolbar-s", "dqcol": "draw-quick-draw-columns", "dqsec": "draw-quick-draw-secondary-beams-the-draw-toolbar-s", "dqbr": "draw-quick-draw-braces", "dfloor": "draw-draw-floor-wall-the-draw-toolbar-s", "drect": "draw-draw-rectangular-floor-wall-the-draw-toolbar-s", "dqfloor": "draw-quick-draw-floor-wall-the-draw-toolbar-s", "dcirc": "draw-quick-draw-area-around-point", "dwallL": "draw-draw-walls-plan", "dqwall": "draw-quick-draw-walls-plan", "djoint": "draw-draw-joint-objects", "dgrid": "edit-grid-options", "sall": "select-select-by-all-the-objects", "sps": "select-get-previous-selection", "sclr": "select-clear-selection", "sint": "select-select-by-a-line-through-frames", "snpt": "snap-to-grid-intersections-and-points", "snends": "snap-to-line-ends-and-midpoints", "snline": "snap-to-lines-and-edges", "sninter": "snap-to-intersections", "snperp": "snap-to-perpendicular-projections", "snfine": "snap-to-fine-grid"};
+const iconBars = {"print": "file-print-graphics", "alive": "analyze-model-alive", "hand": "view-pan", "walk": "view-walk", "tnv": "x-view-named", "defsap": "display-deformed-shape", "frcsap": "display-force-stress-diagrams", "dspj": "draw-draw-joint-objects", "new": "file-new-model", "open": "file-open", "save": "file-save", "undo": "edit-undo", "redo": "edit-redo", "refreshw": "view-refresh-window", "lock": "analyze-lock-model", "run": "analyze-run-analysis", "zoom": "standard-toolbar-rubber-band-zoom", "fit": "view-restore-full-view", "zprev": "view-previous-zoom", "zin": "view-zoom-in-one-step", "zout": "view-zoom-out-one-step", "pan": "view-pan", "ptr": "draw-select-object", "t3d": "view-set-3d-view", "tpl": "view-set-plan-view", "tel": "view-set-elevation-view", "t2d": "x-two-d", "txy": "x-view-xy", "txz": "x-view-xz", "tyz": "x-view-yz", "tnd": "display-show-named-display", "rot": "standard-toolbar-rotate-3d-view", "persp": "standard-toolbar-perspective", "up": "standard-toolbar-move-up-in-list", "down": "standard-toolbar-move-down-in-list", "showall": "view-show-all-objects", "shrink": "toolbar-object-shrink", "dispopt": "view-set-display-options", "loads": "display-load-assigns", "defsolid": "display-deformed-shape", "undef": "display-undeformed-shape", "react": "display-force-stress-diagrams-support-spring-reactions", "frc": "display-force-stress-diagrams-frame-forces", "story": "display-story-response-plots", "tbl": "display-show-tables", "modes": "x-mode-shape", "contour": "x-contour", "shellc": "x-contour-shell", "ratios": "x-bars", "inst": "analyze-check-model", "anim": "file-create-video-cyclic-animation", "dsteel": "design-steel-frame-design", "dconc": "design-concrete-frame-design", "dcomp": "design-composite-beam-design", "dcol": "design-composite-column-design", "dwall": "design-shear-wall-design", "dconn": "design-steel-connection-design", "select": "draw-select-object", "reshape": "draw-reshape-object", "dframe": "draw-draw-beam-column-brace", "dqbeam": "draw-quick-draw-beams-columns-the-draw-toolbar-s", "dqcol": "draw-quick-draw-columns", "dqsec": "draw-quick-draw-secondary-beams-the-draw-toolbar-s", "dqbr": "draw-quick-draw-braces", "dfloor": "draw-draw-floor-wall-the-draw-toolbar-s", "drect": "draw-draw-rectangular-floor-wall-the-draw-toolbar-s", "dqfloor": "draw-quick-draw-floor-wall-the-draw-toolbar-s", "dcirc": "draw-quick-draw-area-around-point", "dwallL": "draw-draw-walls-plan", "dqwall": "draw-quick-draw-walls-plan", "djoint": "draw-draw-joint-objects", "dgrid": "edit-grid-options", "sall": "select-select-by-all-the-objects", "sps": "select-get-previous-selection", "sclr": "select-clear-selection", "sint": "select-select-by-a-line-through-frames", "snpt": "snap-to-grid-intersections-and-points", "snends": "snap-to-line-ends-and-midpoints", "snline": "snap-to-lines-and-edges", "sninter": "snap-to-intersections", "snperp": "snap-to-perpendicular-projections", "snfine": "snap-to-fine-grid"};
 const iconMenus = {
   "analyze-advanced-design-and-response-recovery-options": "design and response recovery options",
   "analyze-analysis-model-for-nonlinear-hinges": "analysis model for nonlinear hinges",
@@ -7010,27 +7030,28 @@ function buildBars() {
   const live = !!window.cpmLive, sap = program === "sap2000", safe = program === "safe";
   const bar = [
     ...(live ? [["new", "New Model... (Ctrl+N)", "m:new"], ["open", "Open... (Ctrl+O)", "m:open"], ["save", "Save (Ctrl+S)", "m:save"], 0, ["undo", "Undo (Ctrl+Z)", "m:undo", 0, "steps:undo"], ["redo", "Redo (Ctrl+Y)", "m:redo", 0, "steps:redo"], 0,
-      ["pencil", "Draw Frame/Cable", "d:beam"], 0, ["lock", "Lock/Unlock Model (unlocking removes the results)", "eng:clear"], 0, ["run", "Run Analysis (F5)", "eng:run"], 0] : [["open", "Open a pack (Ctrl+O)", "open"], 0]),
+      ["refreshw", "Refresh Window", "m:etv:refreshW"], 0, ["lock", "Lock/Unlock Model (unlocking removes the results)", "eng:clear"], 0, ["run", "Run Analysis (F5)", "eng:run"], 0] : [["open", "Open a pack (Ctrl+O)", "open"], 0]),
     ["zoom", "Rubber Band Zoom", "t:zoom"], ["fit", "Restore Full View", "fit"], ["zprev", "Restore Previous Zoom", "zprev"], ["zin", "Zoom In One Step", "zin"], ["zout", "Zoom Out One Step", "zout"], 0,
     ["pan", "Pan", "t:pan"], ["ptr", "Select Object (click, or drag a window)", "t:select"], 0,
     ["t3d", "Set Default 3D View", "v:3d"], [sap ? "txy" : "tpl", sap ? "Set XY View" : "Set Plan View", "v:plan"], [sap ? "txz" : "tel", sap ? "Set XZ View" : "Set Elevation View", "v:elev"], ...(sap ? [["tyz", "Set YZ View", "cam:side"]] : []), ["tnd", "Set Named View (no named views in this model)", ""],
     ["rot", "Rotate 3D View", "t:orbit"], ["persp", "Perspective Toggle", "persp"], 0,
     ["up", "Move Up in List (Page Up)", "storyUp"], ["down", "Move Down in List (Page Down)", "storyDown"], 0,
-    ["showall", "Show All", "showAll"], ["dispopt", "Set Display Options (Ctrl+W)", "dlg:display"], ["loads", "Show Load Assigns (the arrow: frame, shell or joint loads)", "dd:loads", "", 1], ["defsolid", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], 0,
+    ["shrink", "Object Shrink Toggle", "o:shrink"], ["dispopt", "Set Display Options (Ctrl+W)", "dlg:display"], ["loads", "Show Load Assigns (the arrow: frame, shell or joint loads)", "dd:loads", "", 1], ["defsolid", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], 0,
     ["undef", "Show Undeformed Shape (F4)", "r:model", "model"], ["react", "Show Joint Reactions", "dlg:reactions", "reactions"], ["frc", "Show Frame Forces/Stresses (F8)", "dlg:forces", "forces"], ["story", sap ? "Show Plot Functions" : "Story Response Plots", "plot"], 0,
     ["tbl", "Show Tables (Ctrl+T)", "tables"], 0,
     ["modes", "Show Mode Shape", "dlg:modes", "deformed"], ["contour", "Show Joint Displacement Contours", "dlg:contour", "contour"], ["shellc", "Show Shell Forces/Stresses", "dlg:shells", "shell"], ["ratios", "Show Design Ratios", "r:ratios", "ratios"], ["anim", "Animate the Deformed Shape", "anim"], ["inst", "Check the Model for Instabilities (F7)", "inst"],
     "grow", ...designDrops.filter(d => safe ? false : sap ? ["steel", "concrete"].includes(d[2]) : true).map(d => [d[0], d[1], "dd:des:" + d[2], "", 1])];
-  // SAP2000 26.3's own order (picture Define/frame-sections/Frame Sections Concrete Tube.jpg, 1920 wide): file, print, undo,
-  // draw, lock, run, zoom, pan and walk, the views, the list arrows, what is shown, the assigned loads; then the shapes and
-  // forces, then steel and concrete design. What it has no button for (reactions, tables, modes...) stays in its menus.
-  const at = k => bar.find(b => b && b[0] === k), sapBar = !sap ? null : [
-    ...(live ? [at("new"), at("open"), 0, at("save"), ["print", "Print Graphics (Ctrl+P)", "print"], 0, at("undo"), at("redo"), 0, at("pencil"), 0, at("lock"), 0, at("run"), ["alive", "Model-Alive (analysed again after each change)", "m:etn:alive"], 0]
+  // SAP2000 26.3's own buttons, groups, names and order, read off it on the PC (Ahmed 2027-01-01, Options/toolbar-tips.md):
+  // the pen is Refresh Window, and the last two of Standard are Object Shrink Toggle and Assign to Group. Undo and Redo keep
+  // the list of steps beside them (Ahmed 2026-12-31). What it has no button for stays in its menus.
+  const at = k => bar.find(b => b && b[0] === k), named = (k, tip) => { const b = at(k); return b && [b[0], tip, ...b.slice(2)]; };
+  const sapBar = !sap ? null : sapBarShown("Standard", [
+    ...(live ? [at("new"), at("open"), 0, at("save"), ["print", "Print Graphics (Ctrl+P)", "print"], 0, at("undo"), at("redo"), 0, at("refreshw"), 0, at("lock"), 0, at("run"), ["alive", "Model Alive", "m:etn:alive"], ["", "Merge Analysis Results", "m:etn:merge"], 0]
       : [at("open"), 0, ["print", "Print Graphics (Ctrl+P)", "print"], 0]),
     at("zoom"), at("fit"), at("zprev"), at("zin"), at("zout"), 0, ["hand", "Pan", "t:pan"], ["walk", "Walk", "t:walk"], 0,
-    at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Show Named View", etaNamed().length ? "sdl:view" : ""], at("rot"), at("persp"), 0, at("up"), at("down"), 0, at("showall"), at("dispopt"), 0, at("loads"), "gap",
-    at("undef"), ["defsap", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], ["frcsap", "Show Forces/Stresses (F8)", "dlg:forces", "forces"], ["tnd", "Show Named Display", etaNamed().length ? "edl:show" : ""], "gap",
-    ...["dsteel", "dconc"].map(at), "grow"];
+    at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Show Named View...", etaNamed().length ? "sdl:view" : ""], at("rot"), at("persp"), 0, named("up", "Move Up in List (Page Up)"), named("down", "Move Down in List (Page Down)"), 0, at("shrink"), named("dispopt", "Set Display Options... (Ctrl+W)"), ...(live ? [0, ["", "Assign to Group...", "m:sapa:group"]] : [])])
+    .concat("gap", sapBarShown("Display", [at("undef"), ["defsap", "Show Deformed Shape... (F6)", "dlg:deformed", "deformed"], ["frcsap", "Show Forces/Stresses (F8)", "dlg:forces", "forces", "forces"], ["tnd", "Show Named Display...", etaNamed().length ? "edl:show" : ""]]),
+      "gap", sapBarShown("Design", [["dsteel", "Start Steel Design/Check of Structure", live ? "eng:design" : "dd:des:steel", "", live ? "des:steel" : 1], ["dconc", "Start Concrete Design/Check of Structure", live ? "eng:design" : "dd:des:concrete", "", live ? "des:concrete" : 1], ["", "Display Concrete Shell Design Info...", "des:slab", "", "des:slab"]]), "grow");
   const strip = [["select", "Select Object", "t:select"], ...(live ? [["reshape", "Reshape Object (click an end or corner, then its new place)", "d:reshape"]] : [["reshape", "Reshape Object (in the Modeler)", "", 0, 0, 1]]), 0,
     ...(live ? [["dframe", "Draw Beam/Column/Brace (click start and end)", "d:beam"], ["dqbeam", "Quick Draw Beams/Columns (click a grid line)", "d:qbeam"], ["dqcol", "Quick Draw Columns (click a point)", "d:column"], ["dqsec", "Quick Draw Secondary Beams (click in a bay)", "d:qsec"], ["dqbr", "Quick Draw Braces (click in a panel; in a plan, on a grid line)", "d:qbrace"], 0,
       ["dfloor", "Draw Floor/Wall (click corners)", "d:floor"], ["drect", "Draw Rectangular Floor/Wall (two corners)", "d:rect"], ["dqfloor", "Quick Draw Floor/Wall (click in a bay)", "d:qfloor"], ["dcirc", "Draw Circular Floor (click the centre, then a point on the edge)", "d:circ"], 0,
@@ -7039,27 +7060,57 @@ function buildBars() {
     "grow", ["sall", "Select All (Ctrl+A)", "selAll"], ["sps", "Get Previous Selection", "selPrev"], ["sclr", "Clear Selection (Esc)", "selNone"], ["sint", "Select Using Intersecting Line (drag a line across the objects)", "t:iline"],
     ...(live ? [0, ["snpt", "Snap to Joints and Grid Intersections", "snap:pt"], ["snends", "Snap to Line Ends and Midpoints", "snap:ends"], ["snline", "Snap to Lines and Edges", "snap:lines"],
       ["sninter", "Snap to Intersections", "snap:inter"], ["snperp", "Snap to Perpendicular Projections", "snap:perp"], ["snfine", "Snap to Fine Grid", "snap:fine"]] : [])];
-  // SAP2000's left strip (same picture): draw joints first, then frames and areas; the snaps next, the selections last.
-  const on = k => strip.find(b => b && b[0] === k), names = {dframe: "Draw Frame/Cable/Tendon", dqbeam: "Quick Draw Frame/Cable/Tendon", dqbr: "Quick Draw Braces", dqsec: "Quick Draw Secondary Beams", dfloor: "Draw Poly Area", drect: "Draw Rectangular Area", dqfloor: "Quick Draw Area", djoint: "Draw Special Joint"};
+  // SAP2000's left strip, as read: select and reshape, the joint, frames, areas; the snaps; the selections.
+  const on = k => strip.find(b => b && b[0] === k), names = {select: "Set Select Mode", reshape: "Set Reshape Element Mode", dframe: "Draw Frame/Cable", dqbeam: "Quick Draw Frame/Cable", dqbr: "Quick Draw Braces", dqsec: "Quick Draw Secondary Beams", dfloor: "Draw Poly Area", drect: "Draw Rectangular Area", dqfloor: "Quick Draw Area", djoint: "Draw Special Joint",
+    snpt: "Points and Grid Intersections", snends: "Ends and Midpoints", sninter: "Intersections", snperp: "Perpendicular Projections", snline: "Lines and Edges", snfine: "Fine Grid", sint: "Select using Intersecting Line"};
   const own = k => { const b = on(k); return b && names[k] ? [k === "djoint" ? "dspj" : k, names[k], ...b.slice(2)] : b; };
-  const sapStrip = !sap ? null : [...["select", "reshape", "djoint", "dframe", "dqbeam", "dqbr", "dqsec", "dfloor", "drect", "dqfloor"].map(own), 0,
-    ...["snpt", "snends", "sninter", "snperp", "snline", "snfine"].map(on), 0, ...["sall", "sps", "sclr", "sint"].map(on), "grow"].filter(b => b !== undefined);
-  const html = list => list.map(b => b === "grow" ? `<span class="grow"></span>` : b === "gap" ? `<span class="gap"></span>` : !b ? `<span class="sep"></span>`
-    : `<button class="ib${b[4] ? " ddb" : ""}" ${b[2] ? `data-act="${b[2]}"` : ""} ${typeof b[4] === "string" ? `data-dd="${b[4]}"` : ""} ${b[3] ? `data-res="${b[3]}"` : ""} ${b[5] || !b[2] ? "disabled" : ""} title="${esc(b[1])}">${eicon(b[0])}</button>`).join("");
+  const sapStrip = !sap ? null : [...sapBarShown("Draw", ["select", "reshape", 0, "djoint", 0, "dframe", "dqbeam", "dqbr", "dqsec", 0, "dfloor", "drect", "dqfloor"].map(k => k && own(k))), 0,
+    ...(live ? [...sapBarShown("Snap", ["snpt", "snends", "sninter", "snperp", "snline", "snfine"].map(own)), 0] : []), ...sapBarShown("Select", ["sall", "sps", "sclr", "sint"].map(own)), "grow"];
+  const face = b => b[0] ? eicon(b[0]) : sapBarPic(b);
+  const html = list => list.map(b => b && b.list ? `<button class="ib visdd" data-blist="${b.list}" title="${b.list} toolbar: which buttons show">&#9662;</button>` : b === "grow" ? `<span class="grow"></span>` : b === "gap" ? `<span class="gap"></span>` : !b ? `<span class="sep"></span>`
+    : `<button class="ib${b[4] ? " ddb" : ""}" ${b[2] ? `data-act="${b[2]}"` : ""} ${typeof b[4] === "string" ? `data-dd="${b[4]}"` : ""} ${b[3] ? `data-res="${b[3]}"` : ""} ${b[5] || !b[2] ? "disabled" : ""} title="${esc(b[1])}">${face(b)}</button>`).join("");
   // Options > Customize Toolbars: what is left out of ETABS's and SAFE's. Draw, Select and Snap share the left strip; Standard and Design the top. // ETABS itself
   const shown = etoBarsOn(), cutAt = strip.indexOf("grow"), snapAt = strip.findIndex(b => b && String(b[2]).startsWith("snap:")), desAt = bar.indexOf("grow");
   const strip2 = [...(shown.Draw ? strip.slice(0, cutAt) : []), "grow", ...(shown.Select ? strip.slice(cutAt + 1, snapAt < 0 ? undefined : snapAt - 1) : []), ...(shown.Select && shown.Snap && snapAt > 0 ? [0] : []), ...(shown.Snap && snapAt > 0 ? strip.slice(snapAt) : [])];
   const bar2 = [...(shown.Standard ? bar.slice(0, desAt) : []), "grow", ...(shown.Design ? bar.slice(desAt + 1) : [])];
   $("icons").innerHTML = html(sapBar || bar2); $("strip").innerHTML = html(sapStrip || strip2);
-  for (const b of (sapBar || []).concat(bar, sapStrip || [], strip)) if (Array.isArray(b) && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
+  for (const b of (sapBar || []).concat(bar, sapStrip || [], strip)) if (Array.isArray(b) && b[0] && b[2] && !String(b[2]).startsWith("dd:")) barPics[b[2]] = b[0];
   // The Undo and Redo buttons name their step when the mouse comes over them.
   document.querySelectorAll('#icons [data-dd^="steps:"]').forEach(b => b.onmouseenter = () => { b.title = stepTip(b.dataset.dd === "steps:undo"); });
   // A split button as the program's: the picture does its own action, the small arrow on its right opens the list.
   document.querySelectorAll("#icons [data-act], #strip [data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); const dd = b.dataset.dd; if (dd && e.offsetX > b.clientWidth - 11) return ddOpen(dd, b); act(b.dataset.act); });
+  document.querySelectorAll("#icons [data-blist], #strip [data-blist]").forEach(b => b.onclick = e => { e.stopPropagation(); sapBarList(b.dataset.blist, b); });
   document.querySelectorAll(".tset[data-bar]:not(.set)").forEach(x => { if (x.querySelector(".tgrip")) x.remove(); }); // drawn anew above
   barsPlace();
   if (typeof syncTools === "function" && panes.length) syncTools();
 }
+// SAP2000's toolbars: its small arrow lists all a toolbar's buttons with a tick, and a right-click on the empty strip lists
+// the toolbars (read off SAP2000 26.3 on the PC, Ahmed 2027-01-01). The buttons below start off; the rest start on. What is
+// changed is kept, and Options > Reset Toolbars puts all back. RT, RZ and TZ views are left out: SAP2000 itself shows them
+// for a cylindrical coordinate system only.
+const sapBarMore = {
+  Display: [["", "Show Joint Loads...", "sdl:joint"], ["", "Show Frame Loads...", "sdl:frame"], ["", "Show Area Loads...", "sdl:shell"], ["", "Show Tables...", "tables"], ["", "Show Energy/Virtual Work Diagram...", "edl:energy"], ["", "Show Response Spectrum Curves...", "rw:spectra"], ["", "Show Plot Functions...", "xy:history"], ["", "Show Static Pushover Curve...", "rw:push"]],
+  Draw: [["", "Draw 1 Joint Link", "d:slink1"], ["", "Draw 2 Joint Link", "d:slink2"], ["", "Quick Draw Link", "d:sqlink"], ["", "Extrude Points to Frames...", "m:ete:extJ"], ["", "Extrude Lines to Areas...", "m:ete:extF"], ["", "Extrude Areas to Solids...", "m:sapExtrude"], ["", "Draw Developed Elevation Definition...", "m:sapDevel"], ["", "Draw Reference Point", "m:sapRefPoint"]]};
+const sapBarNames = ["Assign Area", "Assign Line", "Assign Point", "Define", "Design", "Display", "Draw", "Edit", "Select", "Snap", "Standard", "View"]; // the order of its own list
+const sapBarAll = {}; // every button of each toolbar as last drawn, for its list
+const sapBarKept = () => { try { return etoLocal.sapBars || (etoLocal.sapBars = {bars: {}, off: {}}); } catch (e) { return {bars: {}, off: {}}; } };
+const sapBarIs = n => sapBarKept().bars[n] ?? !!etoBarDefault[n === "Display" ? "Standard" : n];
+const sapBtnIs = (bar, b) => { const k = sapBarKept().off[bar + "|" + b[1].replace(/ \([^)]*\)$/, "")]; return k === undefined ? !(sapBarMore[bar] || []).includes(b) : !k; };
+function sapBarShown(name, list) {
+  const more = window.cpmLive || name !== "Draw" ? sapBarMore[name] || [] : [], all = sapBarAll[name] = list.concat(more).filter(b => b !== undefined);
+  let on; try { if (!sapBarIs(name)) return []; on = all.filter(b => !b || sapBtnIs(name, b)); } catch (e) { on = all.filter(b => !more.includes(b)); } // read before the options are, at the first drawing
+  return on.filter((b, i) => b || (i && i < on.length - 1 && on[i - 1])).concat({list: name});
+}
+const sapBarPic = b => { const own = {"Assign to Group...": "assign-assign-objects-to-group", "Merge Analysis Results": "analyze-merge-analysis-results", "Display Concrete Shell Design Info...": "x-shell-design"}[b[1]]; if (own) return useIcon(own); try { const i = etoFindItem(b[2]); return i && menuPic(i[0], i[1]) || esc(b[1].replace(/^(Show|Draw) /, "").slice(0, 2)); } catch (e) { return ""; } };
+function sapBarList(name, from) {
+  const key = b => name + "|" + b[1].replace(/ \([^)]*\)$/, "");
+  popMenu(from, (sapBarAll[name] || []).filter(Boolean).map(b => [b[1].replace(/ \([^)]*\)$/, ""), () => { sapBarKept().off[key(b)] = sapBtnIs(name, b); etoSave(); buildBars(); etoBars(); }, true, () => sapBtnIs(name, b)]));
+}
+for (const id of ["icons", "iconsMore"]) $(id).addEventListener("contextmenu", e => {
+  if (program !== "sap2000" || e.target.closest(".tset")) return; e.preventDefault();
+  const m = popMenu($(id), sapBarNames.map(n => [n, () => { sapBarKept().bars[n] = !sapBarIs(n); etoSave(); buildBars(); etoBars(); }, true, () => sapBarIs(n)]));
+  m.style.left = Math.min(e.clientX, innerWidth - 180) + "px"; m.style.top = e.clientY + "px";
+});
 // ---- toolbars dragged by their grip: docked on any side of the window or left floating in a small window of their own, and
 // so again at the next start (Ahmed 2026-12-31). From Cobalt, by Joey (cubicrootofi), Ui/ToolbarFloater.cs: a toolbar let go
 // within 16 pixels of an edge docks there, anywhere else it floats with its buttons in one row; its title dragged back to an
@@ -7076,7 +7127,7 @@ function barSets() {
   const group = (el, nameOf) => { let set = null; for (const c of [...el.children]) { if (c.classList.contains("tset")) { set = null; continue; } if (c.matches(".grow, .gap")) { set = null; continue; } const n = nameOf(c, set); if (!n) continue; if (!set || set.dataset.bar !== n) { set = document.createElement("span"); set.className = "tset"; set.dataset.bar = n; el.insertBefore(set, c); } set.appendChild(c); } };
   let part = 0, last = null; const top = $("icons"), sap = program === "sap2000";
   if (!top.querySelector(".tset")) { for (const c of [...top.children]) if (c.matches(".gap")) part++; else if (c.matches(".grow") && !sap) part = 2; else c.dataset.part = part; group(top, (c, set) => ["Standard", "Display", "Design"][+c.dataset.part]); }
-  const kind = c => c.matches(".sep") ? null : /^snap:/.test(c.dataset.act || "") ? "Snap" : /^(selAll|selPrev|selNone|t:iline)$/.test(c.dataset.act || "") ? "Select" : "Draw";
+  const kind = c => c.matches(".sep") ? null : c.dataset.blist ? c.dataset.blist : /^snap:/.test(c.dataset.act || "") ? "Snap" : /^(selAll|selPrev|selNone|t:iline)$/.test(c.dataset.act || "") ? "Select" : "Draw";
   const left = $("strip"); if (!left.querySelector(".tset")) group(left, c => { const k = kind(c); if (k) last = k; else { let n = c.nextElementSibling; while (n && n.matches(".sep")) n = n.nextElementSibling; if (!n || kind(n) !== last) c.remove(); } return k || (c.isConnected ? last : ""); });
   for (const x of $("iconsMore").querySelectorAll(".set[data-bar]")) x.classList.add("tset"); $("iconsMore").querySelectorAll(":scope>.sep").forEach(x => x.remove());
 }
@@ -7129,7 +7180,8 @@ function ddOpen(key, from) {
   const m = menus();
   let items;
   if (key.startsWith("steps:")) return undoListOpen(key === "steps:undo", btn);
-  if (key === "loads") items = leaf(find(m.Display, /load assigns/i));
+  if (key === "forces") items = leaf(find(m.Display, /^show forces\/stresses$/i));
+  else if (key === "loads") items = leaf(find(m.Display, /load assigns/i));
   else if (key === "deformed") items = [["Deformed Shape...", () => act("dlg:deformed"), !disp.size], ["Mode Shapes...", () => act("dlg:modes"), !modeCases().length], ["Animate", () => act("anim"), res.mode !== "deformed"]];
   else if (key.startsWith("des:")) {
     const fam = key.slice(4), sub = find(m.Design, new RegExp("^" + (famInfo[fam] || fam).replace(/[^a-z ]/gi, ".") + "$", "i"));
@@ -7241,7 +7293,7 @@ function act(name) {
     const k = name.slice(2); opt[k] = !opt[k]; if (k === "extrude") opt.extrudeA = opt.extrude;
     // The Options menu's switches apply to every window (the rest of each window's options stay its own).
     saveView(); for (const q of panes) if (q.view && k in q.view.opt) { q.view.opt[k] = opt[k]; if (k === "extrude") q.view.opt.extrudeA = opt.extrudeA; }
-    if (k === "extrude" || k === "sections") { geometryDirty = true; geometryStamp++; } if (k === "fill") hiddenVersion++; if (k === "explorer") $("explorer").hidden = !opt.explorer; if (k === "side") $("right").hidden = !opt.side; syncTools(); return draw(); }
+    if (k === "extrude" || k === "sections" || k === "shrink") { geometryDirty = true; geometryStamp++; } if (k === "fill") hiddenVersion++; if (k === "explorer") $("explorer").hidden = !opt.explorer; if (k === "side") $("right").hidden = !opt.side; syncTools(); return draw(); }
   if (name.startsWith("m:")) return modelAct(name.slice(2));
   if (name.startsWith("eto:")) return etoAct(name.slice(4));
   if (name.startsWith("sop:")) return sapOptToggle(name.slice(4));
@@ -7805,7 +7857,7 @@ function etrDrawReactions(p, g, to, T) {
   map.forEach(r => comps.forEach(i => { const v = r[i]; if (i < 3) { fmax = Math.max(fmax, Math.abs(v)); flo = Math.min(flo, v); fhi = Math.max(fhi, v); } else { mmax = Math.max(mmax, Math.abs(v)); mlo = Math.min(mlo, v); mhi = Math.max(mhi, v); } }));
   const fr = etrRange(R.f[0], R.f[1]) || [flo, fhi], mr = etrRange(R.m[0], R.m[1]) || [mlo, mhi];
   const colourOf = (i, v) => { if (!R.contours) return i < 3 ? (i === 2 ? T.posEdge : T.negEdge) : T.brace || T.negEdge; const [a, b] = i < 3 ? fr : mr; const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))]; };
-  g.lineWidth = 1.6; g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
     const q0 = r.at || pointXyz.get(String(name)); if (!q0) return;
     if (p.mode === "elev" && p.line && !onLine(q0, p.line)) return;
@@ -7891,7 +7943,7 @@ function etrDrawWallForces(p, g, to, T) {
   // (both ends of a link), written where it acts.
   const inc = res.fInc; if (!inc || res.mode === "values") return;
   const comp = res.etrComp === "IV" ? "V2" : res.etrComp === "IM" ? "M3" : res.etrComp || res.comp;
-  g.font = "10.5px Segoe UI, sans-serif"; g.textBaseline = "middle"; g.textAlign = "center";
+  g.font = lookFont(10.5); g.textBaseline = "middle"; g.textAlign = "center";
   for (const [kind, on] of [["pier", inc.piers], ["spandrel", inc.spandrels], ["link", inc.links]]) {
     if (!on) continue;
     for (const t of etrWallForceTables(kind)) {
@@ -8039,7 +8091,7 @@ const etrShellDeformed = () => program === "etabs" && res.mode === "shell" && re
 function etrDrawShellValues(p, g, to, T) {
   // Show Values: the contour value of each shell at its centre, as ETABS writes them.
   if (!(program === "etabs" && res.mode === "shell" && res.etrS && res.etrS.values && contour)) return;
-  const vis = p.vis; let n = 0; g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = T.text;
+  const vis = p.vis; let n = 0; g.font = lookFont(10); g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = T.text;
   for (const a of areas) {
     if (vis && !vis[a.id] || n > 600) continue;
     const vs = a.idx.filter(i => i >= 0).map(i => contour.at(String(points[i][0]))).filter(v => v !== undefined); if (!vs.length) continue;
@@ -18755,7 +18807,7 @@ async function etoAct(a) {
       for (const k of Object.keys(etoLocal)) delete etoLocal[k]; etoSave(); eto.misc = null; etoCross(); return hmSay("The settings are back to the program's defaults.");
     }
     case "customize": return etoCustomize();
-    case "resetToolbars": barState(m => { for (const k in m) delete m[k]; }); etoLocal.toolbars = null; etoSave(); buildBars(); etoBars(); return hmSay("The toolbars are back to their defaults.");
+    case "resetToolbars": barState(m => { for (const k in m) delete m[k]; }); if (program === "sap2000") etoLocal.sapBars = null; else etoLocal.toolbars = null; etoSave(); buildBars(); etoBars(); return hmSay("The toolbars are back to their defaults.");
   }
 }
 function etoCross() { panes.forEach(p => { if (p.cv) p.cv.style.cursor = etoMisc("Crosshairs") ? "none" : ""; }); draw(); } // the lines themselves: crossDraw
@@ -18910,6 +18962,14 @@ function etoLineThickness() {
 // the colours ETABS 23.2 shows (pictures "Set Display Colors", "Set Output Colors").
 const etoDisp = {ColorColumns: [64, 80, 160], ColorBeams: [64, 80, 160], ColorBraces: [64, 80, 160], ColorTendons: [0, 128, 128], ColorLinks: [64, 80, 160], ColorSprings: [0, 0, 0], ColorNullObjects: [128, 128, 128], ColorOpenings: [0, 0, 0], ColorStripEdge: [255, 128, 255], ColorOtherStripFill: [0, 255, 0], ColorDimLines: [160, 160, 160], ColorText: [32, 32, 32], ColorGridLines: [160, 160, 160], ColorBackground: [255, 255, 255], ColorColStripA: [255, 0, 0], ColorColStripB: [0, 0, 255], ColorUserMeshEdge: [0, 80, 80], ColorStlDesign: [0, 128, 128], ColorCompDesign: [0, 255, 255], ColorConcDesign: [255, 128, 64], ColorNoDesign: [255, 128, 64], ColorMidStripA: [255, 255, 0], ColorMidStripB: [0, 255, 255], ColorWalls: [255, 0, 0], ColorFloors: [192, 192, 192],
   "~EdgeColumns": [64, 80, 160], "~EdgeBeams": [64, 80, 160], "~EdgeBraces": [64, 80, 160], "~EdgeTendons": [0, 128, 128], "~QuadGage": [0, 255, 0], "~LineGage": [0, 255, 0], "~Rebars": [0, 0, 255], "~TopRebars": [0, 255, 0], "~BottomRebars": [0, 0, 255], "~WallsNeg": [255, 0, 0], "~WallsEdge": [0, 0, 0], "~FloorsNeg": [192, 192, 192], "~FloorsEdge": [0, 0, 0]};
+// The backgrounds Set Display Colors offers: choosing one sets every colour of the form and its Darkness, as ETABS 23.2 does.
+// Read off its form on the PC (Ahmed 2027-01-01, pc-captures/view-colours-0101), only what differs from White background.
+const etoSets = {
+  "Black Background": [0.5, "#00ff00 ColorColumns ~EdgeColumns ColorTendons ~EdgeTendons ColorLinks ColorSprings ColorText ColorStlDesign; #ffff00 ColorBeams ~EdgeBeams ColorBraces ~EdgeBraces ~WallsEdge ~FloorsEdge ColorConcDesign ColorNoDesign; #ffffff ColorOpenings; #808080 ColorDimLines ColorGridLines; #000000 ColorBackground; #00ffff ~Rebars"],
+  "Blue Scale": [0.3, "#5b77a0 ColorColumns ~EdgeColumns ColorBeams ~EdgeBeams ColorBraces ~EdgeBraces ColorLinks; #ccd6e0 ColorWalls ~WallsNeg; #00807e ColorSprings ColorStripEdge ColorOtherStripFill; #000000 ColorText; #808080 ColorGridLines"],
+  "Gray Scale": [0.5, "#000000 ColorColumns ~EdgeColumns ColorBeams ~EdgeBeams ColorBraces ~EdgeBraces ColorTendons ~EdgeTendons ColorLinks ColorStripEdge ColorOtherStripFill ColorText ColorColStripA ColorColStripB ColorMidStripA ColorMidStripB; #c0c0c0 ColorWalls ~WallsNeg ColorNullObjects ~QuadGage ~LineGage ColorDimLines ColorStlDesign; #404040 ColorSprings; #d0d0d0 ColorGridLines ColorNoDesign; #4898cb ColorUserMeshEdge; #e0e0e0 ColorCompDesign; #808080 ColorConcDesign"]};
+
+const etoSetOf = n => { const c = Object.fromEntries(Object.entries(etoDisp).map(([k, v]) => [k, hmColorHex(etoRgb(...v))])), s = etoSets[n]; if (s) s[1].split("; ").forEach(x => { const [h, ...ks] = x.split(" "); ks.forEach(k => c[k] = h); }); return {colours: c, dark: s ? s[0] : 0.3}; };
 const etoOut = {...Object.fromEntries(bandsDef.map((c, i) => ["Contour" + (i + 1), [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16))])),
   DFillPos: [255, 255, 0], DFillNeg: [255, 0, 0], DFillRange: [0, 0, 255], Ratio1: [0, 255, 255], Ratio2: [0, 224, 0], Ratio3: [255, 255, 0], Ratio4: [255, 0, 255], Ratio5: [255, 0, 0], RatioNotD: [192, 192, 192],
   HState1: [224, 224, 224], HState2: [0, 224, 0], HState3: [255, 255, 0], HState4: [0, 255, 255], HState5: [0, 0, 255], HStatus1: [224, 224, 224], HStatus2: [0, 224, 0], HStatus3: [0, 255, 255], HStatus4: [255, 0, 0],
@@ -19007,11 +19067,12 @@ async function etoColors(output) {
     loc.background = q(x, "#ecBg").value; loc.colorPrinter = q(x, "#ecCp").checked;
     etoLocal[output ? "outColors" : "dispColors"] = loc; etoSave();
     // Black or white behind the model, as the list beside Screen says.
-    if (loc.background !== store.background && /^(white|black) background$/i.test(loc.background) && bg !== loc.background.slice(0, 5).toLowerCase()) act("bg");
+    if (loc.background !== store.background && bg !== (loc.background === "Black Background" ? "black" : "white")) act("bg");
     etoSet(table, out).then(r => { lookLoad(true); if (r.ok) hmSay((output ? "Output" : "Display") + " colors set."); if (output) { hm.outColFor = null; outColorLoad(); } });
   }], ["Cancel"]], {width: output ? 1000 : 900});
   // OK and Cancel beside Reset Defaults (Set Display Colors) or under it (Set Output Colors), as pictured.
   dfInto(d, "#ecOk", true);
+  if (!output) q(d, "#ecBg").onchange = e => { const n = e.target.value; if (!etoSets[n] && n !== "White background") return; const s = etoSetOf(n); d.querySelectorAll("[data-k]").forEach(b => { b.value = s.colours[b.dataset.k]; }); q(d, '[data-t="Darkness"]').value = String(s.dark); };
   q(d, "#ecReset").onclick = () => { d.querySelectorAll("[data-k]").forEach(b => { b.value = hmColorHex(etoRgb(...defs[b.dataset.k])); }); };
   // A swatch opens the Windows "Color" box, as in ETABS (picture Options/Color picker.jpg), not the browser's own.
   d.querySelectorAll("input[type=color][data-k]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); winColorBox(b.value, h => { b.value = h; }); }));
@@ -19032,10 +19093,13 @@ async function lookLoad(again) {
 function lookApply(disp, out, gfx) {
   const sap = program === "sap2000", hex = sap ? sapColorHex : hmColorHex, near = (a, b) => [1, 3, 5].every(i => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) < 4);
   const outDef = k => sap ? sapColorHex(sapOutDef[k]) : etoOut[k] ? hmColorHex(etoRgb(...etoOut[k])) : "";
+  // The Black Background's own colours are the black view's already, so the view can still be turned white by its button.
+  const black = !sap && (etoLocal.dispColors || {}).background === "Black Background" ? etoSetOf("Black Background").colours : {}, inView = /^Color(Columns|Beams|Braces|Links|Springs|Walls|Floors|Text|GridLines|DimLines|Background)$/;
   const own = (v, k, defs) => { if (!lookSet(v[k])) return null; const h = hex(v[k]); return defs.some(d => d && near(h, d)) ? null : h; };
-  const dOwn = k => own(disp, k, [etoDisp[k] && hmColorHex(etoRgb(...etoDisp[k])), lookFile[k] !== undefined && hmColorHex(lookFile[k])]), oOwn = k => own(out, k, [outDef(k)]);
+  const dOwn = k => own(disp, k, [inView.test(k) && black[k], etoDisp[k] && hmColorHex(etoRgb(...etoDisp[k])), lookFile[k] !== undefined && hmColorHex(lookFile[k])]), oOwn = k => own(out, k, [outDef(k)]);
   const ink = {}, put = (k, ...to) => { const h = dOwn(k); if (h) to.forEach(t => ink[t] = h); };
   for (const [k, ...to] of [["ColorColumns", "column"], ["ColorBeams", "beam"], ["ColorBraces", "brace", "other"], ["ColorLinks", "link"], ["ColorTendons", "tendon"], ["ColorSprings", "support"], ["ColorNullObjects", "none"], ["ColorOpenings", "opening"], ["ColorWalls", "wall"], ["ColorFloors", "floor"], ["ColorText", "text", "gridText"], ["ColorGridLines", "grid"], ["ColorBackground", "canvas", "bubble"]]) put(k, ...to);
+  if (!sap && /^(Blue|Gray) Scale$/.test((etoLocal.dispColors || {}).background)) ink.ground = [0.92, 0.92, 0.92]; // the ground is grey in these two, as pictured
   if (ink.grid) ink.grid = rgb(ink.grid); if (ink.canvas) ink.canvas = rgb(ink.canvas);
   const num0 = (v, k, d) => lookSet(v[k]) && isFinite(+v[k]) ? +v[k] : d, tr = num0(disp, "TransFloors", 0.5), wl = num0(disp, "TransWalls", 0.4);
   const alpha = {}; if (tr !== 0.5) alpha.floor = Math.max(0, Math.min(1, 1 - tr)); if (wl !== 0.4) alpha.wall = Math.max(0, Math.min(1, 1 - wl));
@@ -19068,7 +19132,7 @@ function lookCanvas() {
   glContextRestored();
 }
 // A label's font in the views: the font and the largest and smallest sizes of Graphics Preferences.
-const lookFont = (px, bold) => `${bold ? "bold " : ""}${+Math.max(look.small, px * look.big).toFixed(2)}px ${look.font ? `"${look.font.replace(/["\\;]/g, "")}", ` : ""}Segoe UI, sans-serif`;
+const lookFont = (px, bold) => `${bold ? "bold " : ""}${+Math.max(look.small, px * look.big).toFixed(2)}px ${look.font ? `"${look.font.replace(/["\\;]/g, "")}", ` : ""}Arial, "Liberation Sans", sans-serif`; // the programs' own graphic font until another is chosen
 // The Engine's own Line Thickness: ETABS 23.2 greys every box of Set Line Thickness for Objects and Entities, and SAP2000
 // and SAFE have no such form, so this one is in Engine Commands > View. In pixels, kept on this PC; empty is the program's look.
 const lookKinds = () => program === "sap2000" ? [["frame", "Frames"], ["cable", "Cables"], ["tendon", "Tendons"], ["link", "Links"], ["area", "Area Edges"], ["grid", "Grid Lines"], ["support", "Restraints"]]
@@ -19544,6 +19608,16 @@ const etoBarButtons = {
     ["off:freq", "Define Frequency Dep. Link Properties..."], ["m:dt:Panel Zone Property Definitions|Panel Zone Property Definitions - User Nonlinear Data", "Define Panel Zone..."], 0, ["m:fnRS", "Define Response Spectrum Function..."], ["m:fnTH", "Define Time History Function..."], 0, ["m:mass", "Define Mass Source..."], 0,
     ["m:patterns", "Define Load Patterns..."], ["m:cases", "Define Load Cases..."], ["m:combos", "Define Load Combinations..."]],
 };
+// SAP2000's own six that start off, in the same way (read off SAP2000 26.3 on the PC, Ahmed 2027-01-01).
+const sapMenuBars = {View: ["View"], Edit: ["Edit"], Define: ["Define"], "Assign Point": ["Assign"], "Assign Line": ["Assign"], "Assign Area": ["Assign"]};
+const sapBarButtons = {
+  View: [["vis:joint", "Show Joints"], ["vis:column,beam,brace,nullframe", "Show Frames"], ["vis:tendon", "Show Tendons"], ["vis:cable", "Show Cables"], ["vis:floor,ramp,wall,nullarea", "Show Shells"], ["vis:solid", "Show Solids"], ["vis:link", "Show Links"], 0, ["o:grid", "Show Grids"], ["o:axes", "Show Axes"], 0, ["m:etv:only", "Show Selection Only"], ["showAll", "Show All"]],
+  Edit: [["m:ete:cut", "Cut"], ["m:ete:copy", "Copy"], ["m:ete:paste", "Paste..."], ["m:delete", "Delete"], 0, ["m:sapE:replicate", "Replicate..."], 0, ["m:sapE:merge", "Merge Joints..."], ["m:sapE:align", "Align Points..."], ["m:sapE:move", "Move Points/Lines/Areas..."], 0, ["m:sapE:divAreas", "Mesh Areas..."], 0, ["m:ete:join", "Join Frames"], ["m:sapE:divide", "Divide Frames..."]],
+  Define: [["m:materials", "Define Materials..."], ["m:frameSections", "Define Frame Sections..."], ["m:shellSections", "Define Area Sections..."], ["m:links", "Define Link/Support Properties..."], 0, ["m:mass", "Define Mass Source..."], ["m:ex:constraints", "Define Joint Constraints..."], 0, ["m:patterns", "Define Load Patterns..."], ["m:fnRS", "Define Response Spectrum Functions..."], ["m:fnTH", "Define Time History Functions..."], ["m:cases", "Define Load Cases..."], ["m:combos", "Define Load Combinations..."]],
+  "Assign Point": [["m:sapa:jRestraints", "Assign Joint Restraints..."], ["m:sapa:jSprings", "Assign Joint Springs..."], ["m:sapa:jMasses", "Assign Joint Masses..."], ["m:sapa:jPanelZones", "Assign Joint Panel Zones..."], 0, ["m:sapa:jlForces", "Assign Joint Forces..."], ["m:sapa:jlDispl", "Assign Ground Displacements..."]],
+  "Assign Line": [["m:sapa:fSections", "Assign Frame Sections..."], ["m:sapa:fReleases", "Assign Frame Releases/Partial Fixity..."], ["m:sapa:fOffsets", "Assign Frame End (Length) Offsets..."], ["m:sapa:fStations", "Assign Frame Output Stations..."], ["m:sapa:fAxes", "Assign Frame Local Axes..."], 0, ["m:sapa:fSprings", "Assign Line Springs..."], ["m:sapa:fMass", "Assign Line Mass..."], 0, ["m:sapa:flPoint", "Assign Frame Point Loads..."], ["m:sapa:flDistributed", "Assign Frame Distributed Loads..."], ["m:sapa:flTemperature", "Assign Frame Temperature Loads..."]],
+  "Assign Area": [["m:sapa:aSections", "Assign Area Sections..."], ["m:sapa:aModifiers", "Assign Area Stiffness Modifiers..."], ["m:sapa:aAxes", "Assign Area Local Axes..."], 0, ["m:sapa:aSprings", "Assign Area Springs..."], ["m:sapa:aMass", "Assign Area Mass..."], 0, ["m:sapa:alUniform", "Assign Area Uniform Loads..."], 0, ["m:sapa:alTemperature", "Assign Area Temperatures..."]],
+};
 // The View toolbar's switches: which objects the active window draws. Frames and areas have a list of their kinds beside them
 // (the kinds of Set View Options; ETABS's own two lists were not seen open).
 const visKinds = {joint: ["joint"], frame: ["column", "beam", "brace", "nullframe"], area: ["floor", "ramp", "wall", "opening", "nullarea", "wallstack"]};
@@ -19569,20 +19643,22 @@ function etoBars() {
   if (side) side.hidden = own && !on.Draw && !on.Select && !on.Snap;
   if (top) top.hidden = own && !on.Standard && !on.Design;
   if (!more) return;
-  const m = menus(), line = `<span class="sep"></span>`, html = own ? Object.keys(etoMenuBars).filter(n => on[n]).map(n => {
-    const [menu, sub] = etoMenuBars[n]; let list = m[menu] || []; if (sub) list = (list.find(i => i && i[0] === sub) || [0, []])[1];
+  const m = menus(), line = `<span class="sep"></span>`, bars = own ? etoMenuBars : sapMenuBars, html = Object.keys(bars).filter(n => own ? on[n] : sapBarIs(n)).map(n => {
+    const [menu, sub] = bars[n]; let list = m[menu] || []; if (sub) list = (list.find(i => i && i[0] === sub) || [0, []])[1];
     const pic = (i, path, tip) => `<button class="ib" data-act="${esc(i[1])}" title="${esc((tip || i[0]) + (kbShown(i) ? " (" + kbShown(i) + ")" : ""))}">${menuPic(i, path) || esc(i[0].slice(0, 2))}</button>`;
-    const own = (etoBarButtons[n] || []).map(x => { if (!x) return line; const k = x[0].slice(x[0].indexOf(":") + 1);
+    const btns = own ? etoBarButtons[n] || [] : (sapBarAll[n] = sapBarButtons[n].map(x => x && ["", x[1], x[0]])).filter(b => !b || sapBtnIs(n, b)).map(b => b && [b[2], b[1]]), sapEnd = own ? "" : `<button class="ib visdd" data-blist="${esc(n)}" title="${esc(n)} toolbar: which buttons show">&#9662;</button>`;
+    const shown = btns.map(x => { if (!x) return line; const k = x[0].slice(x[0].indexOf(":") + 1);
       if (x[0] === "off:freq") return program === "etabs" ? `<button class="ib" disabled title="${esc(x[1])}"><i class="pic">${useIcon("x-link-frequency")}</i></button>` : "";
       if (program !== "etabs" && /^(slabpanel|supportline|line_gauge|quad_gauge)$/.test(k)) return ""; // they switch nothing off in SAFE
-      if (x[0].startsWith("vis:")) return `<button class="ib" data-act="${x[0]}" title="${esc(x[1])}"><i class="pic"><svg class="ci" viewBox="0 0 20 20">${visPics[k]}${visTick(k)}</svg></i></button>${visLists[k] ? `<button class="ib visdd" data-vis="${k}" title="${esc(x[1])}: which kinds">&#9662;</button>` : ""}`;
+      if (x[0].startsWith("vis:")) return `<button class="ib" data-act="${x[0]}" title="${esc(x[1])}"><i class="pic"><svg class="ci" viewBox="0 0 20 20">${visPics[k] || visPics[k.startsWith("column") ? "frame" : k.startsWith("floor") ? "area" : k === "cable" ? "tendon" : "area"]}${visTick(k)}</svg></i></button>${visLists[k] ? `<button class="ib visdd" data-vis="${k}" title="${esc(x[1])}: which kinds">&#9662;</button>` : ""}`;
       const at = etoFindItem(x[0]); return at ? pic(at[0], at[1], x[1]) : ""; }).filter(Boolean).filter((x, i, all) => x !== line || (i && i < all.length - 1 && all[i - 1] !== line));
-    const path = sub ? menu + ">" + sub : menu, out = own.some(x => x && x !== line) ? own.join("") : list.filter(i => i && !Array.isArray(i[1]) && i[1]).map(i => pic(i, path)).join("");
+    const path = sub ? menu + ">" + sub : menu, out = !own || shown.some(x => x && x !== line) ? shown.join("") + sapEnd : list.filter(i => i && !Array.isArray(i[1]) && i[1]).map(i => pic(i, path)).join("");
     return out && `<span class="set" data-bar="${esc(n)}">${out}</span>`;
-  }).filter(Boolean).join(line) : "";
+  }).filter(Boolean).join(line);
   const kept = [...more.querySelectorAll(".tset:not(.set)")]; document.querySelectorAll(".tset.set").forEach(x => x.remove());
   more.innerHTML = html; more.append(...kept); more.hidden = !html && !kept.length;
   more.querySelectorAll("[data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); kbRun(b.dataset.act, b.title); });
+  more.querySelectorAll("[data-blist]").forEach(b => b.onclick = e => { e.stopPropagation(); sapBarList(b.dataset.blist, b); });
   more.querySelectorAll("[data-vis]").forEach(b => b.onclick = e => { e.stopPropagation(); popMenu(b, visLists[b.dataset.vis].map(([l, k]) => [l, () => visToggle(k), true, () => visOn(k)])); });
   barsPlace(); syncTools();
 }
@@ -50310,7 +50386,7 @@ const etfRCss = `<style>
 .etfRPg .pic{position:absolute;left:96px;right:96px;top:260px;height:460px;display:flex;align-items:center;justify-content:center}.etfRPg .pic img{max-width:100%;max-height:100%}
 .etfRPg .ttl{position:absolute;right:84px;bottom:136px;text-align:right}.etfRPg .ttl b{display:block;font-size:22px;margin-bottom:14px}.etfRPg .ttl span{display:block;font-size:8px;line-height:12px}
 #tree .etfRT summary,#tree .etfRT .leaf{white-space:nowrap}#tree .etfRT .on>summary,#tree .etfRT .leaf.on{background:#3399ff;color:#fff}
-.pane .ptitle>span.etfRvOff{background:var(--captab);font-weight:400;box-shadow:none}.pane .ptitle>span.etfRvTab{cursor:default;flex:none}
+.pane .ptitle>span.etfRvOff{background:var(--tback);font-weight:400;box-shadow:none}.pane .ptitle>span.etfRvTab{cursor:default;flex:none}
 @media print{.etfRPg{box-shadow:none;margin:0;transform:none!important;break-after:page;page-break-after:always}}
 </style>`;
 // The User Report form's check boxes, tab by tab and box by box as pictured (B5-B8): [label, ticked at first, the
@@ -53531,7 +53607,7 @@ function connDraw(p, g, to, T) {
 }
 function panelDraw(p, g, to, T) {
   if (!edx.panels || !edx.panels.length || p.mode === "elev") return;
-  g.save(); g.font = "10.5px Segoe UI, sans-serif"; g.textAlign = "left"; g.textBaseline = "bottom";
+  g.save(); g.font = lookFont(10.5); g.textAlign = "left"; g.textBaseline = "bottom";
   for (const o of edx.panels) {
     if (p.mode === "plan" && o.story !== p.story || lineLayerOff(o)) continue;
     const s = o.pts.map(to); if (s.length < 2 || s.some(v => !v[3])) continue;
@@ -53553,7 +53629,7 @@ function edxDraw(p, g, to, T) {
   panelDraw(p, g, to, T); ribDraw(p, g, to, T); soilDraw(p, g, to, T); connDraw(p, g, to, T);
   if (program !== "etabs") return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null, line = pts => { const s = pts.map(to); if (s.some(v => !v[3])) return false; g.beginPath(); s.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); return true; };
-  g.save(); g.setLineDash([]); g.font = "10.5px Segoe UI, sans-serif";
+  g.save(); g.setLineDash([]); g.font = lookFont(10.5);
   const ink = T.dark ? "#ffd83c" : "#b07800";
   if (opt.umesh) {
     g.strokeStyle = T.dark ? "#9fd3ff" : "#2a6fb0"; g.lineWidth = 0.8;

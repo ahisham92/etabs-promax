@@ -81,8 +81,8 @@ static class EngineLookTests
 
         yield return ("engine look: SAP2000's toolbars are in SAP2000's own order", () =>
         {
-            var bar = Regex.Match(page, @"const at = k => [\s\S]*?""grow""\];").Value;
-            var order = new[] { "at(\"new\")", "at(\"save\")", "[\"print\"", "at(\"lock\")", "at(\"run\")", "at(\"zoom\")", "[\"hand\"", "[\"walk\"", "at(\"txy\")", "at(\"dispopt\")", "at(\"loads\")", "at(\"undef\")", "\"dsteel\"" };
+            var bar = Regex.Match(page, @"const sapBar = !sap[\s\S]*?""grow""\);").Value;
+            var order = new[] { "at(\"new\")", "at(\"save\")", "[\"print\"", "at(\"refreshw\")", "at(\"lock\")", "at(\"run\")", "Merge Analysis Results", "at(\"zoom\")", "[\"hand\"", "[\"walk\"", "at(\"txy\")", "at(\"shrink\")", "named(\"dispopt\"", "Assign to Group...", "at(\"undef\")", "\"dsteel\"", "Display Concrete Shell Design Info..." };
             var last = -1;
             foreach (var item in order)
             {
@@ -193,10 +193,15 @@ static class EngineLookTests
             foreach (var bar in Regex.Matches(Regex.Match(page, @"const etoBarNames = \[(.*?)\];").Groups[1].Value, "\"(.*?)\"").Select(m => m.Groups[1].Value))
                 Check(Regex.IsMatch(page, $@"shown\.{bar}\b|const etoMenuBars = \{{.*""?{bar}""?: \["), "ticking " + bar + " shows nothing");
             // The buttons read off ETABS's own toolbars: each stands for a command that is in a menu.
-            var own = page[page.IndexOf("const etoBarButtons = {", StringComparison.Ordinal)..page.IndexOf("// The View toolbar's switches: which", StringComparison.Ordinal)];
+            var own = page[page.IndexOf("const etoBarButtons = {", StringComparison.Ordinal)..page.IndexOf("// SAP2000's own six that start off", StringComparison.Ordinal)];
             var all = Regex.Matches(own, @"\[""([^""]+:[^""]+|showAll)"", ""[^""]+""\]").Select(m => m.Groups[1].Value).ToList(); var acts = all.Where(x => !x.StartsWith("vis:", StringComparison.Ordinal) && !x.StartsWith("off:", StringComparison.Ordinal)).ToList();
             Check(all.Count == 90 && all.Distinct().Count() == 90, all.Count + " buttons, not ETABS's 8, 22, 10, 14, 21 and 15");
             foreach (var act in acts) Check(page.Replace(own, "").Contains($"\"{act}\"", StringComparison.Ordinal) || page.Replace(own, "").Contains($"\"{act[(act.LastIndexOf(':') + 1)..]}\"", StringComparison.Ordinal), act + " is in no menu");
+            // SAP2000's six (Ahmed 2027-01-01), the same way: 11, 11, 11, 6, 10 and 7 buttons.
+            var sap = page[page.IndexOf("const sapBarButtons = {", StringComparison.Ordinal)..page.IndexOf("// The View toolbar's switches: which", StringComparison.Ordinal)]; var rest = page.Replace(sap, "");
+            var sapActs = Regex.Matches(sap, @"\[""([^""]+)"", ""[^""]+""\]").Select(m => m.Groups[1].Value).ToList();
+            Check(sapActs.Count == 56, sapActs.Count + " buttons on SAP2000's toolbars that start off");
+            foreach (var act in sapActs.Where(x => !x.StartsWith("vis:", StringComparison.Ordinal))) Check(rest.Contains($"\"{act}\"", StringComparison.Ordinal) || rest.Contains($"\"{act[(act.LastIndexOf(':') + 1)..]}\"", StringComparison.Ordinal), act + " is in no menu of SAP2000");
         });
 
         // Checklist 3.16 (2026-12-31): the words of a form are drawn by the browser at any scale; its plots and pictures are canvases.
@@ -223,6 +228,22 @@ static class EngineLookTests
                 """;
             if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "ok", output);
             Check(!Regex.IsMatch(page, @"url\([""']?data:image/(png|jpe?g|gif)"), "a picture of the page is made of pixels, so it blurs at 125 %");
+        });
+
+        // Each background is a whole set of colours in ETABS 23.2's own form, read off it on the PC (Ahmed 2027-01-01).
+        yield return ("engine look: a background chosen in Set Display Colors brings ETABS's own colours and darkness", () =>
+        {
+            int a = page.IndexOf("const etoDisp = {"), b = page.IndexOf("const etoOut = {");
+            var js = """
+                const etoRgb = (r, g, b) => [r, g, b], hmColorHex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+                """ + page[a..b] + """
+                const s = ["White background", "Black Background", "Blue Scale", "Gray Scale"].map(n => { const x = etoSetOf(n); return [x.colours.ColorColumns, x.colours.ColorBeams, x.colours.ColorWalls, x.colours.ColorBackground, x.dark].join(" "); });
+                const bad = Object.values(etoSets).flatMap(x => x[1].split("; ").flatMap(l => l.split(" ").slice(1))).filter(k => !etoDisp[k]);
+                console.log(s.join("|") + bad.join());
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output)
+                Check(output == "#4050a0 #4050a0 #ff0000 #ffffff 0.3|#00ff00 #ffff00 #ff0000 #000000 0.5|#5b77a0 #5b77a0 #ccd6e0 #ffffff 0.3|#000000 #000000 #c0c0c0 #ffffff 0.5", output);
+            Check(page.Contains("column: \"#00ff00\", beam: \"#ffff00\", brace: \"#ffff00\""), "the black view does not have ETABS's colours");
         });
 
         yield return ("engine look: the status bar has a Cancel while a run goes, which asks and ends only the run's own program", () =>
