@@ -135,6 +135,15 @@ public sealed partial class SdbEdits
         return Math.Atan2(Math.Abs(ux * vy - uy * vx), ux * vx + uy * vy);
     }
 
+    /// <summary>How many steps SAP2000 draws a reference line's arc with: none longer than DiscLength and none wider than DiscAngle. A Circular Curve's are counted over the angle BETWEEN
+    /// its two sides, not over the angle the line turns with, as SAP2000 26.3 does in every line seen: radius 41 turning 18.4 degrees has 39 and turning 5.7 degrees 42 (DiscLength 3),
+    /// radius 4 at a right angle 18 (DiscAngle 5). A Highway Curve's are counted over its own length: 11 at 3 is 4 (learn-curve-circular, B-sets-5, GR6; read 2027-01-01).</summary>
+    public static int ArcSteps(double turn, double radius, double discLength, double discAngle, bool highway)
+    {
+        var over = highway ? turn : Math.PI - turn;
+        return Math.Max(1, (int)Math.Ceiling(Math.Max(over * radius / discLength, over * 180 / Math.PI / discAngle) - 1e-9));
+    }
+
     /// <summary>An elevation point of a general reference line: its length along the plan line and its Z, and the curve there.</summary>
     public sealed record ReferenceElevationPoint(double S, double Z, ReferenceCurve? Curve = null);
 
@@ -204,7 +213,7 @@ public sealed partial class SdbEdits
                 var (rx, ry) = (side * uy, -side * ux); // from the centre to the curve's start
                 To(sx, sy);
                 var start = walk[^1].S;
-                var steps = Math.Max(1, (int)Math.Ceiling(turn * 180 / Math.PI / discAngle - 1e-9));
+                var steps = ArcSteps(turn, p.Radius, discLength, discAngle, p.Curve!.Kind == 2);
                 for (var n = 1; n <= steps; n++)
                 {
                     var angle = turn * n / steps;
@@ -249,8 +258,7 @@ public sealed partial class SdbEdits
             if (tangent > l1 * (1 + 1e-9) || tangent > l2 * (1 + 1e-9)) throw new InvalidDataException($"General reference line {name}'s curve of radius {N(round.Radius)} in elevation does not fit between its points.");
             var side = cross > 0 ? 1 : -1;
             var (s0, z0) = (e.S - tangent * us, e.Z - tangent * uz);
-            NotProven($"how many points general reference line {name}'s Circular Curve at {N(e.S)} is drawn with");
-            var steps = Math.Max(2, (int)Math.Ceiling(turn * 180 / Math.PI / discAngle - 1e-9));
+            var steps = ArcSteps(turn, round.Radius, discLength, discAngle, highway: false);
             for (var n = 0; n <= steps; n++)
             {
                 var angle = turn * n / steps;

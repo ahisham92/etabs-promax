@@ -45,6 +45,10 @@ static class EngineLookTests
                   ["C24 with ties", {bars: 8, barArea: 1, spacing: 3}, "0.007758,5996.83 0.021587,5380.95 0.025905,3824.53"]]) {
                   const p = matConfined(conc, of(cv), {D: 24, B: 24, cover: 1.5, n3: 2, n2: 2, tieArea: 0.2, spacing: 6, ...ch}, steel2 || g60, 1); same(what, Array.isArray(p) && [p.reduce((a, b) => b[1] < a[1] ? b : a), p[1], p[0]], want, -1);
                 }
+                // Heavily tied columns where no peak was read: Mander's own surface, equal to ETABS's 0.1324, 0.2533 and 0.565 of f'c where both sides are held alike (2, 4 and 10 hundredths).
+                if ([0.02, 0.04, 0.1].map(x => matMander(x, x)).join() !== "13,25,57") bad.push("Mander's surface: " + [0.02, 0.04, 0.1].map(x => matMander(x, x)));
+                const held = matConfined(conc, of(cv), {D: 36, B: 36, cover: 1.5, n3: 4, n2: 7, tieArea: 0.31, spacing: 2}, g60, 1);
+                if (!Array.isArray(held) || !(Math.min(...held.map(p => p[1])) < -4875)) bad.push("a heavily tied column has no curve: " + JSON.stringify(held));
                 // The same column in kip and in metres gives the same curve: the one psi of the formulas follows the units.
                 const k = 6.894757293168361, m = 0.0254, si = matConfined({E: conc.E * k, FC: conc.FC * k}, of(cv), {D: 24 * m, cover: 1.5 * m, bars: 8, barArea: m * m, spiral: true, tieArea: 0.2 * m * m, spacing: 3 * m}, {fy: 60000 * k, pts: ties.map(p => [p[0], p[1] * k])}, k);
                 same("C24 in kN, m", si.map(p => [p[0], p[1] / k]), "0.025452,4017.42 0.02121,5546.66 0.016103,5784.82 0.008051,6102.53 0.005368,5957.67 0.002684,5001.14 0.001342,3483.89 0,0 -0.000132,-474.34 -0.001447,0", -1);
