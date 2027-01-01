@@ -663,7 +663,9 @@ internal sealed partial class SolvedResults
     private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
         // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
         // what a higher licence makes of it in a nonlinear case was not seen
-        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null)
+        // (nothing says how one bends that no moment goes with: SAP2000 lists rotations' rest there, RS22's ZBa, 26.3, 2027-01-01)
+        ?? (call == "AreaStrainShell" && _m.ShellSections[s.Section] is { Thick: true, Layered: false, Modifiers: [_, _, _, 0, 0, 0] } ? "a thick shell with no bending stiffness" : null);
 
     /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
     private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
@@ -1425,7 +1427,7 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains.</summary>
-    private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
+    private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && !sec.Membrane && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
 
     /// <summary>
     /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces

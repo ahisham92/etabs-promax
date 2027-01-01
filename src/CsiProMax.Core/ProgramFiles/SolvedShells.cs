@@ -509,6 +509,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var degrees = hot;
         var (hot2, hotS) = (hot * mat.Alpha2, hot * mat.AlphaS); hot *= mat.Alpha;
 
+        // a strain nothing holds is listed whole, the warmth's in it (RS22's Z0a, Z1a and ZFa, SAP2000 26.3, 2027-01-01)
+        if (bare) (hot, hot2, hotS) = (sec.Modifiers[0] == 0 ? 0 : hot, sec.Modifiers[1] == 0 ? 0 : hot2, sec.Modifiers[2] == 0 ? 0 : hotS);
         double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> f = stackalloc double[32]; // eight forces at each inner point
         for (var g = 0; g < n; g++)

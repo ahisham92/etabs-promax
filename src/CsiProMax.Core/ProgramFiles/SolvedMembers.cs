@@ -652,7 +652,8 @@ public sealed class SolvedMembers
                 int one = i.Material, other = Sections[g.To].Material;
                 double near = Materials[t < 0.5 ? one : other].Alpha, made = Materials[t <= 0 ? one : t >= 1 ? other : (int)(one + (other - one) * t)].Alpha, own = t < 0.5 ? i.A : j.A;
                 // whether a section that is all but its end's own is of a material between as well has not been seen: such a frame, warmed, is left to SAP2000
-                return t is > 0 and < 1 && made != near && Math.Abs(Here(t).A / own - 1) < 1e-3 ? double.NaN : made;
+                // (one the last digit of a division short of its end is, and takes the number before its end's: F2O-2 of RS19)
+                return t is > 0 and < 1 && made != near && Math.Abs(Here(t).A / own - 1) is > 1e-9 and < 1e-3 ? double.NaN : made;
             }
             return (g.From, new(Here(a), Here(b), g.Root33, g.Root22) { From = a, To = b, Warm = Warm }, null);
         }
