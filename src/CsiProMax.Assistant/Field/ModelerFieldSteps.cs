@@ -615,7 +615,10 @@ public static class ModelerFieldSteps
                         "tool reshape_object, Draw > Reshape Object moves a beam's end");
                 }
             }
-            if (column is not null) ctx.Refused("divide_frames", $$"""{"objects":[{{Q(column.Label + "@" + column.Story)}}],"parts":2}""", "divides beams", "tool divide_frames says no to a column");
+            // ETABS divides a column (DIV1 of its own saves, 2027-01-01): done below on the radial copy, as the steps after this use the column itself.
+            var divides = modeler.Model.Target is "" or CsiProMax.Model.ProgramOptions.Etabs;
+            string? copied = null;
+            if (column is not null && !divides) ctx.Refused("divide_frames", $$"""{"objects":[{{Q(column.Label + "@" + column.Story)}}],"parts":2}""", "divides beams", "tool divide_frames says no to a column");
             // The rest of the Edit menu (ETABS 23.2 pictures): radial and mirror Replicate, Join, Reverse, Merge Joints, Align,
             // the Edit Shells reshapes and Auto Relabel All.
             static string N(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -637,8 +640,12 @@ public static class ModelerFieldSteps
             }
             if (column is not null)
                 ctx.Tool("replicate_objects", $$"""{"objects":[{{Q(column.Label + "@" + column.Story)}}],"mode":"radial","cx":{{N(minX - 20)}},"cy":{{N(minY - 20)}},"angle":180,"number":1}""",
-                    a => FieldContext.Expect(a["made"]!.AsArray().Count == 1, "one radial copy was expected: " + a.ToJsonString()),
+                    a => { FieldContext.Expect(a["made"]!.AsArray().Count == 1, "one radial copy was expected: " + a.ToJsonString()); copied = a["made"]![0]!.GetValue<string>(); },
                     "tool replicate_objects, Edit > Replicate radial");
+            if (divides && copied is not null)
+                ctx.Tool("divide_frames", $$"""{"objects":[{{Q(copied)}}],"parts":2}""",
+                    a => FieldContext.Expect(a["parts"]!.AsArray().Count == 2 && a["parts"]!.AsArray().All(p => m.LineAssigns.Exists(x => x.Label + "@" + x.Story == p!.GetValue<string>() && x.Section == column!.Section)), "a column in two with its section was expected: " + a.ToJsonString()),
+                    "tool divide_frames, a column in two");
             if (column is not null)
                 ctx.Tool("replicate_objects", $$"""{"objects":[{{Q(column.Label + "@" + column.Story)}}],"mode":"mirror","x1":{{N(minX - 30)}},"y1":0,"x2":{{N(minX - 30)}},"y2":1,"skip":["Frames:Hinges"]}""",
                     a => FieldContext.Expect(a["made"]!.AsArray().Count == 1, "one mirrored copy was expected: " + a.ToJsonString()),
@@ -712,7 +719,11 @@ public static class ModelerFieldSteps
                 ctx.Tool("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""",
                     a => { var f = a["frames"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Line(f[0]) is { Kind: CsiProMax.Model.LineKind.Brace } l && l.StoriesBelowI == stories.Count - 1 && f[1] == top, "one brace from the base to the top was expected: " + a.ToJsonString()); },
                     "tool add_frames_by_points, a brace from the base to the top story as one object");
-                ctx.Refused("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0 + 0.37)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""", "not a story level", "tool add_frames_by_points says no to an end between story levels");
+                // An end between two levels is drawn in an ETABS model, hanging under the level above it (F12 of refused-5, 2027-01-01).
+                if (m.Target is not ("" or "etabs")) ctx.Refused("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0 + 0.37)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""", "not a story level", "tool add_frames_by_points says no to an end between story levels");
+                else ctx.Tool("add_frames_by_points", $$"""{"frames":[[{{N(x)}},{{N(y)}},{{N(z0 + 0.37)}},{{N(x + zt - z0)}},{{N(y)}},{{N(zt)}}]],"section":{{Q(section)}}}""",
+                    a => { var f = a["frames"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Line(f[0]) is { } l && m.Point(l.PointI)?.Below > 0, "a frame whose lower end hangs under the level above it was expected: " + a.ToJsonString()); },
+                    "tool add_frames_by_points, a brace from between two levels to the top story");
                 ctx.Tool("add_areas_by_points", $$"""{"areas":[[[{{N(x)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y)}},{{N(z0)}}],[{{N(x + h)}},{{N(y + h)}},{{N(z1)}}],[{{N(x)}},{{N(y + h)}},{{N(z1)}}]]],"section":{{Q(shell)}}}""",
                     a => { var r = a["areas"]![0]!.GetValue<string>().Split('@'); FieldContext.Expect(m.Area(r[0]) is { Kind: CsiProMax.Model.AreaKind.Wall } && r[0].StartsWith('W') && r[1] == stories[1], "a sloping wall up to the first story was expected (the program has no ramp object, R41): " + a.ToJsonString()); },
                     "tool add_areas_by_points, an area on a sloped plane (a wall, as the program keeps it)");

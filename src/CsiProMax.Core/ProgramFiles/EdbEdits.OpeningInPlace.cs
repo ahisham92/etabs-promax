@@ -22,15 +22,17 @@ public sealed partial class EdbEdits
         var kind = wall ? WallBayKind : FloorBayKind;
         var floors = wall ? Model.Section(BaysSection).Items![IsSafe20 ? WallBayList - 1 : WallBayList].Items ?? throw NoTemplate("the wall bays") : FloorBays();
         var n = f[SBay].Number;
-        if (shells.Any(o => o != shell && o.Items![SBayList].Number == kind && o.Items[SBay].Number == n))
+        // SAFE, a wall of a stack: the other stories keep the bay, and the opening gets one of its own on the same points (not proven, 2027-01-01).
+        var shared = shells.Any(o => o != shell && o.Items![SBayList].Number == kind && o.Items[SBay].Number == n);
+        if (shared && !IsSafeFile)
             throw Refused($"making area {area} an opening: its bay is used by other stories; FS17's floor was on one");
-        var bay = floors[(int)n - 1];
+        var bay = shared ? Fresh(floors[(int)n - 1]) : floors[(int)n - 1];
         var list = Model.Section(BaysSection).Items![IsSafe20 ? OpeningBayList - 1 : OpeningBayList];
         list.Items ??= [];
         var openings = list.Items;
         if (openings.Any(b => b.Items![1].Text == label)) throw Refused($"making area {area} an opening labelled {label}, which another opening has");
-        floors.RemoveAt((int)n - 1);
-        foreach (var o in shells) if (o.Items![SBayList].Number == kind && o.Items[SBay].Number > n) o.Items[SBay].Number--;
+        if (!shared) floors.RemoveAt((int)n - 1);
+        if (!shared) foreach (var o in shells) if (o.Items![SBayList].Number == kind && o.Items[SBay].Number > n) o.Items[SBay].Number--;
         // SAFE 20.1 writes a bay list it emptied as no list (its own save of a wall deleted, safe20-edits3/12), as DeleteArea does.
         if (IsSafe20 && floors.Count == 0) Model.Section(BaysSection).Items![(wall ? WallBayList : FloorBayList) - 1].Items = null;
         SetText(bay.Items![0], Guid.NewGuid().ToString("D"));
@@ -42,6 +44,19 @@ public sealed partial class EdbEdits
         f[SProperty].Number = 0;
         if (wall) NotProven($"wall {area} made an opening");
         else NotProvenIn227($"floor {area} made an opening");
+        Changed();
+    }
+
+    /// <summary>An area just drawn with no section made an opening, as the program's Draw and SetOpening left O01 to O06 of refused-5
+    /// (2027-01-01): of any corners, on joints the file has or not, either way round, level or upright. Both kinds share one
+    /// list of bays, so only the area's own record says it is an opening.</summary>
+    public void NullAreaToOpening(string area)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
+        var f = shell.Items!;
+        if (f[SBayList].Number != NullAreaBayKind) throw Refused($"making area {area} an opening: it has a section");
+        f[SOpening].Number = 1;
+        if (shell.Field("InsertionTop") is { } top) top.Number = 0;
         Changed();
     }
 

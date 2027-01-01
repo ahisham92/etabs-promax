@@ -713,13 +713,13 @@ public static class EngineRun
                     lock (Gate) Lines.Add($"Not analysed in {program.Name}, so without results: {string.Join(", ", caseNames.Where(off.Contains))}.");
                     caseNames = ran;
                 }
-                // The combinations that add nonlinear load cases step by step: the program's own, read and kept beside the load cases (Ahmed 2027-01-01).
+                // The combinations that add nonlinear load cases step by step: kept beside the load cases, added up here where the steps are, else the program's own (Ahmed 2027-01-01).
                 var whole = Combos.Whole(ranCombos).Where(c => !caseNames.Contains(c)).ToList();
-                if (whole.Count > 0) lock (Gate) Lines.Add($"Read from {program.Name} whole, as they add two or more nonlinear load cases step by step: {string.Join(", ", whole.Take(8))}{(whole.Count > 8 ? $" and {whole.Count - 8} more" : "")}.");
+                if (whole.Count > 0) lock (Gate) Lines.Add($"Added up step by step, as they add two or more nonlinear load cases; the first is checked against {program.Name}'s own, and those that can't be added up are read from it: {string.Join(", ", whole.Take(8))}{(whole.Count > 8 ? $" and {whole.Count - 8} more" : "")}.");
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
-                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, [.. caseNames, .. whole], what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt")) { Combinations = whole.ToHashSet(StringComparer.Ordinal) };
+                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, [.. caseNames, .. whole], what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt")) { Combinations = whole.ToHashSet(StringComparer.Ordinal), Defs = ranCombos };
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).

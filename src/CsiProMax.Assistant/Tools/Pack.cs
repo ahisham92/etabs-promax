@@ -547,10 +547,12 @@ public static class Pack
         var timing = new Timing();
         foreach (var some in known.GroupBy(t => DesignResults.IsWallTable(t.Name) || t.Name.Contains("Summary", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("Envelope", StringComparison.OrdinalIgnoreCase) ? 0 : 1).OrderBy(g => g.Key))
         {
-            var read = new List<(string, TableData)>();
+            // What is read is shown every 2 seconds, not when the last one is here.
+            var (read, since) = (new List<(string, TableData)>(), System.Diagnostics.Stopwatch.StartNew());
             foreach (var t in some)
             {
                 if (stop()) yield break;
+                if (read.Count > 0 && since.Elapsed.TotalSeconds >= 2) { yield return read; read = []; since.Restart(); }
                 try { if (timing.Read(e, t, cases, combos) is { Rows.Count: > 0 } data) read.Add((t.Name, data)); }
                 catch (EtabsException) { /* asked again in its turn, and named in the notes there */ }
             }

@@ -84,7 +84,7 @@ static class SapRunTests
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
-        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids()).Concat(Nonlinear()).Concat(Links())) yield return t;
+        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids()).Concat(Nonlinear()).Concat(Stepped()).Concat(Links())) yield return t;
     }
 
     static IEnumerable<(string, Action)> More()
@@ -229,6 +229,113 @@ static class SapRunTests
         }));
     }
 
+    /// <summary>
+    /// Combinations that add nonlinear cases and time histories, made step by step from the run's files, on a model whose members have offsets, turned axes,
+    /// edge springs and a stiffness of none: RS17 (our own, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    static IEnumerable<(string, Action)> Stepped()
+    {
+        yield return ("sap2000's own run: combinations of nonlinear cases and histories are added step by step, offset members are SAP2000's own too (RS17, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var defs = Combos.Mark(Combos.Of(model.Model.Combos), model.Model); var odd = new List<string>(); int same = 0; var left = new HashSet<string>();
+            // an angle and a frame that changes along its length, and a layered wall: SAP2000's own rows are taken of those
+            var seen = new SortedSet<string>(StringComparer.Ordinal);
+            Check(Combos.Whole(defs).Contains("SHH") && Combos.Whole(defs).Contains("SAB"), "two histories or two nonlinear cases are taken for plain ones");
+            solved.GiveNonlinearRows(1, 1);
+            foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            {
+                if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
+                var (f, rows) = Table(folder, call);
+                NumericResults.Read Load(string c) => defs.ContainsKey(c) ? throw new KeyNotFoundException("not read") : solved.Rows(call, c);
+                Combos.Steps? Steps(string c) => solved.StepsShown(call, c) is > 1 and var n ? new(n, s => solved.Step(call, c, s + 1)) : null;
+                var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
+                foreach (var g in rows.GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                {
+                    if (!defs.ContainsKey(g.Key) && solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
+                    NumericResults.Read read;
+                    try { read = defs.ContainsKey(g.Key) ? Combos.Build(call, g.Key, defs, Load, Steps) : solved.Rows(call, g.Key); }
+                    catch (Exception ex) when (ex is Combos.NotBuilt or IOException) { odd.Add($"{call} {g.Key}: {ex.Message}"); continue; }
+                    seen.Add(g.Key);
+                    string Plain(string s) => s.Trim() is var t && t == "Single Value" ? "" : t;
+                    // a frame's by where they are too: before SAP2000 has answered, the places under a point load are not among ours
+                    var place = Array.IndexOf(f, "ElmSta"); static string At(double x) => Math.Round(x, 6).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    string Key(Func<string, string> of, double? at) => string.Join("|", names.Select(n => Plain(of(n)))) + (at is { } x ? "|" + At(x) : "");
+                    var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
+                    var by = Enumerable.Range(0, read.Rows).GroupBy(i => Key(n => read.Texts.First(t => t.Name == n).Values[i], places?[i])).ToDictionary(x => x.Key, x => x.ToList());
+                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name != "StepNum"))
+                    {
+                        var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var who in g.GroupBy(r => Key(n => r[Array.IndexOf(f, n)], place < 0 ? null : Num(r[place]))))
+                        {
+                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place >= 0 && by.Keys.Any(k => k.StartsWith(who.Key[..who.Key.IndexOf('|')] + "|", StringComparison.Ordinal))) left.Add(who.Key); else odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
+                            foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) same++; else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        }
+                    }
+                }
+            }
+            // in a run: the first of the combinations that add two nonlinear cases is read from SAP2000, the others are made here once that one is the same (NumericResults.Sums)
+            foreach (var call in new[] { "JointDispl", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" }) // the stations along a frame are not all known before SAP2000 has answered
+            {
+                var (f, rows) = Table(folder, call); string[] sums = ["SAB", "SBA", "SABC"]; var kept = new Dictionary<int, NumericResults.Read>(); var asked = new List<int>(); var off = 1.0;
+                NumericResults.Read? Own(int i)
+                {
+                    asked.Add(i); var of = rows.Where(r => r[Array.IndexOf(f, "LoadCase")] == sums[i]).ToList(); var read = new NumericResults.Read { Rows = of.Count };
+                    for (var c = 0; c < f.Length; c++)
+                        if (f[c] is "Obj" or "Elm" or "PointElm" or "LoadCase" or "StepType") read.Texts.Add((f[c], [.. of.Select(r => r[c])]));
+                        else read.Numbers.Add((f[c], [.. of.Select(r => Num(r[c]) * (f[c] is "ObjSta" or "ElmSta" or "StepNum" ? 1 : off))]));
+                    return read;
+                }
+                var (made, said) = NumericResults.Sums(call, [0, 1, 2], i => sums[i], defs, solved, "SAP2000", _ => true, Own, (i, r) => kept[i] = r);
+                Console.WriteLine($"      {call}: {made} made, {said}");
+                Check(asked.SequenceEqual([0]) && kept.Count == 2 && made == 2, $"{call}: asked {asked.Count}, {made} made");
+                off = 1.01; kept.Clear();
+                (made, said) = NumericResults.Sums(call, [0, 1, 2], i => sums[i], defs, solved, "SAP2000", _ => true, Own, (i, r) => kept[i] = r);
+                Check(made == 0 && kept.Count == 0, $"{call}: made although SAP2000's own is another");
+            }
+            Console.WriteLine($"      RS17: {string.Join(" ", seen)}, {same:N0} values, {odd.Count} differ, {left.Count} places along frames that are known once SAP2000 has answered");
+            if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
+            Check(odd.Count == 0 && seen.Count >= 15, $"{odd.Count} differ{Few(odd)}");
+        }, "solved-sap-sums"));
+
+        // the rarer ones (our own model RS18, SAP2000 26.3): a frame that changes along its length with modifiers or an insertion point, angles with modifiers, releases and offsets,
+        // layered walls with modifiers, off their joints, turned, with bars, and with layers that only stretch or only bend (Ahmed 2027-01-01: no results left to SAP2000)
+        yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
+            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            {
+                if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
+                var (f, rows) = Table(folder, call); var left = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
+                var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
+                static string Plain(string s) => s.Trim() is var t && t == "Single Value" ? "" : t;
+                static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+                foreach (var g in rows.Where(r => !left.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                {
+                    if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
+                    var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
+                    var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
+                    foreach (var (name, v) in read.Numbers.Where(n => f.Contains(n.Name) && n.Name is not ("StepNum" or "SAngleTop" or "SAngleBot" or "SAngleAvg" or "FAngle" or "MAngle" or "VAngle")))
+                    {
+                        var c = Array.IndexOf(f, name); var most = g.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var who in g.GroupBy(r => string.Join("|", names.Select(n => Plain(r[Array.IndexOf(f, n)]))) + At(place < 0 ? null : Num(r[place]))))
+                        {
+                            // the places under a point load are known once SAP2000 has answered
+                            if (!by.TryGetValue(who.Key, out var mine) || mine.Count != who.Count()) { if (place < 0) odd.Add($"{call} {g.Key} {who.Key}: no row"); continue; }
+                            foreach (var (r, i) in who.Zip(mine)) if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most) { same++; met.Add(r[elm].Trim()); } else odd.Add($"{call} {g.Key} {who.Key} {name}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        }
+                    }
+                }
+                Console.WriteLine($"      RS18 {call}: left {string.Join(" ", left.Order(StringComparer.Ordinal))}");
+            }
+            Console.WriteLine($"      RS18: {same:N0} values, {odd.Count} differ");
+            if (Environment.GetEnvironmentVariable("CPM_ODD") is { Length: > 0 } file) File.WriteAllLines(file, odd);
+            Check(odd.Count == 0, $"{odd.Count} differ{Few(odd)}");
+            var wanted = new[] { "FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE" }.Where(w => !met.Contains(w)).ToList();
+            Check(wanted.Count == 0, $"not compared: {string.Join(" ", wanted)}");
+            Check(solved.Odd("FrameJointForce").Count == 4 && solved.Odd("AreaForceShell").Count == 5, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
+        }, "solved-sap-special"));
+    }
+
     /// <summary>Nonlinear static cases, with and without P-delta, of a model with frames, shells, solids and planes: RS14.</summary>
     static IEnumerable<(string, Action)> Nonlinear()
     {
@@ -281,8 +388,8 @@ static class SapRunTests
                     var first = Array.FindIndex(f, x => x is "S11" or "E11" or "F1");
                     string Key(string[] r, IReadOnlyList<string> of) => string.Join("|", new[] { 1, 2, 3, 4, 5 }.Select(k => r[of.ToList().IndexOf(f[k])]));
                     var by = made.Rows.ToDictionary(r => Key(r, mine)  + "|" + r[mine.IndexOf("StepNum")]);
-                    // P-delta's pull is in the joint forces to SAP2000's own convergence only, and a sum of nonlinear cases is made step by step: both are left to the program
-                    var left = rows.Where(r => r[1] != "WALL" && (r[3] == "ADDC" || option == 3 && r[3] == "ENV" || f[first] == "F1" && r[3] is "NP" or "NQ" or "ENV" && f[first] == "F1")).ToHashSet();
+                    // a sum of nonlinear cases is made step by step: it is left to the program
+                    var left = rows.Where(r => r[1] != "WALL" && (r[3] == "ADDC" || option == 3 && r[3] == "ENV")).ToHashSet();
                     foreach (var r in rows.Where(r => r[1] != "WALL" && !left.Contains(r)))
                     {
                         if (!by.TryGetValue(Key(r, f) + "|", out var o)) { odd.Add($"{name} {Key(r, f)}: no row"); continue; }
@@ -301,6 +408,20 @@ static class SapRunTests
                 Check(odd.Count == 0 && same > 15_000, $"{odd.Count} differ{Few(odd)}");
             }
         }, "solved-sap-nonlinear"));
+
+        // RMEC on the PC closed CSI ProMax (stack overflow): the rows' layout asked each case its kind, and a nonlinear case's kind asked for the layout.
+        yield return ("sap2000's own run: a nonlinear case that comes before every plain one has its frame forces, with the layout taken from the program's own rows (RS17, 2027-01-01)", () => Each10((folder, model, early) =>
+        {
+            var file = Directory.GetFiles(Path.Combine(folder, ".."), "*.sdb").Single(); var results = Path.Combine(folder, "..", "..", "results in another order");
+            var loads = model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf);
+            var all = SolvedResults.CasesOf(model.Model); early.GiveNonlinearRows(1, 1); var nonlinear = all.Where(c => early.RowsOfNonlinear(c) > 0).ToList(); var cases = nonlinear.Concat(all.Except(nonlinear)).ToList();
+            if (early.Take("FrameForce") is { } no) throw new Exception(no);
+            var plain = cases.FindIndex(early.OneStep); Check(plain >= nonlinear.Count && nonlinear.Count > 1, "the sample's cases");
+            NumericResults.Keep(Directory.CreateDirectory(results).FullName, "FrameForce", plain, early.Rows("FrameForce", cases[plain]));
+            var solved = SolvedResults.Open(file, results, cases, loads, "kN", "m", out var why) ?? throw new Exception(why);
+            solved.Give(model.Model); solved.GiveNonlinearRows(1, 1);
+            foreach (var c in nonlinear) Check(solved.KindOf("FrameForce", c) == early.KindOf("FrameForce", c), c);
+        }, "solved-sap-sums"));
 
         yield return ("sap2000's own run: a combination that adds two nonlinear cases is never built from their largest and smallest, also when those were read from the program; its own values are taken where they were read, and it is named where not (RS14, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
         {

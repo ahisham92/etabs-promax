@@ -1891,6 +1891,7 @@ public sealed partial class SdbEdits
         foreach (var r in root.Field("Restraints")?.Items ?? []) if (r.Field("Point") is { } rp) skip.Add(rp);
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
         foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
+        foreach (var list in new[] { "ConstraintJoints", "JointGroundDisplacements" }) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } cp) skip.Add(cp); // RemoveJoint moves these too
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -2427,6 +2428,16 @@ public sealed partial class SdbEdits
         AddLimitStateEntries(states);
     }
 
+    /// <summary>A copied case starts from zero, whatever the case it was copied from starts from; the save gives it its own start after
+    /// (<see cref="SetInitialCase"/>). A new modal history and a new hyperstatic case kept the copied case's P-DELTA and the save was
+    /// refused (the 0.5.2 test on s5.sdb, 2027-01-01).</summary>
+    static void FromZero(Value loadCase)
+    {
+        if (loadCase.Items![6] is not { Kind: Kind.Raw, Bytes.Length: >= 4 } six) return;
+        six.Bytes = (byte[])six.Bytes.Clone();
+        BinaryPrimitives.WriteInt32LittleEndian(six.Bytes, 0);
+    }
+
     /// <summary>A new case after the last: a copy of the model's last linear static case of one pattern with no run block
     /// and its own place (what <see cref="AddStaticCase"/> starts from).</summary>
     Value CopyStaticCase(string name)
@@ -2437,6 +2448,7 @@ public sealed partial class SdbEdits
                 && c.Field("Loads")?.Items is [{ } load] && load.Field("LoadType")?.Number == 1)
             ?? throw NoTemplate("a linear static case of one load pattern");
         var loadCase = Fresh(template);
+        FromZero(loadCase);
         SetText(loadCase.Field("Name")!, name);
         SetText(loadCase.Field("Name2")!, name);
         var bytes = CaseBytes(loadCase);
@@ -4704,6 +4716,19 @@ public sealed partial class SdbEdits
 
     // ---------------------------------------------------------------- frames
 
+    /// <summary>The hinge assignment of a new frame: a copy of the last one with no hinges, or of the last one with its hinges taken off. A frame
+    /// drawn after one that has hinges took a copy of them (K1 of refusals-sap, 2027-01-01).</summary>
+    Value NoHingesFrom(List<Value> hinges)
+    {
+        static bool Bare(Value h) => h.Field("Hinges")?.Items is not { Count: > 0 };
+        var hinge = Clone(hinges.LastOrDefault(Bare) ?? (hinges.Count > 0 ? hinges[^1] : null) ?? ShapesHinges().LastOrDefault() ?? throw NoTemplate("a frame hinge assignment"));
+        if (Bare(hinge)) return hinge;
+        hinge.Field("Generated")!.Number = 0;
+        SetList(hinge.Field("Hinges")!, []);
+        if (hinge.Field("Results") is { } results) SetList(results, []);
+        return hinge;
+    }
+
     /// <summary>Adds a level beam or a column between two joints that have objects connected, with a frame section by
     /// name, as SAP2000's FrameObj.AddByPoint does (the series added frame 43 from joint 12 to 24 with BM300x500): the next
     /// number name, the output stations, length and axes of its kind, a hinge assignment record, and both joints'
@@ -4734,15 +4759,21 @@ public sealed partial class SdbEdits
         var kind = Math.Sqrt(dx * dx + dy * dy) / lengthFirst < 1e-3 ? Vertical : Level;
         // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
         // last beam has a 1 there, its new beam 0).
-        bool Fits(Value f) => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
-                && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0;
+        bool Fits(Value f) => f.Items![FOrientation].Number == kind && Any(f);
+        bool Whole(Value f) => Is(f, "S_LINEOBJECTS", 4) && f.Items![FAxes].Items?.Count == 9;
+        bool Any(Value f) => Whole(f) && f.Items![FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0;
         // A new frame has no end offsets, no releases and field 39 1 (Model-B N02, N04: the last column there had offsets,
         // releases and 0), so a frame without them is taken when the model has one.
         bool Plain(Value f) => f.Items![FOptions] is { Kind: Kind.Raw } o && o.Bytes.All(b => b == 0) && f.Items[39].Number == 1
             && (f.Items[FReleases].Items ?? []).All(r => r.Items is not null || r.Number == 0);
         var template = frames.LastOrDefault(f => Fits(f) && Plain(f)) ?? frames.LastOrDefault(Fits)
             ?? Shapes("Frames").LastOrDefault(f => Fits(f) && Plain(f)) ?? Shapes("Frames").LastOrDefault(Fits)
-            ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
+            // One of its kind with references of its own, which the copy does not take (s5.sdb, every beam of it, 2027-01-01).
+            ?? frames.LastOrDefault(f => Whole(f) && f.Items![FOrientation].Number == kind);
+        // The first beam of a model of columns alone, or the first column of one of beams, is a copy of a frame of the other kind with what
+        // its own kind has (the 0.5.2 test on s5.sdb, 2027-01-01): the kind, and the output stations below.
+        var other = template is null;
+        template ??= frames.LastOrDefault(f => Any(f) && Plain(f)) ?? frames.LastOrDefault(Any) ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
 
@@ -4754,6 +4785,7 @@ public sealed partial class SdbEdits
         f[FJointI].Number = points.IndexOf(i) + 1;
         f[FJointJ].Number = points.IndexOf(j) + 1;
         f[FSection].Number = sectionPlace;
+        for (var at = FRef; at < FRef + 3; at++) f[at].Number = 0;
         f[FMeshed].Number = 2;
         f[FAnalysed].Number = 0;
         f[FMesh].Number = 0;
@@ -4783,6 +4815,8 @@ public sealed partial class SdbEdits
             f[FMesh].Number = overwrites.Count + 1;
         }
         else if (concreteList is { Items: not null }) f[FOverwrite].Number = 1;
+        // A copied frame of no section says No Design; SAP2000 puts From Material back for one with a section (J1 of refusals-sap, 2027-01-01).
+        else if (sectionPlace > 0 && f[FOverwrite].Number == 9) f[FOverwrite].Number = frames.FirstOrDefault(x => x.Items![FSection].Number == sectionPlace && x.Items[FOverwrite].Number is 1 or 2)?.Items![FOverwrite].Number ?? 2;
         NewObject(frame, FFlags, FFlags2);
         SetDouble(f[FLength], length);
         SetDouble(f[FLength2], length);
@@ -4798,6 +4832,15 @@ public sealed partial class SdbEdits
         // (P01's CPM-Roof beams at 8, top centre) gave a copy 8 and no record, and setting its insertion point was then
         // refused (replicate_objects, every-command test 2026-12-06). SetFrameInsertionPoint adds the record.
         f[FCardinal].Number = 10;
+        if (other)
+        {
+            // The series' beams have at least 2 stations and one every 0.5 m, its columns 3 and no spacing.
+            f[FOrientation].Number = kind;
+            f[FUseMaxSpacing].Number = kind == Level ? 1 : 0;
+            f[FMinStations].Number = kind == Level ? 2 : 3;
+            if (kind == Level) SetDouble(f[FMaxSpacing], UnitsNow is >= 1 and <= 4 ? 24 * Inch() : 0.5 * Math.Round(Inch() / 0.0254, 9));
+            NotProven($"frame {name}, the model's first {(kind == Level ? "that is not a column" : "column")}");
+        }
         if (brace)
         {
             f[FOrientation].Number = 3;
@@ -4817,7 +4860,7 @@ public sealed partial class SdbEdits
         if (newOverwrite is not null) { concreteList!.Items!.Add(newOverwrite); Count(concreteList); }
         // A new frame's hinge assignment: a copy of the others' in a model never analysed (series 1), but blank (every
         // raw block 0, the overwrites kept) in a model analysed before (series 2, A02, and the real pile model, B01).
-        var hinge = Clone(hinges.Count > 0 ? hinges[^1] : ShapesHinges().LastOrDefault() ?? throw NoTemplate("a frame hinge assignment"));
+        var hinge = NoHingesFrom(hinges);
         if (AnalysedBefore) ZeroRaw(hinge);
         hinges.Add(hinge);
         Count(Hinges());
@@ -4827,6 +4870,20 @@ public sealed partial class SdbEdits
         NewObject(i, JFlags, JFlags2);
         NewObject(j, JFlags, JFlags2);
         return name;
+    }
+
+    /// <summary>A frame's output stations, where the .sdb's reader finds them: a largest spacing, or a smallest number.</summary>
+    public void SetOutputStations(string frame, double? spacing, long least, bool atElements, bool atLoads)
+    {
+        Unlocked();
+        var record = Find(List("Frames"), FName, frame, "frame", "S_LINEOBJECTS", 4);
+        var f = record.Items!;
+        f[FUseMaxSpacing].Number = spacing is null ? 0 : 1;
+        if (spacing is { } s) SetDouble(f[FMaxSpacing], s); else if (least > 0) f[FMinStations].Number = least;
+        f[FStations].Number = spacing is null ? f[FMinStations].Number : 3;
+        var flags = record.Items![17];
+        flags.Bytes = (byte[])flags.Bytes.Clone();
+        (flags.Bytes[0], flags.Bytes[1]) = ((byte)(atElements ? 0 : 1), (byte)(atLoads ? 0 : 1));
     }
 
     /// <summary>Reverses a frame's direction, as EditFrame.ChangeConnectivity(frame, J, I) does (Model-B N08, frame 41,
@@ -4885,7 +4942,8 @@ public sealed partial class SdbEdits
         // Its uniform loads and assigns stay with it (the Engine keeps them; pile area 62), moved to its new place at the end.
         var kept = AreaKept(record, areas.IndexOf(record) + 1);
         if (root.Field("AreaPressureLoads")?.Items?.Exists(l => l.Field("Area")?.Number == areas.IndexOf(record) + 1) == true) NotProven($"area {name} turned over with a surface pressure, which stays on the same face");
-        // So do its local axes when they are turned or advanced and it only goes to other joints (C2d A-AX, moved on new joints, 2026-12-23).
+        // So do its local axes when they are turned or advanced, on other joints (C2d A-AX, moved on new joints, 2026-12-23) and when it is
+        // only turned over: the angle of an area reversed was gone and the save refused (the 0.5.2 test on s5.sdb, 2027-01-01).
         var moved = corners is not null && corners.Except(joints).Any();
         var (angle, axes) = (BitConverter.ToDouble(a[AAngle].Bytes, 0), AdvancedRow("Area", record, PointName));
         // Each edge keeps its releases: the edge between the same two joints, or the same edge when it goes to other joints.
@@ -4901,7 +4959,7 @@ public sealed partial class SdbEdits
         AddArea(order, section, name, record);
         areas = List("Areas"); // taking the only area off takes the list with it
         if (edges is not null) areas[^1].Items![AEdgeReleases].Items = edges;
-        if ((moved || order.Count != joints.Count) && (angle != 0 || axes is not null)) SetLocalAxes("Area", name, angle, axes);
+        if (angle != 0 || axes is not null) SetLocalAxes("Area", name, angle, axes);
         kept(areas[^1], areas.Count);
         PerCorner(areas[^1], order.Count);
     }
@@ -5928,14 +5986,14 @@ public sealed partial class SdbEdits
     {
         var sections = List("FrameSections");
         var at = sections.FindIndex(s => s.Field("Name")?.Text == section);
-        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no frame section {section}.");
+        return at >= 0 ? at + 1 : section == "None" ? 0 /* SAP2000's None (P1: frame 1011) */ : throw new InvalidDataException($"The model has no frame section {section}.");
     }
 
     int ShellSectionPlace(string section)
     {
         var sections = List("ShellSections");
         var at = sections.FindIndex(s => s.Field("Name")?.Text == section);
-        return at >= 0 ? at + 1 : throw new InvalidDataException($"The model has no area section {section}.");
+        return at >= 0 ? at + 1 : section == "None" ? 0 : throw new InvalidDataException($"The model has no area section {section}.");
     }
 
     // ---------------------------------------------------------------- loads
@@ -6082,6 +6140,7 @@ public sealed partial class SdbEdits
         var place = 2;
 
         var loadCase = Fresh(caseTemplate);
+        FromZero(loadCase);
         SetText(loadCase.Field("Name")!, name);
         SetText(loadCase.Field("Name2")!, name);
         loadCase.Field("Loads")!.Items![0].Field("LoadPattern")!.Number = place;

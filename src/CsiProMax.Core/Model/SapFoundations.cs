@@ -314,10 +314,12 @@ public static class SapFoundations
     {
         var tables = into.DefinitionTables;
         var (planes, elevations, dims) = (into.WorkPlanes, into.DevelopedElevations, into.DimensionLines);
+        var opened = into.OpenedFrom; // still the same .sdb: without it a footing or an extrusion could not be saved into the file (2027-01-01)
         foreach (var p in typeof(StructuralModel).GetProperties())
             if (p.CanRead && p.CanWrite && p.GetIndexParameters().Length == 0) p.SetValue(into, p.GetValue(from));
         foreach (var (k, rows) in tables ?? [])
             if (!(into.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase)).ContainsKey(k)) into.DefinitionTables[k] = rows;
+        into.OpenedFrom ??= opened;
         into.WorkPlanes ??= planes;
         into.DevelopedElevations ??= elevations;
         into.DimensionLines ??= dims;

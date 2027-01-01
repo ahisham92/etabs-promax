@@ -15,7 +15,7 @@ namespace CsiProMax.ProgramFiles;
 ///   by the angle about axis 1; ETABS keeps the -0 of an unturned axis 2), and a last number 5 for a level link and 2 for
 ///   a sloped one (the frame kinds of a beam and a brace).
 /// Deleting the last link (E3) takes its record, its bay and the joints and plan points nothing else uses. What no save
-/// shows is refused: a one-joint link, a sloped link drawn downwards, deleting a link before others (their numbers).
+/// shows is refused: a one-joint link.
 /// </summary>
 public sealed partial class EdbEdits
 {
@@ -69,9 +69,8 @@ public sealed partial class EdbEdits
         if (upright && dz == 0) throw Refused($"a link {name} of no length");
         // The bay counts the stories the I end is below the J end (K3: Story1 to Story2, 1) and the link keeps the story
         // of its upper end: an upright link drawn downwards (G08b: Story2 to Story1) has 0 and its I end's story. A
-        // sloped link drawn downwards is in no save.
+        // sloped link drawn downwards is the same (K01 of refused-5, 2027-01-01).
         var delta = Math.Max(0, fa[JStory].Number - fb[JStory].Number);
-        if (fa[JStory].Number < fb[JStory].Number && !upright) throw Refused($"a sloped link {name} whose J end is below its I end; no save shows one");
 
         if (LinkBaysAt < 0) throw Refused("a link in a file with no list of link bays");
         // A joint with nothing on it yet (one this save adds) gets its lists of connected objects as a brace's joint does,
@@ -205,30 +204,37 @@ public sealed partial class EdbEdits
         Changed();
     }
 
-    /// <summary>Deletes the last link (E3: CPM-K4): its record, its bay when last, and its joints and plan points when
+    /// <summary>Deletes a link (E3: CPM-K4, the last; K02 and K03 of refused-5: one before others): its record, its bay, and its joints and plan points when
     /// nothing else uses them.</summary>
     public void DeleteLink(string name)
     {
         var links = LinkObjects();
         var at = links.FindIndex(k => k.Items?[KName].Text == name);
         if (at < 0) throw new InvalidDataException($"The file has no link {name}.");
-        if (at != links.Count - 1) throw Refused($"deleting link {name} before others, which would renumber them; no save shows it");
         var f = links[at].Items!;
         var bays = Model.Section(BaysSection).Items![LinkBayList];
-        if (f[KBay].Number != bays.Items!.Count) throw Refused($"deleting link {name}, whose bay is not the last");
+        var bay = (int)f[KBay].Number;
+        if (bay < 1 || bay > bays.Items!.Count) throw Refused($"deleting link {name}, whose bay {bay} the file does not have");
+        var listed = ListedNumber(links[at], at + 1);
+        KeepListedNumbers(links, at + 1);
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
         var shells = List(ObjectsSection, ShellList, "areas");
         var groups = Model.Section(GroupsSection).All("Group").Where(g => g.Field("IsAll")?.Number == 0).ToList();
         var ends = f[KJoints].Items!.Select(v => (int)v.Number).Where(n => n > 0).Distinct().ToList();
         links.RemoveAt(at);
-        bays.Items.RemoveAt(bays.Items.Count - 1);
+        // The links after it move up one, and their bays with them, as beams do (K02 and K03 of refused-5: the first and the fourth deleted).
+        if (!links.Any(k => k.Items![KBay].Number == bay))
+        {
+            bays.Items.RemoveAt(bay - 1);
+            foreach (var k in links) if (k.Items![KBay].Number > bay) k.Items[KBay].Number--;
+        }
         if (bays.Items.Count == 0) bays.Items = null;
         if (links.Count == 0) Model.Section(ObjectsSection).Items![LinkList].Items = null;
         var used = frames.SelectMany(o => o.Items![FJoints].Items ?? []).Concat(shells.SelectMany(s => s.Items![SJoints].Items ?? [])).Concat(StripJoints()).Concat(LinkJoints())
             .Select(v => (int)v.Number).ToHashSet();
         var orphans = ends.Where(e => !used.Contains(e)).ToList();
-        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], LinkObject, at + 1);
+        foreach (var end in ends.Where(e => !orphans.Contains(e))) DisconnectIfListed(joints[end - 1], LinkObject, listed);
         foreach (var joint in orphans.OrderByDescending(n => n)) RemoveJoint(joint, joints, frames, shells, groups);
         DropOrphanPoints(joints);
         Changed();

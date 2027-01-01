@@ -11,7 +11,8 @@ namespace CsiProMax.Model;
 /// <item>a frame became one area per step, on its I and J ends and their moved copies (J, then I);</item>
 /// <item>the path itself is not written to the .$2k.</item>
 /// </list>
-/// Twist, skew and scale were left at 0 and 1 there; the Engine takes only those.
+/// Twist, skew and scale were left at 0 and 1 there. Ahmed 2027-01-01: write them from what we know and prove them on his PC
+/// once it is unlocked (REF6, part 5: EX1 to EX5), so <see cref="Turned"/> is NOT PROVEN yet (docs/NOT-PROVEN.md).
 /// The objects are added as SAP2000's tables and read back, so a step to any height comes in as SAP2000's file would.
 /// </summary>
 public static class SapPathExtrude
@@ -21,7 +22,42 @@ public static class SapPathExtrude
     {
         if (path.Count < 2) throw new ArgumentException("An extrusion path has two points or more.");
         if (path.Any(p => p.Length < 3 || p.Take(3).Any(v => !double.IsFinite(v)))) throw new ArgumentException("Each path point is [x, y, z].");
+        if (path.Any(p => p.Length is not (3 or 8) || p.Any(v => !double.IsFinite(v)))) throw new ArgumentException("A path point is [x, y, z], or [x, y, z, twist about 1, skew about 2, skew about 3, scale 2, scale 3].");
+        if (path.Any(p => p.Length == 8 && (p[6] <= 0 || p[7] <= 0))) throw new ArgumentException("A scale along the path is more than 0.");
         return path.Skip(1).Select(p => new[] { p[0] - path[0][0], p[1] - path[0][1], p[2] - path[0][2] }).ToList();
+    }
+
+    /// <summary>Where the corner <paramref name="p"/> of an object stands at path point <paramref name="k"/>: moved by that point less the first, and,
+    /// where the point has them, scaled along 2 and 3, skewed about 2 and 3 and twisted about 1 (degrees, right hand), all about the path's first
+    /// point. Axis 1 runs along the path's first step; 2 and 3 stand to it as a frame's local axes do (2 upwards, or along X for an upright
+    /// path), as an object without a twist keeps its direction round a bend (part 3 07). NOT PROVEN: no sample of SAP2000 has one yet.</summary>
+    public static double[] Turned(double[] p, IReadOnlyList<double[]> path, int k)
+    {
+        var (o, at) = (path[0], path[k]);
+        double[] by = [at[0] - o[0], at[1] - o[1], at[2] - o[2]];
+        if (at.Length != 8 || at[3] == 0 && at[4] == 0 && at[5] == 0 && at[6] == 1 && at[7] == 1) return Move(p, by);
+        double[] e1 = [path[1][0] - o[0], path[1][1] - o[1], path[1][2] - o[2]];
+        var l = Math.Sqrt(Dot(e1, e1));
+        if (l < 1e-9) throw new ArgumentException("The path's first two points are one place, so it has no direction to twist about.");
+        e1 = [e1[0] / l, e1[1] / l, e1[2] / l];
+        double[] e2 = [1, 0, 0];
+        if (Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1]) > 1e-3) { e2 = [-e1[2] * e1[0], -e1[2] * e1[1], 1 - e1[2] * e1[2]]; var n = Math.Sqrt(Dot(e2, e2)); e2 = [e2[0] / n, e2[1] / n, e2[2] / n]; }
+        double[] e3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        double[] d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+        var (a, b, c) = (Dot(d, e1), Dot(d, e2) * at[6], Dot(d, e3) * at[7]);
+        (c, a) = Turn(c, a, at[4]);
+        (a, b) = Turn(a, b, at[5]);
+        (b, c) = Turn(b, c, at[3]);
+        return [.. Enumerable.Range(0, 3).Select(i => o[i] + by[i] + a * e1[i] + b * e2[i] + c * e3[i])];
+    }
+
+    private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+    /// <summary>A turn of <paramref name="deg"/> from the first axis towards the second.</summary>
+    private static (double, double) Turn(double x, double y, double deg)
+    {
+        var (s, c) = Math.SinCos(deg * Math.PI / 180);
+        return (c * x - s * y, s * x + c * y);
     }
 
     private static double[] Move(double[] p, double[] by) => [p[0] + by[0], p[1] + by[1], p[2] + by[2]];
@@ -30,7 +66,7 @@ public static class SapPathExtrude
     /// frame section <paramref name="section"/>. Answers the model and how many frames were made.</summary>
     public static (StructuralModel Model, int Made) Frames(StructuralModel m, IReadOnlyList<double[]> points, IReadOnlyList<double[]> path, string section)
     {
-        var steps = Offsets(path);
+        Offsets(path);
         var written = S2kWriter.Write(m).Text;
         var s = new SapSheet(written);
         var tol = SapFoundations.Tolerance(m);
@@ -39,9 +75,9 @@ public static class SapPathExtrude
         foreach (var p in points)
         {
             var from = J(p);
-            foreach (var step in steps)
+            for (var k = 1; k < path.Count; k++)
             {
-                var to = J(Move(p, step));
+                var to = J(Turned(p, path, k));
                 Frame(s, from, to, section);
                 from = to; made++;
             }
@@ -54,7 +90,7 @@ public static class SapPathExtrude
     /// were made.</summary>
     public static (StructuralModel Model, int Made) Areas(StructuralModel m, IReadOnlyList<(double[] I, double[] J)> lines, IReadOnlyList<double[]> path, string section)
     {
-        var steps = Offsets(path);
+        Offsets(path);
         var written = S2kWriter.Write(m).Text;
         var s = new SapSheet(written);
         var tol = SapFoundations.Tolerance(m);
@@ -63,9 +99,9 @@ public static class SapPathExtrude
         foreach (var (i, j) in lines)
         {
             var (a, b) = (J(i), J(j));
-            foreach (var step in steps)
+            for (var k = 1; k < path.Count; k++)
             {
-                var (a2, b2) = (J(Move(i, step)), J(Move(j, step)));
+                var (a2, b2) = (J(Turned(i, path, k)), J(Turned(j, path, k)));
                 var name = s.Next("area", "CONNECTIVITY - AREA", "Area");
                 s.Add("CONNECTIVITY - AREA", ("Area", name), ("Joint1", a), ("Joint2", b), ("Joint3", b2), ("Joint4", a2));
                 s.Add("AREA SECTION ASSIGNMENTS", ("Area", name), ("Section", section), ("MatProp", "Default"));
@@ -81,12 +117,12 @@ public static class SapPathExtrude
     public static List<double[][]> Solids(IReadOnlyList<double[]> area, IReadOnlyList<double[]> path)
     {
         if (area.Count != 4) throw new ArgumentException("Only a four-sided area extrudes to solids.");
-        var steps = new List<double[]> { new double[3] };
-        steps.AddRange(Offsets(path));
+        Offsets(path);
         var order = new[] { 0, 1, 3, 2 };
         var solids = new List<double[][]>();
-        for (var k = 1; k < steps.Count; k++)
-            solids.Add([.. order.Select(c => Move(area[c], steps[k - 1])), .. order.Select(c => Move(area[c], steps[k]))]);
+        double[] At(int c, int k) => k == 0 ? area[c] : Turned(area[c], path, k);
+        for (var k = 1; k < path.Count; k++)
+            solids.Add([.. order.Select(c => At(c, k - 1)), .. order.Select(c => At(c, k))]);
         return solids;
     }
 
