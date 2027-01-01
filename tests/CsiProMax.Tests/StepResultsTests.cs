@@ -131,6 +131,14 @@ static class StepResultsTests
             const say = (f, d) => [...sapVwAreas(t, f, d, n => n === "9" ? null : {E: 100, nu: 0.2, t: 0.5, tb: 1}, () => 4)].map(x => x[0] + ":" + +x[1].toFixed(6)).join("/") || "none"; console.log([say("D", "L"), say("D", "D"), say("S", "L")].join());
             """, "7:0.72,7:0.4/8:0.12,none"));
 
+        // A loaded beam's virtual work: the bending its own load gives between the joints is left out, as SAP2000 does (RS2U's B31 and its picture, 2027-01-01: 0.05, 49962.91 in N, mm).
+        yield return ("virtual work of a loaded beam: only what the joints' movements give, an end let go without its moment", () => Same(
+            Cut(html, "function sapVwEnds(", "\n// An area's work per volume") + """
+            const q = {P: 2e8 * .00950352, T: 1, V2: 2e8 / 2.6 * .00423, V3: 1, M2: 1, M3: 2e8 * .0003214043879744}, at = (M0, V0, P) => [0, 2, 4, 6].map(s => ({s, P, T: 0, V2: V0 + 12 * s, V3: 0, M2: 0, M3: M0 - V0 * s - 6 * s * s}));
+            const b = at(-26.3274, -33.8373, -12.6656), say = (i, j) => { const e = sapVwEnds(b, q, i, j); return (sapVwWork(e, e, q) / 6 / .00950352).toFixed(4) + " " + e.M3.map(x => x.toFixed(2)).join("/"); };
+            console.log([say("", ""), sapVwEnds(at(0, -36, 0), q, "M2 M3", "M3").M3.join("/"), sapVwEnds(at(0, -27, 0), q, "M3", "").M3.map(x => Math.abs(x).toFixed(1)).join("/")].join());
+            """, "0.0500 9.67/-3.30,0/0,0.0/0.9"));
+
         // A combination's largest and smallest at a cut: each case's own sum first, then the combination (Ahmed 2027-01-01; what ETABS's form shows is not proven yet).
         yield return ("section cut: a combination's largest and smallest are put together from each case's own forces at the cut", () => Same("""
             const E = {Dead: 10, Live: 4, "EQ \u00B7 Step 1": 3, "EQ \u00B7 Step 2": -5}, etsCutElements = k => k === "SPX" ? {why: "no"} : k === "Wind" ? {ask: ["T"]} : {els: E[k]}, sumsOf = v => ({count: 1, along: false, Left: [v, 0, 0, 0, 0, 0], Right: [-v, 0, 0, 0, 0, 0]});

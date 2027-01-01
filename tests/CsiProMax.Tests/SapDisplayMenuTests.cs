@@ -40,7 +40,7 @@ static class SapDisplayMenuTests
             InOrder(Fn(html, "async function sapFoundAssemblies("), "Foundation Assemblies", "Foundation Assembly Operations", "Modify/Show...", "Update", "Unlink", "Delete", "Select Objects");
             // SAP2000's own pictures of 2026-12-31: the work per volume with its title, four places in the Information forms and the patterns in the model's order,
             // the design procedure changed in the form, and the frequency case's form with no soil part of its own.
-            InOrder(Fn(html, "async function sapVwValues("), "the virtual work", "[\"P\", E, \"Area\", \"AMod\", \"AMod\"]", "[\"V2\", G, \"AS2\", \"A2Mod\", \"AS2Mod\"]", "[\"M3\", E, \"I33\", \"I3Mod\", \"I33Mod\"]", "w / (A * L)");
+            InOrder(Fn(html, "async function sapVwValues("), "the virtual work", "[\"P\", E, \"Area\", \"AMod\", \"AMod\"]", "[\"V2\", G, \"AS2\", \"A2Mod\", \"AS2Mod\"]", "[\"M3\", E, \"I33\", \"I3Mod\", \"I33Mod\"]", "r.e !== a[i - 1].e", "sapVwWork(ends(a), ends(b), q)", "w / (A * lq * lq * L * lr)");
             foreach (var w in new[] { "Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})", "const sapInfoSay = ", "+n.toFixed(4)", "[\"Program Determined\", \"From Material\"], [\"No Design\", \"No Design\"]",
                 "Time Step Number Adjustment for FFT", "Adjust by Increasing Padding", "Transient Padding Factor", "(ssiOn ? shown(\"Soil-Structure Interaction\"" })
                 Check(html.Contains(w), "not in SAP2000's forms of 2026-12-31: " + w);

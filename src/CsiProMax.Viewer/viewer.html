@@ -3125,13 +3125,14 @@ function readForces(only) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     if (u < 0 || c < 0 || st < 0) continue;
     const idx = {}; for (const k of ["P", "V2", "V3", "T", "M2", "M3"]) idx[k] = col(t.fields, k);
+    const piece = program === "sap2000" ? col(t.fields, "Element", "FrameElem") : -1; // the mesh's piece a station is on, for the virtual work
     for (const r of t.rows) {
       if (step >= 0 && /min/i.test(r[step])) continue;
       const k = caseKey(t, r, c, step, sn);
       let m = forces.get(k); if (!m) forces.set(k, m = new Map());
       const n = runName("f", r[u]); let a = m.get(n); if (!a) m.set(n, a = []);
       const o = {s: parseFloat(r[st]) || 0}; for (const q in idx) o[q] = idx[q] >= 0 ? parseFloat(r[idx[q]]) || 0 : 0;
-      a.push(o);
+      if (piece >= 0) o.e = r[piece]; a.push(o);
     }
   }
   forces.forEach(m => m.forEach(a => a.sort((x, y) => x.s - y.s)));
@@ -4766,7 +4767,9 @@ function contourEnds(a, b, n, own) {
 function scaleWords(lo, hi, n) {
   const top = Math.max(Math.abs(lo), Math.abs(hi)), e = top > 0 ? 3 * Math.floor(Math.log10(top * (1 + 1e-9)) / 3) : 0, k = Math.pow(10, -e), step = (hi - lo) / n * k;
   let dec = 0; while (dec < 6 && Math.abs(Math.round(step * Math.pow(10, dec)) - step * Math.pow(10, dec)) > 1e-6 * Math.pow(10, dec) * step) dec++;
-  const said = i => { const v = lo * k + step * i, x = Math.abs(v) < step * 1e-6 ? 0 : v; if (program !== "sap2000") return x; if (x === 0 && lo < 0 && !Number.isInteger(+(step / k).toPrecision(10) * 1024)) return "-0."; const t = String(+x.toFixed(Math.min(dec, 4, Math.max(0, 1 - Math.floor(Math.log10(step) + 1e-9))))); return t.includes(".") ? t : t + "."; };
+  const said = i => { const v = lo * k + step * i, x = Math.abs(v) < step * 1e-6 ? 0 : v; if (program !== "sap2000") return x; if (x === 0 && lo < 0 && !Number.isInteger(+(step / k).toPrecision(10) * 1024)) return "-0.";
+    // Three figures of the largest number and no more, a half to the even one: a step of 7.5 up to 105 reads 8, 15, 22, 30, 38 (RS2U's virtual work of EX, 2027-01-01).
+    const places = Math.min(dec, 4, Math.max(0, 1 - Math.floor(Math.log10(step) + 1e-9)), Math.max(0, 2 - Math.floor(Math.log10(top * k) + 1e-9))), t = String(!places && Math.abs(x % 1) === 0.5 ? 2 * Math.round(x / 2) : +x.toFixed(places)); return t.includes(".") ? t : t + "."; };
   return {e, power: e ? "E" + (e > 0 ? "+" : "-") + Math.abs(e) : "", said};
 }
 function contourOf() {
@@ -9568,7 +9571,9 @@ function etrDrawEnergy(p, g, to, T) {
   if (!(res.mode === "energy" && etrEnergy && etrEnergy.by && etrEnergy.values)) return;
   g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   // SAP2000 writes four places after the point and no more (0.0009, 0.0002, 0: VW-absolute-DEAD-DEAD, 2026-12-31).
-  const said = program === "sap2000" ? v => String(+(+v).toFixed(4)) : v => String(Math.round(v)); // ETABS writes whole numbers
+  // A frame's number goes by the work's own units, kN-m to N-mm a million times larger, two places with mm (RS2U, 2027-01-01: 0.05 is 49962.91), while the scale stays.
+  const U = etrUnits(), big = sapVwShown.now && sapVwShown.now.type === "Absolute" ? (uForce[U.f] || 1) / (lenM(U.l) || 1) : 1;
+  const said = program === "sap2000" ? v => String(+(v * big).toFixed(big > 1 && U.l === "mm" ? 2 : 4)) : v => String(Math.round(v)); // ETABS writes whole numbers
   // SAP2000 colours an area by the scale and writes no number on it, Show Values ticked or not (RS2U, 2027-01-01).
   for (const o of program === "sap2000" ? frames : frames.concat(areas)) {
     if (p.vis && !p.vis[o.id]) continue; const v = etrEnergy.by.get(o.name); if (v === undefined) continue;
@@ -17739,6 +17744,31 @@ const sapDot = v => /^-?\d+$/.test(String(v)) ? v + "." : String(v);
 // The numbers are the work per volume, as the picture's title says (VW-*, 2026-12-31): the forces of one case times the strains the other's
 // give the section (P/EA, V/GAs, T/GJ, M/EI, with the section's and the frame's modifiers), summed along the frame and divided by area times
 // length. SAP2000's three frames, 0.0009, 0.0009 and 0.0002, are 0.00088, 0.00092 and 0.00023 by it.
+// A frame's own load bends it between its joints, and SAP2000 leaves that bending out: it takes the part the joints' movements give, the axial force, shear and torsion
+// constant and the moment a straight line (RS2U, 2027-01-01: beams under 12 kN/m show 0.05 and 0.0053 where all of their bending gives 0.61 and 0.57). That part stands at right
+// angles, in work, to what the load does between held joints, so it is found from the stations alone; an end that is let go has none of its moment.
+// a: the stations; q: the stiffness of each part; ri, rj: what is released at each end.
+function sapVwEnds(a, q, ri, rj) {
+  const s0 = a[0].s, L = a[a.length - 1].s - s0, let_go = k => new RegExp("\\b" + k + "\\b").test(ri + " " + rj), out = {L};
+  const mean = k => { let t = 0; for (let i = 1; i < a.length; i++) t += (a[i].s - a[i - 1].s) * (a[i][k] + a[i - 1][k]) / 2; return t / L; };
+  for (const k of ["P", "T"]) out[k] = let_go(k) ? 0 : mean(k);
+  for (const [m, v] of [["M3", "V2"], ["M2", "V3"]]) {
+    const EI = q[m], GA = q[v], free = r => new RegExp("\\b" + m + "\\b").test(r), I = free(ri), J = free(rj), x = s => s - s0;
+    // The lines the moment can be, as [at the start, at the end].
+    const base = I && J ? [] : I ? [[0, 1]] : J ? [[1, 0]] : [[1, 1], [-1, 1]], use = let_go(v) ? I || J ? [] : [[1, 1]] : base; let M = [0, 0];
+    if (EI > 0) for (const b of use) {
+      const line = s => b[0] + (b[1] - b[0]) * x(s) / L, slope = (b[1] - b[0]) / L; let got = 0;
+      // Between two stations the moment goes by its values and its slopes, which are the shears turned over.
+      for (let i = 1; i < a.length; i++) { const A = a[i - 1], B = a[i], h = B.s - A.s; if (!(h > 0)) continue;
+        for (const [g, w] of [[-Math.sqrt(0.6), 5 / 18], [0, 8 / 18], [Math.sqrt(0.6), 5 / 18]]) { const t = (1 + g) / 2, c = (2 * t ** 3 - 3 * t * t + 1) * A[m] + (t ** 3 - 2 * t * t + t) * h * -A[v] + (3 * t * t - 2 * t ** 3) * B[m] + (t ** 3 - t * t) * h * -B[v]; got += w * h * c * line(A.s + t * h) / EI; } }
+      if (GA > 0) got -= slope * mean(v) * L / GA;
+      const own = L / 3 * (b[0] * b[0] + b[1] * b[1] + b[0] * b[1]) / EI + (GA > 0 ? slope * slope * L / GA : 0); M = M.map((y, i) => y + got / own * b[i]);
+    }
+    out[m] = M; out[v] = -(M[1] - M[0]) / L;
+  }
+  return out;
+}
+const sapVwWork = (x, y, q) => x.L * (["P", "T", "V2", "V3"].reduce((t, k) => t + (q[k] > 0 ? x[k] * y[k] / q[k] : 0), 0) + ["M2", "M3"].reduce((t, k) => t + (q[k] > 0 ? (2 * x[k][0] * y[k][0] + 2 * x[k][1] * y[k][1] + x[k][0] * y[k][1] + x[k][1] * y[k][0]) / 6 / q[k] : 0), 0));
 // An area's work per volume (2027-01-01), as a frame's: the shell forces of one case times the strains the other's give the section, over each element
 // (the corners' values between its joints) and the area's volume. t: the shell forces; prop: area label => {E, nu, t, tb, thick}, null when its section is
 // not a plain one of one material; size: the joints of an element => its area. A case read step by step gives none.
@@ -17760,19 +17790,24 @@ async function sapVwValues(fc, dc) {
   for (const t of j.result.tables || []) got[norm(t.name)] = t.rows.map(r => Object.fromEntries(t.fields.map((f, i) => [f, r[i]])));
   const map = (n, k) => new Map((got[norm(n)] || []).map(r => [r[k], r])), secs = map(names[0], "SectionName"), mats = map(names[1], "Material"), mods = map(names[3], "Frame"), one = (r, k) => { const v = parseFloat((r || {})[k]); return isFinite(v) ? v : 1; };
   // A frame's name in the model can carry its level ("12@Z2"); SAP2000's own table has the label alone.
+  // Everything in kN and m: the results in their own units, the model's tables in the units the Engine shows. SAP2000's scale stays in them whatever the units are.
+  const U = etrUnits(), W = hmU(), kr = 1 / (uForce[U.f] || 1), lr = lenM(U.l) || 1, kq = 1 / (uForce[W.f] || 1), lq = lenM(W.l) || 1;
   const at = new Map(); for (const x of frames) { at.set(x.name.replace(/@[^@]*$/, ""), x); } for (const x of frames) at.set(x.name, x);
   for (const r of got[norm(names[2])] || []) {
     const s = secs.get(r.AnalSect), fr = at.get(r.Frame), of = X => fr && (X.get(fr.name) || X.get(r.Frame)), a = of(F), b = of(D); if (!s || !fr || !a || !b || a.length < 2 || a.length !== b.length) continue;
     const m = mats.get(r.MatProp && r.MatProp !== "Default" ? r.MatProp : s.Material), md = mods.get(r.Frame), E = +(m || {}).E1, G = +(m || {}).G12 || E / 2 / (1 + (+(m || {}).U12 || 0)), A = +s.Area; if (!(E > 0) || !(A > 0)) continue;
     const parts = [["P", E, "Area", "AMod", "AMod"], ["V2", G, "AS2", "A2Mod", "AS2Mod"], ["V3", G, "AS3", "A3Mod", "AS3Mod"], ["T", G, "TorsConst", "JMod", "JMod"], ["M2", E, "I22", "I2Mod", "I22Mod"], ["M3", E, "I33", "I3Mod", "I33Mod"]]
-      .map(([k, e, p, sm, fm]) => [k, e * (+s[p] || 0) * one(s, sm) * one(md, fm)]).filter(x => x[1] > 0);
-    let w = 0; for (let i = 1; i < a.length; i++) { const h = a[i].s - a[i - 1].s; if (h > 0) for (const [k, q] of parts) w += h / 6 * (2 * a[i - 1][k] * b[i - 1][k] + 2 * a[i][k] * b[i][k] + a[i - 1][k] * b[i][k] + a[i][k] * b[i - 1][k]) / q; }
-    const L = Math.hypot(...[0, 1, 2].map(k => fr.b[k] - fr.a[k])); if (L > 0) by.set(fr.name, w / (A * L));
+      .map(([k, e, p, sm, fm]) => [k, e * (+s[p] || 0) * one(s, sm) * one(md, fm) * kq * (/^M|T/.test(k) ? lq * lq : 1)]);
+    // Each piece of a frame the mesh cuts has joints of its own, so it is taken by itself (CK-forms, 2026-12-31: FB1 of six pieces); what is released is so at the frame's own ends.
+    const q = Object.fromEntries(parts), g = (assign.f || {})[fr.name] || {}, kN = r => ({s: r.s * lr, P: r.P * kr, V2: r.V2 * kr, V3: r.V3 * kr, T: r.T * kr * lr, M2: r.M2 * kr * lr, M3: r.M3 * kr * lr}), cut = [];
+    a.forEach((r, i) => { if (!i || r.e !== a[i - 1].e) cut.push([]); cut[cut.length - 1].push(i); });
+    const w = cut.reduce((t, c, n) => { if (!(a[c[c.length - 1]].s > a[c[0]].s)) return t; const ends = x => sapVwEnds(c.map(i => kN(x[i])), q, n ? "" : String(g.rel_i || ""), n < cut.length - 1 ? "" : String(g.rel_j || "")); return t + sapVwWork(ends(a), ends(b), q); }, 0);
+    const L = Math.hypot(...[0, 1, 2].map(k => fr.b[k] - fr.a[k])); if (L > 0) by.set(fr.name, w / (A * lq * lq * L * lr));
   }
   const secA = map("Area Section Properties", "Section"), own = new Map(areas.map(x => [x.name.replace(/@[^@]*$/, ""), x])), xyz = n => pointXyz.get(n) || meshPts.get(n); for (const x of areas) own.set(x.name, x);
-  const prop = n => { const x = own.get(n), s = x && secA.get(x.section), m = s && mats.get(s.Material), t = +(s || {}).Thickness, E = +(m || {}).E1; return !s || !(E > 0) || !(t > 0) || !/^Shell-Th/i.test(s.Type || "") || (assign.a[x.name] || {}).mod || Object.keys(s).some(k => /^[FMV]\d\dMod$/.test(k) && +s[k] !== 1) ? null : {E, nu: +m.U12 || 0, t, tb: +s.BendThick || t, thick: /Thick/.test(s.Type)}; };
+  const prop = n => { const x = own.get(n), s = x && secA.get(x.section), m = s && mats.get(s.Material), t = +(s || {}).Thickness, E = +(m || {}).E1; return !s || !(E > 0) || !(t > 0) || !/^Shell-Th/i.test(s.Type || "") || (assign.a[x.name] || {}).mod || Object.keys(s).some(k => /^[FMV]\d\dMod$/.test(k) && +s[k] !== 1) ? null : {E: E * kq / lq / lq * lr * lr / kr, nu: +m.U12 || 0, t: t * lq / lr, tb: (+s.BendThick || t) * lq / lr, thick: /Thick/.test(s.Type)}; };
   const size = js => { const p = js.map(xyz); if (p.some(x => !x)) return 0; const g = [0, 0, 0]; for (let i = 2; i < p.length; i++) cross(sub(p[i - 1], p[0]), sub(p[i], p[0])).forEach((v, k) => { g[k] += v / 2; }); return Math.hypot(...g); };
-  sapVwAreas(tablesLike(n => /^elementforces(shells|areashells)$/.test(n))[0], fc, dc, prop, size).forEach((w, n) => by.set(own.get(n).name, w));
+  sapVwAreas(tablesLike(n => /^elementforces(shells|areashells)$/.test(n))[0], fc, dc, prop, size).forEach((w, n) => by.set(own.get(n).name, w * kr / lr / lr));
   return by;
 }
 const sapVwShown = {}, sapVwFirst = cases => ({fc: cases.includes("DEAD") ? "DEAD" : cases[0], dc: cases.includes("DEAD") ? "DEAD" : cases[0], type: "Relative", values: true});
