@@ -786,6 +786,8 @@ internal sealed partial class SolvedResults
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            // without P-delta nothing it holds pulls sideways: the case is as one that starts from nothing (LU and MU of SAP2000 26.3's RS19, 2027-01-01)
+            if (!_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == start) ?? "")) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
