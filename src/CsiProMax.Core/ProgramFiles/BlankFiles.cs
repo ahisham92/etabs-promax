@@ -9,13 +9,11 @@ namespace CsiProMax.ProgramFiles;
 /// saved itself: the same save deletes that model's own objects and adds the Engine's, each an edit the writer proves,
 /// exactly as for a file opened from the program. The new model starts from that file's own definitions (materials,
 /// sections, patterns, cases, preferences), so nothing of them has to be made from nothing (Ehab 2026-12-07).
-/// The file is the program's own save, never written from memory. None is shipped in the repo: every program save at hand
-/// is a test save made on an engineer's PC (with that PC's folders in its log of saves), and a shipped one must hold no
-/// client data (Ehab 2026-12-07). SAFE's is the one exception, SAFE 20.1's save of SAFE's own verification example with its
-/// log, title and PC name taken out (2026-12-23). So the file is taken from <see cref="Folder"/> (blank-etabs.EDB, blank-sap2000.SDB,
-/// blank-safe.FDB): a small generic model the program saved there, such as the field test's 00-base sample (a 6 m grid,
-/// two 3 m stories, built through the API on a new grid-only or blank model). With none there, a new model's Save As
-/// .EDB/.SDB/.FDB is refused by name and the model saves as the program's text file.
+/// The file is the program's own save, never written from memory, and one of each ships with the Engine (Seeds), with its log, title and
+/// PC name taken out: SAFE 20.1's save of SAFE's own verification example (2026-12-23), ETABS 23.2's of the field test's 00-base sample
+/// (a 6 m grid, two 3 m stories) and SAP2000 26.3's of a new model with one frame and one area drawn (2027-01-01; till 0.5.0 these two
+/// were missing and a new model's .EDB and .SDB were refused). The engineer's own in <see cref="Folder"/> (blank-etabs.EDB,
+/// blank-sap2000.SDB, blank-safe.FDB) is taken before it.
 /// </summary>
 public static class BlankFiles
 {
@@ -39,16 +37,7 @@ public static class BlankFiles
             : null;
         if (file is null)
         {
-            // SAFE's ships with the Engine (Seeds/blank-safe.fdb, 2026-12-23; how it was made: SafeBlankTests.Make).
-            var name = target switch { "sap2000" => "blank-sap2000.sdb", "safe" => "blank-safe.fdb", _ => "blank-etabs.edb" };
-            using (var stream = typeof(BlankFiles).Assembly.GetManifestResourceStream(name))
-                if (stream is not null)
-                {
-                    using var copy = new MemoryStream();
-                    stream.CopyTo(copy);
-                    return copy.ToArray();
-                }
-            return null;
+            return Shipped(target);
         }
         try
         {
@@ -59,6 +48,28 @@ public static class BlankFiles
             return read.Program.StartsWith(program, StringComparison.Ordinal) ? bytes : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+    }
+
+    /// <summary>The file that ships with the Engine (Seeds/blank-etabs.edb, blank-sap2000.sdb and blank-safe.fdb; how each was made:
+    /// NewModelFileTests.Make and SafeBlankTests.Make).</summary>
+    internal static byte[]? Shipped(string target)
+    {
+        using var stream = typeof(BlankFiles).Assembly.GetManifestResourceStream(target switch { "sap2000" => "blank-sap2000.sdb", "safe" => "blank-safe.fdb", _ => "blank-etabs.edb" });
+        if (stream is null) return null;
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    /// <summary>The shipped file, when a save into <paramref name="source"/> stopped because that file has no record of a kind to copy
+    /// and the same version of the program saved both: a model saved with no beam takes its first one later as it would have in its
+    /// first save (2027-01-01). Null otherwise.</summary>
+    internal static byte[]? Firsts(string source, IReadOnlyList<string> refused)
+    {
+        if (!refused.Any(r => r.Contains("has nothing to copy for", StringComparison.Ordinal))) return null;
+        var model = ProgramModel.Open(source);
+        var target = model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : model.File.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? "sap2000" : "etabs";
+        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.File.Program == model.File.Program && start.Version == model.Version ? bytes : null;
     }
 
     /// <summary>
@@ -116,7 +127,43 @@ public static class BlankFiles
             m.Grids.Clear();
         }
         NoObjects(m);
+        // The rectangles and the combination the shipped SAP2000 file has only to be copied by the writer, and the links of its one
+        // drawn object: SAP2000's own new model has FSEC1 alone.
+        static bool IsSpare(string? name) => name?.StartsWith(Spare, StringComparison.Ordinal) == true;
+        m.Combos.RemoveAll(c => IsSpare(c.Name));
+        m.FrameSections.RemoveAll(x => IsSpare(x.Name));
+        foreach (var tables in new[] { m.Kept, m.DefinitionTables })
+            foreach (var key in tables?.Keys.ToList() ?? [])
+                if (tables![key].RemoveAll(r => IsSpare(r.GetValueOrDefault("SectionName")) || IsSpare(r.GetValueOrDefault("Link"))) > 0 && tables[key].Count == 0) tables.Remove(key);
     }
+
+    /// <summary>
+    /// Gives a model not started from the program's own file (a template with definitions of its own, a model made from a text
+    /// file) what that file has and the model says nothing of: whole tables and sections of the text, such as the analysis
+    /// options, colours and preferences. Nothing the model has is changed.
+    /// </summary>
+    public static void TakeMissing(StructuralModel m, StructuralModel file)
+    {
+        static Dictionary<string, List<Dictionary<string, string>>>? With(Dictionary<string, List<Dictionary<string, string>>>? mine, Dictionary<string, List<Dictionary<string, string>>>? held)
+        {
+            foreach (var (key, rows) in held ?? [])
+                (mine ??= new(StringComparer.OrdinalIgnoreCase)).TryAdd(key, rows.Select(r => new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase)).ToList());
+            return mine;
+        }
+        (m.Kept, m.DefinitionTables) = (With(m.Kept, file.Kept), With(m.DefinitionTables, file.DefinitionTables));
+        // A row of a section the model does not have is not its.
+        var sections = m.FrameSections.Select(x => x.Name).Concat(m.ShellSections.Select(x => x.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var tables in new[] { m.Kept, m.DefinitionTables })
+            foreach (var key in tables?.Keys.Where(k => k.Contains("Section Prop", StringComparison.OrdinalIgnoreCase)).ToList() ?? [])
+                if (tables![key].RemoveAll(r => r.GetValueOrDefault("SectionName") is { } own && !sections.Contains(own)) > 0 && tables[key].Count == 0) tables.Remove(key);
+        m.Materials.AddRange(file.Materials.Where(f => !m.Materials.Exists(x => x.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))); // the file's cable, solid and links name them
+        foreach (var x in m.Materials)
+            if (file.Materials.Find(f => f.Name.Equals(x.Name, StringComparison.OrdinalIgnoreCase)) is { Tables: { } held }) x.Tables = With(x.Tables, held);
+        foreach (var p in file.Passthrough) if (!m.Passthrough.Exists(x => x.Heading == p.Heading)) m.Passthrough.Add(p);
+    }
+
+    /// <summary>What the names of the shipped file's spare sections and combination start with.</summary>
+    const string Spare = "~";
 
     /// <summary>Leaves the first X and the first Y grid line of each system: no SAP2000 save shows the last one deleted, so a
     /// file started from another keeps those two (2026-12-23, docs/NOT-PROVEN.md).</summary>
@@ -144,7 +191,12 @@ public static class BlankFiles
                     for (var k = 1; file.Stories.Exists(x => x.Name == name); k++) name = "Story" + (file.Stories.Count + k);
                     file.Stories.Add(new Story { Name = name, Height = st.Height });
                 }
-            else if (engine.Stories.Count < file.Stories.Count) file.Stories.RemoveRange(engine.Stories.Count, file.Stories.Count - engine.Stories.Count);
+            else if (engine.Stories.Count < file.Stories.Count)
+            {
+                file.Stories.RemoveRange(engine.Stories.Count, file.Stories.Count - engine.Stories.Count);
+                // A story similar to one gone (00-base's Story1, to Story2) is similar to none, as the program leaves it.
+                foreach (var s in file.Stories.Where(s => StoryGridOptions.SimilarTo(s) is { } like && !file.Stories.Exists(x => x.Name == like))) StoryGridOptions.SetMaster(s, StoryGridOptions.IsMaster(s), null);
+            }
         }
         return file;
     }
