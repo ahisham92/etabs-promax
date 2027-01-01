@@ -14084,12 +14084,13 @@ const etgOverWord = (k, label, table) => {
 const etgOverUnit = (dim, k) => { if (!dim) return null; const D = etDU(dim); return {...D, label: D.label.replace("N/mm²", "MPa").replace("lb/in²", "psi")}; };
 const etgOverShow = (it, v) => { if (v === "" || v == null) return ""; const n = Number(v); if (!Number.isFinite(n)) return String(v); const x = it.D ? Number(it.D.show(n)) : n; return String(Number(x.toPrecision(/^(Pnc|Pnt)$/.test(it.k) ? 8 : 6))); };
 const etgYesNo = cs => cs && cs.length === 3 && cs[0] === etgPD && cs[1] === "Yes" ? [etgPD, "No", "Yes"] : cs;
-// The items of a table for the objects given (property_definitions' own objects), in the form's order.
+// The items of a table for the objects given (property_definitions' own objects), in the form's order. A composite beam's Fu and Plate Fy start at the steel's Fy, as
+// ETABS 23.2 shows them (F29: 344.74 for all three, the steel's own Fu being 448.16).
 function etgOverItems(table, pd, objs) {
   const def = (pd.assign_tables || {})[table]; if (!def) return [];
   const composite = /^Composite Beam/.test(table), sections = [etgPD, ...((/^Concrete Shell/.test(table) ? pd.shell_sections : pd.frame_sections) || []).map(s => s.name)];
   const rows = objs.map(o => ((o.tables || {})[table] || [])[0] || {}), fy = new Map((pd.materials || []).map(m => [m.name, (m.values || {}).FY])), matOf = new Map((pd.frame_sections || []).map(s => [s.name, s.material])),
-    owns = objs.map(o => ({...(o.designed || {})[table], ...(composite ? {Bracing: etgPD, ...(fy.get(matOf.get(o.section)) ? {BeamFy: String(fy.get(matOf.get(o.section)))} : {})} : {})})), ds = objs.map(o => o.section || "");
+    owns = objs.map(o => ({...(o.designed || {})[table], ...(composite ? {Bracing: etgPD, ...(fy.get(matOf.get(o.section)) ? {BeamFy: String(fy.get(matOf.get(o.section))), BeamFu: String(fy.get(matOf.get(o.section))), PlateFy: String(fy.get(matOf.get(o.section)))} : {})} : {})})), ds = objs.map(o => o.section || "");
   const one = xs => { const s = [...new Set(xs)]; return s.length > 1 ? "Varies" : s[0] ?? ""; };
   const make = (k, label, more) => {
     const [, tl] = def.fields.find(f => f[0] === k) || [], ch = etgYesNo((def.choices || {})[k]), it = {k, tab: 0, choices: ch, D: etgOverUnit((def.units || {})[k], k), ...more};
@@ -14129,9 +14130,10 @@ function etgOverComposite(table, def, make, rows, owns) {
   const user = v => v !== "User Defined" && v !== "Varies", N = {uses: []};
   // Rows of the form that ETABS's table has no column for: shown as they stand, not to be changed here.
   const fixed = (tab, label, v) => out.push({k: "~" + label, tab, label, v, own: v, user: false, off: () => true, d: label});
+  const mm = n => S(String(+sapConv(n, {f: "kN", l: "mm"}, hmU(), 0, 1, 0).toPrecision(9))) ?? ""; // 44 in and 18 in, greyed in F29
   const axial = g => g("AxialForce") !== "Yes" && g("AxialForce") !== "Varies"; // the axial lengths are the user's only then (pictures of 2026-12-31)
-  add(0, "ResDepth", "Restrict Beam Depth?", {start: "No", d: "Toggle to limit beam depth considered in an auto select section list."}); add(0, "MaxDepth", "Maximum Depth", {start: "", off: g => g("ResDepth") !== "Yes"}); add(0, "MinDepth", "Minimum Depth", {start: "0", off: g => g("ResDepth") !== "Yes"});
-  add(0, "ResWidth", "Restrict Beam Width?", {start: "No"}); add(0, "MaxWidth", "Maximum Width", {start: "", off: g => g("ResWidth") !== "Yes"}); add(0, "MinWidth", "Minimum Width", {start: "0", off: g => g("ResWidth") !== "Yes"});
+  add(0, "ResDepth", "Restrict Beam Depth?", {start: "No", d: "Toggle to limit beam depth considered in an auto select section list."}); add(0, "MaxDepth", "Maximum Depth", {start: mm(1117.6), off: g => g("ResDepth") !== "Yes"}); add(0, "MinDepth", "Minimum Depth", {start: "0", off: g => g("ResDepth") !== "Yes"});
+  add(0, "ResWidth", "Restrict Beam Width?", {start: "No"}); add(0, "MaxWidth", "Maximum Width", {start: mm(457.2), off: g => g("ResWidth") !== "Yes"}); add(0, "MinWidth", "Minimum Width", {start: "0", off: g => g("ResWidth") !== "Yes"});
   add(0, "AxialForce", "Consider Axial Force?", {start: "No", choices: ["Yes", "No"], d: "Toggle for considering axial force when checking the strength of the beam."});
   add(0, "MagnifyMoments", "Magnify Moments?", {start: "Yes", choices: ["Yes", "No"], off: axial, d: "Toggle for moment magnification to account for p-delta when axial forces are considered."});
   add(0, "Shored", "Shored Construction?", {start: S("No"), choices: ["No", "Yes"]}); add(0, "BeamFy", "Beam Fy"); add(0, "BeamFu", "Beam Fu");
