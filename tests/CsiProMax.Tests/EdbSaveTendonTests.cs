@@ -100,6 +100,15 @@ static class EdbSaveTendonTests
             Check(EdbSave.DefaultJacking(new() { Force = "KIP", Length = "IN", Temperature = "F" }) == (216, 27, 13.5), "kip, in");
         });
 
+        yield return ("edb tendons: Linear is type 5 in the .EDB, as ETABS 23.2 saved one, and the harped types have their own numbers", () =>
+        {
+            Check(Array.IndexOf(EdbModel.TendonSpanTypes, "Linear") == 5 && Array.IndexOf(EdbModel.TendonSpanTypes, "Parabola") == 1 && Array.IndexOf(EdbModel.TendonSpanTypes, "Reverse Parabola") == 2, "the numbers ETABS gives the types");
+            Check(EdbModel.TendonSpanTypes[0].Length == 0 && EdbModel.TendonSpanTypes[3] == "Harped One Point" && EdbModel.TendonSpanTypes[4] == "Harped Two Points", "0 is no type; 3 and 4 are the harped ones");
+            // CPM_ETABS_SPANS: ETABS's own saves of one tendon with each type; A01 is the Linear one.
+            if (Environment.GetEnvironmentVariable("CPM_ETABS_SPANS") is { Length: > 0 } own && Directory.GetFiles(own, "A01*.EDB") is [var linear, ..])
+                Check(SlabDefs.Tendons(EdbSave.Open(linear)).Single().Spans.All(s => s.Type == "Linear"), "ETABS's own Linear tendon reads as Linear");
+        });
+
         var folder = Environment.GetEnvironmentVariable("CPM_BIG_TEST");
         if (string.IsNullOrEmpty(folder)) yield break;
         var saves = Path.Combine(folder, "etabs-saves", "run-copy");
@@ -177,6 +186,23 @@ static class EdbSaveTendonTests
                     .Where(d => !(d.Ours is { } o && d.Theirs is { } t && double.TryParse(o, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-12 * Math.Max(1, Math.Abs(b)))).ToList();
                 Check(diffs.Count == 0, diffs.Count + ": " + string.Join("; ", diffs.Take(6).Select(d => $"{d.Section} {d.Path}: {d.Ours} | {d.Theirs}")));
             });
+
+        yield return ("edb tendons: a Linear span the Engine draws is saved as type 5 and read back", () =>
+        {
+            if (!File.Exists(W("W00-pt-defs"))) return;
+            var m = EdbSave.Open(W("W00-pt-defs"));
+            SlabDefs.SetTendon(m, "CPM-LIN", "LVL 02-TOC", [[0, 2.5], [12, 2.5]], [new SlabDefs.SpanInput(6, 0.05, 0.1, 0.1, 0.1, 0.1, 0.5, "Linear"), new SlabDefs.SpanInput(0, 0.1, 0.12, 0.05, 0, 0, 0.5, "Parabola")], "CPM-T15", 4, false, null, null);
+            var output = Path.Combine(Path.GetTempPath(), "cpm-linear-tendon.EDB");
+            try
+            {
+                var r = EdbSave.Save(W("W00-pt-defs"), m, output);
+                Check(r.Written && r.Refused.Count == 0, "refused: " + string.Join("; ", r.Refused));
+                var spans = ProgramModel.ReadOnly(ProgramFile.Read(output)).Section(4).Items![6].Items!.Single().Field("Spans")!.Items!;
+                Check(string.Join(" ", spans.Select(s => s.Items![0].Number)) == "5 1", "types in the file: " + string.Join(" ", spans.Select(s => s.Items![0].Number)));
+                Check(SlabDefs.Tendons(EdbSave.Open(output)).Single().Spans[0].Type == "Linear", "read back as Linear");
+            }
+            finally { File.Delete(output); }
+        });
 
         yield return ("edb tendons: the Engine's two tendons save into W00 with no refusal and read back as drawn", () =>
         {
