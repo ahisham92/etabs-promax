@@ -899,6 +899,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             foreach (var area in Model.Areas.Where(x => x.Kind == AreaKind.Floor))
                 if (saved.Areas.Find(x => x.Label == area.Label)?.Kind == AreaKind.Null && Model.AreaAssigns.Where(a => a.Label == area.Label).All(a => a.Section == "None"))
                     area.Kind = AreaKind.Null;
+        if (written && from.Mended is not null) Tools.EngineRun.DropBeforeMend(this);
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         // The joints of a design strip taken off stay in the file on their own; the Engine shows them, as it does once the file
