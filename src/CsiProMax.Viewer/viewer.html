@@ -2606,7 +2606,7 @@ function buildDesignView() {
   const valOf = (row, f) => { if (row.detail && (show.id === "dc" || show.id === "long" && fam.key === "compcol") || show.table && !show.table.test(norm(row.t))) return undefined; if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
   const big = (rows, f) => { let b; for (const r of rows) { const v = valOf(r, f); if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // Areas of steel in square metres read better in mm², as the programs show them.
-  const k = show.area && unit === "m" && program !== "sap2000" ? 1e6 : 1, suffix = k !== 1 ? " (mm²)" : "";
+  const k = show.area && unit === "m" && program !== "sap2000" ? 1e6 : 1, suffix = k !== 1 ? program === "etabs" ? " (mm2)" : " (mm²)" : "";
   const byObj = new Map(), labels = [], fa = show.a || null, fb = show.b || null, has = r => valOf(r, fa) !== undefined || (fb && valOf(r, fb) !== undefined);
   // What the table says in words where it has no number ("O/S", "Not Required"), shown as it is.
   const said = rows => { for (const f of [].concat(fa || [])) for (const r of rows) { const i = r.fields.indexOf(f), x = i < 0 ? "" : String(r.raw[i] ?? "").trim(); if (x && !isNum(x) && !/^none$/i.test(x)) return x; } return ""; };
@@ -2661,7 +2661,7 @@ function buildDesignView() {
   if (show.id.startsWith("sap:")) sapDesignPaint(fam, show, byObj, labels);
   const vs = [...byObj.values(), ...labels.filter(l => l.pt && !l.words).map(l => l.v)].filter(v => isFinite(v));
   dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix, limit: show.ratio ? designLimit(fam) : 0, code: designCode(fam), sap: show.title || show.name,
-    title: fam.key === "compcol" && show.id === "dc" ? "Composite Column Ratios" : (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
+    title: fam.key === "compcol" && show.id === "dc" ? "Composite Column Ratios" : fam.key === "pier" && program === "etabs" && /^(long|pmm)$/.test(show.id) ? "Pier Longitudinal Reinforcing Areas" + suffix : (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
   // ETABS's view of its connections: the members in their own colour, each ratio in a ring at its end (connDraw), and this title with nothing behind it (views-last 10e, 2027-01-01). // ETABS itself
   if (program === "etabs" && fam.key === "connection" && show.ratio && connEnds().some(e => typeof e[1] === "number" || typeof e[2] === "number")) { byObj.clear(); labels.length = 0; dview.title = "Connection Design - "; dview.code = ""; }
 }
@@ -5423,6 +5423,7 @@ function overlay(p, g, M, T, w, h) {
   }
   if (hingeDots() && res.mode === "deformed") hingeDraw(p, g, to, T, w, h);
   else if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, by = contour.by || 1, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo * by + step * k).toFixed(dec)); }
+  else if (res.mode === "forces" && etrOn() && res.fContour && etrFrameContour.c) { const [lo, hi] = etrFrameContour.c.rg, nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
   else if (res.mode === "reactions" && etrOn() && res.etrR) hScale(g, T, w, h, "", bandSet(), etrReactLegend());
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) sapBar(g, T, w, h, ...energyEnds());
   else if (res.mode === "energy" && etrOn() && etrEnergy && etrEnergy.by.size) { const [lo, hi] = energyEnds(), nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
@@ -8921,7 +8922,7 @@ function etrTitle() {
   return `${comp[1]} Diagram ${said} [${U.f}${/^(M|T)/.test(res.comp) ? "-" + U.l : ""}]`;
 }
 function etrPeriod(k) {
-  const t = Object.values(P.tables).find(t => t.rows && /^modalperiodsandfrequencies$|^modalparticipatingmassratios$/.test(norm(t.name))); if (!t) return "";
+  const own = Object.values(P.tables).filter(t => t.rows), t = ["modalperiodsandfrequencies", "modalparticipatingmassratios"].map(n => own.find(t => norm(t.name) === n)).find(Boolean); if (!t) return "";
   const m = col(t.fields, "Mode"), p = col(t.fields, "Period"), c = caseCol(t.fields), r = t.rows.find(r => +r[m] === +k.n && (c < 0 || String(r[c]) === k.base)); if (!r || p < 0) return "";
   // ETABS writes the period in full over a mode's view and to three places in its table: the run's own files have the whole of it (RS1N, 2027-01-01).
   const kept = etrPeriod.kept || (etrPeriod.kept = new Map()), id = k.base + "|" + k.n; if (t.full && t.full[k.base]) t.full[k.base].forEach((v, i) => kept.set(k.base + "|" + (i + 1), v));
@@ -8931,6 +8932,7 @@ function etrPeriod(k) {
 // with their places (Dead of RS1P: "Max = 2.392 at [20, 0, 10.5]; Min = -2.152 at [8.4, 2.5, 10.5]", the analysis mesh's joints too; found so 2027-01-01).
 function etrHint() {
   const m = res.mode; if (m === "design" && etrOn() && dview && dview.strips && dview.S) return etgStripMost();
+  if (m === "energy" && etrOn() && etrEnergy && etrEnergy.by && !etrEnergy.by.size) return "There are no virtual work values for these two cases: they are worked out while the Engine has the model open.";
   if (!etrOn() || !(m === "deformed" || m === "contour" || m === "reactions" || m === "forces" || m === "shell")) return "";
   if (m === "reactions") return "Right Click on any Point for reaction values";
   if (m === "forces") return "Right Click on any Line for detailed diagram";
@@ -9088,7 +9090,7 @@ function etrFrameContour(o) {
   if (!etrFrameContour.c || etrFrameContour.c.sig !== res.case + "|" + res.comp + "|" + res.fRange) {
     let a = 1e30, b = -1e30; const big = new Map();
     map.forEach((rows, name) => { let m = 0; rows.forEach(r => { if (Math.abs(r[res.comp]) > Math.abs(m)) m = r[res.comp]; }); big.set(name, m); a = Math.min(a, m); b = Math.max(b, m); });
-    const rg = etrRange(...(res.fRange || [0, 0])) || [a, b]; etrFrameContour.c = {sig: res.case + "|" + res.comp + "|" + res.fRange, big, rg};
+    const own = etrRange(...(res.fRange || [0, 0])), rg = contourEnds(...(own || (b >= a ? [a, b] : [0, 0])), bandSet().length, !!own); etrFrameContour.c = {sig: res.case + "|" + res.comp + "|" + res.fRange, big, rg};
   }
   const {big, rg} = etrFrameContour.c, v = big.get(o.name); if (v === undefined) return null;
   const bands = bandSet(), t = rg[1] > rg[0] ? (v - rg[0]) / (rg[1] - rg[0]) : 0.5;
@@ -9281,7 +9283,6 @@ async function etrApplyEnergy(d) {
   const pick = (c, s) => q(d, s).tagName === "SELECT" ? q(d, s).value : q(d, c).value;
   etrEnergy = {fc: q(d, "#eFc").value, dc: q(d, "#eDc").value, f: pick("#eFc", "#eFs"), u: pick("#eDc", "#eDs"), values: q(d, "#eV").checked};
   const E = etrEnergy; E.by = window.cpmLive && await etrVwValues(E.f, E.u) || new Map(); if (etrEnergy !== E) return; if (!E.by.size) E.by = etrEnergyValues(E.f, E.u); else E.own = true;
-  if (!E.by.size) hmSay("There are no virtual work values for these two cases: they are worked out while the Engine has the model open.", true);
   let top = 0; E.by.forEach(x => { top = Math.max(top, Math.abs(x)); }); if (top) E.by.forEach((x, k) => E.by.set(k, 100 * x / top)); // the largest is 100 and the others their share of it
   if ($("colour").value === "ratio") $("colour").value = "kind";
   res.mode = "energy"; colourDirty = true; syncTools(); draw();
