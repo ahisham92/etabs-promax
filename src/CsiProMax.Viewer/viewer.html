@@ -4809,12 +4809,19 @@ function shellSpread(k, comp) {
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
 const swings = () => res.mode === "deformed" || res.mode === "contour" && res.defContour && program === "sap2000";
+// ETABS's own size of the largest movement and of the highest diagram, in the model's length: about a tenth of the root of the plan's area in 3-D. Measured
+// on its pictures (displays-0102, 2027-01-01): plan 36 x 10 m 2.0 to 2.2 m, 38 x 12 m 2.1 to 2.2 m, 15 x 10 m under 62 m of height 1.3 m; on that tower's elevation 2.3 m.
+// A building with no width in one direction: a twentieth of its largest side.
+function etrDrawnSize(elev) {
+  const [w, d, h] = [0, 1, 2].map(i => Math.max(hi[i] - lo[i], 0)), plan = Math.max(w, d), low = Math.min(w, d);
+  return (elev ? 0.075 * Math.sqrt(plan * h) : 0.105 * Math.sqrt(plan * low)) || 0.05 * size;
+}
 function deformK() {
   if (!(res.mode === "deformed" || res.mode === "contour" && res.defContour && (etrOn() || program === "sap2000") || sapR.shellDef && program === "sap2000" && res.mode === "shell" || etrShellDeformed()) || !disp.has(res.case)) return 0;
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
-  (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
-  return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
+  (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, etrOn() ? Math.max(Math.abs(d[0]), Math.abs(d[1]), Math.abs(d[2])) : Math.hypot(...d)));
+  return max > 0 ? (etrOn() ? etrDrawnSize() : size * 0.07) * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
 // of every joint and mesh joint that lies on it. An end released for a moment turns as the moment leaves it free to, not as its joint does.
@@ -4993,7 +5000,7 @@ function diagram(p, M) {
   const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
   const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...(k => k ? mul(rgb(c), 1 / (k + len(rgb(c)))) : rgb(c))(etrLit({p3d: p.mode === "3d"}, "frame")), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
-  const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
+  const k = res.userScale ? res.userScale : (etrOn() && !isLoad ? etrDrawnSize(p.mode === "elev") : typical * 0.42) * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
   // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
