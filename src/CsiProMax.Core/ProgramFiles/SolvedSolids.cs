@@ -207,8 +207,8 @@ public sealed class SolvedSolids(SolvedMembers members)
     public bool Pull(int at, double[][] u, double[] factors, Span<double> values, double[][]? from = null, double[]? held = null)
     {
         var solid = members.Solids[at];
-        // one that is warmed or strained and has corners that are one joint: ours were up to 0.02% away, and the rule is not known (W1 of RS25, SAP2000 26.3, 2027-01-01)
-        if (solid.Joints.Distinct().Count() != 8 && solid.Loads.Any(l => l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain && (factors is not null && factors[l.Pattern] != 0 || held is not null && held[l.Pattern] != 0))) return false;
+        // one that is warmed or strained and has corners that are one joint: ours were up to 0.02% away, and the rule is not known (W1 of RS25, SAP2000 26.3, 2027-01-01); a case that starts from such a one is SAP2000's own
+        if (from is null && solid.Joints.Distinct().Count() != 8 && solid.Loads.Any(l => l.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain && factors[l.Pattern] != 0)) return false;
         Span<double> own = stackalloc double[Values], points = stackalloc double[48], slope = stackalloc double[24], g = stackalloc double[9];
         if (!Work(at, from ?? u, held ?? factors, own, points)) return false;
         Span<double> free = stackalloc double[6];
