@@ -251,6 +251,18 @@ static partial class SolvedResultsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("combinations of several nonlinear cases are added from each one's largest and smallest in ETABS, step by step in SAP2000; two time histories step by step in both (RX1 of ETABS 23.2, RS17 of SAP2000 26.3, 2027-01-01)", () =>
+        {
+            foreach (var target in new[] { "etabs", "sap2000" })
+            {
+                var m = new CsiProMax.Model.StructuralModel { Target = target };
+                foreach (var (n, type) in new[] { ("NLS", "Nonlinear Static"), ("PDG", "Nonlinear Static"), ("H1", "Linear Modal History"), ("H2", "Linear Modal History") }) m.LoadCases.Add(new CsiProMax.Model.LoadCase { Name = n, Lines = [["TYPE", $"\"{type}\""]] });
+                var defs = new Dictionary<string, Combos.Def>(StringComparer.Ordinal);
+                foreach (var (n, a, b) in new[] { ("SNN", "NLS", "PDG"), ("HH", "H1", "H2"), ("HN", "H1", "NLS") }) defs[n] = new Combos.Def(n, "linear", [(a, false, 1.0), (b, false, 1.0)]);
+                var whole = string.Join(" ", Combos.Whole(Combos.Mark(defs, m)).Order(StringComparer.Ordinal));
+                Check(whole == (target == "etabs" ? "HH" : "HH HN SNN"), $"{target}: added step by step: {whole}");
+            }
+        });
         yield return ("results worked out at once: a combination the program is asked for whole is read, kept and shown beside the load cases, and read again by a next run (Ahmed 2027-01-01)", () => With((folder, fake, link) =>
         {
             var results = Path.Combine(folder, "results"); string[] with = [.. Cases, "LIN"]; var by = 1.0;
