@@ -124,7 +124,7 @@ internal sealed class MadeTables
                 if (own[name] is not JsonObject table || table["said"] is not null || table["rows"] is not JsonArray rows) continue;
                 var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
                 var mine = t.Data.Fields.ToList();
-                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX");
+                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX");
                 var forces = first >= 0 && mine[first] is "P" or "FX" or "F1";
                 // a model without steps has no columns for them in the program's table
                 var at = mine.Select(f => fields.IndexOf(f)).ToList();
@@ -148,11 +148,12 @@ internal sealed class MadeTables
                         if (Own(i).Length == 0) continue;
                         double a = N(m[i]), b = N(Own(i));
                         if (!forces && (mine[i] is "Label" or "X" or "Y" or "Z" || mine[i].StartsWith("Max Loc", StringComparison.Ordinal))) continue; // which of several joints alike is named
+                        if (mine[i].StartsWith("DirCos", StringComparison.Ordinal)) continue; // a solid's directions: either way along a line, and any way where two values are one
                         if (mine[i] == "Ratio" && (m[i].Length == 0 || b > 1e6)) continue; // over nothing
                         values++;
                         if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
                         // the others are shown to digits of their own, a stiffness and a ratio over values that are
-                        var near = forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
+                        var near = name is EarlySolids.Strains or EarlySolids.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
                         if (Math.Abs(a - b) <= near) same++; else odd ??= $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
                     }
                 }
