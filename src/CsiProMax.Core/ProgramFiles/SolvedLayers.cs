@@ -19,9 +19,18 @@ internal static class SolvedLayers
     /// </summary>
     internal readonly record struct Layer(int Material, double Thickness, double At, int Kind = 0, int Points = 2, double Angle = 0, bool Straight = true);
 
+    /// <summary>A layer's shear stiffnesses across it along axes 1 and 2 and what ties them: its material's own each way where it has such (MLO of RS22, SAP2000 26.3, 2027-01-01).</summary>
+    internal static (double One, double Two, double Both) Across(SolvedMembers.Material mat, double even) => mat.Sheet is { } s ? (s.G13, s.G23, s.Both) : (even, even, 0);
+
     /// <summary>The stiffness of a layer's material in its plane (three by three), turned to the element's axes, what a degree makes of it, and its shear stiffness across.</summary>
     internal static double Plane(SolvedMembers.Material mat, double angle, Span<double> c, Span<double> hot)
     {
+        if (mat.Sheet is { } p)
+        {
+            c[0] = p.C11; c[4] = p.C22; c[8] = p.C33; c[1] = c[3] = p.C12; c[2] = c[6] = p.C13; c[5] = c[7] = p.C23;
+            for (var i = 0; i < 3; i++) hot[i] = c[3 * i] * p.Alpha1 + c[3 * i + 1] * p.Alpha2 + c[3 * i + 2] * p.AlphaS;
+            return p.G13;
+        }
         if (!mat.Uniaxial)
         {
             double q = mat.E / (1 - mat.Nu * mat.Nu), h = q * (1 + mat.Nu) * mat.Alpha;
@@ -48,6 +57,8 @@ internal static class SolvedLayers
         return sum;
     }
 
+    /// <summary>The share of a tie between the plane and a shear across that counts: the root of a shear's own 5/6 (WLA of RS23, 2027-01-01).</summary>
+    private static readonly double Shared = Math.Sqrt(5.0 / 6);
     private const double G2 = 0.5773502691896258, Turning = 4e-5, Shearing = 512;
     /// <summary>The bending's forces are listed as if the points they are worked out at lay further out, as a plain thick shell's do.</summary>
     private static readonly double Near = G2 / Math.Sqrt(7.0 / 9);
@@ -77,7 +88,17 @@ internal static class SolvedLayers
                 }
                 warm[i] += hot[i] * t; warm[3 + i] -= hot[i] * back;
             }
-            if (l.Kind != 1) { d[54] += across * l.Thickness * 5 / 6; d[63] += across * l.Thickness * 5 / 6; }
+            if (l.Kind == 1) continue;
+            var (one, other, both) = Across(m.Materials[l.Material], across);
+            d[54] += one * l.Thickness * 5 / 6; d[63] += other * l.Thickness * 5 / 6; d[55] += both * l.Thickness * 5 / 6; d[62] = d[55];
+            if (m.Materials[l.Material].Sheet is not { Ties: { } ties } own) continue;
+            for (var i = 0; i < 3; i++)
+                for (var j = 0; j < 2; j++)
+                {
+                    var s = Shared * ties[2 * i + j];
+                    warm[6 + j] += s * t * (i == 0 ? own.Alpha1 : i == 1 ? own.Alpha2 : own.AlphaS);
+                    d[8 * i + 6 + j] += s * t; d[8 * (6 + j) + i] += s * t; d[8 * (3 + i) + 6 + j] -= s * back; d[8 * (6 + j) + 3 + i] -= s * two;
+                }
         }
     }
 
@@ -212,12 +233,14 @@ internal static class SolvedLayers
     }
 
     /// <summary>The eight forces at each of the four points, less what warmth alone would give; <paramref name="strain"/>, when asked for, the eight strains that make them.</summary>
-    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false)
+    /// <param name="still">Without what the shears across it add to the plane's, as the pull of a P-delta case leaves it out (WLA of RS23, SAP2000 26.3, 2027-01-01).</param>
+    public static bool Forces(SolvedMembers m, Layer[] layers, int corners, ReadOnlySpan<double> xy, ReadOnlySpan<double> um, ReadOnlySpan<double> ub, double hot, Span<double> f, Span<double> strain = default, bool listed = false, bool still = false)
     {
         Span<double> b = stackalloc double[4 * Parts * Moves], turn = stackalloc double[4 * Moves], change = stackalloc double[Moves], w = stackalloc double[4], d = stackalloc double[64], warm = stackalloc double[8], e = stackalloc double[32];
         if (!Strains(corners, xy, b, turn, change, w)) return false;
         Stiffness(m, layers, d, warm, listed);
         Strained(b, um, ub, e);
+        if (still) for (var g = 0; g < 4; g++) e[8 * g + 6] = e[8 * g + 7] = 0;
         for (var g = 0; g < 4; g++)
             for (var i = 0; i < 8; i++) { var s = -hot * warm[i]; for (var j = 0; j < 8; j++) s += d[8 * i + j] * e[8 * g + j]; f[8 * g + i] = s; }
         if (!strain.IsEmpty) e.CopyTo(strain);
@@ -264,7 +287,7 @@ internal static class SolvedLayers
         }
         var apart = 0.0;
         for (var k = 0; k < 12; k++) apart += change[12 + k] * ub[k];
-        for (var k = 12; k < Moves; k++) all[k] += Shearing * d[54] * apart * change[k];
+        for (var k = 12; k < Moves; k++) all[k] += Shearing * (d[54] + d[63]) / 2 * apart * change[k];
         all[..12].CopyTo(fm); all[12..].CopyTo(fb);
         return true;
     }

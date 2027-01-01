@@ -97,6 +97,7 @@ public sealed class SolvedSolids(SolvedMembers members)
         var warm = Warm(solid, factors);
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
         {
+            if (solid.Law is { } law) { law.Stress(e, warm, s); return; }
             var all = lam * (e[0] + e[1] + e[2]) - (3 * lam + two) * warm;
             s[0] = all + two * e[0]; s[1] = all + two * e[1]; s[2] = all + two * e[2]; s[3] = g * e[3]; s[4] = g * e[4]; s[5] = g * e[5];
         }
@@ -167,7 +168,8 @@ public sealed class SolvedSolids(SolvedMembers members)
                 for (var k = 0; k < 6; k++) row[k] += share * inside[6 * n + k];
             }
             Stress(row[..6], row.Slice(6, 6), warm);
-            for (var k = 0; k < 3; k++) row[k] -= warm; // the program lists the strain that makes stress, without what warmth alone gives
+            if (solid.Law is { } grows) for (var k = 0; k < 6; k++) row[k] -= warm * grows.Grows[k];
+            else for (var k = 0; k < 3; k++) row[k] -= warm; // the program lists the strain that makes stress, without what warmth alone gives
             if (solid.Axes is { } own) { Turned(own, row[..6], 0.5); Turned(own, row.Slice(6, 6), 1); }
             force.Slice(3 * c, 3).CopyTo(row[12..]);
         }
@@ -214,7 +216,8 @@ public sealed class SolvedSolids(SolvedMembers members)
             var here = Slopes(x, Corner[n][0] * place, Corner[n][1] * place, Corner[n][2] * place, slope, default);
             g.Clear();
             for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) for (var j = 0; j < 3; j++) g[3 * k + j] += slope[3 * a + j] * u[solid.Joints[a]][k];
-            for (var k = 0; k < 3; k++) g[4 * k] -= warm;
+            if (solid.Law is { } law) for (var k = 0; k < 9; k++) g[k] -= warm * law.Growth(k / 3, k % 3);
+            else for (var k = 0; k < 3; k++) g[4 * k] -= warm;
             var s = points.Slice(6 * n, 6);
             Lean(slope, [s[0], s[3], s[4], s[3], s[1], s[5], s[4], s[5], s[2]], g, here, values, 3, PerJoint, 12);
         }
@@ -238,7 +241,7 @@ public sealed class SolvedSolids(SolvedMembers members)
     private double Warm(SolvedMembers.Solid solid, double[] factors)
     {
         var warm = 0.0;
-        foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * members.Materials[solid.Material].Alpha;
+        foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * (solid.Law is null ? members.Materials[solid.Material].Alpha : 1);
         return warm;
     }
 

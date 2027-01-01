@@ -17,6 +17,22 @@ internal sealed class SolvedVaried
         /// </summary>
         public double Kink { get; init; }
 
+        /// <summary>The shares of its segment it begins and ends at, and what a degree stretches the section there by.</summary>
+        public double From { get; init; }
+        public double To { get; init; }
+        public Func<double, double>? Warm { get; init; }
+
+        /// <summary>What a degree stretches it by, over its whole length: its ends' mean, and for the piece at a rigid end that over the 1% it changes along and its end's over the rest.</summary>
+        public double? Warms
+        {
+            get
+            {
+                if (Warm is not { } at) return null;
+                double a = at(From), b = at(To);
+                return Kink > 0 ? a + (b - a) * 0.5 * (1 - Kink) : Kink < 0 ? b + (a - b) * 0.5 * -Kink : (a + b) / 2;
+            }
+        }
+
         /// <summary>Its weight per length along it: stretches from one share of its length to another, each with its values at both.</summary>
         public (double From, double To, double At0, double At1)[] Weights()
         {
@@ -39,7 +55,8 @@ internal sealed class SolvedVaried
             var (own, on) = start ? (I, J) : (J, I);
             double At(double a, double b, int root = 1) { var v = Between(a, b, t, root); return Math.Abs(Math.Pow(v / a, 1.0 / root) - 1) < 1e-3 ? a : v; }
             var tip = own with { A = At(own.A, on.A), As2 = At(own.As2, on.As2), As3 = At(own.As3, on.As3), J = At(own.J, on.J), I22 = At(own.I22, on.I22, Root22), I33 = At(own.I33, on.I33, Root33), WeightPerLength = Between(own.WeightPerLength, on.WeightPerLength, t) };
-            return start ? new(own, tip, Root33, Root22) { Kink = 0.99 } : new(tip, own, Root33, Root22) { Kink = -0.01 };
+            var ends = start ? new Ends(own, tip, Root33, Root22) { Kink = 0.99, From = 0, To = t } : new Ends(tip, own, Root33, Root22) { Kink = -0.01, From = 1 - t, To = 1 };
+            return ends with { Warm = Warm };
         }
 
         public static double Between(double a, double b, double t, int root = 1) => a == b ? a : root switch
@@ -64,6 +81,9 @@ internal sealed class SolvedVaried
     /// <summary>The stiffness, and what each unit of axial force adds to it: eight by eight.</summary>
     public readonly double[] Stiff = new double[64], Pull = new double[64];
 
+    /// <summary>The share of shear of an even element that an axial force pulls as it does this one, in the 1-2 plane and in the 1-3 plane (<see cref="Pulled"/>).</summary>
+    public double Phi2 { get; private set; }
+    public double Phi3 { get; private set; }
     public double Axial => 1 / _axial[^1];
     public double Twist => 1 / _twist[^1];
 
@@ -121,7 +141,7 @@ internal sealed class SolvedVaried
                 c0 += w * bend; c1 += w * bend * t; c2 += w * bend * t * t;
                 shear += w / (_g * (at == 0 ? Ends.Between(_s.I.As2, _s.J.As2, _s.On((_from2 + t * _l2) / _l)) : Ends.Between(_s.I.As3, _s.J.As3, _s.On((_from3 + t * _l3) / _l))));
             }
-        double p = shear / (l * l * (c2 - c1 * c1 / c0)), g = 1 / (l * (1 + p) * (1 + p));
+        double p = shear / (l * l * (c2 - c1 * c1 / c0)); if (at == 0) Phi2 = p; else Phi3 = p; double g = 1 / (l * (1 + p) * (1 + p));
         double a = g * (1.2 + 2 * p + p * p), b = g * l / 10, d = g * l * l * (2.0 / 15 + p / 6 + p * p / 12), e = -g * l * l * (1.0 / 30 + p / 6 + p * p / 12);
         ReadOnlySpan<double> own = [a, b, -a, b, b, d, -b, e, -a, -b, a, -b, b, e, -b, d];
         for (var i = 0; i < 4; i++) for (var j = 0; j < 4; j++) Pull[8 * (at + i) + at + j] = own[4 * i + j];

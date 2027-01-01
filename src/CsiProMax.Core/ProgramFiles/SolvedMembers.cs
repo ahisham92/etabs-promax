@@ -29,6 +29,25 @@ public sealed class SolvedMembers
         public bool Uniaxial { get; init; }
         /// <summary>Its mass per volume, which stands beside its weight (RS8 of SAP2000 26.3, 2027-01-01).</summary>
         public double Mass { get; init; }
+        /// <summary>What it does in the plane of a shell where it is not the same all ways, along the shell's axes; null for an isotropic one.</summary>
+        internal SolvedSheet? Sheet { get; init; }
+        /// <summary>What each stress (11, 22, 33, 12, 13, 23) strains one by that is not the same all ways, six by six, and what a degree does; null for an isotropic or uniaxial one.</summary>
+        internal (double[,] Strain, double[] Warmth)? Ways { get; init; }
+        /// <summary>What a shell's stiffness is a share of: E over 1 less the square of Poisson's ratio, or 1 where <see cref="Sheet"/> holds the stiffness itself.</summary>
+        internal double Flat => Sheet is null ? E / (1 - Nu * Nu) : 1;
+        internal double Skew => Sheet?.C33 ?? (1 - Nu) / 2;
+        internal double Alpha2 => Sheet?.Alpha2 ?? Alpha;
+        internal double AlphaS => Sheet?.AlphaS ?? 0;
+
+        /// <summary>A plain shell's shear stiffnesses across it, along axes 1 and 2 and what ties them, with its two modifiers.</summary>
+        public (double One, double Two, double Both) Across(double one, double two) => Sheet is { } s ? (s.G13 * one, s.G23 * two, s.Both * Math.Sqrt(one * two)) : (G * one, G * two, 0);
+
+        /// <summary>The three strains three forces of a shell make where its material is not the same all ways or where nothing of it bends; null for any other.</summary>
+        public (double, double, double)? Strained(double[] mods, int from, double size, double a, double b, double c)
+        {
+            if (mods[from] == 0 && mods[from + 1] == 0 && mods[from + 2] == 0) return (0, 0, 0);
+            return Sheet?.Strained(size, mods, from, a, b, c);
+        }
     }
 
     /// <summary>A frame section with its modifiers applied (<c>Weight</c>: per length, of its material).</summary>
@@ -55,6 +74,8 @@ public sealed class SolvedMembers
         public double MassPerArea { get; init; }
         /// <summary>The layers of a layered one, from axis 3's start up, which is another element than a plain shell (<see cref="SolvedLayers"/>); null for a plain one.</summary>
         internal SolvedLayers.Layer[]? Layers { get; init; }
+        /// <summary>It only stretches.</summary>
+        public bool Membrane { get; init; }
         /// <summary>That it is a layered one.</summary>
         public bool Layered => Layers is not null;
     }
@@ -87,10 +108,6 @@ public sealed class SolvedMembers
         public double[]? Away { get; init; }
         /// <summary>The values of a nonprismatic section at the element's two ends, and by which root its bending stiffness about axes 3 and 2 goes from one to the other; null for an even one.</summary>
         internal SolvedVaried.Ends? Varies { get; init; }
-        /// <summary>Its section goes from one material to another.</summary>
-        internal bool TwoMaterials { get; init; }
-        /// <summary>How much it stretches for a degree where that is not its material's own (<see cref="WarmTwoMaterials"/>); null for its material's.</summary>
-        internal double? Warms { get; init; }
         /// <summary>How its mass at each end stands to half of an even member's with the section at its start.</summary>
         public double MassShare(Section s, int end) => Varies is not { } v ? 1 : (end == 0 ? 3 * v.I.MassPerLength + v.J.MassPerLength : v.I.MassPerLength + 3 * v.J.MassPerLength) / 4 / s.MassPerLength;
     }
@@ -115,13 +132,19 @@ public sealed class SolvedMembers
     {
         /// <summary>Its local axes 1, 2 and 3, a row each, which its stresses are given along; null for the building's.</summary>
         public double[]? Axes { get; init; }
+        /// <summary>What its material makes of a strain along the building's axes, of one unlike along its axes; null for one that is alike.</summary>
+        public MaterialLaw? Law { get; init; }
     }
 
     /// <summary>
     /// A plane area of a Plane-Stress or Plane-Strain section: its three or four joints round it, its own axes (the first and second a row each, then the
     /// third), its material and thickness, and the loads on it. <see cref="Strain"/>: it cannot move out of its plane; <see cref="Bends"/>: it has the incompatible bending modes.
     /// </summary>
-    public sealed record Plane(string Name, int[] Joints, double[] Axes, int Material, double Thickness, bool Strain, bool Bends, Load[] Loads, string? Why);
+    public sealed record Plane(string Name, int[] Joints, double[] Axes, int Material, double Thickness, bool Strain, bool Bends, Load[] Loads, string? Why)
+    {
+        /// <summary>What its material makes of a strain along the area's own axes, of one unlike along its axes; null for one that is alike.</summary>
+        public MaterialLaw? Law { get; init; }
+    }
 
     /// <summary>The plane areas, in the file's order.</summary>
     public List<Plane> Planes { get; } = [];
@@ -409,42 +432,17 @@ public sealed class SolvedMembers
             var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
             if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
         }
-        WarmTwoMaterials();
+        // a link ends at a corner as a frame does: those that tie a released edge to its joints get ETABS's tie too (XR0WB to XR8WB and XS0WB to XS4WB of RX7L, ETABS 23.2, 2027-01-01)
+        foreach (var (at, _) in Of(TagLink))
+        {
+            var (_, q) = Str(b, at + 16);
+            if (I32(b, q + 85) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 89) - 1, I32(b, q + 93) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
+        }
         foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
         var plane = Of(TagPlaneSection);
         foreach (var (at, size) in Of(TagPlane)) Planes.Add(ReadPlane(b, at, size, plane));
         var solid = Of(TagSolidSection).Select(s => ReadSolidSection(b, s.At, s.Size)).ToList();
         foreach (var (at, size) in Of(TagSolid)) Solids.Add(ReadSolid(b, at, size, solid));
-    }
-
-    /// <summary>The nonprismatic frames that have end offsets, whose pieces are elements of their own.</summary>
-    private readonly HashSet<string> _ended = new(StringComparer.Ordinal);
-    /// <summary>
-    /// A frame of two materials with rigid ends, warmed. The section SAP2000 makes for itself where such an end begins to change is of no material of the model's, and stretches as
-    /// the first material in the model's list does, whatever the two are: RS19's F2O has concrete at both ends (1E-05) and A992Fy50 first in the list (1.17E-05), and its rigid end at J
-    /// stretches by 1.00085 of the concrete's (that section over half of its last 1%) and the piece between the ends by 1.085 (that section at its end J), to the last digit (26.3, 2027-01-01).
-    /// At I the area of F2O's section changed by less than 1 part in 1000 there, and both pieces kept the concrete's at I; at J by 4. A frame that is otherwise is left to SAP2000.
-    /// </summary>
-    private void WarmTwoMaterials()
-    {
-        static bool Warmed(Frame f) => f.Loads.Any(l => l.Kind == LoadKind.Temperature);
-        static bool Anew(Frame f) => f.Varies is { } v && v.I.A != v.J.A;
-        const string why = "it is warmed, of two materials and has end offsets";
-        var ends = Frames.Select(f => f.Frame).Where(f => f is { TwoMaterials: true, Varies.Kink: not 0 }).ToList();
-        for (var k = 0; k < Frames.Count; k++)
-        {
-            if (Frames[k].Frame is not { Why: null, TwoMaterials: true } f || !_ended.Contains(Whole(f.Name)) || !Warmed(f)) continue;
-            double own = Materials[Sections[f.Section].Material].Alpha, made = Materials[0].Alpha;
-            if (f.Varies is { Kink: not 0 } tip)
-            {
-                if (Anew(f) != tip.Kink < 0) Frames[k] = (Frames[k].Index, f with { Why = why });
-                else if (tip.Kink < 0) Frames[k] = (Frames[k].Index, f with { Warms = own + (made - own) * 0.5 * -tip.Kink });
-                continue;
-            }
-            var (before, after) = (ends.FirstOrDefault(e => e.J == f.I && Whole(e.Name) == Whole(f.Name)), ends.FirstOrDefault(e => e.I == f.J && Whole(e.Name) == Whole(f.Name)));
-            if (before is null || after is null || Anew(before) || !Anew(after)) Frames[k] = (Frames[k].Index, f with { Why = why });
-            else Frames[k] = (Frames[k].Index, f with { Warms = (own + made) / 2 });
-        }
     }
 
     private static string Whole(string piece) => piece.LastIndexOf('-') is > 0 and var at ? piece[..at] : piece;
@@ -525,7 +523,31 @@ public sealed class SolvedMembers
         // of each and the G of the record are older values (capture model m5's C30, 2026-12-23; a ratio changed to 0, 0.3
         // and 0.4 in ES3, 2027-01-01, whose walls were left to ETABS until then). The record's kind says which it is: 0 isotropic.
         if (!(e > 0) || BitConverter.ToInt32(b, q + 1) != 0) why = $"material {name.Trim()} is not isotropic";
-        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
+        var made = new Material(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
+        return BitConverter.ToInt32(b, q + 1) is 1 or 2 ? OtherWays(made, b, q) : made;
+    }
+
+    /// <summary>An orthotropic or anisotropic material: its three E, three G, fifteen ratios and six stretches of a degree (RX7 of ETABS 23.2 and RS22, RS23 of SAP2000 26.3, 2027-01-01).</summary>
+    private static Material OtherWays(Material made, byte[] b, int q)
+    {
+        if (I32(b, q + 74) != 3 || I32(b, q + 102) != 3 || I32(b, q + 130) != 15 || I32(b, q + 254) != 6) return made;
+        double[] by = [F64(b, q + 78), F64(b, q + 86), F64(b, q + 94), F64(b, q + 106), F64(b, q + 114), F64(b, q + 122)];
+        if (by.Any(x => !(x > 0))) return made;
+        var s = new double[6, 6];
+        for (int to = 0, k = 0; to < 6; to++)
+        {
+            s[to, to] = 1 / by[to];
+            for (var from = 0; from < to; from++, k++) s[from, to] = s[to, from] = -F64(b, q + 134 + 8 * k) / by[to];
+        }
+        return made with { G = by[3], Ways = (s, [.. Enumerable.Range(0, 6).Select(k => F64(b, q + 258 + 8 * k))]) };
+    }
+
+    /// <summary>The place of a material as a shell has it: one that is not the same all ways turned by the section's material angle, an isotropic one as it is.</summary>
+    private int AsSheet(int mat, double angle)
+    {
+        if (Materials[mat].Ways is not { } ways || SolvedSheet.Of(ways.Strain, ways.Warmth, angle) is not { } sheet) return mat;
+        Materials.Add(Materials[mat] with { Sheet = sheet, Alpha = sheet.Alpha1, Why = null });
+        return Materials.Count - 1;
     }
 
     private Section ReadSection(byte[] b, int at, int size)
@@ -548,7 +570,7 @@ public sealed class SolvedMembers
                 if (row != col && (row, col) != (4, 5) && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
         // the two bendings of an angle on its legs, or of any section alike on neither side of an axis, go together (RS17's angle, 2027-01-01)
         var i23 = Math.Abs(At(19)) > 1e-9 * Math.Sqrt(i22 * i33) ? At(19) : 0;
-        for (var k = 0; k < 6; k++) if (!(Mod(k) > 0) && !(k is 1 or 2 && Mod(k) == 0)) return No($"section {name} has a modifier of 0");
+        for (var k = 0; k < 6; k++) if (!(Mod(k) >= 0)) return No($"section {name} has a modifier under 0");
         return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { I23 = i23 * Math.Sqrt(Mod(4) * Mod(5)), Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
     }
 
@@ -577,6 +599,9 @@ public sealed class SolvedMembers
     }
 
     /// <summary>Where on a nonprismatic section an element lies, which SAP2000 cuts a frame at the ends of its segments for; why not, when it is not known.</summary>
+    /// <remarks>A section SAP2000 makes between the two of a segment of two materials is of the material whose number in the list lies on the way from one's to the other's, cut to a
+    /// whole number: F2O of RS19, from number 3 to number 6, takes the steel of number 5 near J and stretches by 1.085 of the concrete's, to the last digit; in RS23 number 7 of 3 to 8
+    /// stretches as the two do, and so does the frame (26.3, 2027-01-01).</remarks>
     private (int Section, SolvedVaried.Ends Ends, string? Why) Along(Section s, double start, double length, double whole)
     {
         double fixedOnes = s.Segments!.Where(g => !g.Shared).Sum(g => g.Length), shares = s.Segments!.Where(g => g.Shared).Sum(g => g.Length);
@@ -593,9 +618,8 @@ public sealed class SolvedMembers
             if (g.From >= Sections.Count || g.To >= Sections.Count || Sections[g.From] is not { Why: null, Tendon: false, I23: 0 } i || Sections[g.To] is not { Why: null, Tendon: false, I23: 0 } j) return No($"a part of section {s.Name} is not a plain one");
             if (i.Material != j.Material)
             {
-                // of two materials: E A, the shears, G J and the bendings go from one end to the other, so the end's values stand here as if of the start's material,
-                // which is right where both stretch the same by warmth (RS19, SAP2000 26.3, 2027-01-01)
-                if (Materials[i.Material].Alpha != Materials[j.Material].Alpha) return No($"section {s.Name} is of two materials that warmth stretches differently");
+                // of two materials: E A, the shears, G J and the bendings go from one end to the other, so the end's values stand here as if of the start's material;
+                // what warmth stretches each end by stands beside them (RS19, SAP2000 26.3, 2027-01-01)
                 double e = Materials[j.Material].E / Materials[i.Material].E, h = Materials[j.Material].G / Materials[i.Material].G;
                 j = j with { A = j.A * e, As2 = j.As2 * h, As3 = j.As3 * h, J = j.J * h, I22 = j.I22 * e, I33 = j.I33 * e };
             }
@@ -611,7 +635,14 @@ public sealed class SolvedMembers
                 I22 = SolvedVaried.Ends.Between(i.I22, j.I22, t, g.Root22), I33 = SolvedVaried.Ends.Between(i.I33, j.I33, t, g.Root33),
                 WeightPerLength = SolvedVaried.Ends.Between(i.WeightPerLength, j.WeightPerLength, t), MassPerLength = SolvedVaried.Ends.Between(i.MassPerLength, j.MassPerLength, t),
             };
-            return (g.From, new(Here(a), Here(b), g.Root33, g.Root22), null);
+            double Warm(double t)
+            {
+                int one = i.Material, other = Sections[g.To].Material;
+                double near = Materials[t < 0.5 ? one : other].Alpha, made = Materials[t <= 0 ? one : t >= 1 ? other : (int)(one + (other - one) * t)].Alpha, own = t < 0.5 ? i.A : j.A;
+                // whether a section that is all but its end's own is of a material between as well has not been seen: such a frame, warmed, is left to SAP2000
+                return t is > 0 and < 1 && made != near && Math.Abs(Here(t).A / own - 1) < 1e-3 ? double.NaN : made;
+            }
+            return (g.From, new(Here(a), Here(b), g.Root33, g.Root22) { From = a, To = b, Warm = Warm }, null);
         }
         return No("its place on its section is not known");
     }
@@ -627,22 +658,30 @@ public sealed class SolvedMembers
         // int32 50002, 1, 1, then one layer: its share (1), material, 0, type (1 thin, 2 thick), thickness, bending
         // thickness, two zeros, the count of modifiers (10, or 0 when all are 1) and the modifiers
         var i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x52, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
-        // (int32 50003 in a model whose shells have modifiers of their own or materials that differ by direction, laid out the same: RS22, SAP2000 26.3, 2027-01-01)
+        // (50003 where SAP2000 has the section by all its settings, laid out the same: RS22, 26.3, 2027-01-01)
         if (i < 0) i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x53, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
         if (i < 0 || I32(b, at - 8) != TagShellSection) return No($"shell section {name} is not a single plate");
         var p = q + i + 12;
         if (p + 48 > at + size) return No($"shell section {name} is not a single plate");
-        int mat = I32(b, p + 8) - 1, type = I32(b, p + 16), n = I32(b, p + 44);
-        if (F64(b, p) != 1 || I32(b, p + 12) != 0 || I32(b, p + 36) != 0 || I32(b, p + 40) != 0 || n is not (0 or 10) || p + 48 + 8 * n > at + size)
+        int mat = I32(b, p + 8) - 1, kind = I32(b, p + 12), type = I32(b, p + 16), n = I32(b, p + 44);
+        // (before the count, the angle its material is turned by: nothing to one alike in all directions)
+        if (F64(b, p) != 1 || kind is < 0 or > 2 || n is not (0 or 10) || p + 48 + 8 * n > at + size)
             return No($"shell section {name} is not a single plate");
         if (type is not (1 or 2)) return No($"shell section {name} is neither a thin nor a thick shell");
         if (mat < 0 || mat >= Materials.Count) return No($"shell section {name} has no material");
+        var angle = F64(b, p + 36);
+        if (angle != 0 && Materials[mat].Ways is null) angle = 0;
+        mat = AsSheet(mat, angle);
         var mods = new double[] { 1, 1, 1, 1, 1, 1 };
         if (n == 10) for (var k = 0; k < 6; k++) mods[k] = F64(b, p + 48 + 8 * k);
+        // a plate does nothing but bend
+        if (kind == 2) mods[0] = mods[1] = mods[2] = 0;
         double t = F64(b, p + 20), tb = F64(b, p + 28);
         if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
+        // a membrane is a plain shell that does not bend (WOM of RS22 and SA5 of RS23, SAP2000 26.3, 2027-01-01)
+        if (kind == 1) (mods[3], mods[4], mods[5], type) = (0, 0, 0, 1);
         return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why,
-            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1) { MassPerArea = t * Materials[mat].Mass * (n == 10 ? F64(b, p + 48 + 64) : 1) };
+            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1) { MassPerArea = t * Materials[mat].Mass * (n == 10 ? F64(b, p + 48 + 64) : 1), Membrane = kind == 1 };
     }
 
     /// <summary>
@@ -670,6 +709,7 @@ public sealed class SolvedMembers
             if (mat < 0 || mat >= Materials.Count || !(t > 0) || points is < 1 or > 100 || kind is < 0 or > 2) return No(odd);
             // one that only bends says so twice, and weighs nothing (RS18, SAP2000 26.3, 2027-01-01)
             if (linear != 1 || I32(b, p + 48) != 1 || I32(b, p + 52) != 2 || b[p + 57] != (kind == 2 ? 0 : 1) || b[p + 58] != b[p + 57] || I32(b, p + 59) != 6 || I32(b, p + 71) != 2) return No($"shell section {name} has a layer that is not linear");
+            mat = AsSheet(mat, angle);
             if (Materials[mat] is { Why: { } why, Uniaxial: false }) return No($"shell section {name} has a layer whose {why}");
             // how each of its five stresses goes: 0 straight, 1 along the material's curve, 2 idle
             var bent = new[] { 63, 67, 75, 79, 83 }.Any(at => I32(b, p + at) != 0);
@@ -716,8 +756,12 @@ public sealed class SolvedMembers
     public void LeaveAway(bool safe = false)
     {
         // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01), SAFE's have not been seen
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || safe && Sections[g.Section].I23 != 0)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section].Layers is not null) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || safe && Sections[g.Section].I23 != 0 || Materials[Sections[g.Section].Material].Ways is not null)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is not null ? "is not a prismatic one" : Sections[g.Section].I23 != 0 ? "couples its axes" : "is of a material unlike along its axes")}" });
+        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Materials[of.Material].Sheet is not null)) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        // one warmed with nothing of f11 or of f22 alone: ETABS lists shears of it beside ours that come to nothing together (XM0SA to XM1WB of RX7L, 23.2, 2027-01-01)
+        for (var k = 0; k < Shells.Count; k++)
+            if (Shells[k] is { Why: null } t && ShellSections[t.Section] is { Layers: null } of && of.Modifiers[0] == 0 != (of.Modifiers[1] == 0) && t.Loads.Any(l => l.Kind == LoadKind.Temperature))
+                Shells[k] = t with { Why = "it is warmed and one of f11 and f22 has a modifier of 0" };
         for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
     }
 
@@ -784,17 +828,13 @@ public sealed class SolvedMembers
         if (segments is < 1 or > 10_000 || !(oi >= 0 && oj >= 0)) return No("its record is not laid out as expected");
         // a nonprismatic one says where on its frame it begins (a share of the whole) and how long that is
         SolvedVaried.Ends? varies = null;
-        var two = false;
-        bool Two(int of) => Sections[of].Segments!.Any(g => Sections[g.From].Material != Sections[g.To].Material);
         if (pieces)
         {
             double whole = F64(b, r + 113), share = F64(b, r + 105);
             if (oi != 0 || oj != 0)
             {
                 // the frame's rigid ends are pieces of their own: the end's section, rigid in bending over 0.99 of what the zone factor says (RS19, SAP2000 26.3, 2027-01-01)
-                _ended.Add(Whole(name));
                 if (oi != 0 && oj != 0) return No($"it is rigid at both ends, and its section {Sections[sec].Name} is not a prismatic one");
-                two = Two(sec);
                 var parts = Sections[sec].Segments!; var beside = parts[oi != 0 ? 0 : ^1];
                 var long1 = beside.Shared ? (whole - parts.Where(g => !g.Shared).Sum(g => g.Length)) * beside.Length / parts.Where(g => g.Shared).Sum(g => g.Length) : beside.Length;
                 var (of, all, not) = Along(Sections[sec], oi != 0 ? 0 : whole - long1, long1, whole);
@@ -807,7 +847,6 @@ public sealed class SolvedMembers
                 double Side(int k) => Xyz[3 * j + k] - Xyz[3 * i + k];
                 var (on, ends, why) = Along(Sections[sec], share * whole, Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)), whole);
                 if (why is not null) return No(why);
-                two = Two(sec);
                 (sec, varies) = (on, ends);
             }
         }
@@ -887,7 +926,8 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, TwoMaterials = two, Mirrored = mirrored };
+        if (varies?.Warms is double.NaN && list.Any(l => l.Kind == LoadKind.Temperature)) return No("it is warmed and a piece of two materials hardly changes at its end");
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, Mirrored = mirrored };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)
@@ -911,9 +951,9 @@ public sealed class SolvedMembers
         int material = I32(b, p + 1) - 1, type = I32(b, p + 5);
         if (b[p] != 1 || material < 0 || material >= Materials.Count || type is not (1 or 2) || b[p + 25] > 1) return No("its section is not laid out as expected");
         var thickness = F64(b, p + 9);
-        // (its material's angle follows: one alike in all directions, the only kind worked out, is the same however it is turned)
         if (q + 75 > end || !Zero(b, q + 28, 10) || b[q + 38] != 1 || !b.AsSpan(q + 39, 8).SequenceEqual(Body) || I32(b, q + 47) != 6) return No(odd);
-        for (var k = 0; k < 6; k++) if (I32(b, q + 51 + 4 * k) != 333) return No("it has a spring on an edge or face");
+        // (the six numbers here are 333 where nothing holds the edge or face; the springs of one that is held are links of their own, and leave its stresses and joint forces
+        // to its joints' movements alone: RS24, SAP2000 26.3, 2027-01-01)
         var r = q + 75;
         List<(int Tag, int At, int Size)> loads = [];
         if (r < end && !Nested(b, ref r, end, loads)) return No(odd);
@@ -924,7 +964,8 @@ public sealed class SolvedMembers
             if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             list.Add(OnBody(b, tag, t, n, pattern) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
         }
-        return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], Materials[material].Why);
+        var law = MaterialLaw.Of(Materials[material].Ways, F64(b, p + 17), 0, 0);
+        return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], law is null ? Materials[material].Why : null) { Law = law };
     }
 
     /// <summary>A solid's or a plane's own weight, or its warmth; null for another load.</summary>
@@ -933,17 +974,18 @@ public sealed class SolvedMembers
         : tag == LoadTemperature && n == 28 && I32(b, t) == 4 && Zero(b, t + 12, 8) ? new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], []) : null;
 
     /// <summary>A solid's property: its material's place, or why it is not worked out. Learnt from SAP2000 26.3's own runs (RS4, 2027-01-01).</summary>
-    private (int Material, bool Bends, string? Why) ReadSolidSection(byte[] b, int at, int size)
+    private (int Material, bool Bends, MaterialLaw? Law, string? Why) ReadSolidSection(byte[] b, int at, int size)
     {
         var (_, q) = Str(b, at + 16);
-        if (q + 34 > at + size) return (-1, true, "its property is not laid out as expected");
+        if (q + 34 > at + size) return (-1, true, null, "its property is not laid out as expected");
         var material = I32(b, q + 1) - 1;
-        if (b[q] != 1 || material < 0 || material >= Materials.Count || b[q + 5] > 1 || I32(b, q + 6) != 3) return (-1, true, "its property is not laid out as expected");
-        // (the three angles of its material are after these: one alike in all directions, the only kind worked out, is the same however it is turned)
-        return (material, b[q + 5] == 1, Materials[material].Why);
+        if (b[q] != 1 || material < 0 || material >= Materials.Count || b[q + 5] > 1 || I32(b, q + 6) != 3) return (-1, true, null, "its property is not laid out as expected");
+        // the three angles of its material: about its axis 3, then about its axis 2 where that turned it, then about its axis 1
+        var law = MaterialLaw.Of(Materials[material].Ways, F64(b, q + 10), F64(b, q + 18), F64(b, q + 26));
+        return (material, b[q + 5] == 1, law, law is null ? Materials[material].Why : null);
     }
 
-    private Solid ReadSolid(byte[] b, int at, int size, List<(int Material, bool Bends, string? Why)> sections)
+    private Solid ReadSolid(byte[] b, int at, int size, List<(int Material, bool Bends, MaterialLaw? Law, string? Why)> sections)
     {
         var end = at + size;
         var (name, q) = Str(b, at + 16);
@@ -963,9 +1005,9 @@ public sealed class SolvedMembers
         if (!Nested(b, ref p, end, loads) || p + 71 > end) return No(odd);
         var sec = I32(b, p) - 1;
         if (sec < 0 || sec >= sections.Count || !b.AsSpan(p + 7, 8).SequenceEqual(Body) || I32(b, p + 15) != 6) return No(odd);
-        for (var k = 0; k < 6; k++) if (I32(b, p + 19 + 4 * k) != 333) return No("it has a spring on a face");
+        // (six numbers for its faces, 333 where nothing holds one: its springs are links of their own, RS24, SAP2000 26.3, 2027-01-01)
         if (I32(b, p + 43) != 3 || axes is null && !Zero(b, p + 47, 24)) return No("its axes are turned");
-        var (material, bends, why) = sections[sec];
+        var (material, bends, law, why) = sections[sec];
         var list = new List<Load>(loads.Count);
         foreach (var (tag, t, n) in loads)
         {
@@ -975,7 +1017,7 @@ public sealed class SolvedMembers
             list.Add(OnBody(b, tag, t, n, pattern) ?? (tag == LoadPressure && n == 32 && I32(b, t) == 1 && Zero(b, t + 12, 8) && I32(b, t + 20) is >= 1 and <= 6 and var face ? new(LoadKind.Force, pattern, false, face, [F64(b, t + 24)], [])
                 : new(LoadKind.Unknown, pattern, true, 2, [], [])));
         }
-        return new(name, joints, material, [.. list], why, bends) { Axes = axes };
+        return new(name, joints, material, [.. list], why, bends) { Axes = axes, Law = axes is null ? law : law?.From(axes) };
     }
 
     private readonly Dictionary<string, int> _modified = new(StringComparer.Ordinal);
@@ -990,6 +1032,7 @@ public sealed class SolvedMembers
         ShellSections.Add(s with
         {
             Modifiers = [.. s.Modifiers.Zip(by, (x, y) => x * y)], Shear13 = s.Shear13 * by[6], Shear23 = s.Shear23 * by[7], MassPerArea = s.MassPerArea * by[8], WeightPerArea = s.WeightPerArea * by[9],
+            // (the mass and the weight of an area of its own are told apart in its nonlinear cases: given as 1 here)
             Why = s.Why ?? (by.Any(x => !(x >= 0)) ? "it has modifiers that are less than nothing" : null),
         });
         return _modified[key] = ShellSections.Count - 1;
@@ -1033,8 +1076,9 @@ public sealed class SolvedMembers
         var own = lists - (away is null ? 24 : 120) - 84;
         if (own >= 76 && I32(b, p + own) == 10)
         {
-            if (ShellSections[sec].Layers is not null) { mass = F64(b, p + own + 68); weight = F64(b, p + own + 76); }
-            else sec = Modified(sec, [.. Enumerable.Range(0, 10).Select(k => F64(b, p + own + 4 + 8 * k))]);
+            mass = F64(b, p + own + 68); weight = F64(b, p + own + 76);
+            // a plain one's stiffness has the section's and the area's own multiplied (RS19, SAP2000 26.3, 2027-01-01): a section of its own, after the model's
+            if (ShellSections[sec].Layers is null) sec = Modified(sec, [.. Enumerable.Range(0, 8).Select(k => F64(b, p + own + 4 + 8 * k)), 1, 1]);
         }
         p += lists;
         List<(int Tag, int At, int Size)> springs = [], loads = [];
@@ -1051,9 +1095,12 @@ public sealed class SolvedMembers
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
         }
-        // SAP2000's own numbers are of the order of 1E+13 where a thin shell has nothing of a shear across it, and of 1E+9 where one with nothing of f12 is warmed (RS22, 2027-01-01): left as they are
-        if (ShellSections[sec] is { Layers: null } own0 && (!own0.Thick && (own0.Shear13 == 0 || own0.Shear23 == 0) || own0.Modifiers[2] == 0 && list.Exists(l => l.Kind == LoadKind.Temperature)))
-            return NoWith("a stiffness modifier of 0 leaves the program's own numbers of it without a meaning");
+        // SAP2000 divides by the 0 itself there and lists numbers of ten billions and more, a tiny number of its own in their place (RS22, 26.3, 2027-01-01)
+        if (ShellSections[sec] is { Layers: null } held)
+        {
+            if (held.Thick ? held.Shear13 == 0 != (held.Shear23 == 0) : held.Shear13 == 0 || held.Shear23 == 0) return NoWith("its shear across it has a modifier of 0, where the program's own shears are no numbers");
+            if (held.Modifiers[2] == 0 && held.Modifiers[0] + held.Modifiers[1] > 0 && list.Any(l => l.Kind == LoadKind.Temperature)) return NoWith("it is warmed and its shear in the plane has a modifier of 0, where the program's own forces are no numbers");
+        }
         return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], ShellSections[sec].Layers is null ? null : Uneven(joints, away)) { Away = away, Mass = mass, Weight = weight };
     }
 }
