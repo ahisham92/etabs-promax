@@ -30450,12 +30450,21 @@ function matCurvePoints(type, V, val, user, psi) {
 // can take up: their volume ratio times the area under the rebar's own curve; ETABS adds it up point by point and goes straight between
 // two points. s: {D, B, cover, tieArea, spacing} and round: {bars, barArea, spiral}, tied: {n3, n2}; bar: {fy, pts}. // ETABS itself
 // A tied core's strength is Mander's chart, read at every 0.02 of the smaller (rows) and larger pressure over f'c, as the gain in
-// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; null = not read, so no curve is drawn there.
+// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; the others are matMander's.
 const matChart = [[0, 4], [0, 13, 20], [0, 0, 25]];
+// Where no peak of ETABS is read, the chart's own source: the five-parameter failure surface of William and Warnke with the constants Mander has of Elwi and Murray, rounded to
+// the chart's hundredths. With two equal pressures it is Mander's formula to the last digit; with two unequal ones it is up to 1.6 hundredths of f'c from the two places read.
+function matMander(a, b) {
+  const over = k => { // how far the octahedral shear at k times f'c is above the surface's
+    const o = -(a + b + k) / 3, t = Math.sqrt((a - b) ** 2 + (b - k) ** 2 + (k - a) ** 2) / 3, c = (-a - o) / (Math.SQRT2 * t), T = 0.069232 - 0.661091 * o - 0.04935 * o * o, C = 0.122965 - 1.150502 * o - 0.315545 * o * o, D = 4 * (C * C - T * T) * c * c;
+    return t - C * (D / (2 * c) + (2 * T - C) * Math.sqrt(Math.max(0, D + 5 * T * T - 4 * T * C))) / (D + (2 * T - C) ** 2);
+  };
+  let lo = 0.99 + b, hi = 6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (over(m) > 0) hi = m; else lo = m; } return Math.round((lo - 1) * 100);
+}
 function matChartAt(a, b) {
-  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? null;
+  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? matMander(Math.min(m, n) * 0.02, Math.max(m, n) * 0.02);
   const q = [[i, j, (1 - p) * (1 - t)], [i + 1, j, p * (1 - t)], [i, j + 1, (1 - p) * t], [i + 1, j + 1, p * t]].map(([m, n, w]) => [v(m, n), w]);
-  return q.some(x => x[0] === null) ? null : q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
+  return q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
 }
 function matConfined(V, val, s, bar, psi) {
   const un = matCurvePoints("Concrete", V, k => k === "SSTYPE" ? "Mander" : val(k), [], psi); if (!un || !bar || !bar.pts) return null;
@@ -30469,7 +30478,7 @@ function matConfined(V, val, s, bar, psi) {
     const d3 = s.D - 2 * s.cover, d2 = s.B - 2 * s.cover, r3 = s.n3 * s.tieArea / (s.spacing * d3), r2 = s.n2 * s.tieArea / (s.spacing * d2), w = (d, n) => (n - 1) * ((d - n * db - db) / (n - 1)) ** 2 / 3;
     if (!(d3 > 0 && d2 > 0 && s.n3 > 1 && s.n2 > 1)) return null;
     const ke = (1 - (w(d3, s.n3) + w(d2, s.n2)) / (d3 * d2)) * (1 - gap / (2 * d3)) * (1 - gap / (2 * d2)), a = ke * r3 * bar.fy / fc, b = ke * r2 * bar.fy / fc; if (!(a > 0 && b > 0)) return null;
-    const gain = matChartAt(Math.min(a, b), Math.max(a, b)); if (gain === null) return "heavy"; rho = r3 + r2; top = fc * (1 + gain);
+    const gain = matChartAt(Math.min(a, b), Math.max(a, b)); rho = r3 + r2; top = fc * (1 + gain);
   }
   const ec = e0 * (1 + 5 * (top / fc - 1)), E = Math.max(+V.E, 1.01 * fc / e0, 1.2 * top / ec), r = E / (E - top / ec);
   const f = e => top * (e / ec) * r / (r - 1 + Math.pow(e / ec, r)), steel = bar.pts.filter(p => p[0] >= 0), most = rho * area(steel.slice(0, -1)) + -area(un.filter(p => p[0] <= 0));
@@ -30619,7 +30628,6 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
           const mv = m && m.values || {}, mt = m && m.texts || {}, kept = (pd.material_nonlinear.Rebar || {}).defaults || {}, bar = m && !/^user$/i.test(mt.SSTYPE || "") && {fy: +mv.FY, pts: matCurvePoints("Rebar", mv, k => mv[k] ?? mt[k] ?? kept[k] ?? "", [], psi)};
           const o2 = {D: +s.depth, B: +s.width, cover: +r.COVER, tieArea: sizeArea(r, "BarSizeConf", "CONFINEBARAREA"), spacing: +r.CONFINEBARSPACING};
           const pts = matConfined(V, formVal, round ? {...o2, bars: +pat[1], barArea: sizeArea(r, "BarSizeLong", "LONGBARAREA"), spiral: r.TRANSREINF === "SPIRAL"} : {...o2, n3: +r.NUMCONFINEBARS3, n2: +r.NUMCONFINEBARS2}, bar, psi);
-          if (pts === "heavy") return {why: "These ties confine the column more than the values read from the program so far, so its confined curve is not drawn."};
           return pts ? {pts} : {why: "This section's reinforcement gives no confined curve: check its ties, cover and rebar material."};
         };
       }
@@ -30679,20 +30687,24 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     const g = t => t / (n("A") + n("Beta") * t);
     if (item === matTimeItems[0]) return on(t => g(t) * fc, 0.001);
     if (item === matTimeItems[1]) return on(t => Math.sqrt(g(t)) * E, 0.001);
-    // Only what was seen equal: moist cured and loaded at 7 days, in 40% humidity or more (the age, curing and dry air factors were not).
+    // Seen equal: moist cured and loaded at 7 days, in 40% humidity or more. The rest is ACI 209R-92's own: the age at loading (2.5.1: 1.25 t^-0.118 moist, 1.13 t^-0.094 steam
+    // cured, over its value at 7 days and at 1 to 3, where ETABS's is 1), steam's 55 days (2.5.2), and humidities and sand outside those (2.5.4, 2.6.4). // ETABS itself
+    const steam = v.CuringType === "Steam";
     if (item === matTimeItems[3]) {
       // The humidity factor is 1.40 - 0.0102 RH: 1.40 - 0.010 RH came out 1% above ETABS's three numbers (2027-01-01). Another curing, humidity or sand was not seen.
-      const s = n("ShrinkStart"); if (v.CuringType === "Steam" || rh < 40 || rh > 80 || n("FineAgg") > 50 || !(h > 0)) return null;
-      const u = 780e-6 * (1.4 - 0.0102 * rh) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (0.3 + 0.014 * n("FineAgg")) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
-      return on(t => t > s ? u * (t - s) / (35 + t - s) : 0);
+      const s = n("ShrinkStart"); if (!(h > 0)) return null;
+      const fa = n("FineAgg"), u = 780e-6 * (rh > 80 ? 3 - 0.03 * rh : 1.4 - 0.0102 * Math.max(40, rh)) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (fa > 50 ? 0.9 + 0.002 * fa : 0.3 + 0.014 * fa) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
+      return on(t => t > s ? u * (t - s) / ((steam ? 55 : 35) + t - s) : 0);
     }
-    if (item !== matTimeItems[2] || v.CuringType === "Steam" || t0 !== 7 || rh < 40 || !(h > 0)) return null;
-    const k = 2.35 * (1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
+    if (item !== matTimeItems[2] || !(t0 > 0) || !(h > 0)) return null;
+    const k = 2.35 * (steam ? t0 <= 3 ? 1 : P(t0 / 3, -0.094) : P(t0 / 7, -0.118)) * (rh < 40 ? 1 : 1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
     return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);
   }
-  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete's were not seen.
+  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete goes by its code's own factors, not seen in ETABS: EN 1992-1-1 11.3.3
+  // and MC2010 5.1.9.4: creep times (density / 2200)^2, 1.3 more in the low grades; shrinkage 1.5 times in the low grades, 1.2 in the others. The other codes have none.
+  const light = v.LtwtGrade ? {low: /lower|^LC ?8\b/i.test(v.LtwtGrade), d: P((n("LtwtDensity") || 2200) / 2200, 2)} : null, lc = light ? light.d * (light.low ? 1.3 : 1) : 1, ls = light ? light.low ? 1.5 : 1.2 : 1;
   const x = rh / 100, s = n("ShrinkStart") || 0, at2 = matTimeItems.indexOf(item), cem = v.CementType, exp = Math.exp, rt = Math.sqrt;
-  if (v.LtwtGrade || at2 > 1 && !(h > 0)) return null;
+  if (at2 > 1 && !(h > 0)) return null;
   // the age at loading as the cement makes it (EN 1992-1-1 B.9, fib MC2010 5.1-73), and the strength that grows with time of both
   const aged = k => Math.max(0.5, t0 * P(9 / (2 + P(t0, 1.2)) + 1, k)), grown = k => t => t > 0 ? exp(k * (1 - rt(28 / t))) : 0;
   const mc = {"32.5N": [0.38, -1, 800, 3, 0.013], "32.5R": [0.25, 0, 700, 4, 0.012], "42.5N": [0.25, 0, 700, 4, 0.012]}[cem] || [0.2, 1, 600, 6, 0.012];
@@ -30701,11 +30713,11 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     const b = grown(c[0]), a = k => fm > 35 ? P(35 / fm, k) : 1;
     if (at2 === 0) return on(t => b(t) * fm); if (at2 === 1) return on(t => P(b(t), 0.3) * E, 0.001);
     if (at2 === 2) {
-      const k = (1 + (1 - x) / (0.1 * Math.cbrt(h)) * a(0.7)) * a(0.2) * 16.8 / rt(fm) / (0.1 + P(aged(c[1]), 0.2)), bh = Math.min(1500 * a(0.5), 1.5 * (1 + P(0.012 * rh, 18)) * h + 250 * a(0.5));
+      const k = lc * (1 + (1 - x) / (0.1 * Math.cbrt(h)) * a(0.7)) * a(0.2) * 16.8 / rt(fm) / (0.1 + P(aged(c[1]), 0.2)), bh = Math.min(1500 * a(0.5), 1.5 * (1 + P(0.012 * rh, 18)) * h + 250 * a(0.5));
       return on(t => t > t0 ? k * P((t - t0) / (bh + t - t0), 0.3) : 0);
     }
     const kh = h <= 100 ? 1 : h < 200 ? 1 - 0.0015 * (h - 100) : h < 300 ? 0.85 - 0.001 * (h - 200) : h < 500 ? 0.75 - 0.00025 * (h - 300) : 0.7;
-    const dry = 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
+    const dry = ls * 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
     return on(t => t > s ? dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t))) : 0);
   }
   if (code === "CEB-FIP 2010") { // fib Model Code 2010, 5.1.9.1, 5.1.9.3 and 5.1.9.4
@@ -30713,11 +30725,11 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     if (at2 === 0) return on(t => b(t) * fm); if (at2 === 1) return on(t => rt(b(t)) * E);
     if (at2 === 2) {
       const ta = aged(mc[1]), own = 1.8 / P(fm, 0.7), dry = 412 / P(fm, 1.4) * (1 - x) / Math.cbrt(0.1 * h / 100) / (0.1 + P(ta, 0.2)), g = 1 / (2.3 + 3.5 / rt(ta)), bh = Math.min(1500 * a, 1.5 * h + 250 * a);
-      return on(t => t > t0 ? own * Math.log(P(30 / ta + 0.035, 2) * (t - t0) + 1) + dry * P((t - t0) / (bh + t - t0), g) : 0);
+      return on(t => t > t0 ? lc * (own * Math.log(P(30 / ta + 0.035, 2) * (t - t0) + 1) + dry * P((t - t0) / (bh + t - t0), g)) : 0);
     }
     if (rh >= 99 * Math.min(1, P(35 / fm, 0.1))) return null;
     const own = mc[2] * P(0.1 * fm / (6 + 0.1 * fm), 2.5) * 1e-6, dry = (220 + 110 * mc[3]) * exp(-mc[4] * fm) * 1e-6 * 1.55 * (1 - x * x * x);
-    return on(t => t > s ? dry * rt((t - s) / (0.035 * h * h + t - s)) + own * (1 - exp(-0.2 * rt(t))) : 0);
+    return on(t => t > s ? ls * (dry * rt((t - s) / (0.035 * h * h + t - s)) + own * (1 - exp(-0.2 * rt(t)))) : 0);
   }
   if (code === "GL2000") { // Gardner and Lockman 2001 (ACI 209.2R-08, A.4); the stiffness is the material's own, grown as the code's formula grows
     const c = {"Type I": [0.335, 1], "Type II": [0.4, 0.75], "Type III": [0.13, 1.15], "User Defined": [n("StrDevParam"), n("Correction")]}[cem], fm = 1.1 * fc + 5, vs = h / 2; if (!c) return null;
@@ -30910,8 +30922,8 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
     if (!on && program === "etabs") t.querySelectorAll("#tP [data-k]").forEach(x => { x.value = ""; if (x.tagName === "SELECT") x.selectedIndex = -1; });
   };
   q(t, "#tT").onchange = params; ["#tE", "#tC", "#tS"].forEach(id => q(t, id).onchange = params); t.querySelectorAll("input[name=tCt]").forEach(r => r.onchange = params); params();
-  // Show Plot...: the type's curves. A lightweight concrete's are not drawn: none was seen in the program.
-  q(t, "#tPlot").onclick = () => matTimePlot(q(t, "#tT").value, row("Concrete Data").LtWtConc === "Yes" ? {} : typed(), st.values.FC, st.values.E, name, typeLabel);
+  // Show Plot...: the type's curves.
+  q(t, "#tPlot").onclick = () => matTimePlot(q(t, "#tT").value, typed(), st.values.FC, st.values.E, name, typeLabel);
   return t;
 }
 
@@ -32458,13 +32470,27 @@ function sdStrainCurve(m, psi) {
   const user = kind === "USER" ? ((m.tables || {})["User Stress-Strain Curves"] || []).map(r => [+r.Strain, +r.Stress]).filter(q2 => q2.every(isFinite)).sort((a, b) => a[0] - b[0]) : []; if (kind === "USER" && user.length < 2) return null;
   const pts = matCurvePoints(m.type, {...V, FYE: V.FY, FUE: V.FU}, k => V[k] ?? X[k] ?? "", user, psi); return pts && [pts.map(q2 => q2[0]), pts.map(q2 => q2[1])];
 }
+// A steel shape as its plates, for the curve: the flanges as wide as the shape and the webs between them, as the I is taken; a pipe or an arc as its straight sides. The I's plates are
+// ETABS's (C7); the others are taken the same way, from knowledge, and not seen (the coordinator's gap 19, 2027-01-01). So the concrete inside a tube or a pipe counts.
+function sdSteelPlates(s) {
+  if (!s.ext) return sdOutline(s);
+  const g = k => sdNum(s.main, k), D = g("D"), w = g("B") / 2, h = D / 2, TF = g("TF"), TW = g("TW"), rect = (a, b, c, d) => [[c, d], [a, d], [a, b], [c, b]], turned = l => l.map(p => p.map(([x, y]) => sdRot(s, x, y)));
+  if (s.type === "STEEL CHANNEL") return turned([rect(-w, h - TF, w, h), rect(-w, -h + TF, -w + TW, h - TF), rect(-w, -h, w, -h + TF)]);
+  if (s.type === "STEEL TEE") return turned([rect(-w, h - TF, w, h), rect(-TW / 2, -h, TW / 2, h - TF)]);
+  if (s.type === "STEEL ANGLE") return turned([rect(-w, -h + TF, -w + TW, h), rect(-w, -h, w, -h + TF)]);
+  if (s.type === "STEEL TUBE") return turned([rect(-w, h - TF, w, h), rect(-w, -h + TF, -w + TW, h - TF), rect(w - TW, -h + TF, w, h - TF), rect(-w, -h, w, -h + TF)]);
+  const o = sdOutline(s);
+  if (s.type === "STEEL PIPE" && o.length === 2) { const [a, b] = [o[0], [...o[1]].reverse()]; return a.map((p, i) => [p, a[(i + 1) % a.length], b[(i + 1) % b.length], b[i]]); }
+  if (s.type === "ARC" && o.length) { const p = o[0], n = p.length / 2; return Array.from({length: n - 1}, (_, i) => [p[i], p[i + 1], p[2 * n - 2 - i], p[2 * n - 1 - i]]); }
+  return o;
+}
 // The curve's points as {k, m} in the model's units, or {why} when the section holds something not compared with ETABS.
 function sdMomentCurvature(sd, base, bars, u, P, angle) {
   const mat = n => sdMatTable.find(m => m.name === n), rows = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t); let lever = 0, last = 0;
   const area = sd.shapes.filter(s => s.known && sdOutline(s).length), steel = s => s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel), pr = sdProps(sd, 0);
   if (!pr) return {why: "The section has no area shape."};
   const own = s => s.material || (s.ext ? sdUnq(sdGet(s.main, "MATERIAL")) : ""), rebar = s => s.rebarMat || (s.ext ? sdUnq(sdGet(s.main, "REBARMATERIAL")) : "") || own(s), curveOf = n => { const c = sdStrainCurve(mat(n), psi); return c || null; };
-  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole, steel: steel(s)})));
+  const polys = area.flatMap(s => (steel(s) ? sdSteelPlates(s) : sdOutline(s)).map(p => ({p, n: own(s) || base, hole: p.hole, steel: steel(s)})));
   const barsOf = area.concat(sd.shapes.filter(s => !area.includes(s))).flatMap(s => sdBars(s, bars).map(b => ({b, n: rebar(s)})));
   const y0 = V(pr.xc, pr.yc), inside = (p, x, y) => p.reduce((r, a, j) => { const b = p[(j + 1) % p.length]; return (a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) ? !r : r; }, false);
   for (const {p, n, hole, steel: st} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
@@ -46017,8 +46043,9 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   const recalc = d => {
     const s = spec.table && spec.table !== etabsCaseForms.forms[st.form].table ? st.vt[spec.table] || {} : st.v, by = s.ProBy;
     if (!JSON.stringify(spec.cols).includes('"ProBy"') || by !== "Period" && by !== "Frequency" || s.DampType && !/Prop/i.test(s.DampType)) return true;
-    if (/^yes$/i.test(s._UseRatio || "")) return null;
-    const f = i => by === "Period" ? 1 / +s["ProTimeVal" + i] : +s["ProTimeVal" + i];
+    // By ratio: of the mode's period (or frequency) in the results of the last run, by the program's own table; before a run only the program can tell.
+    const ratio = /^yes$/i.test(s._UseRatio || ""), own = ratio ? etabsModePeriod(s.Mode4Ratio, s.ModalCase || st.v.ModalCase) : 0; if (ratio && !(own > 0)) return null;
+    const f = i => by === "Period" ? 1 / (+s["ProTimeVal" + i] * (own || 1)) : +s["ProTimeVal" + i] / (own || 1);
     try { if (!(f(1) > 0 && f(2) > 0 && isFinite(f(1)) && isFinite(f(2)))) throw new Error(`Give a ${by.toLowerCase()} above 0.`); [s.MassCoeff, s.StiffCoeff] = sapRayleigh(f(1), +s.ProDamping1 || 0, f(2), +s.ProDamping2 || 0).map(x => String(+x.toPrecision(12))); }
     catch (e) { formError(d, e.message); return false; }
     return true;
@@ -46026,7 +46053,7 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", d => { const bad = key === "safe-floor-cracking" ? safeCrackRow(st) : null; if (typeof bad === "string") { formError(d, bad.replace("Floor Cracking Analysis Parameters: ", "")); return false; } if (recalc(d) === false) return false; back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
   b.bind(d, {type: () => {}, form: () => {}, button: it => {
     const k = it.sub || it.act;
-    if (k === "recalc") { formError(d, ""); if (recalc(d) === null) formError(d, "By ratio the coefficients follow the mode's own period, so the program finds them when it runs."); return b.sync(d); }
+    if (k === "recalc") { formError(d, ""); if (recalc(d) === null) formError(d, "By ratio the coefficients follow the mode's own period, and the results hold no such mode: run the modal case first. The program finds them when it runs."); return b.sync(d); }
     if (k === "defaults") { for (const [kk, x] of Object.entries(etabsCaseForms.forms[st.form].def || {})) if (!Array.isArray(x) && typeof x !== "object" && !kk.startsWith("_")) { const f = JSON.stringify(spec.cols); if (f.includes(`"${kk}"`)) st.v[kk] = String(x); } return b.sync(d); }
     if (k === "staged-tree") return hmEtabsStageTree(st);
     if (/stage$/.test(k || "")) { const n = (st.lists.stages || []).length; st.stageAt = Math.max(0, Math.min(n - 1, k === "first-stage" ? 0 : k === "last-stage" ? n - 1 : (st.stageAt || 0) + (k === "next-stage" ? 1 : -1))); st.v.Stage = String(st.stageAt + 1); st.v.StageName = (st.lists.stages[st.stageAt] || {}).StageName || ""; return b.sync(d); }
@@ -46169,6 +46196,12 @@ function sapCaseList(at, heads, rows, first, changed, off) {
 // SAP2000 keeps a frequency also where the damping was given by period (W2, W3). The proportional choice (pictures
 // sap-modal-damping-coefficient-*, 2026-12-22) keeps its row in md.prop: {SpecifyType, MassCoeff, StiffCoeff, Period1...}.
 // Rayleigh's two coefficients from two frequencies (Hz) and dampings, as SAP2000's saves W2 and W11 have them.
+// A mode's period from the program's table of the last run: of the modal case named, else of the table's first; 0 where there is none.
+function etabsModePeriod(mode, name) {
+  const t = P && Object.values(P.tables).find(t => t.rows && t.rows.length && /^modalperiodsandfrequencies$|^modalparticipatingmassratios$/.test(norm(t.name))); if (!t) return 0;
+  const c = caseCol(t.fields), m = col(t.fields, "Mode"), p = col(t.fields, "Period"); if (m < 0 || p < 0) return 0; const has = c >= 0 && name && t.rows.some(r => String(r[c]) === name), of = has ? name : c >= 0 ? String(t.rows[0][c]) : "";
+  const r = t.rows.find(r => (c < 0 || String(r[c]) === of) && +r[m] === +mode); return r ? +r[p] : 0;
+}
 function sapRayleigh(f1, x1, f2, x2) {
   const w1 = 2 * Math.PI * f1, w2 = 2 * Math.PI * f2, den = w2 * w2 - w1 * w1;
   if (!(Math.abs(den) > 1e-12)) throw new Error("The two periods or frequencies must differ.");
