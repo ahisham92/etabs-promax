@@ -1600,7 +1600,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
   </div>
 </main>
 <div class="bar" id="barsB" hidden></div>
-<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><select id="envB" title="The largest, the smallest, or the one farther from 0 of an envelope's two values" hidden><option>Max</option><option>Min</option><option>Absolute Max</option></select><button id="animB" title="Move the deformed shape" hidden>Start Animation</button><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
+<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><button id="animB" title="Move the deformed shape" hidden>Start Animation</button><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
 <div id="rubber"></div><div id="tip"></div><div id="dockHint"></div>
 <script id="pack" type="application/json"></script>
 <script>
@@ -1667,7 +1667,7 @@ const groupNames = () => [...new Set([assign.f, assign.a].flatMap(m => Object.va
 const hidden = {kind: new Set(), section: new Set(), objs: new Set()};
 let panes = [], active = 0, layout = 2, paneIds = 0;
 let forces = new Map(), reacts = new Map(), drifts = new Map();
-const res = {mode: "model", case: "", comp: "M3", scale: 50, fill: true, values: true, ghost: true, range: null, bands: 15, anim: false, dfam: "", dshow: "", dvalues: true, dnames: true, vt: "", vf: "", vcase: ""};
+const res = {mode: "model", case: "", comp: "M3", scale: 50, fill: true, values: true, ghost: false, range: null, bands: 15, anim: false, dfam: "", dshow: "", dvalues: true, dnames: true, vt: "", vf: "", vcase: ""};
 const sel = new Set(), selJ = new Set(), selO = new Set(); { const c = selJ.clear.bind(selJ); selJ.clear = () => { c(); selO.clear(); }; } let prevSel = {f: [], j: []}; let hover = 0; // selJ: the joints selected, by name; selO: the tendons, strips, slab rebar, panels and support lines, "tendons|T1" (they go with the joints whenever a selection is cleared)
 let bg = "white"; // the model windows' background: set from the theme below (bgForTheme)
 // The contour colours from the least value to the largest, as the programs' own output colours are (Set Output Colors of ETABS;
@@ -2662,6 +2662,8 @@ function buildDesignView() {
   const vs = [...byObj.values(), ...labels.filter(l => l.pt && !l.words).map(l => l.v)].filter(v => isFinite(v));
   dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix, limit: show.ratio ? designLimit(fam) : 0, code: designCode(fam), sap: show.title || show.name,
     title: fam.key === "compcol" && show.id === "dc" ? "Composite Column Ratios" : (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
+  // ETABS's view of its connections: the members in their own colour, each ratio in a ring at its end (connDraw), and this title with nothing behind it (views-last 10e, 2027-01-01). // ETABS itself
+  if (program === "etabs" && fam.key === "connection" && show.ratio && connEnds().some(e => typeof e[1] === "number" || typeof e[2] === "number")) { byObj.clear(); labels.length = 0; dview.title = "Connection Design - "; dview.code = ""; }
 }
 // The code a design was made to, as its tables name it: "Steel Design 1 - Summary Data - AISC 360-16".
 function designCode(fam) { for (const t of [...fam.tables].sort((a, b) => /summary/i.test(b) - /summary/i.test(a))) { const x = t.split(" - ").pop(); if (t.includes(" - ") && /\d/.test(x)) return x; } return ""; }
@@ -2974,14 +2976,16 @@ function readDisplacements(only) {
     const stepped = / \(Step by Step\)$/.test(t.name || "");
     const u = col(t.fields, "UniqueName", "Unique Name", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), x = col(t.fields, "Ux", "UX", "U1"), y = col(t.fields, "Uy", "UY", "U2"), z = col(t.fields, "Uz", "UZ", "U3"); // SAP2000 names them U1 U2 U3
     const st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
-    const nm = u >= 0 ? jointNamer(t, u) : null;
+    const nm = u >= 0 ? jointNamer(t, u) : null, turn = ["x", "y", "z"].map((k, i) => col(t.fields, "R" + k, "R" + (i + 1))), turned = turn.every(i => i >= 0);
+    // A joint's movement, with its rotations as its turn: the members are drawn bent by them.
+    const moved = r => { const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0]; if (turned) d.turn = turn.map(i => parseFloat(r[i]) || 0); return d; };
     if (u >= 0 && c >= 0 && x >= 0 && y >= 0 && z >= 0)
       for (const r of t.rows) {
         const k0 = caseKey(t, r, c, st, sn), own = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
         if (st >= 0 && /min/i.test(r[st])) continue;
-        if (own) { if (!disp.has(k0)) disp.set(k0, new Map()); disp.get(k0).set(nm(r), [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0]); }
+        if (own) { if (!disp.has(k0)) disp.set(k0, new Map()); disp.get(k0).set(nm(r), moved(r)); }
         if (!stepped && !disp.has(k)) disp.set(k, new Map());
-        const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0], had = stepped ? null : disp.get(k).get(nm(r));
+        const d = moved(r), had = stepped ? null : disp.get(k).get(nm(r));
         if (!stepped && (!had || Math.hypot(...d) > Math.hypot(...had))) disp.get(k).set(nm(r), d);
         // the saved steps of a case of many (a pushover, a history), for its video: the largest of them is what is shown
         const n = sn >= 0 ? parseFloat(r[sn]) : NaN;
@@ -3170,7 +3174,7 @@ const compName = () => (resComps().find(c => c[0] === res.comp) || ["", res.comp
 // program gives two rows a value, Max and Min; the views read the Max. The Min, or of the two the one farther from 0 with its sign, is a case
 // of its own in the views, "ENV · Min", made from the same rows when it is picked and let go when another is (Ahmed 2026-12-31). ----
 const envWords = ["Max", "Min", "Absolute Max"], envSep = " \u00B7 ", envModes = {deformed: n => n === "jointdisplacements", contour: n => n === "jointdisplacements", reactions: n => n === "jointreactions", forces: n => /(element|frame|beam|column|brace)forces/.test(n), shell: n => isShellTable(n)};
-const envOf = k => { const m = /^(.*) \u00B7 (Min|Absolute Max)$/.exec(String(k)); return m ? {base: m[1], part: m[2]} : {base: k, part: "Max"}; };
+const envOf = k => { const m = /^(.*) \u00B7 (Min|Absolute Max|Max and Min)$/.exec(String(k)); return m ? {base: m[1], part: m[2]} : {base: k, part: "Max"}; };
 const envSeen = new WeakMap(), envMade = new Map();
 // The cases of a table with a Min row; only the rows that came since are gone through again.
 function envCases(t) {
@@ -3185,10 +3189,11 @@ function envRows(t, key) {
   const min = rows.filter(r => /^min/i.test(r[st])); if (part === "Min") return {name: t.name, fields: f, rows: min.map(as)};
   const value = f.map(x => /^(u[xyz123]|r[xyz123]|p|v[23]|t|m[xyz123]|f[xyz123]|[fmvsegn](11|22|33|12|13|23|max|min|vm|maxv|1|2|3)?(top|bot|avg|angle)*)$/.test(norm(x))), id = r => r.filter((_, i) => !value[i] && i !== st).join("\u0001");
   const low = new Map(min.map(r => [id(r), r]));
-  return {name: t.name, fields: f, rows: rows.filter(r => /^max/i.test(r[st])).map(r => { const l = low.get(id(r)), x = as(r); if (l) value.forEach((v, i) => { if (v && isNum(r[i]) && isNum(l[i]) && Math.abs(l[i]) > Math.abs(r[i])) x[i] = l[i]; }); return x; })};
+  return {name: t.name, fields: f, rows: rows.filter(r => /^max/i.test(r[st])).map(r => { const l = low.get(id(r)), x = as(r); if (l && part !== "Max and Min") value.forEach((v, i) => { if (v && isNum(r[i]) && isNum(l[i]) && Math.abs(l[i]) > Math.abs(r[i])) x[i] = l[i]; }); return x; })};
 }
 // Makes the shown part for the shown view; answers the case to show: the envelope itself where this view has no such part.
 function envEnsure(mode, key) {
+  if (etrOn() && /^(Absolute Max|Max and Min)$/.test(envOf(key).part)) key = envOf(key).base + envSep + (mode === "forces" ? "Max and Min" : "Absolute Max"); // each view's own of the two
   const {base, part} = envOf(key), kind = mode === "contour" ? "deformed" : mode, stamp = part === "Max" || !envHas(mode, base) ? "" : [kind, key, tablesLike(envModes[mode]).reduce((n, t) => n + t.rows.length, 0)].join("\u0001");
   if (envMade.size && envMade.get("stamp") !== stamp || envMade.get("tables") !== P.tables) { for (const m of [disp, forces, reacts, shellRes]) for (const k of [...m.keys()]) if (envOf(k).part !== "Max") m.delete(k); envMade.clear(); }
   if (!stamp) return base; if (envMade.get("stamp") === stamp) return key;
@@ -3197,7 +3202,6 @@ function envEnsure(mode, key) {
   for (const n of laterFor(mode)) laterGot(n, key); // it is made here, never asked of the program by this name
   envMade.set("stamp", stamp); envMade.set("tables", P.tables); return key;
 }
-function envPick(part) { const base = envOf(res.case).base; res.case = part === "Max" ? base : base + envSep + part; pointsDirty = colourDirty = true; panes.forEach(p => p.diagSig = null); syncResults(); syncTools(); draw(); }
 function syncResults() {
   if (!P) return;
   const have = {deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length || shellLacks.length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1};
@@ -3212,7 +3216,6 @@ function syncResults() {
   const stepping = res.mode !== "model" && cases.length > 0; $("stepWrap").hidden = !stepping; document.querySelector("footer").classList.toggle("stepping", stepping);
   const sapW = program === "sap2000"; $("animB").hidden = !(res.mode === "deformed"); $("animB").textContent = res.anim ? "Stop Animation" : "Start Animation";
   if (sapW) { $("stepB").textContent = "\u2190"; $("stepF").textContent = "\u2192"; if (res.mode === "energy") $("stepWrap").hidden = true; }
-  const parts = stepping && !sapW && envHas(res.mode, envOf(res.case).base); $("envB").hidden = !parts; if (parts) $("envB").value = envOf(res.case).part;
   if (stepping) $("stepB").disabled = $("stepF").disabled = (sapW ? sapSteps() : stepList()).length < 2;
   $("scale").disabled = !(res.mode === "deformed" || res.mode === "forces" || res.mode === "loads" && loadMap);
   const anim = document.querySelector('[data-act="anim"]'); if (anim) { anim.disabled = res.mode !== "deformed"; anim.classList.toggle("on", res.anim && res.mode === "deformed"); }
@@ -4091,7 +4094,7 @@ function glContextLost(e) {
   }, 5000);
 }
 function glContextRestored() {
-  clearTimeout(glLostTimer); glLost = false; prog = {}; bufs = {}; geoSets.clear();
+  clearTimeout(glLostTimer); glLost = false; prog = {}; bufs = {}; bent.buf = null; geoSets.clear();
   initGL();
   for (const p of panes) { p.pickOk = false; p.pickData = null; }
   geometryDirty = pointsDirty = colourDirty = true;
@@ -4585,12 +4588,50 @@ function shellSpread(k, comp) {
 function deformK() {
   if (!(res.mode === "deformed" || res.mode === "contour" && res.defContour && (etrOn() || program === "sap2000") || sapR.shellDef && program === "sap2000" && res.mode === "shell" || etrShellDeformed()) || !disp.has(res.case)) return 0;
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
-  let max = 0; disp.get(res.case).forEach(d => max = Math.max(max, Math.hypot(...d)));
-  if (res.userScale) return res.userScale;
+  let max = 0; if (res.userScale) return res.userScale;
+  (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
+// Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
+// of every joint and mesh joint that lies on it. An end released for a moment turns as the moment leaves it free to, not as its joint does.
+const bent = {buf: null, on: false, nodes: null, of: null, mesh: null};
+const bendWanted = () => res.cubic !== false && (res.mode === "deformed" || res.mode === "contour") && !(opt.extrude && opt.sections) && !opt.shrink && !opt.offsetView;
+function bentNodes() {
+  if (bent.nodes && bent.of === frames && bent.mesh === meshPts && bent.pts === points) return bent.nodes;
+  const cell = size / 40 || 1, t = tol() * 10, key = (x, y, z) => Math.floor(x / cell + 0.371) + "," + Math.floor(y / cell + 0.371) + "," + Math.floor(z / cell + 0.371), at = new Map();
+  const put = (n, q) => { const k = key(...q), l = at.get(k); if (l) l.push([n, q]); else at.set(k, [[n, q]]); }; points.forEach(p => put(String(p[0]), [p[1], p[2], p[3]])); meshPts.forEach((q, n) => put(n, q));
+  const out = new Map(); for (const f of frames) { if (f.curve) continue; const d = sub(f.b, f.a), l = len(d); if (!(l > 0)) continue; const a = mul(d, 1 / l), seen = new Set(), on = [];
+    for (let s = 0; s < l; s += cell / 4) { const k = key(f.a[0] + a[0] * s, f.a[1] + a[1] * s, f.a[2] + a[2] * s); if (seen.has(k)) continue; seen.add(k);
+      for (const [n, q] of at.get(k) || []) { const r = sub(q, f.a), w = dot(r, a); if (w > t && w < l - t && len(sub(r, mul(a, w))) <= t) on.push([w, n]); } }
+    if (on.length) out.set(f.id, on.sort((x, y) => x[0] - y[0])); }
+  Object.assign(bent, {nodes: out, of: frames, mesh: meshPts, pts: points}); return out;
+}
+// The places between the joints of one bent member and how far each moves: nodes are [distance, movement and rotation], free the released moments at its two ends.
+function bentCurve(ax, nodes, free, parts) {
+  const out = [], slope = (d, e) => dot(cross(d.turn, ax.a), e);
+  for (let i = 0; i + 1 < nodes.length; i++) { const [s0, u0] = nodes[i], [s1, u1] = nodes[i + 1], h = s1 - s0, way = [ax.e2, ax.e3].map((e, k) => {
+      const a = dot(u0, e), b = dot(u1, e), m = k ? "M2" : "M3", fa = !i && free[0].includes(m), fb = i + 2 === nodes.length && free[1].includes(m), c = (b - a) / h; let ta = slope(u0, e), tb = slope(u1, e);
+      if (fa && fb) ta = tb = c; else if (fa) ta = 1.5 * c - tb / 2; else if (fb) tb = 1.5 * c - ta / 2; return [a, b, ta * h, tb * h]; });
+    const p = dot(u0, ax.a), q = dot(u1, ax.a);
+    for (let j = i ? 1 : 0; j <= parts; j++) { const t = j / parts, t2 = t * t, t3 = t2 * t, v = way.map(([a, b, ta, tb]) => a * (2 * t3 - 3 * t2 + 1) + ta * (t3 - 2 * t2 + t) + b * (3 * t2 - 2 * t3) + tb * (t3 - t2)), g = p + (q - p) * t;
+      out.push([s0 + h * t, [0, 1, 2].map(k => ax.a[k] * g + ax.e2[k] * v[0] + ax.e3[k] * v[1])]); } }
+  return out;
+}
+// The lines of every member in pieces, whose places go behind the joints' own in the texture of movements: from is the first free one there.
+function bentRows(dm, from) {
+  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], parts = frames.length > 20000 ? 3 : 8; let at = from;
+  for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = f.ia >= 0 && dm.get(String(points[f.ia][0])), u1 = f.ib >= 0 && dm.get(String(points[f.ib][0]));
+    const put = (A, B, i, j) => { rows.need(LROW); rows.a.set([...A, ...B, i, j, w, f.id], rows.n); rows.n += LROW; }, ax = memberAxes(f);
+    if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, g.ia, g.ib); continue; }
+    const on = (nodes.get(f.id) || []).filter(([, n]) => (dm.get(n) || {}).turn).map(([s, n]) => [s, dm.get(n)]), t = (assign.f || {})[f.name] || {};
+    const line = bentCurve(ax, [[0, u0], ...on, [ax.len, u1]], [String(t.rel_i || ""), String(t.rel_j || "")], on.length > 3 ? Math.max(1, parts >> 2) : parts);
+    line.forEach(([s, u], i) => { moves.push(u); if (i) put(add(f.a, mul(ax.a, line[i - 1][0])), add(f.a, mul(ax.a, s)), at + i - 1, at + i); }); at += line.length; }
+  return {rows: rows.out(), moves};
+}
 function uploadPoints() {
-  const split = shellSplit(), corners = split ? shellCorners().list : [], n0 = points.length + meshList.length, n = n0 + corners.length, rows = Math.max(1, Math.ceil((n + 1) / TEXW)), data = new Float32Array(TEXW * rows * 4);
+  const split = shellSplit(), corners = split ? shellCorners().list : [], n0 = points.length + meshList.length, n = n0 + corners.length;
+  const curve = bendWanted() && disp.get(res.case) ? bentRows(disp.get(res.case), n) : null, rows = Math.max(1, Math.ceil((n + (curve ? curve.moves.length : 0) + 1) / TEXW)), data = new Float32Array(TEXW * rows * 4);
+  bent.on = !!curve; if (curve) { bent.buf = makeLines(curve.rows, bent.buf); curve.moves.forEach((u, i) => data.set([u[0], u[1], u[2], -1e30], (n + i) * 4)); } else if (bent.buf) { dropBuf(bent.buf); bent.buf = null; }
   contour = contourOf();
   const dm = (res.mode === "deformed" || res.mode === "contour" || etrShellDeformed()) && disp.get(res.case);
   for (let i = 0; i < n; i++) {
@@ -4721,7 +4762,7 @@ function diagram(p, M) {
   const isLoad = res.mode === "loads", ofS = program === "sap2000" && !isLoad && sapR.what === "s" ? sapStressMaps() : null, map = isLoad ? loadMap : ofS ? ofS[0] : forces.get(res.case), T = theme(); if (!map) return null;
   const stress = program === "sap2000" && !isLoad && sapR.what === "s", comp = isLoad ? "w" : stress ? "S" : res.comp, moment = !isLoad && comp[0] === "M", sap = program === "sap2000" && !isLoad;
   // SAP2000 draws the largest and the smallest of an envelope together (picture frame-ENV, 2027-01-01).
-  const low = stress ? ofS[1] : sap ? sapLowest(res.case) : null, maps = low ? [map, low] : [map];
+  const low = stress ? ofS[1] : sap ? sapLowest(res.case) : !isLoad && envOf(res.case).part === "Max and Min" ? sapLowest(envOf(res.case).base) : null, maps = low ? [map, low] : [map];
   let max = 0, a0 = 1e30, b0 = -1e30; for (const m of maps) m.forEach(a => a.forEach(o => { const v = o[comp]; max = Math.max(max, Math.abs(v)); a0 = Math.min(a0, v); b0 = Math.max(b0, v); }));
   if (!(max > 0)) return null;
   const along = stress && sapR.plot === "cont", bandEnds = sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(rgb) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
@@ -4734,12 +4775,12 @@ function diagram(p, M) {
   // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark line round it (RS1N, 2027-01-01), unless the colours are chosen in Output Colors.
   const own = etrOn() && !isLoad, out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
   let pc = sap ? [0, 0, 1, 1] : own ? out.pos || [1, 1, 0, .8] : T.pos, nc = sap ? [1, 0, 0, 1] : own ? out.neg || [1, 0, 0, .8] : T.neg, pe = sap ? dark : own ? dark : rgb(T.posEdge), ne = sap || own ? dark : rgb(T.negEdge), ink = null;
-  const two = low && !stress, sapInk = which => { if (two) { pc = nc = which ? [0, 0, 0.545, 1] : [0.565, 0.933, 0.565, 1]; ink = which ? "#00008b" : "#90ee90"; } if (values || two) { pe = pc; ne = nc; } };
+  const two = low && !stress, sapInk = which => { if (own) { if (two) pc = nc = which ? [0.18, 0.545, 0.341, .8] : [0, 0, 1, .8]; return; } if (two) { pc = nc = which ? [0, 0, 0.545, 1] : [0.565, 0.933, 0.565, 1]; ink = which ? "#00008b" : "#90ee90"; } if (values || two) { pe = pc; ne = nc; } };
   const V = (L, q, c) => L.push(q[0], q[1], q[2], c[0], c[1], c[2], c[3] ?? 1);
   const vis = p.vis;
   let shownCount = 0; for (const f of frames) if (vis && vis[f.id] && map.has(f.name)) shownCount++;
   for (const map of maps) for (const f of frames) {
-    if (sap) sapInk(map === low);
+    if (sap || own && two) sapInk(map === low);
     if (!vis || !vis[f.id] || !isLoad && !etrFrameShown(f)) continue;
     const rows = map.get(f.name); if (!rows || rows.length < 2) continue;
     const ax = memberAxes(f);
@@ -4805,7 +4846,7 @@ function frame(now) {
   if (video) return; // the video draws its own pictures, one by one
   let moving = false;
   for (const p of panes) if (p.anim) { const t = Math.min(1, (now - p.anim.t0) / p.anim.dur), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; p.cam = lerpCam(p.anim.from, p.anim.to, e); if (t >= 1) p.anim = null; else moving = true; p.pickOk = false; }
-  if (res.anim && res.mode === "deformed") { moving = true; animSound(now); if (program === "sap2000") sapWalkSteps(now); }
+  if (res.anim && res.mode === "deformed") { moving = true; animSound(now); if (program === "sap2000") sapWalkSteps(now); else etrWalk(now); }
   render(now);
   if (moving) draw();
 }
@@ -5035,7 +5076,7 @@ function drawScene(p, M, R, dpr, mode) {
     if (extrude) { solids(bufs.solidF, 1); thick(bufs.bare, 7, 1); }
     solids(bufs.solidA, 1);
     if (see) gl.disable(gl.DEPTH_TEST);
-    thick(bufs.lines, extrude ? 2 : 7, 1);
+    thick(bent.on && curDefK && !extrude ? bent.buf : bufs.lines, extrude ? 2 : 7, 1);
     gl.enable(gl.DEPTH_TEST);
     return;
   }
@@ -5060,7 +5101,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
-  if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
+  if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   // White edges are drawn once: over the see-through faces below, where those are drawn.
   const overFaces = see && !contourOn && !under && !extrude && !T.dark;
   if (sapFill) { thin(bufs.sapEown, 1); thin(bufs.sapEblack, 1, T.dark ? undefined : [0, 0, 0]); }
@@ -5105,7 +5146,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   const M = matrices(p, R.w, R.h); p.M = M; p.R = R;
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
-  curDefK = devReal ? 0 : video ? video.k : deformK() * (res.anim && res.mode === "deformed" ? program === "sap2000" ? sapSwing(now) : Math.sin(now / 420) : 1);
+  curDefK = devReal ? 0 : video ? video.k : deformK() * (res.anim && res.mode === "deformed" ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
   const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) : ""].join("|");
   if (gl) {
     visOf(p);
@@ -5731,7 +5772,7 @@ function ddMenu(btn, items) {
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : tool === "d:reshape" ? "\u00a0 Reshape Mode" : tool === "d:devel" ? `\u00a0 Devel Elev Draw Mode (${edx.devName || "Elev1"})` : "";
 function paneTitle(p) {
   const mine = etrOn() && (/^(deformed|contour|reactions)$/.test(res.mode) || res.mode === "energy" && etrEnergy || res.mode === "forces" || res.mode === "shell" && res.case !== etgShellCase && res.comp !== rwSoil && (casePart(res.case).by === "Mode" || res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp));
-  const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp}   (Enveloped) [${(res.etgSh || {}).unit || ""}]` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
@@ -7694,14 +7735,18 @@ $("case").addEventListener("input", () => { res.case = $("case").value; pointsDi
 // The step buttons: the shown result for the case before or after. From a load case to the next load case, from a combination to the
 // next combination, and through the modes or steps of one case. After the last comes the first. (Ahmed 2026-12-31: idea from Cobalt.)
 const stepList = () => { const list = resCases(), now = casePart(res.case), sp = etrSplit(list), kind = k => ["mode", "combo", "case"].find(x => sp[x].includes(casePart(k).base));
-  return now.by ? list.filter(k => casePart(k).base === now.base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n) : list.filter(k => !casePart(k).by && envOf(k).part === "Max" && kind(k) === kind(res.case)); };
+  const of = b => list.filter(k => casePart(k).base === b && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n), many = k => /hist|respspec/i.test(sapCaseKind(casePart(k).base));
+  if (now.by === "Mode" || now.by && many(res.case)) return of(now.base);
+  // ETABS's own way (RS1N, RS1P, 2027-01-01): a history and a spectrum are passed over, a nonlinear case is gone through step by step, but not its step 0.
+  return list.filter(k => !casePart(k).by && envOf(k).part === "Max" && kind(k) === kind(res.case) && !many(k)).flatMap(k => { const s = of(k).filter(x => +casePart(x).n > 0); return s.length ? s : [k]; }); };
 function stepCase(way) {
   if (program === "sap2000") return sapStep(way);
-  const list = stepList(), at = list.indexOf(envOf(res.case).base); if (at < 0 || list.length < 2) return false;
+  const list = stepList(), now = casePart(res.case), e = envOf(res.case).base; let at = list.indexOf(e); if (list.length < 2) return false;
+  if (at < 0) { const same = list.findIndex(k => casePart(k).base === now.base); if (same < 0) return false; at = way > 0 ? same - 1 : same; } // step 0, or the envelope of a case's steps
   res.case = list[(at + way + list.length) % list.length];
+  if (!casePart(res.case).by && envHas(res.mode, res.case)) res.case += envSep + (res.mode === "forces" ? "Max and Min" : "Absolute Max"); // an envelope comes as the first of its form's list
   $("case").value = res.case; pointsDirty = colourDirty = true; panes.forEach(p => p.diagSig = null); syncResults(); syncTools(); draw(); return true;
 }
-$("envB").addEventListener("input", () => envPick($("envB").value));
 $("animB").addEventListener("click", () => act("anim")); $("stepB").addEventListener("click", () => stepCase(-1)); $("stepF").addEventListener("click", () => stepCase(1));
 $("comp").addEventListener("input", () => { res.comp = $("comp").value; pointsDirty = true; res.range = null; draw(); });
 $("scale").addEventListener("input", () => { res.scale = +$("scale").value; res.userScale = 0; draw(); });
@@ -8662,6 +8707,22 @@ function etrCaseBox() {
     <div class="etr3"><label><input type="radio" name="eK" value="case">Case</label><label><input type="radio" name="eK" value="combo">Combo</label><label><input type="radio" name="eK" value="mode">Mode</label></div>
     <div class="etrCase"><select id="eBase"></select><select id="eStep"></select><input type="number" id="eNum" step="1"></div><input type="hidden" id="dCase"></fieldset>`;
 }
+// The time between two saved steps of a history, from the model's load cases or the pack's definitions; 0 where it is not known, and the step's number stands then.
+function etrDt(base) {
+  if (!/hist/i.test(sapCaseKind(base))) return 0; const own = (((hm && hm.defs) || {}).load_cases || []).find(c => c.name === base); if (own && +own.step_size > 0) return +own.step_size;
+  for (const t of Object.values(P.tables)) { if (!t.rows || !/^loadcasedefinitions.*hist/.test(norm(t.name))) continue; const n = col(t.fields, "Name", "Case"), s = col(t.fields, "StepSize", "OutputStepSize"); const r = n >= 0 && s >= 0 && t.rows.find(r => String(r[n]) === base && +r[s] > 0); if (r) return +r[s]; }
+  return 0;
+}
+// Start Animation with Multi Step chosen: from step to step, of a history from the form's start time to its end time by its increment (0 and 0: all of it). One
+// size for all, by the largest of the case; a step whose values are still being read is waited for.
+const etrWalks = () => res.walk && etrOn() && casePart(res.case).by === "Step" && casePart(res.case).base === res.walk;
+let etrWalked = 0;
+function etrWalk(now) {
+  if (!etrWalks() || now - etrWalked < 100) return; const base = res.walk, dt = etrDt(base), [t0, t1, ti] = res.animT || [0, 0, 0.1], all = resCases().filter(k => casePart(k).base === base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n);
+  const by = dt ? Math.max(1, Math.round(ti / dt)) : 1, list = all.filter(k => { const n = +casePart(k).n, t = n * dt; return !dt || (!(t1 > t0) || t >= t0 - dt / 2 && t <= t1 + dt / 2) && (n - Math.round(t0 / dt)) % by === 0; }); if (list.length < 2) return;
+  const next = list[(list.indexOf(res.case) + 1) % list.length]; if (!disp.has(next)) { laterAsk(laterFor("deformed"), next, null, true); return; }
+  etrWalked = now; res.case = next; pointsDirty = true;
+}
 function etrCaseWire(d, list, onPick) {
   // The two boxes beside the name, in ETABS 23.2's own words and order (RS1N, RS1P, 2027-01-01): "Mode Number" or "Step Number" with the number
   // beside it, then of an envelope Absolute Max, Max and Min, the first one chosen; both empty and grey for a case with one value.
@@ -8671,22 +8732,25 @@ function etrCaseWire(d, list, onPick) {
   const kind0 = cp.by === "Mode" ? "mode" : sp.combo.includes(cp.base) ? "combo" : sp.case.length ? "case" : sp.combo.length ? "combo" : "mode";
   (radios.find(r => r.value === kind0) || radios[0]).checked = true;
   const steps = () => list.filter(c => casePart(c).base === q(d, "#eBase").value && casePart(c).by).sort((a, b) => casePart(a).n - casePart(b).n);
-  const view = d.dataset.etr || "deformed";
+  const view = d.dataset.etr || "deformed", isNumber = k => /^Time$| Number$/.test(k), shown = (n, dt) => dt ? (n * dt).toFixed(2) : n;
   const choose = () => {
-    const st = steps(), kind = q(d, "#eStep").value, box = q(d, "#eNum"), base = q(d, "#eBase").value, num = / Number$/.test(kind); box.disabled = !num;
-    if (num) { const ns = st.map(c => +casePart(c).n), at = ns.reduce((m, n) => Math.abs(n - +box.value) < Math.abs(m - +box.value) ? n : m, ns[0]); box.min = ns[0]; box.max = ns[ns.length - 1]; box.value = at; q(d, "#dCase").value = st[ns.indexOf(at)]; }
+    const st = steps(), kind = q(d, "#eStep").value, box = q(d, "#eNum"), base = q(d, "#eBase").value, num = isNumber(kind), dt = kind === "Time" ? etrDt(base) : 0; box.disabled = !num;
+    if (num) { const ns = st.map(c => +casePart(c).n), want = +box.value / (dt || 1), at = ns.reduce((m, n) => Math.abs(n - want) < Math.abs(m - want) ? n : m, ns[0]); box.step = dt || 1; box.min = shown(ns[0], dt); box.max = shown(ns[ns.length - 1], dt); box.value = shown(at, dt); q(d, "#dCase").value = st[ns.indexOf(at)]; }
+    else if (kind === "Multi Step") { box.value = ""; q(d, "#dCase").value = st[0]; }
     else { box.value = ""; q(d, "#dCase").value = /^(Absolute Max|Min|Max and Min)$/.test(kind) ? base + envSep + kind : base; }
     if (onPick) onPick(q(d, "#dCase").value);
   };
   const pick = keep => {
     const st = steps(), base = q(d, "#eBase").value, was = envOf(keep || ""), same = !!keep && casePart(keep).base === base, part = casePart(keep || "");
-    const kinds = [...st.length ? [casePart(st[0]).by + " Number"] : [], ...envHas(view, base) ? [...view !== "forces" ? ["Absolute Max"] : envOf(base + envSep + "Max and Min").part === "Max and Min" ? ["Max and Min"] : [], "Max", "Min"] : []];
-    q(d, "#eStep").disabled = !kinds.length; q(d, "#eStep").innerHTML = opts(kinds, same && kinds.length && !part.by && envHas(view, base) && kinds.includes(was.part) ? was.part : kinds[0]);
-    q(d, "#eNum").value = same && part.by ? part.n : st.length ? casePart(st[0]).n : ""; choose();
+    const dt = st.length ? etrDt(base) : 0, number = dt ? "Time" : st.length ? casePart(st[0]).by + " Number" : "";
+    if (st.length && !dt && /hist/i.test(sapCaseKind(base)) && window.cpmLive && !(hm && hm.defs) && !d.dataset.asked) { d.dataset.asked = "1"; hmDefs().then(() => { if (d.isConnected && q(d, "#eBase").value === base && etrDt(base)) pick(q(d, "#dCase").value); }); }
+    const kinds = [...number ? [number] : [], ...envHas(view, base) ? [view === "forces" ? "Max and Min" : "Absolute Max", "Max", "Min"] : [], ...view === "deformed" && st.length && casePart(st[0]).by === "Step" ? ["Multi Step"] : []];
+    q(d, "#eStep").disabled = !kinds.length; q(d, "#eStep").innerHTML = opts(kinds, same && kinds.length && !part.by && envHas(view, base) && kinds.includes(was.part) ? was.part : same && part.by && res.walk === base && kinds.includes("Multi Step") ? "Multi Step" : kinds[0]);
+    q(d, "#eNum").value = same && part.by ? shown(part.n, dt) : st.length ? shown(casePart(st[0]).n, dt) : ""; choose();
   };
   const fill = (kind, keep) => { const names = sp[kind] || []; q(d, "#eBase").innerHTML = opts(names, names.includes(casePart(keep || "").base) ? casePart(keep).base : names[0]); pick(keep); };
   radios.forEach(r => r.onchange = () => fill(r.value));
-  q(d, "#eBase").onchange = () => pick(); q(d, "#eStep").onchange = () => { const st = steps(); if (/ Number$/.test(q(d, "#eStep").value) && st.length) q(d, "#eNum").value = casePart(st[0]).n; choose(); }; q(d, "#eNum").onchange = choose;
+  q(d, "#eBase").onchange = () => pick(); q(d, "#eStep").onchange = () => { const st = steps(), kind = q(d, "#eStep").value; if (isNumber(kind) && st.length) q(d, "#eNum").value = shown(casePart(st[0]).n, kind === "Time" ? etrDt(q(d, "#eBase").value) : 0); choose(); }; q(d, "#eNum").onchange = choose;
   fill(kind0, cur);
   return d;
 }
@@ -8723,7 +8787,7 @@ function etrApplyDeformed(d) {
   const user = q(d, "[name=sc]:checked").value === "user";
   res.userScale = user ? Math.abs(etrNum(d, "#dScale")) : 0; res.ghost = q(d, "#dGhost").checked; res.cubic = q(d, "#dCubic").checked;
   res.hingeDots = q(d, "[name=hg]:checked").value; res.animT = [etrNum(d, "#dT0"), etrNum(d, "#dT1"), etrNum(d, "#dTi") || 0.1];
-  const c = q(d, "#dCase").value;
+  const c = q(d, "#dCase").value; res.walk = q(d, "#eStep").value === "Multi Step" ? casePart(c).base : "";
   if (q(d, "#dCont").checked) { res.mode = "contour"; res.defContour = true; syncResults(); res.case = c; res.comp = q(d, "#dComp").value; res.range = etrRange(etrNum(d, "#dMin"), etrNum(d, "#dMax")); colourDirty = true; }
   else { res.mode = "deformed"; res.defContour = false; syncResults(); res.case = c; }
   $("case").value = res.case; pointsDirty = true; res.saidMax = c; syncResults(); syncTools(); draw();
@@ -8749,11 +8813,17 @@ function etrPeriod(k) {
 // The left end of ETABS's status line: what a right click gives there; the deformed shape's form leaves its largest and smallest movement along X, Y or Z
 // with their places (Dead of RS1P: "Max = 2.392 at [20, 0, 10.5]; Min = -2.152 at [8.4, 2.5, 10.5]", the analysis mesh's joints too; found so 2027-01-01).
 function etrHint() {
-  const m = res.mode; if (!etrOn() || !(m === "deformed" || m === "contour" || m === "reactions" || m === "forces" || m === "shell")) return "";
+  const m = res.mode; if (m === "design" && etrOn() && dview && dview.strips && dview.S) return etgStripMost();
+  if (!etrOn() || !(m === "deformed" || m === "contour" || m === "reactions" || m === "forces" || m === "shell")) return "";
   if (m === "reactions") return "Right Click on any Point for reaction values";
   if (m === "forces") return "Right Click on any Line for detailed diagram";
   if (m === "shell") return "Right Click on any Shell Element for detailed diagram";
   return res.saidMax === res.case && etrMost() || "Right Click on any Point for displacement values";
+}
+// A strip design's largest bars and where they are: "Max Top = 318.01 at [6, 6]; Max Bot = 307.03 at [9.6, 3]" (L12b-2, 2026-12-31), in the numbers of the view.
+function etgStripMost() {
+  const A = etgAreaU(), S = dview.S, k = S.show === "tot" || S.type === "shear" ? A[2] : A[0], n = (v, p) => String(+(+v).toFixed(p)); if (S.show === "num") return "";
+  return [["t", S.type === "shear" ? "Max" : "Max Top"], ["b", "Max Bot"]].map(([side, word]) => { let m = null; for (const s of dview.strips) (s[side] || []).forEach((v, i) => { if (v > 0 && (!m || v > m[0])) m = [v, s.at[i]]; }); return m ? `${word} = ${n(m[0] * k, 2)} at [${n(L(m[1][0]), 4)}, ${n(L(m[1][1]), 4)}]` : ""; }).filter(Boolean).join("; ");
 }
 function etrMost() {
   const of = disp.get(res.case); if (!of) return ""; if (etrMost.of === of) return etrMost.said;
@@ -9163,7 +9233,7 @@ const sapStatic = k => !/^(linmodal|linrespspec|linmodhist|nonmodhist|lindirhist
 // The smallest rows of an envelope's members, read once for each case; null where the case has one value, or one step of it is shown.
 let sapLowKept = null;
 function sapLowest(k) {
-  if (!sapR.fEnv || !envHas("forces", k)) return null;
+  if (program === "sap2000" && !sapR.fEnv || !envHas("forces", k)) return null;
   const ts = tablesLike(envModes.forces), stamp = ts.reduce((n, t) => n + t.rows.length, 0); if (sapLowKept && sapLowKept.k === k && sapLowKept.of === P.tables && sapLowKept.stamp === stamp) return sapLowKept.m;
   const key = k + envSep + "Min", had = forces.get(key); forces.delete(key); readForces(Object.fromEntries(ts.map(t => [t.name, envRows(t, key)]))); const m = forces.get(key) || null;
   if (had) forces.set(key, had); else forces.delete(key); sapLowKept = {k, of: P.tables, stamp, m}; return m;
@@ -15090,9 +15160,10 @@ function etgPeaks(v) {
 }
 // Concrete Shell Design Results: contours on the analysis mesh from "Concrete Shell Summary", which gives the bars, the shear bars and the crack value.
 const etgShellCase = "Concrete Shell Design";
-const etgShellOf = {As: (f, n) => [`As${n}${f}`, "Longitudinal Reinforcement Intensity As Diagram - " + (f === "Bot" ? "Bottom" : "Top") + " Direction " + n, 1], AsWs: () => ["Asw/s", "Shear Reinforcement Asw/s Diagram", 0], PhiMax: () => ["PhiMax", "Crack Phi Diagram", 0]};
+const etgShellOf = {As: (f, n) => [`As${n}${f}`, "Longitudinal Reinforcement Intensity As Diagram - " + (f === "Bot" ? "Bottom" : "Top") + " Direction " + n, l => `${l}²/${l}`], AsWs: () => ["Asw/s", "Shear Reinforcement Intensity Asw/s Diagram - Principal Shear Direction", l => `${l}²/${l}/${l}`], PhiMax: () => ["PhiMax", "Cracking Phi Diagram - Max of Top, Middle, and Bottom", () => "Unitless"],
+  VRdc: () => ["VEd/VRdc", "Shear Ratio Vo/VRdc Diagram - Principal Shear Direction", () => "Unitless"], VRdmax: () => ["VEd/VRdmax", "Shear Ratio Vo/VRdmax Diagram - Principal Shear Direction", () => "Unitless"]}; // the words of the program's titles (displays-0102, c10, 2027-01-01)
 function etgShellDisplay() {
-  const A = etgAreaU(), S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
+  const S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
   const cols = [[["N11", "N11"], ["N22", "N22"], ["N12", "N12"]], [["NDes", "NDes"], ["Nc", "Nc"], ["fc", "fc"], ["PhiMax", "Crack Phi"]], [["As", "As"], ["LayerT", "Layer Thickness"], ["VRdc", "Vo/VRdc"], ["VRdmax", "Vo/VRdmax"], ["AsWs", "Asw/s"]]];
   const d = dialog("Concrete Shell Design Results", `<div class="etr"><fieldset><legend>Component</legend><div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:0 8px">${cols.map(c => `<div>${c.map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="comp" value="${v}" ${S.comp === v ? "checked" : ""}>${t}</label>`).join("")}</div>`).join("")}</div></fieldset>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset><legend>Face</legend>${[["Top", "Top"], ["Bot", "Bottom"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shF" value="${v}" ${S.face === v ? "checked" : ""}>${t}</label>`).join("")}</fieldset>
@@ -15101,11 +15172,11 @@ function etgShellDisplay() {
       <label><input type="checkbox" id="sL" ${S.lines ? "checked" : ""}>Show Lines</label><span data-en="lw" class="r">Line Width</span><input type="number" min="1" max="10" step="1" id="sW" data-en="lw" value="${S.lines ? S.lw : ""}">
       <label><input type="checkbox" id="sFl" ${S.fill ? "checked" : ""}>Show Fill</label><span class="r">Transparency</span><select id="sTr">${opts(["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"], S.transp)}</select>
       <label><input type="checkbox" id="sV" ${S.values ? "checked" : ""}>Show Values</label><span></span><span></span><label><input type="checkbox" id="sA" ${S.arrows ? "checked" : ""}>Show Arrows</label></div></fieldset>
-    <fieldset><legend>Contour Values</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="sMin" value="${S.range[0]}"><input type="number" step="any" id="sMax" value="${S.range[1]}"><span id="shU">${A[1]}</span></div>
+    <fieldset><legend>Contour Values</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="sMin" value="${S.range[0]}"><input type="number" step="any" id="sMax" value="${S.range[1]}"><span id="shU"></span></div>
       <div class="etrRow3"><span>Contour Averaging at Nodes</span><select id="sAv">${opts(["None", "By Objects", "By Selected Groups"], S.avg)}</select><button id="sG" data-en="gr">Groups...</button></div></fieldset>
     <fieldset><legend data-en="ss">Scaling</legend><div class="etrRow3"><label data-en="ss"><input type="radio" name="ss" value="auto" data-en="ss">Automatic</label><label data-en="ss"><input type="radio" name="ss" value="user" data-en="ss">User Scale Factor</label><input type="number" id="sSF" data-en="ss"></div></fieldset></div>`,
     [["OK", x => etgApplyShell(x)], ["Close"], ["Apply", x => { etgApplyShell(x); return false; }]], {width: 400, float: true});
-  const sync = () => { etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups"); etrEnable(d, "ss", q(d, "#sO").value !== "Display on Undeformed Shape"); q(d, "#shU").textContent = q(d, "[name=comp]:checked").value === "As" ? A[1] : ""; };
+  const sync = () => { etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups"); etrEnable(d, "ss", q(d, "#sO").value !== "Display on Undeformed Shape"); q(d, "#shU").textContent = q(d, "[name=comp]:checked").value === "As" ? etgShellOf.As("Top", "1")[2](etrUnits().l) : ""; };
   d.querySelectorAll("#sL,#sAv,#sO,[name=comp]").forEach(x => x.onchange = sync); q(d, "#sG").onclick = () => etrSelectGroups(); sync();
   return d;
 }
@@ -15113,10 +15184,10 @@ function etgApplyShell(d) {
   const S = res.etgSh = {comp: q(d, "[name=comp]:checked").value, face: q(d, "[name=shF]:checked").value, dir: q(d, "[name=shD]:checked").value, copt: q(d, "#sO").value, lines: q(d, "#sL").checked, lw: +q(d, "#sW").value || 1, fill: q(d, "#sFl").checked, transp: q(d, "#sTr").value, values: q(d, "#sV").checked, arrows: q(d, "#sA").checked, avg: q(d, "#sAv").value, range: [etrNum(d, "#sMin"), etrNum(d, "#sMax")]};
   const fam = design.find(f => f.key === "shell"), of = etgShellOf[S.comp], pick = of && of(S.face, S.dir);
   if (!fam) return etgNone("The results hold no concrete shell design. Define a design request, then run the analysis and Start Concrete Shell Design.");
-  if (!pick || !fam.fields.some(f => norm(f.name) === norm(pick[0]))) return etgNone("The table of the concrete shell design does not give this component: it holds As in both directions and faces, Asw/s and Crack Phi. The program shows the others in its own window.");
-  const k = pick[2] ? etgAreaU()[0] : 1, m = new Map();
+  if (!pick || !fam.fields.some(f => norm(f.name) === norm(pick[0]))) return etgNone("The table of the concrete shell design does not give this component: it holds As in both directions and faces, Asw/s, Crack Phi and, for some codes, the shear ratios. The program shows the others in its own window.");
+  const k = 1, m = new Map(); // in the model's own units, as the program shows them
   for (const it of fam.list) for (const r of it.rows) { const j = col(r.fields, "Joint"), v = r.vals[r.fields.find(f => norm(f) === norm(pick[0]))]; if (j < 0 || v === undefined) continue; const n = String(r.raw[j]); if (!m.has(n)) m.set(n, {[pick[1]]: [0, 0]}); const e = m.get(n)[pick[1]]; e[0] += v * k; e[1]++; }
-  S.field = pick[0]; S.k = k; shellPartsKept = null;
+  S.field = pick[0]; S.k = k; S.unit = pick[2](etrUnits().l); shellPartsKept = null;
   shellRes.set(etgShellCase, m); if (!shellFields.some(s => s.name === pick[1])) shellFields.push({name: pick[1], derived: true});
   res.etrS = {...(res.etrS || {type: "forces", face: "Visible Face", comp: "F11", scale: "auto", sf: 1}), copt: S.copt, lines: S.lines, lw: S.lw, fill: S.fill, transp: S.transp, values: S.values, avg: S.avg, range: S.range};
   res.mode = "shell"; syncResults(); res.case = etgShellCase; res.comp = pick[1]; res.range = etrRange(...S.range); $("case").value = res.case; geometryDirty = true; geometryStamp++; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw();
@@ -55256,7 +55327,7 @@ function stripStations(name) {
 // The ends of the beams that have a steel connection: designed (then with its D/C ratio, where the results name the end), or assigned as a Moment Frame Beam Connection Type.
 function connEnds() {
   const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false], more = (a, b) => typeof a === "number" && typeof b === "number" ? Math.max(a, b) : typeof a === "number" ? a : b || a; ends.set(f.id, [f, more(e[1], i), more(e[2], j)]); };
-  if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { 
+  if (fam) for (const it of fam.items.values()) for (const o of it.objs || []) { const id = o.id ?? o;
     const f = frames.find(x => x.id === id); if (!f) continue; let named = false;
     for (const r of it.rows || []) { const e = String(r.raw[col(r.fields, "End")] ?? "").trim(), v = parseFloat(r.raw[col(r.fields, "D/C Ratio")]), at = isNaN(v) || v; if (String(r.raw[col(r.fields, "Between")] ?? "") === "Column-Footing") { named = true; const low = f.a[2] <= f.b[2]; put(f, low && at, !low && at); } if (e === "I" || e === "J") { named = true; put(f, e === "I" && at, e === "J" && at); } }
     if (!named) put(f, true, true);
@@ -55269,7 +55340,7 @@ function connEnds() {
 function basePlates() {
   const fam = design.find(x => x.key === "connection"), out = []; if (!fam) return out;
   for (const it of fam.items.values()) for (const r of it.rows || []) {
-    const v = n => r.raw[col(r.fields, n)], f = (it.objs || []).map(id => frames.find(x => x.id === id)).find(Boolean), n = ["Plate Width", "Plate Depth", "Plate Thickness", "Column Width"].map(k => parseFloat(v(k)));
+    const v = n => r.raw[col(r.fields, n)], f = (it.objs || []).map(o => frames.find(x => x.id === (o.id ?? o))).find(Boolean), n = ["Plate Width", "Plate Depth", "Plate Thickness", "Column Width"].map(k => parseFloat(v(k)));
     if (!f || !n.every(x => x > 0)) continue;
     const sh = shapeOf(f.section), wide = sh ? Math.max(...sh.pts.map(q => q[1])) - Math.min(...sh.pts.map(q => q[1])) : 0, k = wide > 0 ? wide / n[3] : 1;
     out.push({f, w: n[0] * k, d: n[1] * k, t: n[2] * k, bolts: String(v("Bolts") || "").split(";").map(b => b.trim().split(" ").map(x => +x * k)).filter(b => b.length === 4 && b.every(isFinite))});
@@ -55287,7 +55358,7 @@ function basePlateDraw(p, g, to, b) {
   if (sh) { const ys = sh.pts.map(q => q[0]), xs = sh.pts.map(q => q[1]); g.strokeStyle = "#d0603a"; g.lineWidth = 1.5; for (const y of [Math.min(...ys), Math.max(...ys)]) { const u = to(at(Math.min(...xs), y, 0)), v = to(at(Math.max(...xs), y, 0)); if (u[3] && v[3]) { g.beginPath(); g.moveTo(u[0], u[1]); g.lineTo(v[0], v[1]); g.stroke(); } } }
 }
 function connDraw(p, g, to, T) {
-  if (!opt.conn || program !== "etabs") return;
+  if (program !== "etabs" || !opt.conn && !(res.mode === "design" && res.dfam === "connection")) return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
   g.save(); g.fillStyle = T.link || "#7a3b9a"; g.strokeStyle = css(T.canvas); g.lineWidth = 1; g.setLineDash([]);
   if (p.mode === "3d" && opt.extrude) for (const b of basePlates()) if (!p.vis || p.vis[b.f.id]) { g.save(); basePlateDraw(p, g, to, b); g.restore(); }
