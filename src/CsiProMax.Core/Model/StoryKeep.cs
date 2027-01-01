@@ -41,8 +41,8 @@ public static class StoryKeep
         foreach (var a in m.LineAssigns)
             if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s)
             {
-                if (s == g) on.Add(l.PointJ);
-                if (s - l.StoriesBelowI == g) on.Add(l.PointI);
+                if (s - l.BelowJ == g) on.Add(l.PointJ);
+                if (s - l.BelowI == g) on.Add(l.PointI);
             }
         foreach (var a in m.AreaAssigns)
         {
@@ -91,14 +91,14 @@ public static class StoryKeep
         foreach (var a in m.LineAssigns)
         {
             if (!lines.TryGetValue(a.Label, out var l) || m.StoryIndex(a.Story) is not (>= 0 and var s) || s < g) continue;
-            var (i, j) = (End(l.PointI, s, l.StoriesBelowI), End(l.PointJ, s, 0));
+            var (i, j) = (End(l.PointI, s, l.BelowI), End(l.PointJ, s, l.BelowJ));
             var story = s == g ? above.Name : a.Story;
-            if (i.Point == l.PointI && j.Point == l.PointJ && i.Below == l.StoriesBelowI && s != g) continue;
-            bool Same(LineObject x) => x.Kind == l.Kind && x.PointI == i.Point && x.PointJ == j.Point && x.StoriesBelowI == i.Below;
+            if (i.Point == l.PointI && j.Point == l.PointJ && i.Below - j.Below == l.StoriesBelowI && s != g) continue;
+            bool Same(LineObject x) => x.Kind == l.Kind && x.PointI == i.Point && x.PointJ == j.Point && x.StoriesBelowI == i.Below - j.Below;
             if (lines.Values.FirstOrDefault(Same) is not { } to)
             {
                 var label = like?.Lines.Find(x => Same(x) && !Taken(x.Label) && like.LineOn(x.Label, story) is not null)?.Label ?? Label(l.Label, Taken);
-                m.Lines.Add(lines[label] = to = new LineObject { Label = label, Kind = l.Kind, PointI = i.Point, PointJ = j.Point, StoriesBelowI = i.Below, Extra = l.Extra.ToList() });
+                m.Lines.Add(lines[label] = to = new LineObject { Label = label, Kind = l.Kind, PointI = i.Point, PointJ = j.Point, StoriesBelowI = i.Below - j.Below, Extra = l.Extra.ToList() });
             }
             kept.Lines[(a.Label, a.Story)] = (to.Label, story);
         }
