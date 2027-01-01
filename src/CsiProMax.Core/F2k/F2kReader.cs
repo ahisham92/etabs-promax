@@ -214,7 +214,19 @@ public static class F2kReader
         Put("CASE - STATIC 4 - NONLINEAR PARAMETERS", nonlinearCases.GroupBy(r => S(r, "Name")).Select(g => R(("Case", g.Key), ("GeoNonLin", S(g.First(), "Geometric Nonlinearity", "None")))));
         Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", nonlinearCases.Where(r => S(r, "Load Name").Length > 0).Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));
         foreach (var r in modal) cases.Add(R(("Case", S(r, "Name")), ("Type", "LinModal")));
-        foreach (var r in summary.Where(r => S(r, "Type") is not ("Linear Static" or "Modal - Eigen" or "Hyperstatic" or "Nonlinear Static")))
+        // Response spectrum cases and modes by Ritz vectors, as the writer names them (not seen in a .f2k of SAFE's, 2027-01-01).
+        var spectrum = T("LOAD CASE DEFINITIONS - RESPONSE SPECTRUM");
+        var ritz = T("MODAL CASE DEFINITIONS - RITZ");
+        var damped = T("LOAD CASE DEFINITIONS - DAMPING - MODAL").GroupBy(r => S(r, "Name")).ToDictionary(g => g.Key, g => S(g.First(), "Constant Damping", "0.05"), StringComparer.Ordinal);
+        foreach (var name in ritz.Select(r => S(r, "Name")).Distinct()) cases.Add(R(("Case", name), ("Type", "LinModal")));
+        foreach (var g in spectrum.GroupBy(r => S(r, "Name"))) cases.Add(R(("Case", g.Key), ("Type", "LinRespSpec"), ("ModalCase", S(g.First(), "Modal Case", "Modal"))));
+        Put("CASE - MODAL 1 - GENERAL", ritz.GroupBy(r => S(r, "Name")).Select(g => R(("Case", g.Key), ("ModeType", "Ritz"), ("MaxNumModes", S(g.First(), "Max Modes", "12")), ("MinNumModes", S(g.First(), "Min Modes", "1")))));
+        Put("CASE - RESPONSE SPECTRUM 1 - GENERAL", spectrum.GroupBy(r => S(r, "Name")).Select(g => R(("Case", g.Key), ("ModalCombo", S(g.First(), "Modal Combo Method", "CQC")), ("DirCombo", S(g.First(), "Directional Combo Type", "SRSS")),
+            ("DampingType", "Constant"), ("ConstDamp", damped.GetValueOrDefault(g.Key, "0.05")), ("EccenRatio", S(g.First(), "Eccentricity Ratio", "0")))));
+        Put("CASE - RESPONSE SPECTRUM 2 - LOAD ASSIGNMENTS", spectrum.Select(r => R(("Case", S(r, "Name")), ("LoadType", "Acceleration"), ("LoadName", S(r, "Load Name")), ("CoordSys", "GLOBAL"), ("Angle", S(r, "Angle", "0")),
+            ("TransAccSF", S(r, "Trans Accel SF", "1")), ("Function", S(r, "Function")))));
+        Put("FUNCTION - RESPONSE SPECTRUM - USER", T("FUNCTIONS - RESPONSE SPECTRUM - USER DEFINED").GroupBy(r => S(r, "Name")).SelectMany(g => g.Select(r => R(("Name", g.Key), ("Period", S(r, "Period")), ("Accel", S(r, "Value")), ("FuncDamp", S(g.First(), "Damping Ratio", "0.05"))))));
+        foreach (var r in summary.Where(r => S(r, "Type") is not ("Linear Static" or "Modal - Eigen" or "Hyperstatic" or "Nonlinear Static" or "Response Spectrum" or "Modal - Ritz")))
             notes.Add($"Load case {S(r, "Name")} is SAFE's {S(r, "Type")} case, which this reader does not take yet; it was not read.");
         Put("LOAD CASE DEFINITIONS", cases);
         Put("CASE - STATIC 1 - LOAD ASSIGNMENTS", statics.Where(r => S(r, "Load Type", "Load") == "Load").Select(r => R(("Case", S(r, "Name")), ("LoadType", "Load pattern"), ("LoadName", S(r, "Load Name")), ("LoadSF", S(r, "Load SF", "1")))));

@@ -180,6 +180,14 @@ static partial class SolvedResultsTests
         var ids = CsiProMax.ProgramFiles.EdbObjectIds.OfFile(file).Where(x => x.Value.Name.Length > 0);
         TableData Names(string t) => new(["UniqueName"], ids.Where(x => x.Key.Kind == (t.StartsWith("Frame") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Frame : t.StartsWith("Area") ? CsiProMax.ProgramFiles.EdbObjectIds.Kind.Shell : CsiProMax.ProgramFiles.EdbObjectIds.Kind.Joint)).Select(x => new[] { x.Value.Name }).ToList());
         var made = OwnLoads.Of(m, CsiProgram.Safe, m.Units.Force, m.Units.Length, Names, file);
+        // and the same in the units SAFE exported them in: its own numbers, every one (2027-01-01)
+        var shown = OwnLoads.Of(m, CsiProgram.Safe, "kN", "m", Names, file);
+        foreach (var (name, theirs) in csv.Where(x => made.ContainsKey(x.Key)))
+        {
+            List<string[]> rows = [.. theirs.Select(r => r[..^1]).OrderBy(r => r[0])], ours = [.. shown[name].Rows.OrderBy(r => r[0])];
+            Check(rows.Count == ours.Count && rows.Zip(ours).All(p => p.First.Zip(p.Second).All(v => v.First == v.Second || double.TryParse(v.First, System.Globalization.CultureInfo.InvariantCulture, out var a) && double.TryParse(v.Second, System.Globalization.CultureInfo.InvariantCulture, out var b) && Math.Abs(a - b) <= 1e-9 * Math.Abs(a))),
+                $"{name} in kN and m: {string.Join(" / ", ours.Select(r => string.Join(",", r)))}, SAFE has {string.Join(" / ", rows.Select(r => string.Join(",", r)))}");
+        }
         foreach (var (name, theirs) in csv)
         {
             // a table CSI ProMax takes from SAFE itself is named, not a fault; the five it makes must be there

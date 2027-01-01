@@ -165,6 +165,58 @@ static class EveryButtonTests
             Check(quick["ReinfSource"] == "Quick" && quick["TopBarSize"] == top && quick["BotBarSize"] == bottom && quick["TopSpacing"] == "0.2" && quick["MinCompRat"] == "0.001", "the cracking options: " + string.Join(", ", quick));
         });
 
+        yield return ("every button: Load Case Data's results saved, nonlinear parameters, mass source, staged and modal options go into the .FDB, the rest beside it (SAFE, 2027-01-01)", () =>
+        {
+            const string more = SafeKept.Prefix + SafeKept.CaseMore, stagedTable = "Load Case Definitions - Nonlinear Staged Construction";
+            static string Row(string name, string row) => $$"""{"table":"{{more}}","name":"{{name}}","rows":[{{row}}]}""";
+            var work = Path.Combine(Path.GetTempPath(), "cpm-case-" + Guid.NewGuid().ToString("N") + ".FDB");
+            File.Copy(safe, work); File.SetAttributes(work, FileAttributes.Normal);
+            try
+            {
+                var at = ProgramModelOpen.ReadItself(work)!.Model; var pattern = at.LoadPatterns[0].Name; var source = CsiProMax.Lateral.MassSource.Of(at).Name;
+                StructuralModel Step(string what, params (string Tool, string Args)[] steps)
+                {
+                    var link = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model, work);
+                    foreach (var (tool, args) in steps) Ok(link, tool, args);
+                    var r = EdbSave.Save(work, link.Model, work);
+                    Check(r.Written, what + " not saved: " + string.Join("; ", r.Refused));
+                    Check(r.Unproven is { Count: > 0 }, what + " is not said to be not proven");
+                    SafeKept.Write(link.Model, work);
+                    return ProgramModelOpen.ReadItself(work)!.Model;
+                }
+                Dictionary<string, string> Of(StructuralModel m, string name) => m.DefinitionTables?.GetValueOrDefault(more)?.Find(r => r["Name"] == name) ?? [];
+                void Has(StructuralModel m, string name, params (string Field, string Value)[] all) { foreach (var (f, v) in all) Check(EdbSafeValues.Equal(Of(m, name).GetValueOrDefault(f), v), $"{name}: {f} is {Of(m, name).GetValueOrDefault(f) ?? "not there"}, not {v}"); }
+                var back = Step("new cases",
+                    ("define_load_case", $$"""{"name":"NL","type":"Nonlinear Static","loads":[{"pattern":"{{pattern}}","factor":1}]}"""),
+                    ("define_table_rows", Row("NL", $$"""{"Mass Source":"{{source}}","Results Type":"Multiple States","Min States":"5","Max States":"50","Max Total Steps":"400","Max Null Steps":"60","Max CS Iterations":"12","Max NR Iterations":"45","Iteration Tolerance":"0.0002","Line Search?":"Yes","Max Searches":"15","Search Tolerance":"0.2","Search Factor":"1.5","Design Type":"User Defined","User Design Type":"Live"}""")),
+                    ("define_load_case", $$"""{"name":"RZ","type":"Modal - Ritz","loads":[{"accel":"U1","factor":1},{"pattern":"{{pattern}}","factor":1}]}"""),
+                    ("define_table_rows", Row("RZ", $$"""{"Target Mass Participation Ratios":"UX=95; {{pattern}}=90","Maximum Cycles":"UX=4"}""")),
+                    ("define_load_case", """{"name":"EI","type":"Modal - Eigen","eigen_shift":0.5,"eigen_cutoff":2,"eigen_tolerance":1e-7}"""),
+                    ("define_table_rows", Row("EI", """{"Auto Shift?":"No"}""")),
+                    ("define_table_rows", $$"""{"table":"{{stagedTable}}","name":"ST","rows":[{"Stage":"1","StageName":"S1","Operation":"Add Structure","ObjectType":"Group","ObjectName":"All"}]}"""),
+                    ("define_table_rows", Row("ST", """{"Geometric Nonlinearity":"P-Delta","Results Type":"Two or More Times In Each Stage","Min Instantaneous":"3","Min Time Dependent":"4","Max NR Iterations":"30"}""")));
+                Has(back, "NL", ("Mass Source", source), ("Results Type", "Multiple States"), ("Min States", "5"), ("Max States", "50"), ("Max Total Steps", "400"), ("Max Null Steps", "60"), ("Max CS Iterations", "12"), ("Max NR Iterations", "45"),
+                    ("Iteration Tolerance", "0.0002"), ("Line Search?", "Yes"), ("Max Searches", "15"), ("Search Tolerance", "0.2"), ("Search Factor", "1.5"), ("Design Type", "User Defined"), ("User Design Type", "Live"));
+                Has(back, "RZ", ("Target Mass Participation Ratios", $"UX=95; {pattern}=90"), ("Maximum Cycles", "UX=4"));
+                Has(back, "EI", ("Auto Shift?", "No"));
+                Has(back, "ST", ("Geometric Nonlinearity", "P-Delta"), ("Results Type", "Two or More Times In Each Stage"), ("Min Instantaneous", "3"), ("Min Time Dependent", "4"), ("Max NR Iterations", "30"));
+                Check(AnalysisDefs.ReadCase(back.LoadCases.Find(c => c.Name == "EI")!) is { EigenShift: 0.5, EigenCutoff: 2, EigenTolerance: 1e-7 }, "the modal case's own frequencies");
+                var file = EdbCaseMore.Rows(ProgramModel.Open(ProgramFile.Read(work))).ToDictionary(r => r.Name, r => r.Values);
+                Check(file["NL"].ContainsKey("Max States") && !file["NL"].ContainsKey("Design Type") && !file["RZ"].ContainsKey("Maximum Cycles"), "what the file itself holds: " + string.Join(", ", file["NL"]));
+                // Into the .f2k, on the case's own row.
+                var f2k = CsiProMax.CsiTables.CsiTableText.Parse(CsiProMax.F2k.F2kWriter.Write(back).Text);
+                var nl = f2k["LOAD CASE DEFINITIONS - NONLINEAR STATIC"].First(r => r["Name"] == "NL");
+                Check(nl["Max States"] == "50" && nl["Design Type"] == "User Defined" && nl["User Design Type"] == "Live" && nl["Load Name"] == pattern, "the .f2k's row: " + string.Join(", ", nl));
+                Check(f2k["MODAL CASE DEFINITIONS - RITZ"].First(r => r["Load Name"] == "UX")["Target Ratio"] == "95" && !f2k.ContainsKey("LOAD CASE DATA"), "the .f2k's Ritz loads");
+                // Put back to the form's defaults, renamed, and nothing of it left.
+                back = Step("defaults", ("define_table_rows", Row("NL", """{"Max Total Steps":"300"}""")), ("define_table_rows", Row("ST", "")), ("define_load_case", """{"name":"EJ","was":"EI","type":"Modal - Eigen","max_modes":6}"""));
+                Has(back, "NL", ("Max Total Steps", "300"), ("Mass Source", source)); Has(back, "EJ", ("Auto Shift?", "No"));
+                Check(Of(back, "NL").Keys.All(k => k is "Name" or "Mass Source" or "Max Total Steps") && !Of(back, "ST").ContainsKey("Results Type") && !Of(back, "ST").ContainsKey("Geometric Nonlinearity"), "a value taken off is still there: " + string.Join(", ", Of(back, "NL").Concat(Of(back, "ST"))));
+                Check(AnalysisDefs.ReadCase(back.LoadCases.Find(c => c.Name == "EJ")!) is { EigenShift: 0.5, EigenCutoff: 2, MaxModes: 6 }, "a modal case defined again lost its own frequencies");
+            }
+            finally { File.Delete(work); File.Delete(SafeKept.FileFor(work)); }
+        });
+
         yield return ("every button: a table named set is saved, changed and deleted (SAFE)", () =>
         {
             static string Set(string name, string end) => $$"""{"section":"DATABASE TABLE NAMED SETS","name":"{{name}}","lines":["DBTABLESET \"{{name}}\"  ISUSERBASEREAC  \"No\"  ISALLMODES  \"No\"  STARTMODE  1 ENDMODE  {{end}} ISALLBUCKLINGMODES  \"Yes\"  STARTBUCKLINGMODE  1 ENDBUCKLINGMODE  6 MULTISTEP  \"Envelopes\"  NLSTATIC  \"Envelopes\"  MODALHIST  \"Envelopes\"  DIRECTHIST  \"Envelopes\"  LOADCOMBO  \"Envelopes\"  UNFORMATTED  \"No\"  EXPOSEALL  \"Yes\"","DBTABLESETTABLEKEY \"{{name}}\"  \"Program Control\""]}""";

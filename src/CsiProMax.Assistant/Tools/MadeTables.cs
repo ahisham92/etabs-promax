@@ -98,8 +98,8 @@ internal sealed class MadeTables
     {
         if (_cuts is not null || _stop) return;
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
-        if (!etabs && program.Key != CsiProgram.Sap2000.Key) return;
-        var what = etabs ? "pier, wall and story forces" : EarlyLinks.Any(model.Model) ? "section cuts', solids', planes', links' and joints' results" : EarlySolids.Any(model.Model) ? "section cuts', solids', planes' and joints' results" : "section cuts' and joints' results";
+        if (!etabs && program.Key != CsiProgram.Sap2000.Key && program.Key != CsiProgram.Safe.Key) return;
+        var what = etabs ? "pier, wall and story forces" : program.Key == CsiProgram.Safe.Key ? "strips' forces and section cuts" : EarlyLinks.Any(model.Model) ? "section cuts', solids', planes', links' and joints' results" : EarlySolids.Any(model.Model) ? "section cuts', solids', planes' and joints' results" : "section cuts' and joints' results";
         _cuts = new Thread(() =>
         {
             try

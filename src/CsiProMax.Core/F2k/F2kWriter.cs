@@ -562,7 +562,8 @@ public static class F2kWriter
         var statics = new List<(string Name, List<(string Pattern, double Sf)> Loads)>();
         var hyper = new List<(string Name, string Base, string Support, double Sf)>();
         // Modal (eigen) cases, in SAFE 20's own table and fields (from SAFE 20's export, field/safe-etabs-exports).
-        var modal = new List<(string Name, int Max, int Min)>();
+        // The frequency shift, the cut-off and the tolerance are the case's own: until 2027-01-01 every case had 0, 0 and 1E-9.
+        var modal = new List<(string Name, int Max, int Min, string Shift, string Cutoff, string Tolerance)>();
         foreach (var c in m.LoadCases)
         {
             var type = AnalysisDefs.CaseType(c);
@@ -570,11 +571,12 @@ public static class F2kWriter
                 statics.Add((c.Name, c.Lines.Where(l => E2kText.Value(l, "LOADPAT") is not null).Select(l => (E2kText.Value(l, "LOADPAT")!, Num(E2kText.Value(l, "SF")) ?? 1)).ToList()));
             else if (type == "Modal - Eigen")
                 modal.Add((c.Name, (int)(c.Lines.Select(l => Num(E2kText.Value(l, "MAXMODES"))).FirstOrDefault(v => v is not null) ?? 12),
-                    (int)(c.Lines.Select(l => Num(E2kText.Value(l, "MINMODES"))).FirstOrDefault(v => v is not null) ?? 1)));
+                    (int)(c.Lines.Select(l => Num(E2kText.Value(l, "MINMODES"))).FirstOrDefault(v => v is not null) ?? 1), Own(c, "EIGENSHIFTFREQ", "0"), Own(c, "EIGENCUTOFF", "0"), Own(c, "EIGENTOL", "1E-09")));
             else if (type == "Hyperstatic")
                 hyper.Add((c.Name, c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICCASE")).FirstOrDefault(v => v is not null) ?? "",
                     c.Lines.Select(l => E2kText.Value(l, "HYPERSTATICSUPPORT")).FirstOrDefault(v => v is not null) ?? "Springs", c.Lines.Select(l => Num(E2kText.Value(l, "HYPERSTATICSF"))).FirstOrDefault(v => v is not null) ?? 1));
         }
+        static string Own(LoadCase c, string word, string otherwise) => c.Lines.Select(l => E2kText.Value(l, word)).FirstOrDefault(v => v is not null) is { } v ? E2kText.Unquote(v) : otherwise;
         // A model with no static case at all (an older one) gets one for each pattern, as SAFE makes them. A pattern whose case the
         // engineer deleted stays without: the case came back in the file (random edits, 2026-12-30).
         // A model read from a program's own file has the cases it has: a SAFE 20.3 model of 271 patterns and 46 cases got 226 more to run (2026-12-30).
@@ -583,15 +585,22 @@ public static class F2kWriter
         // them), in the fields of ETABS 23.2's "Load Case Definitions - Nonlinear Static" table, which SAFE shares. Before,
         // they were left out of the file (ETABS objects thread, 2026-12-04). The SAFE field test brings back SAFE's own rows.
         var nlCases = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Nonlinear Static").Select(AnalysisDefs.ReadCase).ToList();
-        var other = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) is not ("Linear Static" or "Hyperstatic" or "Modal - Eigen" or "Nonlinear Static")).ToList();
+        // Response spectrum cases with their functions, and modes by Ritz vectors (Ahmed 2027-01-01: build what waits for a SAFE). The tables and fields are
+        // ETABS 23.2's own, which SAFE's are for every other kind of case; a spectrum's row was seen in ETABS's own export. No .f2k of SAFE's with one was seen. // ETABS itself
+        var functions = new Lazy<Dictionary<string, FunctionDef>>(() => AnalysisDefs.ListFunctions(m).DistinctBy(f => f.Name, StringComparer.Ordinal).ToDictionary(f => f.Name, StringComparer.Ordinal));
+        List<(double X, double Y)> PointsOf(string name) => functions.Value.GetValueOrDefault(name) is { Points.Count: > 1 } f ? [.. f.Points] : EtabsFunctions.Find(m, name) is { } table ? EtabsFunctions.Points(m, table, name) : [];
+        bool Known(CaseDef d) => d.Loads.Count > 0 && d.Loads.All(l => l.Kind == "accel" && l.Function is { } f && PointsOf(E2kText.Unquote(f)).Count > 1);
+        var spectra = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Response Spectrum").Select(AnalysisDefs.ReadCase).Where(Known).ToList();
+        var ritz = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) == "Modal - Ritz").Where(c => AnalysisDefs.ReadCase(c).Loads.Count > 0).ToList();
+        var other = m.LoadCases.Where(c => AnalysisDefs.CaseType(c) is not ("Linear Static" or "Hyperstatic" or "Modal - Eigen" or "Nonlinear Static") && !spectra.Exists(d => d.Name == c.Name) && !ritz.Contains(c)).ToList();
         // Not yet in SAFE's own table and field names (no SAFE export with them to copy from): named, never dropped silently.
         if (other.Count > 0) notes.Add($"{other.Count} load case(s) of a kind this .f2k does not write yet ({string.Join(", ", other.Select(c => $"{c.Name}: {AnalysisDefs.CaseType(c)}"))}); they are in the .e2k and .cpm.");
-        var caseNames = statics.Select(c => c.Name).Concat(hyper.Select(h => h.Name)).Concat(modal.Select(c => c.Name)).Concat(nlCases.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);
+        var caseNames = statics.Select(c => c.Name).Concat(hyper.Select(h => h.Name)).Concat(modal.Select(c => c.Name)).Concat(nlCases.Select(c => c.Name)).Concat(spectra.Select(c => c.Name)).Concat(ritz.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);
         // The model's mass source (Define > Mass Source), in the fields of ETABS 23.2's "Mass Source Definition" table, which
         // SAFE shares: a row for each load pattern it takes. Before, SAFE always got MsSrc1 of the elements and the added
         // mass, whatever the Engine's mass source said (Ahmed 2026-12-04: no modelling gap).
         var mass = Lateral.MassSource.Of(m);
-        if (modal.Count > 0)
+        if (modal.Count + ritz.Count > 0)
         {
             List<(string, string)> MassRow() => Row(("Name", mass.Name), ("Is Default", "Yes"), ("Include Lateral Mass?", mass.Lateral ? "Yes" : "No"), ("Include Vertical Mass?", mass.Vertical ? "Yes" : "No"),
                 ("Lump Mass?", mass.Lump ? "Yes" : "No"), ("Source Self Mass?", mass.Elements ? "Yes" : "No"), ("Source Added Mass?", mass.AddedMass ? "Yes" : "No"),
@@ -612,14 +621,37 @@ public static class F2kWriter
             }
             tables.Add(CsiTableText.Table("MASS SOURCE DEFINITION", massRows));
         }
-        if (statics.Count + hyper.Count + modal.Count + nlCases.Count > 0)
+        if (statics.Count + hyper.Count + modal.Count + nlCases.Count + spectra.Count + ritz.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - SUMMARY", statics.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Linear Static")))
                 .Concat(nlCases.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Nonlinear Static"))))
                 .Concat(modal.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Modal - Eigen"))))
+                .Concat(ritz.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Modal - Ritz"))))
+                .Concat(spectra.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Type", "Response Spectrum"))))
                 .Concat(hyper.Select(h => (IReadOnlyList<(string, string)>)Row(("Name", h.Name), ("Type", "Hyperstatic"))))));
         if (modal.Count > 0)
             tables.Add(CsiTableText.Table("MODAL CASE DEFINITIONS - EIGEN", modal.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Exclude Group", "None"), ("Mass Source", mass.Name),
-                ("Initial Condition", "Unstressed"), ("Max Modes", I(c.Max)), ("Min Modes", I(c.Min)), ("Freq Shift", "0"), ("Cutoff Freq", "0"), ("Convergence Tol", "1E-09"), ("Auto Shift?", "Yes"), ("Design Type", "Program Determined")))));
+                ("Initial Condition", "Unstressed"), ("Max Modes", I(c.Max)), ("Min Modes", I(c.Min)), ("Freq Shift", c.Shift), ("Cutoff Freq", c.Cutoff), ("Convergence Tol", c.Tolerance), ("Auto Shift?", "Yes"), ("Design Type", "Program Determined")))));
+        static string Way(string u) => u.Replace("UX", "U1", StringComparison.Ordinal).Replace("UY", "U2", StringComparison.Ordinal).Replace("UZ", "U3", StringComparison.Ordinal);
+        if (ritz.Count > 0)
+            tables.Add(CsiTableText.Table("MODAL CASE DEFINITIONS - RITZ", ritz.SelectMany(c => AnalysisDefs.ReadCase(c) is var d ? d.Loads.Select((l, n) =>
+            {
+                List<(string, string)> load = [("Load Type", l.Kind == "accel" ? "Acceleration" : "Load"), ("Load Name", l.Kind == "accel" ? Way(l.Name) : l.Name), ("Max Cycles", "0"), ("Target Ratio", "99")];
+                return (IReadOnlyList<(string, string)>)(n == 0
+                    ? Row([("Name", c.Name), ("Exclude Group", "None"), ("Mass Source", mass.Name), ("Initial Condition", "Unstressed"), .. load, ("Max Modes", I(d.MaxModes)), ("Min Modes", I(d.MinModes)), ("Design Type", "Program Determined")])
+                    : Row([("Name", c.Name), .. load]));
+            }) : [])));
+        if (spectra.Count > 0)
+        {
+            tables.Add(CsiTableText.Table("FUNCTIONS - RESPONSE SPECTRUM - USER DEFINED", spectra.SelectMany(c => c.Loads.Select(l => E2kText.Unquote(l.Function!))).Distinct(StringComparer.Ordinal)
+                .SelectMany(name => PointsOf(name).Select((p, n) => (IReadOnlyList<(string, string)>)(n == 0 ? Row(("Name", name), ("Period", N(p.X)), ("Value", N(p.Y)), ("Damping Ratio", N(functions.Value.GetValueOrDefault(name)?.Damping ?? 0.05)))
+                    : Row(("Name", name), ("Period", N(p.X)), ("Value", N(p.Y))))))));
+            tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - RESPONSE SPECTRUM", spectra.SelectMany(c => c.Loads.Select((l, n) => (IReadOnlyList<(string, string)>)(n == 0
+                ? Row(("Name", c.Name), ("Load Name", Way(l.Name)), ("Function", E2kText.Unquote(l.Function!)), ("Trans Accel SF", N(l.Factor)), ("Angle", N(l.Angle)), ("Modal Case", E2kText.Unquote(c.ModalCase)), ("Modal Combo Method", c.ModalCombo),
+                    ("Rigid Response?", "No"), ("Directional Combo Type", c.DirCombo), ("Eccentricity Ratio", N(c.Eccentricity)), ("Design Type", "Program Determined"))
+                : Row(("Name", c.Name), ("Load Name", Way(l.Name)), ("Function", E2kText.Unquote(l.Function!)), ("Trans Accel SF", N(l.Factor)), ("Angle", N(l.Angle))))))));
+            tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - DAMPING - MODAL", spectra.Select(c => (IReadOnlyList<(string, string)>)Row(("Name", c.Name), ("Damping Type", "Constant"), ("Constant Damping", N(c.Damping))))));
+            notes.Add($"The response spectrum case{(spectra.Count == 1 ? "" : "s")} {string.Join(", ", spectra.Select(c => c.Name))} and the functions, as period and value, are in tables named as ETABS names them: no .f2k of SAFE's with one was seen, so check them in SAFE (not proven)."); // ETABS itself
+        }
         if (statics.Count > 0)
             tables.Add(CsiTableText.Table("LOAD CASE DEFINITIONS - LINEAR STATIC", statics.SelectMany(c => c.Loads.Select((l, n) => (IReadOnlyList<(string, string)>)(n == 0
                 ? Row(("Name", c.Name), ("Exclude Group", "None"), ("Initial Condition", "Unstressed"), ("Load Type", "Load"), ("Load Name", l.Pattern), ("Load SF", N(l.Sf)), ("Design Type", "Program Determined"))

@@ -16,7 +16,7 @@ public static class SafeKept
 {
     public const string Prefix = "SAFE not proven | ";
     public const string BeamOverwrites = "Concrete Slab Design Overwrites - Beam Based", CrackedCase = "Load Case Definitions - Nonlinear Static",
-        Slabs = "Slab Property Definitions", Modeling = "Analysis Modeling Options", Sections = "Frame Section Property Definitions - ", LineSprings = "Spring Property Definitions - Line Springs", TendonSections = "Tendon Section Properties", Hyperstatic = "Load Case Definitions - Hyperstatic";
+        Slabs = "Slab Property Definitions", Modeling = "Analysis Modeling Options", Sections = "Frame Section Property Definitions - ", LineSprings = "Spring Property Definitions - Line Springs", TendonSections = "Tendon Section Properties", Hyperstatic = "Load Case Definitions - Hyperstatic", CaseMore = "Load Case Data";
 
     static readonly string[] Drop = ["Column Drop Panel?", "Automatic Drop Panel Column 2-Axis", "Automatic Drop Panel Column 3-Axis", "Column Drop Panel Slab Property",
         "Include Column Capital?", "Column Capital 2-Axis", "Column Capital 3-Axis", "Column Capital Height"];
@@ -36,8 +36,20 @@ public static class SafeKept
         [TendonSections] = ["Name", "Color"],
         // A hyperstatic case's own three points (Hyperstatic Restraints, Advanced - User Specified Point Objects): no save has them set.
         [Hyperstatic] = ["Name", "Restraint Type", "User Point 1", "User Point 2", "User Point 3"],
+        // What Load Case Data sets beside the case itself (Ahmed 2027-01-01: refused at OK until then): the fields with a place in the case's record are
+        // written there (EdbCaseMore), the rest stay here. The last three are for each load of a modal case, "UX=95; Dead=90".
+        [CaseMore] = ["Name", "Mass Source", ProgramFiles.EdbCaseMore.Geometric, .. ProgramFiles.EdbCaseMore.Fields.Select(f => f.Field), "Design Type", "User Design Type", .. CaseLoads],
         [Modeling] = ["", "Two Dimensional Only", "Rigid Diaphragm At Top", "Ignore Vertical Offsets"],
     };
+
+    /// <summary>A modal case's values for each of its loads: the share of the mass its modes reach for, the static correction and the cycles.</summary>
+    public const string Targets = "Target Mass Participation Ratios", Corrections = "Static Corrections", Cycles = "Maximum Cycles";
+    static string[] CaseLoads => [Targets, Corrections, Cycles];
+    /// <summary>The tables of a .f2k a load case can have its first row in.</summary>
+    static readonly string[] CaseTables = ["LOAD CASE DEFINITIONS - LINEAR STATIC", "LOAD CASE DEFINITIONS - NONLINEAR STATIC", "LOAD CASE DEFINITIONS - NONLINEAR STAGED CONSTRUCTION", "MODAL CASE DEFINITIONS - EIGEN",
+        "MODAL CASE DEFINITIONS - RITZ", "LOAD CASE DEFINITIONS - HYPERSTATIC"];
+    /// <summary>"UX=95; Dead=90" as its pairs.</summary>
+    public static List<(string Load, string Value)> ByLoad(string? text) => [.. (text ?? "").Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(p => (At: p.LastIndexOf('='), P: p)).Where(x => x.At > 0).Select(x => (x.P[..x.At].Trim(), x.P[(x.At + 1)..].Trim()))];
 
     /// <summary>The fields that are lengths, in the model's units.</summary>
     static readonly HashSet<string> Lengths = ["Automatic Drop Panel Column 2-Axis", "Automatic Drop Panel Column 3-Axis", "Column Capital 2-Axis", "Column Capital 3-Axis", "Column Capital Height",
@@ -224,6 +236,9 @@ public static class SafeKept
                     TendonSections => SlabDefs.TendonSectionList(m).Exists(s => s.Name == name),
                     CrackedCase => m.LoadCases.Exists(c => c.Name == name && AnalysisDefs.CaseType(c).StartsWith("Nonlinear", StringComparison.Ordinal)),
                     BeamOverwrites => m.LineAssigns.Exists(a => a.Label + "@" + a.Story == name),
+                    CaseMore => m.LoadCases.Exists(c => c.Name == name),
+                    // Until 2027-01-01 a hyperstatic case's row was looked for among the frame sections and never kept.
+                    Hyperstatic => m.LoadCases.Exists(c => c.Name == name && AnalysisDefs.CaseType(c) == "Hyperstatic"),
                     _ => m.FrameSections.Exists(s => s.Name == name && Sections + s.Shape == bare),
                 };
                 if (there) yield return (bare, name, row);
@@ -239,7 +254,7 @@ public static class SafeKept
     public static void Prune(StructuralModel m)
     {
         if (m.Target != ProgramOptions.Safe || m.DefinitionTables is null) return;
-        foreach (var bare in new[] { CrackedCase, BeamOverwrites })
+        foreach (var bare in new[] { CrackedCase, CaseMore, Hyperstatic, BeamOverwrites })
         {
             if (!m.DefinitionTables.TryGetValue(Prefix + bare, out var rows)) continue;
             var stay = Of(m).Where(x => x.Table == bare).Select(x => x.Row).ToHashSet();
@@ -254,7 +269,7 @@ public static class SafeKept
     public static void RenameCase(StructuralModel m, string was, string name)
     {
         if (was == name) return;
-        foreach (var table in new[] { CrackedCase, Hyperstatic })
+        foreach (var table in new[] { CrackedCase, CaseMore, Hyperstatic })
         {
             if (m.DefinitionTables?.GetValueOrDefault(Prefix + table) is not { } rows) continue;
             rows.RemoveAll(r => r.GetValueOrDefault("Name") == name && rows.Exists(x => x.GetValueOrDefault("Name") == was));
@@ -280,6 +295,7 @@ public static class SafeKept
         var all = rows.Where(x => !Own(x.Table) && !OnObjects(x.Table) && !IsPreference(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
+            CaseMore => $"load case {x.Name}'s {string.Join(", ", x.Row.Keys.Where(k => k != "Name").Select(k => k.ToLowerInvariant()))}", Hyperstatic => $"{x.Name}'s restraint points",
             BeamOverwrites => $"{x.Name}'s beam design overwrites", TendonSections => $"{x.Name}'s colour",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
         }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + "'s rib locations"))
@@ -436,7 +452,7 @@ public static class SafeKept
                 foreach (var f in new[] { "Longitudinal Rebar Material", "Shear Rebar Material" }) if (row.TryGetValue(f, out var v) && material.TryGetValue(v, out var to)) row[f] = to;
                 if (row.TryGetValue("Column Drop Panel Slab Property", out var drop) && slab.TryGetValue(drop, out var dropTo)) row["Column Drop Panel Slab Property"] = dropTo;
                 if (Own(table) || OnObjects(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
-                var map = table[Prefix.Length..] switch { Slabs => slab, CrackedCase => lc, BeamOverwrites => beam, LineSprings => new(), _ => frame };
+                var map = table[Prefix.Length..] switch { Slabs => slab, CrackedCase or CaseMore or Hyperstatic => lc, BeamOverwrites => beam, LineSprings => new(), _ => frame };
                 if (!map.TryGetValue(name, out var next) || row.GetValueOrDefault(key) != name) continue;
                 // A form that moved the row itself (Move) has put it under its new name already.
                 if (m.DefinitionTables?.GetValueOrDefault(table)?.Exists(r => ReferenceEquals(r, row)) != true) continue;
@@ -477,7 +493,19 @@ public static class SafeKept
             var text = CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
             if (at >= 0) tables[at] = text; else tables.Add(text);
         }
-        foreach (var group in Of(m).GroupBy(x => x.Table))
+        // Load Case Data's own values go on the case's first row in its type's table, by load on the row of the load.
+        foreach (var x in Of(m).Where(x => x.Table == CaseMore))
+            foreach (var name in CaseTables)
+            {
+                var at = tables.FindIndex(t => CsiTableText.Names(t) is [var n] && n == name);
+                if (at < 0 || CsiTableText.Parse(tables[at]).Values.FirstOrDefault() is not { } rows || rows.Find(r => r.GetValueOrDefault("Name") == x.Name) is not { } first) continue;
+                foreach (var (f, v) in x.Row) if (f != "Name" && !CaseLoads.Contains(f)) first[f] = v;
+                foreach (var (field, column) in new[] { (Targets, "Target Ratio"), (Corrections, "Static Correction?"), (Cycles, "Max Cycles") })
+                    foreach (var (load, v) in ByLoad(x.Row.GetValueOrDefault(field)))
+                        if (rows.Find(r => r.GetValueOrDefault("Name") == x.Name && r.GetValueOrDefault("Load Name") == load) is { } row) row[column] = v;
+                tables[at] = CsiTableText.Table(name, rows.Select(r => (IReadOnlyList<(string, string)>)r.Select(kv => (kv.Key, kv.Value)).ToList()));
+            }
+        foreach (var group in Of(m).Where(x => x.Table != CaseMore).GroupBy(x => x.Table))
         {
             var name = group.Key.ToUpperInvariant(); var key = Tables[group.Key][0];
             var at = tables.FindIndex(t => CsiTableText.Names(t) is [var n] && n == name);

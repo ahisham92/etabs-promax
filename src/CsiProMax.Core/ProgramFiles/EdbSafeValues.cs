@@ -46,6 +46,7 @@ public static class EdbSafeValues
     const string OptionU2 = "Nonlinear Option for U2", Plate = "Two Dimensional Only";
     // The forms' own tables by their whole names: SAFE's line springs have a table of the model too, of the same name.
     const string Slabs = SafeKept.Prefix + SafeKept.Slabs, CrackedCase = SafeKept.Prefix + SafeKept.CrackedCase, LineSprings = SafeKept.Prefix + SafeKept.LineSprings, Modeling = SafeKept.Prefix + SafeKept.Modeling;
+    const string CaseMore = SafeKept.Prefix + SafeKept.CaseMore;
     const string Tendons = SafeKept.Prefix + SafeKept.TendonSections;
     const string Beams = SafeKept.Prefix + SafeKept.BeamOverwrites, Sections = SafeKept.Prefix + SafeKept.Sections;
     const string Rigid = "Rigid Diaphragm At Top", Offsets = "Ignore Vertical Offsets";
@@ -124,6 +125,7 @@ public static class EdbSafeValues
                 }
                 rows.Add(new(CrackedCase, name, row));
             }
+        rows.AddRange(EdbCaseMore.Rows(file));
         var modeling = new Dictionary<string, string>(StringComparer.Ordinal);
         if (Dof(file) is { } dof && dof.Select(x => x.Number != 0).SequenceEqual(PlateDof)) modeling[Plate] = "Yes";
         if (Run(file) is { } run) { if ((run[RunRigid].Number & 0xFF) != 0) modeling[Rigid] = "Yes"; if (run[RunOffsets].Number != 0) modeling[Offsets] = "Yes"; }
@@ -214,6 +216,14 @@ public static class EdbSafeValues
         foreach (var key in was.Keys.Union(now.Keys))
         {
             var (a, b) = (was.GetValueOrDefault(key), now.GetValueOrDefault(key)); var (table, name) = key;
+            if (table == CaseMore)
+            {
+                // A staged case's stages name groups and are written late: its own fields after them, as every case's.
+                if (!beams || EdbCaseMore.Same(a, b) || !target.LoadCases.Exists(c => c.Name == name)) continue;
+                var (from, to) = (a ?? [], b ?? []);
+                yield return ($"load case {name}: Load Case Data, {string.Join(", ", to.Keys.Union(from.Keys).Where(k => k != "Name" && (k != EdbCaseMore.Mass || to.ContainsKey(k)) && !Equal(from.GetValueOrDefault(k), to.GetValueOrDefault(k))).Select(k => $"{k.ToLowerInvariant()} {to.GetValueOrDefault(k) ?? "as the form comes"}"))}", e => e.SetCaseMore(name, from, to));
+                continue;
+            }
             if (table == Beams != beams || Same(a, b) || !Holds(file, table)) continue;
             b ??= [];
             if (table == Modeling)
@@ -246,7 +256,7 @@ public static class EdbSafeValues
         if (target.Target is not (ProgramOptions.Safe or ProgramOptions.Etabs)) yield break;
         var got = Rows(back).ToDictionary(r => (r.Table, r.Name), r => r.Values);
         foreach (var r in Wanted(target))
-            if (Holds(back, r.Table) && !Same(got.GetValueOrDefault((r.Table, r.Name)), r.Values)) yield return $"read back: {(r.Name.Length > 0 ? r.Name + "'s " : "")}{r.Table.Replace(SafeKept.Prefix, "", StringComparison.Ordinal)} values are not in the file";
+            if (r.Table == CaseMore ? !EdbCaseMore.Same(got.GetValueOrDefault((r.Table, r.Name)), r.Values) : Holds(back, r.Table) && !Same(got.GetValueOrDefault((r.Table, r.Name)), r.Values)) yield return $"read back: {(r.Name.Length > 0 ? r.Name + "'s " : "")}{r.Table.Replace(SafeKept.Prefix, "", StringComparison.Ordinal)} values are not in the file";
     }
 
     /// <summary>False for a floor cracking record of another format than SAFE 20.1's (SAFE 22.7's has two fields more): it stays beside the file.</summary>
@@ -258,6 +268,7 @@ public static class EdbSafeValues
     {
         foreach (var (table, name, all) in m.Target == ProgramOptions.Etabs ? SafeKept.SpringRows(m) : SafeKept.All(m))
         {
+            if (table == CaseMore) { if (EdbCaseMore.Placed(m, name, all) is { Count: > 0 } placed) yield return new(table, name, placed); continue; }
             var fields = table switch
             {
                 Slabs => all.GetValueOrDefault("Orthotropic?") == "Yes" ? ["Orthotropic?", .. Thicknesses] : [],
@@ -293,7 +304,7 @@ public static class EdbSafeValues
     }
     /// <summary>Whether a value of a row says nothing, though it is not empty (<see cref="Meant"/>); a tee's bars and covers always do.</summary>
     internal static bool Idle(string table, IReadOnlyDictionary<string, string> row, string field) =>
-        field is not ("Name" or "Unique Name" or "Longitudinal Rebar Material" or "Shear Rebar Material") && (table == Beams || table.StartsWith(Sections, StringComparison.Ordinal) && !(row.ContainsKey(FlangeOption) && field.StartsWith("Cover ", StringComparison.Ordinal))) && !Meant(table, row).Contains(field);
+        table == CaseMore && row.TryGetValue(field, out var said) && EdbCaseMore.Idle(field, said) || field is not ("Name" or "Unique Name" or "Longitudinal Rebar Material" or "Shear Rebar Material") && (table == Beams || table.StartsWith(Sections, StringComparison.Ordinal) && !(row.ContainsKey(FlangeOption) && field.StartsWith("Cover ", StringComparison.Ordinal))) && !Meant(table, row).Contains(field);
     internal static string NameOf(IReadOnlyDictionary<string, string> row) => row.GetValueOrDefault("Name") ?? row.GetValueOrDefault("Unique Name") ?? "";
 
     public static bool Equal(string? a, string? b) => a == b || E2kText.TryNumber(a, out var x) && E2kText.TryNumber(b, out var y) && Math.Abs(x - y) <= 1e-9 * Math.Max(Math.Abs(x), Math.Abs(y));

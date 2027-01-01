@@ -250,8 +250,8 @@ static class SolvedEndsTests
         });
 
         // RX7N, analysed by ETABS 23.2 on Ahmed's PC: a wall, a slab and frames of an anisotropic material, and frames that change along their length. Until 0.5.2 the
-        // first were left to ETABS, and the second in a time history's reactions. In SAFE, whose own numbers have not been seen, all of them still are (2027-01-01).
-        yield return ("frame ends: anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and are left to SAFE (RX7N)", () =>
+        // first were left to ETABS, and the second in a time history's reactions. In SAFE, whose own numbers have not been seen, they go the same way, and have every load case checked (2027-01-01).
+        yield return ("frame ends: anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and go the same way in SAFE with every load case checked (RX7N)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-aslant-" + Guid.NewGuid().ToString("N")[..8]);
             try
@@ -287,8 +287,8 @@ static class SolvedEndsTests
                 Set("AreaForceShell", 8, (e, c) => { var o = new double[32]; return shells.Work(m.Shells.FindIndex(x => x.Name.Trim() == e), moved[c], Factors(c), o) ? o : null; }, k => k is 3 or 4 or 5 ? 1e-3 : 1);
                 Check(bad.Count == 0 && same > 1000, $"{same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
                 var safe = SolvedMembers.Open(Path.Combine(folder, "ways.Y_")); safe.LeaveAway(safe: true);
-                var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).Where(met.Contains).Order(StringComparer.Ordinal).ToList();
-                Check(kept.Count == 0 || kept.All(n => n.StartsWith("PGA", StringComparison.Ordinal) && !n.Contains('B')), "left to SAFE but for the plain columns: " + string.Join(" ", kept));
+                var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).ToHashSet(StringComparer.Ordinal);
+                Check(safe.Assumed && met.All(kept.Contains), "left to SAFE: " + string.Join(" ", met.Where(e => !kept.Contains(e))));
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });

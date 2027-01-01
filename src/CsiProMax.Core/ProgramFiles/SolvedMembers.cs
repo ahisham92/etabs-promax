@@ -173,6 +173,8 @@ public sealed class SolvedMembers
     /// what they do to the elements round them is not known, so a SAFE run with one checks every load case.
     /// </summary>
     public List<int> Unmet { get; } = [];
+    /// <summary>Whether a SAFE run has a section or material that only ETABS's or SAP2000's own numbers have shown (<see cref="LeaveAway"/>): every load case is checked there too.</summary>
+    public bool Assumed { get; private set; }
     private static readonly HashSet<int> Met = [0xBB80, TagJoint, 0x4A39, 0x1B5A, TagFrame, TagShell, 0x1B5B, TagPattern, TagMaterial, TagSection, TagShellSection];
 
     private const string Released = "it has end releases or a spring at its end", Within = "it has springs, hinges or tendons";
@@ -846,14 +848,16 @@ public sealed class SolvedMembers
     /// Leaves to the program the sections and elements that only SAP2000's own results have shown (RS17, 2027-01-01). Members whose stiffness is away from their
     /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
     /// </summary>
-    /// <param name="safe">Of a SAFE run, whose own numbers of these have not been seen.</param>
+    /// <param name="safe">Of a SAFE run: nothing is left to SAFE for never having been seen in it (Ahmed 2027-01-01: build what waits for a SAFE, and check it
+    /// when there is one). Its members that change along their length, angles, orthotropic and anisotropic materials and membranes go as ETABS's own numbers show them, its layered slabs as
+    /// SAP2000's do, and a model with any of them has every load case set against SAFE's own numbers (<see cref="Assumed"/>).</param>
     public void LeaveAway(bool safe = false)
     {
-        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes, a frame that changes along its length and a material unlike along its axes, orthotropic or
-        // anisotropic, are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01)
-        bool Other(int material) => safe && Materials[material].Ways is not null;
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (safe && (g.Varies is not null || Sections[g.Section].I23 != 0) || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || safe && of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        // an angle's coupled axes, a frame that changes along its length and a material unlike along its axes, orthotropic or anisotropic, are ETABS's own numbers (RX7L and RX7N, 23.2, 2027-01-01)
+        if (safe)
+            Assumed = Frames.Exists(f => f.Frame is { Why: null } g && (g.Varies is not null || Sections[g.Section].I23 != 0 || Materials[Sections[g.Section].Material].Ways is not null))
+                || Shells.Exists(t => t.Why is null && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Materials[of.Material].Ways is not null));
+        else for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section].Layers is not null) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
         // Membranes are ETABS's own numbers too (RX10, 23.2, 2027-01-01: 70 walls and slabs of concrete, orthotropic and anisotropic material), but for the listed forces of one that
         // stands and is warmed where a degree shears its material in its plane: ETABS lists one shear more than ours there, the same at every corner (up to 0.5%), and no rule was found. ETABS keeps a wall
         // that is a membrane as a shell whose bending has modifiers of 1E-9

@@ -148,16 +148,17 @@ internal sealed partial class SolvedResults
     /// <see cref="SolvedMembers.Unmet"/>). The first is checked before anything is shown, the others say they are not proven until theirs is, and
     /// one that differs sends the whole call back to the program.
     /// </summary>
-    internal bool EachCase => IsSafe(_edb) && (!_safe201 || _m.Unmet.Count > 0);
+    internal bool EachCase => IsSafe(_edb) && (!_safe201 || _m.Unmet.Count > 0 || _m.Assumed);
 
     /// <summary>With <see cref="EachCase"/>, the calls a load case was found the same for that has more than zeros in it.</summary>
     private readonly HashSet<string> _shown = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Whether a call may be shown at all. With <see cref="EachCase"/> only once one load case of it was found the
-    /// program's own, and not one of nothing but zeros: those are the same however they are worked out.
+    /// program's own, and not one of nothing but zeros: those are the same however they are worked out. What is shown while
+    /// SAFE is still busy (<see cref="EarlyResults"/>) says that it is not proven, and gives way to what was held against SAFE.
     /// </summary>
-    internal bool Shows(string call) { if (!EachCase) return true; lock (_lock) return _shown.Contains(call); }
+    internal bool Shows(string call) { if (!EachCase || _early) return true; lock (_lock) return _shown.Contains(call); }
 
     /// <summary>How the shells are worked out where the evidence does not say: SAFE's own numbers choose (<see cref="Prove"/>).</summary>
     private (bool Ties, ThickPlate.Way Thick) _way;
@@ -495,6 +496,7 @@ internal sealed partial class SolvedResults
         // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history shows the warmth of a pattern it does not have, and
         // a nonlinear case that of layers which warmth stretches differently in another way (RS18 and RS19, 26.3, 2027-01-01)
         if (call is "AreaStressShell" or "AreaStrainShell" && _y.Case(loadCase)?.Code is 502 or 505 or 506 or 509 && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
+        if (IsShell(call) && Cracked(loadCase)) return null;
         if (_y.Case(loadCase) is { HasResults: true, Code: 502 or 509 }) return HasEverySteps(call, loadCase) ? Kept : null;
         // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
         if (_hinged && !IsJoint(call) && !IsShell(call) && (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal ?? _y.Case(loadCase)) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.Modal, From: "" }) return null;
@@ -1569,7 +1571,8 @@ internal sealed partial class SolvedResults
                 // no model of the program is proven: one load case that differs says the others cannot be trusted either
                 // the modes rest on the same stiffness: a frame or shell call that differs for a load case is not taken for them
                 if (why is not null && kind is not (Spectral or Historic or Kept) && !IsJoint(call) && classes.ContainsKey(ModesOf)) classes[ModesOf] = why;
-                if (EachCase && why is not null) foreach (var k in classes.Keys.ToList()) classes[k] = why;
+                // a spectrum, a time history or a nonlinear case says so of itself alone: what it adds to the others' stiffness is its own (a slab that cracks, 2027-01-01)
+                if (EachCase && why is not null && kind is not (Spectral or Historic or Kept)) foreach (var k in classes.Keys.ToList()) classes[k] = why;
             }
         }
         return why;
