@@ -8045,6 +8045,7 @@ let fnState = null;
 function fnWindow(kind) {
   const hys = kind === "links", L = hys ? fnLinkTables() : null, tables = fnTables(); if (hys ? !L : !tables.length) return hmSay(hys ? "The results hold no link forces and deformations at the steps of a load case." : "The results hold no values at the steps of a load case.", true);
   if (hys && program === "etabs") return etHysteresis(L);
+  if (kind === "plot" && program === "etabs" && etfKinds.some(k => k && etfHas(k))) return etfWindow();
   const S = hys ? {hys, link: "", dir: linkPairs[0][0], loc: "", case: ""} : fnState || {ys: [], x: -1, table: tables.find(t => /^joint ?displacements/i.test(t)) || tables[0], id: "", comp: "", case: ""}; if (!hys) fnState = S;
   const title = hys ? "Quick Hysteresis - Links" : "Plot Functions";
   const d = dialog(title, `<div class="etrSR"><div class="etrTB"><button data-tb="image" title="Save the picture">&#128190;</button><button data-tb="print" title="Print the report">&#128438;</button><button data-tb="table" title="Show table">&#9638; Table</button><button data-tb="report" title="Show report">&#9636; Report</button><span></span></div>
@@ -8601,6 +8602,101 @@ function etHysteresis(L) {
   };
   d.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { S.at += +b.dataset.go; show(); }); q(d, "#lhN").onchange = e => { const r = now.table.rows, v = +e.target.value; let k = 0; r.forEach((x, i) => { if (Math.abs(x[1] - v) < Math.abs(r[k][1] - v)) k = i; }); S.at = k; show(); };
   d.querySelectorAll("[data-tb]").forEach(b => b.onclick = () => { const k = b.dataset.tb, c = q(d, "#lhC"); if (k === "table") rwShowTable(now); else if (k === "grid") { const g = q(d, ".etrPG"); g.style.display = g.style.display === "none" ? "" : "none"; } else if (k === "save") { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = S.name + ".png"; a.click(); } else { const w0 = window.open(""); if (w0) { w0.document.write(`<img src="${c.toDataURL("image/png")}">`); w0.print(); } } });
+  show(); return d;
+}
+// ---- ETABS's Time History Plot window, its Plot Functions form and its Set Vertical Plot Functions form as pictured (RS1N, 2027-01-01). A function
+// is read from the program's own table of its kind; the kinds listed are the ones whose table the results hold at every step. Acceptance
+// Criteria D/C Ratios and Input Load are in no table at every step, so they are not offered. ----
+const etfForces = [["Axial Force", "P"], ["Shear 2-2", "V2"], ["Shear 3-3", "V3"], ["Torsion", "T"], ["Moment 2-2", "M2"], ["Moment 3-3", "M3"]], etfDofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"].map(x => [x, x.toUpperCase()]), etfFm = a => a.map(x => [x[0] + x[1].toLowerCase(), x]);
+const etfWays = (...w) => w.map(([said, tail]) => [said, tail]);
+// [kind, table (the response type's end of its name left out), its ID rows [label, field...], component row's label, components [said, field...], rows under Response, groups' names, response types]
+const etfKinds = [
+  ["Joint Displacement", /^jointdisplacements$/, [["Story", "Story"], ["Joint Label", "Label"]], "Component", etfDofs, "Response", etfWays(["Displacement", ""], ["Absolute Displacement", "absolute"])],
+  ["Joint Velocity", /^jointvelocities/, [["Story", "Story"], ["Joint Label", "Label"]], "Component", etfDofs, "Response", etfWays(["Relative Velocity", "relative"], ["Absolute Velocity", "absolute"])],
+  ["Joint Acceleration", /^jointaccelerations/, [["Story", "Story"], ["Joint Label", "Label"]], "Component", etfDofs, "Response", etfWays(["Relative Acceleration", "relative"], ["Absolute Acceleration", "absolute"])],
+  ["Joint Reaction", /^jointreactions$/, [["Story", "Story"], ["Joint", "Label"]], "Component", etfFm(["FX", "FY", "FZ", "MX", "MY", "MZ"]), "Response"], null,
+  ["Beam Force", /^elementforcesbeams$/, [["Story", "Story"], ["Beam Label", "Beam"]], "Component", etfForces, "Response"],
+  ["Column Force", /^elementforcescolumns$/, [["Story", "Story"], ["Column Label", "Column"]], "Component", etfForces, "Response"],
+  ["Brace Force", /^elementforcesbraces$/, [["Story", "Story"], ["Brace Label", "Brace"]], "Component", etfForces, "Response"], null,
+  ["Pier Force", /^pierforces$/, [["Story", "Story"], ["Pier", "Pier"]], "Component", etfForces, "Response"], null,
+  ["Wall Force/Stress/Strain", /^element(forces|stresses|strains)areashells$/, [["Story", "Story"], ["Wall Label", "AreaObject"]], "Component", null, "Response", etfWays(["Resultants", "elementforcesareashells"], ["Stresses", "elementstressesareashells"], ["Strains", "elementstrainsareashells"])], null,
+  ["Link Force", /^elementforceslinks$/, [["Link name", "UniqueName"]], "Component", etfForces, "Response"],
+  ["Link Deformation", /^elementdeformationslinks$/, [["Link name", "UniqueName"]], "Component", ["U1", "U2", "U3", "R1", "R2", "R3"].map(x => [x, x]), "Response"],
+  ["Panel Zone Force", /^elementforcespanelzones$/, [["Story", "Story"], ["Joint Label", "Joint"]], "Component", etfForces, "Response"],
+  ["Panel Zone Deformation", /^elementdeformationspanelzones$/, [["Story", "Story"], ["Joint Label", "Joint"]], "Component", ["U1", "U2", "U3", "R1", "R2", "R3"].map(x => [x, x]), "Response"], null,
+  ["Story Force", /^storyforces$/, [["Story", "Story"]], "Component", [["Axial Force", "P"], ["Shear X", "VX"], ["Shear Y", "VY"], ["Torsion", "T"], ["Moment X", "MX"], ["Moment Y", "MY"]], "Response"],
+  ["Base Force", /^basereactions$/, [], "Base Force Type", [["Base shear X", "FX"], ["Base shear Y", "FY"], ["Base force Z", "FZ"], ["Base moment X", "MX"], ["Base moment Y", "MY"], ["Base moment Z", "MZ"]], "Degree of Freedom"],
+  ["Section Cut Force", /^sectioncutforcesanalysis$/, [["Section Cut", "SectionCut"]], "Component", ["F1", "F2", "F3", "M1", "M2", "M3"].map(x => [x, x]), "Response"], null,
+  ["Energy", /^totalenergycomponents$/, [], "Energy Type", [["Input", "Input"], ["Kinetic", "Kinetic"], ["Potential", "Potential"], ["Global Damping", "GlobalDamp"], ["Nonlinear Viscous Damping", "LinkDampers"], ["Nonlinear Hysteretic Damping", "LinkHyst"], ["Error", "EnergyError"]], "Energy Component"],
+  ["Nonlinear Energy by Group", /^elementnonlinearenergybygroup$/, [["Group Name", "Group"]], "Energy Type", [["Nonlinear Viscous Damping", "Damp"], ["Nonlinear Hysteretic Damping", "Hyst"]], "Energy Component", etfWays(["Support", "Support"], ["Internal", "Internal"])]];
+const etfInks = [["Blue", "#0000ff"], ["Green", "#008000"], ["Magenta", "#ff00ff"], ["Orange", "#ffa500"], ["Cyan", "#00ffff"], ["Black", "#000000"], ["Gray", "#808080"], ["DarkBlue", "#00008b"], ["DarkGreen", "#006400"], ["DarkMagenta", "#8b008b"], ["DarkOrange", "#ff8c00"], ["DarkCyan", "#008b8b"], ["Red", "#ff0000"]];
+const etfKind = n => etfKinds.find(k => k && k[0] === n), etfNorm = n => norm(n).replace(/stepbystep$/, "");
+// The results' table of a function's kind and response type, by the program's own list of tables.
+function etfTable(f) {
+  const k = etfKind(f.type), way = k[6] && k[0] !== "Nonlinear Energy by Group" ? (k[6].find(w => w[0] === f.way) || k[6][0])[1] : null, own = fnTables().filter(n => k[1].test(etfNorm(n)) || (way === "absolute" && /^jointdisplacementsabsolute$/.test(etfNorm(n)) && k[0] === "Joint Displacement"));
+  return (way === null ? own : own.filter(n => k[0] === "Wall Force/Stress/Strain" ? etfNorm(n) === way : way ? etfNorm(n).endsWith(way) : !/absolute$/.test(etfNorm(n)))).sort((a, b) => /step by step/i.test(b) - /step by step/i.test(a))[0] || "";
+}
+const etfHas = k => fnTables().some(n => k[1].test(etfNorm(n)));
+// What a function can choose from, its choices put right, and its values: [step, value]. Objects, places and stations are the table's own.
+function etfRead(f, key) {
+  const k = etfKind(f.type), name = etfTable(f), t = P.tables[name], out = {name, ids: [], comps: [], more: [], pts: []}; if (!t || !fnHasSteps(t)) return out;
+  const all = [...((fnSteps(t).cases.get(key)) || new Map()).values()], F = t.fields; let left = all; f.id = f.id || {};
+  const narrow = (label, i, say = x => x) => { const v = [...new Set(left.map(a => String(a[0][i] ?? "")))]; if (!v.includes(f.id[label])) f.id[label] = v[0] ?? ""; left = left.filter(a => String(a[0][i] ?? "") === f.id[label]); return [label, v.map(x => [x, say(x)])]; };
+  for (const [label, ...n] of k[2]) { const i = col(F, ...n); if (i >= 0) out.ids.push(narrow(label, i)); }
+  const at = n => { const i = col(F, n); return i < 0 ? -1 : i; }, loc = at("Location"), st = at("Station"), jt = at("Joint"), el = at("ShellElm");
+  if (/^(Beam|Column|Brace) Force$/.test(f.type) && st >= 0) { const v = [...new Set(left.map(a => String(a[0][st])))].sort((a, b) => a - b); if (!v.includes(f.id.st)) f.id.st = v[0] ?? ""; left = left.filter(a => String(a[0][st]) === f.id.st).slice(0, 1); out.more.push(["Location Type", null, "Absolute Distance"], [`Absolute Distance (${etrUnits().l})`, "st", v]); }
+  else if (f.type === "Wall Force/Stress/Strain") { if (jt >= 0) { const [l, v] = narrow("Joint Label", jt); out.more.push([l, l, v]); } if (el >= 0) { const [l, v] = narrow("Shell Element", el); out.more.push([l, l, v]); } }
+  else if (loc >= 0) { const [l, v] = narrow("Location", loc, x => x.replace(/^([IJ])-End$/i, (_, a) => a.toUpperCase() + "-end")); out.more.push([l, l, v]); }
+  const had = k[4] || numericCols(t, new Set([caseCol(F), stepCol(F), stepNumCol(F), jt, el, at("UniqueName")])).map(x => [x.name, x.name]), pre = f.type === "Nonlinear Energy by Group" ? f.way : ""; out.comps = had.filter(c => at(pre + c[1]) >= 0); if (!out.comps.some(c => c[0] === f.comp)) f.comp = (out.comps[0] || [""])[0];
+  const c = out.comps.find(x => x[0] === f.comp), i = c ? at(pre + c[1]) : -1, sn = stepNumCol(F), sf = isFinite(+f.sf) && f.sf !== "" ? +f.sf : 1; if (i >= 0 && left[0]) out.pts = left[0].filter(r => isNum(r[i])).map(r => [parseFloat(r[sn]), parseFloat(r[i]) * sf]);
+  out.unit = c ? f.type === "Base Force" ? (/^M/.test(c[1]) ? `${etrUnits().f}-${etrUnits().l}` : etrUnits().f) : fnUnit(name, c[1]) || (/energy/i.test(name) ? `${etrUnits().f}-${etrUnits().l}` : "") : ""; return out;
+}
+const etfKept = {};
+function etfNew(list, type) {
+  let n = 1; while (list.some(f => f.name === "PF" + n)) n++; const k = etfKind(type), base = type === "Base Force" && !list.length, ink = etfInks[list.length % etfInks.length];
+  return {name: base ? "Base FX" : "PF" + n, type, id: {}, comp: "", way: k[6] ? k[6][0][0] : "", t: "Solid", w: "1", ink: ink[1], sf: "1"};
+}
+function etfWindow() {
+  const first = () => { const k = etfKinds.find(x => x && x[0] === "Base Force" && etfHas(x)) || etfKinds.find(x => x && etfHas(x)); return k ? [etfNew([], k[0])] : []; };
+  const S = etfKept.of === P ? etfKept : Object.assign(etfKept, {of: P, name: "THPlot1", fs: first(), x: "", ys: null, case: "", ext: "All", a: "", b: "", legend: "Integrated"}); if (!S.fs.length) return fnWindow("any"); if (!S.ys) S.ys = [S.fs[0].name];
+  const d = dialog("Time History Plot", `<div class="etrSR"><div class="etrTB"><button data-tb="save" title="Save">&#128190;</button><button data-tb="print" title="Print">&#128438;</button><button data-tb="table" title="Show table">&#9638;</button><button data-tb="fs" title="Plot Functions"><i>f</i>x</button><button data-tb="ys" title="Set Vertical Plot Functions">&#9776;<i>f</i></button><span></span><button data-tb="grid" title="Show or hide the properties">&#9776;</button></div>
+    <div class="etrSRb"><div class="etrPG" style="width:290px"><div style="max-height:520px;overflow:auto"><table id="tpG"></table></div><div class="etrHelp" id="tpH"><b>Name</b><br>Item name</div></div><div class="etrPlot" style="background:#d4d4d4"><canvas id="tpC" width="600" height="540"></canvas><div id="tpM" class="kv" style="color:#000"></div></div></div></div>`, [], {width: 950, float: true});
+  const help = {name: ["Name", "Item name"], case: ["Load Case", "The load case for which the response is displayed."], ys: ["Vertical Functions", "The list of vertical functions for the plot."]}; let now = null;
+  const cases = () => [...new Set(fnTables().flatMap(n => { const x = P.tables[n]; return fnHasSteps(x) && (fnRead.has(x) || S.fs.some(f => etfTable(f) === n)) ? [...fnSteps(x).cases.keys()] : []; }).concat(laterLike(() => true).length ? laterCases().filter(c => !casePart(c).by) : []))];
+  const ask = then => { const need = [...new Set(S.fs.map(etfTable))].filter(n => n && laterLike(x => x === norm(n)).length && !laterHave(norm(n), S.case)); if (need.length && window.cpmLive) laterAsk(need.map(norm), S.case, () => { if (d.isConnected) then(); }); };
+  const show = () => {
+    const cs = cases(); if (!cs.includes(S.case)) S.case = cs[0] || ""; S.ys = S.ys.filter(y => S.fs.some(f => f.name === y)); if (S.x && !S.fs.some(f => f.name === S.x)) S.x = "";
+    const t = P.tables[etfTable(S.fs[0])], ty = t ? col(t.fields, "CaseType") : -1, hit = ty >= 0 ? t.rows.find(r => String(r[caseCol(t.fields)]) === S.case) : null, hist = !hit || /hist/i.test(hit[ty]), un = hist ? " (sec)" : "", tw = hist ? "Time" : "Step", get = n => ({f: S.fs.find(f => f.name === n), ...etfRead(S.fs.find(f => f.name === n), S.case)}), ys = S.ys.map(get), X = S.x ? get(S.x) : null;
+    const ts = ys.concat(X || []).flatMap(y => y.pts.map(p => p[0])), t0 = ts.reduce((a, b) => Math.min(a, b), ts.length ? Infinity : 0), t1 = ts.reduce((a, b) => Math.max(a, b), ts.length ? -Infinity : 0), user = S.ext !== "All", lo = user && S.a !== "" ? +S.a : t0, hi = user && S.b !== "" ? +S.b : t1, keep = a => a.filter(p => p[0] >= lo - 1e-9 && p[0] <= hi + 1e-9);
+    const R = (k, l, v, o, off) => `<tr${off ? ' class="off"' : ""}><td>${esc(l)}</td><td>${o ? `<select data-k="${k}">${opts(o, v)}</select>` : `<input data-k="${k}" value="${esc(v)}" ${off ? "disabled" : ""}>`}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`;
+    q(d, "#tpG").innerHTML = hd("Name") + R("name", "Name", S.name) + hd("Plot Definition") + R("case", "Load Case", S.case, cs) + R("x", "Horizontal Function", S.x, [["", tw], ...S.fs.map(f => [f.name, f.name])]) + `<tr><td>Vertical Functions</td><td><button type="button" data-tb="ys2" style="width:100%;text-align:left;overflow:hidden;white-space:nowrap">${S.ys.length} Item${S.ys.length === 1 ? "" : "s"}: ${esc(S.ys.join(", "))}</button></td></tr>` + hd("Response Recovery") + R("ext", "Recovery Extent", S.ext, ["All", "User Specified"]) + R("a", "Start " + tw + un, lo, null, !user) + R("b", "End " + tw + un, hi, null, !user) + hd("Legend") + R("legend", "Legend Type", S.legend, ["None", "Integrated"]);
+    const series = ys.map(y => ({name: y.f.name + (y.unit ? ", " + y.unit : ""), ink: y.f.ink, w: +y.f.w, dash: ({Dash: [7, 4], Dot: [2, 3]})[y.f.t], steps: keep(y.pts), pts: X ? fnPairs(keep(X.pts), keep(y.pts)) : keep(y.pts)}));
+    q(d, "#tpM").textContent = etPlotSaid(q(d, "#tpC"), {xl: X ? X.f.name + (X.unit ? ", " + X.unit : "") : hist ? "Time, sec" : "Step", yl: S.ys.length === 1 && ys[0].unit ? `${S.ys[0]}, ${ys[0].unit}` : S.ys.join("; "), series, legend: S.legend !== "None", marks: series[0] && series[0].pts.length ? [{x: series[0].pts[0][0], y: series[0].pts[0][1], ink: "#ff0000", round: true}] : [], none: S.ys.length ? "This load case has no values at its steps for these functions." : "Pick the functions to plot under Vertical Functions."});
+    const m = series.map(s => new Map(s.steps)), mx = X ? new Map(keep(X.pts)) : null, all = [...new Set(series.flatMap(s => s.steps.map(p => p[0])))].sort((a, b) => a - b);
+    now = {table: {title: "Time History Plot", heads: [hist ? "Time sec" : "Step", ...(X ? [X.f.name + " " + X.unit] : []), ...ys.map(y => `${y.f.name} ${y.unit}`)], rows: all.map(s => [s, ...(mx ? [mx.get(s) ?? ""] : []), ...m.map(a => a.get(s) ?? "")])}};
+    d.querySelectorAll("#tpG [data-k]").forEach(x => { const k = x.dataset.k; x.onfocus = () => { const h = help[k]; if (h) q(d, "#tpH").innerHTML = `<b>${h[0]}</b><br>${h[1]}`; }; x.onchange = () => { S[k] = x.value; show(); if (k === "case") ask(show); }; }); q(d, "[data-tb=ys2]").onclick = () => etfVertical(S, show);
+  };
+  d.querySelectorAll(".etrTB [data-tb]").forEach(b => b.onclick = () => { const k = b.dataset.tb, c = q(d, "#tpC"); if (k === "table") rwShowTable(now); else if (k === "fs") etfForm(S, () => { show(); ask(show); }); else if (k === "ys") etfVertical(S, show); else if (k === "grid") { const g = q(d, ".etrPG"); g.style.display = g.style.display === "none" ? "" : "none"; } else if (k === "save") { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = S.name + ".png"; a.click(); } else { const w0 = window.open(""); if (w0) { w0.document.write(`<img src="${c.toDataURL("image/png")}">`); w0.print(); } } });
+  show(); ask(show); return d;
+}
+function etfVertical(S, done) {
+  let on = [...S.ys]; const d = dialog("Set Vertical Plot Functions", `<div style="display:grid;grid-template-columns:1fr 50px 1fr;gap:6px;align-items:center"><div>Available Functions<select id="vpA" multiple size="14" style="width:100%"></select></div><div style="text-align:center"><button type="button" id="vpR" style="min-width:0">&#8658;</button><br><br><button type="button" id="vpL" style="min-width:0">&#8656;</button></div><div>Selected Functions<select id="vpS" multiple size="14" style="width:100%"></select></div></div>`, [["OK", () => { S.ys = on; done(); }], ["Cancel"]], {width: 420, float: true});
+  const fill = () => { q(d, "#vpA").innerHTML = S.fs.map(f => f.name).filter(n => !on.includes(n)).sort().map(n => `<option>${esc(n)}</option>`).join(""); q(d, "#vpS").innerHTML = on.map(n => `<option>${esc(n)}</option>`).join(""); }, got = k => [...q(d, k).selectedOptions].map(o => o.text);
+  q(d, "#vpR").onclick = () => { on.push(...got("#vpA")); fill(); }; q(d, "#vpL").onclick = () => { const g = got("#vpS"); on = on.filter(n => !g.includes(n)); fill(); }; fill(); return d;
+}
+function etfForm(S, done) {
+  const fs = S.fs.map(f => ({...f, id: {...f.id}, was: f.name})); let at = Math.max(0, fs.length - 1);
+  const d = dialog("Plot Functions", `<div class="etrTB" style="display:flex;gap:2px"><select id="pfA" title="Add a function" style="width:150px"></select><button type="button" id="pfC" title="Add a copy of the function">&#10697;</button><button type="button" id="pfD" title="Delete the function">&#10060;</button></div>
+    <div style="height:150px;overflow:auto;border:1px solid var(--fgroup);margin:4px 0"><table class="list" id="pfL" style="width:100%"></table></div><div class="etrPG" style="width:auto;height:300px"><div style="overflow:auto"><table id="pfG"></table></div><div class="etrHelp"><b>Name</b><br>Item name</div></div>`, [["OK", () => { const to = n => (fs.find(f => f.was === n) || {}).name; S.ys = S.ys.map(to).filter(Boolean); S.x = S.x ? to(S.x) || "" : ""; S.fs = fs.map(({was, ...f}) => f); done(); }], ["Cancel"]], {width: 400, float: true});
+  q(d, "#pfA").innerHTML = `<option value="">Add Function</option>` + etfKinds.map(k => k ? etfHas(k) ? `<option>${esc(k[0])}</option>` : "" : "<hr>").join("").replace(/(<hr>)+/g, "<hr>").replace(/<hr>$/, "");
+  const R = (k, l, v, o) => `<tr><td>${esc(l)}</td><td>${o ? `<select data-k="${esc(k)}">${opts(o, v)}</select>` : `<input data-k="${esc(k)}" value="${esc(v)}">`}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`, off = (l, v) => `<tr class="off"><td>${esc(l)}</td><td>${esc(v)}</td></tr>`;
+  const show = () => {
+    at = Math.min(at, fs.length - 1); q(d, "#pfL").innerHTML = `<tr><th>Function Name</th><th>Function Type</th></tr>` + fs.map((f, i) => `<tr data-i="${i}"${i === at ? ' class="on" style="background:#0078d7;color:#fff"' : ""}><td>${esc(f.name)}</td><td>${esc(f.type)}</td></tr>`).join(""); d.querySelectorAll("#pfL [data-i]").forEach(r => r.onclick = () => { at = +r.dataset.i; show(); });
+    const f = fs[at]; if (!f) return q(d, "#pfG").innerHTML = ""; const k = etfKind(f.type), r = etfRead(f, S.case), group = f.type === "Nonlinear Energy by Group", ways = k[6] ? R("way", group ? "Element Type" : f.type.startsWith("Wall") ? "Plot Type" : "Response Type", f.way, k[6].filter(w => group || etfTable({...f, way: w[0]})).map(w => w[0])) : "", comp = R("comp", k[3], f.comp, r.comps.map(c => c[0])), more = r.more.map(([l, key, o]) => key ? R("id:" + key, l, f.id[key], o) : off(l, o)).join("");
+    q(d, "#pfG").innerHTML = hd("Name") + R("name", "Name", f.name) + hd("Function Type") + off("Plot Function Type", f.type) + (r.ids.length ? hd("ID") + r.ids.map(([l, o]) => R("id:" + l, l, f.id[l], o)).join("") + (group ? ways : "") : "") + (f.type === "Story Force" ? more : "") + hd(k[5]) + (group ? "" : ways) + (f.type === "Link Force" ? more + comp : comp + (f.type === "Story Force" ? "" : more)) + hd("Display Settings") + R("t", "Line Type", f.t, ["Solid", "Dash", "Dot"]) + R("w", "Line Width", f.w, [["1", "1 Pixel (Regular)"], ["2", "2 Pixels"], ["3", "3 Pixels"], ["4", "4 Pixels"]]) + R("ink", "Line Color", f.ink, [...etfInks.map(x => [x[1], x[0]]), ...(etfInks.some(x => x[1] === f.ink) ? [] : [[f.ink, f.ink]])]) + R("sf", "Scale Factor", f.sf);
+    d.querySelectorAll("#pfG [data-k]").forEach(x => x.onchange = () => { const n = x.dataset.k, v = x.value.trim(); if (n.startsWith("id:")) f.id[n.slice(3)] = x.value; else if (n === "name") { if (!v || fs.some(o => o !== f && o.name === v)) return formError(d, v ? `There is already a function named ${v}.` : "Give the function a name."); f.name = v; } else if (n === "sf") { if (!isNum(v)) return formError(d, "The scale factor is a number."); f.sf = v; } else f[n] = x.value; show(); });
+  };
+  q(d, "#pfA").onchange = e => { if (e.target.value) { fs.push(etfNew(fs, e.target.value)); at = fs.length - 1; e.target.value = ""; show(); } }; q(d, "#pfC").onclick = () => { if (fs[at]) { const c = {...fs[at], id: {...fs[at].id}, was: null, name: etfNew(fs, fs[at].type).name}; fs.push(c); at = fs.length - 1; show(); } }; q(d, "#pfD").onclick = () => { if (fs.length > 1) { fs.splice(at, 1); show(); } else formError(d, "The plot needs one function."); };
   show(); return d;
 }
 const etEnergyInks = ["#008000", "#0000ff", "#ff00ff", "#00ffff", "#ffa500", "#ff0000"], etEnergySaid = [["Kinetic", "K"], ["Potential", "P"], ["Global Damping", "GD"], ["Nonlinear Viscous Damping", "NVD"], ["Nonlinear Hysteretic Damping", "NHD"], ["Error", "E"]];
@@ -24143,7 +24239,7 @@ Object.assign(etaAssignForms, {aWallHinge: etaWallHinge, aWallHingeRebar: etaWal
 // ---- ETABS 23.2's Display menu (pictures Display/00-03): its items in its order, greyed as ETABS greys them until
 // the results they show are there. ----
 // What has no known place in a Display menu yet is in Engine Commands.
-const plotStash = () => [["Set Vertical Plot Functions...", "m:plotVertical", "", !plotXY()], ["Quick Plot Function Display Settings...", "m:plotDisplay", "", !plotXY()]];
+const plotStash = () => [["Plot Any Result Step by Step...", "fn:any", "", !fnTables().length], ["Set Vertical Plot Functions...", "m:plotVertical", "", !plotXY()], ["Quick Plot Function Display Settings...", "m:plotDisplay", "", !plotXY()]];
 function etaDisplayMenu(has) {
   etnStash("Display", plotStash());
   const hist = has(/timehistory|historycase|plotfunction/);
