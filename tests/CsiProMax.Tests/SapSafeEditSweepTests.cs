@@ -268,6 +268,7 @@ static class SapSafeEditSweepTests
                 link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
                 string? said = null;
                 try { e.Edit(link); said = link.SaveIntoOpenedFile(); } catch (Exception) { }
+                if (Environment.GetEnvironmentVariable("CPM_SWEEP_SAID") is not null) Console.WriteLine($"      {e.Name}: {said}");
                 if (said?.StartsWith("Saved", StringComparison.Ordinal) == true) done.Add(e.Name);
                 else { left.Add(e); File.Copy(file + ".was", file, true); }
             }
@@ -281,6 +282,26 @@ static class SapSafeEditSweepTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("edit sweep: a frame drawn after one with hinges in a .sdb has none itself; a divided beam's hinges go to their own places", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-hinge-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "h.sdb");
+                Build("sap2000", file);
+                foreach (var name in new[] { "divide a beam with hinges in two", "divide a beam with a uniform load in two" })
+                {
+                    var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                    link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+                    Edits("sap2000").First(e => e.Name == name).Edit(link);
+                    if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception($"{name}: {said}");
+                }
+                var hinges = ProgramModelOpen.ReadItself(file)!.Model.LineAssigns.SelectMany(a => (a.Tables ?? []).Where(t => t.Key.Contains("- Auto ", StringComparison.Ordinal)).SelectMany(t => t.Value).Select(r => $"{a.Label} {r["RelDist"]}")).ToList();
+                // B4's two at 0.1 and 0.9 are at 0.2 of the first part and 0.8 of the second; B14 has its own.
+                if (string.Join(", ", hinges.Select(h => h.Split(' ')[1]).Order()) != "0.1, 0.2, 0.8" || hinges.Select(h => h.Split(' ')[0]).Distinct().Count() != 3) throw new Exception(string.Join(", ", hinges));
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         foreach (var program in new[] { "sap2000", "safe" })
             yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}", () =>
             {
@@ -298,7 +319,7 @@ static class SapSafeEditSweepTests
                     if (Environment.GetEnvironmentVariable("CPM_SWEEP_REPORT") is { Length: > 0 } report)
                         File.WriteAllLines(report + "-" + program + ".txt", edits.Select((e, k) => $"{(answers[k] is null ? "ok" : "REFUSED")}\t{e.Name}\t{answers[k]?.Replace('\n', ' ')}"));
                     // SAFE's refusals still open, named in docs/NOT-PROVEN.md: this number only goes down (Ahmed 2027-01-01). SAP2000 has none.
-                    if (refused.Count > (program == "safe" ? 7 : 0)) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.Select(x => $"      {x.Name}: {x.Answer}")));
+                    if (refused.Count > (program == "safe" ? 3 : 0)) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.Select(x => $"      {x.Name}: {x.Answer}")));
                 }
                 finally { Directory.Delete(folder, true); }
             });

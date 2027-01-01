@@ -335,6 +335,16 @@ Proven since, by SAFE 20.1's own two saves of its forms (Ehab's `last-values-1` 
 - Rigid Diaphragm At Top, Ignore Vertical Offsets.
 - A long term crack with creep and shrinkage from the material, its age, aging, tolerance and iterations.
 
+### SAFE: frames divided, reversed and joined (2027-01-01)
+
+Ahmed 2027-01-01: "assume and we will check later". Saved into SAFE 20.1's file and read back the same here; SAFE itself has not opened them.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| A point or trapezoid load shared between the parts of a divided beam, or put at its place on a joined one; a load of a reversed beam stays at its relative distance | ETABS 23.2's own DIV1, JOI1 and REV1; SAP2000 26.3's own divide and join give the same (N1, N2) | SAFE's own divide, join and reverse of one beam of each |
+| A column or a brace divided, its new joint between two story levels | ETABS 23.2's DIV1 and its joints between levels | The same in SAFE |
+| A column or a brace reversed (its first joint above its second), and a beam turned about its axis reversed | ETABS 23.2's REV1 | The same in SAFE |
+
 ## SAFE 20.3's own file (.FDB)
 
 Written since 2026-12-30 as SAFE 20.1's file is. We have models of SAFE 20.3, but no save of SAFE's with one change in it, so **every** change
@@ -476,6 +486,15 @@ What SAP2000 26.3 itself does not keep or offer, so that no save can show it. Th
 | A floor vibration set that is not Active | Its table has no such field |
 | Moving Load Case Results Saved | No table of it (T09) |
 | Unticked "span" of a lane | SAP2000 turns the choice off as it opens a file; the Engine's Run gives it through its table |
+
+### SAP2000: frames divided and reversed (2027-01-01)
+
+The 68 edits that were refused are proven: SAP2000 26.3 opened, saved and ran them, and its own divide and join share the loads the same way. Left:
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| A reversed frame's releases, end offsets and hinges change ends with it, its loads stay at their relative distance | ETABS 23.2's REV1. SAP2000's API call (ChangeConnectivity, N3) only changes the two joints, so there the releases stay at I and J | Edit > Edit Lines > Reverse Connectivity in SAP2000's own window on a beam with a release at I and a hinge at 0.1 |
+| A divided frame's hinges each stay at their place on the part they stand on. SAP2000's own divide takes them off (N1) | Nothing is lost this way | The engineer's choice |
 
 ## SAP2000's concrete rebar and steel joists (.SDB)
 
