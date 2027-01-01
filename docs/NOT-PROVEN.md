@@ -494,7 +494,6 @@ The 68 edits that were refused are proven: SAP2000 26.3 opened, saved and ran th
 | What | Built from | What would prove it |
 | --- | --- | --- |
 | A reversed frame's releases, end offsets and hinges change ends with it, its loads stay at their relative distance | ETABS 23.2's REV1. SAP2000's API call (ChangeConnectivity, N3) only changes the two joints, so there the releases stay at I and J | Edit > Edit Lines > Reverse Connectivity in SAP2000's own window on a beam with a release at I and a hinge at 0.1 |
-| A divided frame's hinges each stay at their place on the part they stand on. SAP2000's own divide takes them off (N1) | Nothing is lost this way | The engineer's choice |
 
 ## SAP2000's concrete rebar and steel joists (.SDB)
 
@@ -580,9 +579,6 @@ The form of **Analyze > Modify Undeformed Geometry** is laid out as SAP2000 26.3
 No save has the change made for some joints or for two of the three directions: the joints left out keep their own place in the file, and the directions are
 SAP2000's three on/off values. It moves the joints in the .SDB itself, by the displacements the program worked out. The Run therefore analyses the moved
 joints and need not put the targets in; SAP2000 asks that its target fields not be set in its tables, so the Run does not, and says so.
-
-An HL-93K, HL-93M or HL-93S with a dynamic allowance is written as a general vehicle: axle loads up by the allowance, the lane load as it is, as SAP2000's field
-list says. One HL-93K at 33% would show SAP2000's own.
 
 ## SAFE forms built without a picture or a save
 
