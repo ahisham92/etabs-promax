@@ -368,19 +368,19 @@ static partial class SolvedResultsTests
             double[] f = [3, -2, 5, 1, 4, -6];
             double[] To(double[] way) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * f[c]))];
             // both ends together carry the place's forces, and its moments about the place
-            var (top, foot) = (To(EarlyMembers.Carried(up, 2.0 / 3)), To(EarlyMembers.Carried([0, 0, -3.5], 1.0 / 3)));
+            var (top, foot) = (To(Ties.Carried(up, 2.0 / 3)), To(Ties.Carried([0, 0, -3.5], 1.0 / 3)));
             double a = 3.5 / 3, b = -7.0 / 3; // from the place up to the top, and down to the foot
             double[] all = [top[0] + foot[0], top[1] + foot[1], top[2] + foot[2], top[3] + foot[3] - a * top[1] - b * foot[1], top[4] + foot[4] + a * top[0] + b * foot[0], top[5] + foot[5]];
             Check(all.Zip(f).All(p => Math.Abs(p.First - p.Second) < 1e-12), "in balance: " + string.Join(" ", all));
             // the place gives the top 2/3 of an upright force, and the top gives half of what it has back: 1 / (1 - 2/3 x 1/2) = 1.5
-            var ways = EarlyMembers.Together(2, [(1, 0, EarlyMembers.Carried(other, 0.5)), (0, 1, EarlyMembers.Carried(up, 2.0 / 3))])!;
+            var ways = Ties.Together(2, [(1, 0, Ties.Carried(other, 0.5)), (0, 1, Ties.Carried(up, 2.0 / 3))])!;
             Check(Math.Abs(ways[0][14] - 1.5) < 1e-12 && Math.Abs(ways[1][14] - 0.75) < 1e-12, $"upright: {ways[0][14]} and {ways[1][14]}");
             // and the same as going round it again and again
             double[] had = [.. f], once = [.. f];
             double[] By(double[] way, double[] v) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * v[c]))];
-            for (var i = 0; i < 200; i++) { once = By(EarlyMembers.Carried(other, 0.5), By(EarlyMembers.Carried(up, 2.0 / 3), once)); had = [.. had.Zip(once, (x, y) => x + y)]; }
+            for (var i = 0; i < 200; i++) { once = By(Ties.Carried(other, 0.5), By(Ties.Carried(up, 2.0 / 3), once)); had = [.. had.Zip(once, (x, y) => x + y)]; }
             Check(To(ways[0]).Zip(had).All(p => Math.Abs(p.First - p.Second) < 1e-9), "all six: " + string.Join(" ", To(ways[0])) + " / " + string.Join(" ", had));
-            Check(EarlyMembers.Together(2, [(1, 0, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)]), (0, 1, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)])]) is null, "joints that only hand it back have no answer");
+            Check(Ties.Together(2, [(1, 0, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)]), (0, 1, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)])]) is null, "joints that only hand it back have no answer");
         });
 
         yield return ("results before the program answers: pier, spandrel, wall and story forces are the program's own tables' in every run we have both of (CPM_CUTS)", () =>
@@ -396,6 +396,16 @@ static partial class SolvedResultsTests
                 catch (InvalidDataException ex) { said = "not read: " + ex.Message; } // a file of another version
                 Console.WriteLine("      " + Path.GetFileName(folder) + ": " + said);
             }
+        });
+
+        yield return ("section cuts: the place of a cut and the corners of a drawn one are lengths when the units change (RS9, 2027-01-01)", () =>
+        {
+            var m = new CsiProMax.Model.StructuralModel { Units = new() { Force = "KN", Length = "MM", Temperature = "C" } };
+            m.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = [
+                "  SECTIONCUT \"X 1\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Analysis\"  X 1000 Y -2500 Z 3000 ROTABOUTZ 30 ROTABOUTYY 0 ROTABOUTXXX 0",
+                "  SECTIONCUT \"Q\"  QUADPOINT 1 QUADX 71100 QUADY -500 QUADZ 3000"] });
+            var lines = CsiProMax.Model.ModelUnits.Convert(m, new() { Force = "KN", Length = "M", Temperature = "C" }).Passthrough[0].Lines;
+            Check(lines[0].Contains("\"X 1\"") && lines[0].Contains(" X 1 Y -2.5 Z 3 ROTABOUTZ 30 ") && lines[1].EndsWith("QUADPOINT 1 QUADX 71.1 QUADY -0.5 QUADZ 3"), string.Join(" / ", lines));
         });
 
         yield return ("results before the program answers: which section cuts are made from the files, in both programs' ways of keeping them (2026-12-31)", () =>
