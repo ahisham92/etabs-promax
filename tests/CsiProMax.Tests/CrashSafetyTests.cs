@@ -127,6 +127,27 @@ static class CrashSafetyTests
             var back = new OfflineEtabs();
             Check(AutoSave.TakeBack(back) && back.Unsaved && back.Model.Title == "S051" && back.Model.Target == "sap2000", "the changes did not come back");
         }));
+        // The PC's test of 2027-01-01: a .SDB double-clicked with no Engine open gave an empty ETABS window and no word.
+        yield return ("Crash safety: a program's own file given at the start goes to the page, which opens it or says why not", () => InFolder(folder =>
+        {
+            Directory.CreateDirectory(folder);
+            List<string> Waiting() { var l = new List<string>(); while (ModelView.PendingOpens.TryDequeue(out var f)) l.Add(f); return l; }
+            Waiting();
+            string F(string n, string text) { var f = Path.Combine(folder, n); File.WriteAllText(f, text); return f; }
+            foreach (var file in new[] { F("S1n.sdb", "x"), F("S2.EDB", "x"), F("S3.FDB", "x"), F("broken.cpme", "{"), Path.Combine(folder, "gone.sdb") })
+            {
+                var e = CsiProMax.Assistant.Program.OpenModeler(["--modeler", file, "--no-update"]);
+                Check(e.ChooseProgram && Waiting() is [var left] && left == file, file + " does not wait for the page");
+            }
+            var own = Path.Combine(folder, "own.cpms");
+            CsiProMax.Model.ModelFile.Save(new CsiProMax.Model.StructuralModel { Target = "sap2000", Title = "Own" }, own);
+            var opened = CsiProMax.Assistant.Program.OpenModeler(["--modeler", own]);
+            Check(!opened.ChooseProgram && opened.Model.Target == "sap2000" && Waiting().Count == 0, "the Engine's own file is not opened at the start");
+            Check(CsiProMax.Assistant.Program.OpenModeler(["--modeler"]).ChooseProgram && Waiting().Count == 0, "a start with no file opens one");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(page.Contains("if (!await hmPendingOpen(true)) hmChooseProgram();", StringComparison.Ordinal), "the page asks for the program before it looks for a file");
+            Check(page.Contains("else hmNotOpened(path, j.error);", StringComparison.Ordinal) && page.Contains("if (!j.ok && !j.cancelled) hmNotOpened(path, j.error);", StringComparison.Ordinal), "a file that can't be opened is not said in a box");
+        }));
         yield return ("Crash safety: a model with nothing unsaved is not copied", () => InFolder(_ => Check(AutoSave.Rescue(new OfflineEtabs()) is null && AutoSave.Rescue(null) is null, "a copy was made of a saved model")));
         yield return ("Crash safety: a copy made inside a change comes after the autosaved one", () => InFolder(folder =>
         {

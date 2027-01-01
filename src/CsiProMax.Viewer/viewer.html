@@ -48774,24 +48774,39 @@ function hmChooseProgram() {
 // A model file double-clicked while this Engine window is open (Ahmed 2026-11-27): the window hands it here and it
 // opens, as File > Open would. Unsaved changes are asked about first; while the first question (which program) is still
 // up, the file answers it: it opens for its own program.
+// A file that can't be opened is said in a box, not only in the line at the bottom: with a double-click nobody looks there (2027-01-01).
 let hmPendingBusy = false;
-async function hmPendingOpen() {
-  if (hmPendingBusy) return;
+function hmNotOpened(path, error) {
+  const f = dialog("Open Model", `<p class="kv" style="max-width:460px;margin-top:0"><b>${esc(path.split(/[\\/]/).pop())}</b> was not opened.</p><p style="max-width:460px;margin-bottom:0">${esc(error || "That did not work.")}</p>`,
+    [["OK", () => { if (hm.state && hm.state.choose_program && !document.querySelector(".dlg[data-choose-program]")) hmChooseProgram(); }]], {width: 500});
+  f.dataset.notOpened = "1";
+}
+// True when a file was waiting. At the start (first) nothing is open yet, so the file opens for its own program with no question.
+async function hmPendingOpen(first) {
+  if (hmPendingBusy || hm.busy) return false;
   let path = "";
-  try { const r = await fetch("pending-open", {cache: "no-store"}); if (r.ok) path = ((await r.json()) || {}).path || ""; } catch (e) { return; }
-  if (!path) return;
+  try { const r = await fetch("pending-open", {cache: "no-store"}); if (r.ok) path = ((await r.json()) || {}).path || ""; } catch (e) { return false; }
+  if (!path) return false;
   hmPendingBusy = true;
   try {
     const choose = document.querySelector(".dlg[data-choose-program]");
-    if (choose) { choose.close(); const j = await hmRun("open_model_file", {path}); if (j.ok) { hmSay("Opened " + path); await workspaceLoad(); } return; }
+    if (choose || first === true) {
+      if (choose) choose.close();
+      hmSay("Opening " + path + "...");
+      const j = await hmRun("open_model_file", {path});
+      if (j.ok) { etfRemember(path); hmSay("Opened " + path); await workspaceLoad(); } else hmNotOpened(path, j.error);
+      return true;
+    }
     if (hm.state && hm.state.saved === false) {
       const go = await new Promise(done => { let said = false; const a = dialog("CSI ProMax Engine", `<p class="kv" style="max-width:420px;margin-top:0">The model has changes that are not saved. Save them before opening <b>${esc(path.split(/[\\/]/).pop())}</b>?</p>`,
         [["Save", () => { said = true; hmSave(false).then(() => done(!(hm.state && hm.state.saved === false))); }], ["Don't Save", () => { said = true; done(true); }], ["Cancel", () => { said = true; done(false); }]], {width: 440});
         // Closed with its X or Escape: the same as Cancel.
         const t = setInterval(() => { if (!a.isConnected) { clearInterval(t); if (!said) done(false); } }, 300); });
-      if (!go) return;
+      if (!go) return true;
     }
-    await hmOpenFile(path);
+    const j = await hmOpenFile(path);
+    if (!j.ok && !j.cancelled) hmNotOpened(path, j.error);
+    return true;
   } finally { hmPendingBusy = false; }
 }
 function hmOpenTyped() {
@@ -57006,8 +57021,8 @@ function modelerStart() {
     // A number typed while a line is drawn goes into the draft helper's L, θ box.
     else if (!ctrl && !e.altKey && /^[0-9.\-]$/.test(k) && draftOn()) { e.preventDefault(); e.stopImmediatePropagation(); draftType(k); }
   }, true);
-  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else { if (hm.state && hm.state.file) stpRemember(hm.state.file); workspaceLoad(); } }); // a file given at the start: its windows as saved
-  setInterval(hmPendingOpen, 1000);
+  hmDefs().then(async () => { if (hm.state && hm.state.choose_program) { if (!await hmPendingOpen(true)) hmChooseProgram(); } else { if (hm.state && hm.state.file) stpRemember(hm.state.file); workspaceLoad(); } }) // a file given at the start: its windows as saved
+    .finally(() => { setInterval(hmPendingOpen, 1000); }); // after the start, so a file given there never meets the question which program
 }
 // A fault in this page's own script stopped a click without a word before (Ahmed 2026-12-31: crash reports in plain
 // words). It is said in the status bar, and kept in CSI ProMax's errors.txt with where it happened. The same fault once,
