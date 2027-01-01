@@ -100,9 +100,10 @@ static class EdbSaveTendonTests
             Check(EdbSave.DefaultJacking(new() { Force = "KIP", Length = "IN", Temperature = "F" }) == (216, 27, 13.5), "kip, in");
         });
 
-        yield return ("edb tendons: Linear is type 5 in the .EDB, as ETABS 23.2 saved one", () =>
+        yield return ("edb tendons: Linear is type 5 in the .EDB, as ETABS 23.2 saved one, and the harped types have their own numbers", () =>
         {
             Check(Array.IndexOf(EdbModel.TendonSpanTypes, "Linear") == 5 && Array.IndexOf(EdbModel.TendonSpanTypes, "Parabola") == 1 && Array.IndexOf(EdbModel.TendonSpanTypes, "Reverse Parabola") == 2, "the numbers ETABS gives the types");
+            Check(EdbModel.TendonSpanTypes[0].Length == 0 && EdbModel.TendonSpanTypes[3] == "Harped One Point" && EdbModel.TendonSpanTypes[4] == "Harped Two Points", "0 is no type; 3 and 4 are the harped ones");
             // CPM_ETABS_SPANS: ETABS's own saves of one tendon with each type; A01 is the Linear one.
             if (Environment.GetEnvironmentVariable("CPM_ETABS_SPANS") is { Length: > 0 } own && Directory.GetFiles(own, "A01*.EDB") is [var linear, ..])
                 Check(SlabDefs.Tendons(EdbSave.Open(linear)).Single().Spans.All(s => s.Type == "Linear"), "ETABS's own Linear tendon reads as Linear");

@@ -16903,7 +16903,10 @@ async function etlAct(a) {
   if (a === "tCopy") { etlClip = tends[0]; return hmSay(`Copied the vertical profile of tendon ${etlClip}. Select others and Paste Vertical Profile.`); }
   if (a === "tPaste") return eteApply(null, "lay_out_slab", {what: "paste_profile", tendons: tends, from: etlClip}, false, etlDone);
   if (a === "sWidths") return etlWidths(strips);
-  if (a === "tStrips" && program === "etabs") return etlQuick(strips);
+  if (a === "tStrips" && program === "etabs") return etlQuick({strips});
+  if (a === "tLines" && program === "etabs") return etlQuick({support_lines: lines});
+  // ETABS asks for nothing here (B3-result-no-form, 2026-12-31).
+  if (a === "tBeams" && program === "etabs") return eteApply(null, "lay_out_slab", {what: "tendons", quick: "Beams", beams: hmSelected("f")}, false, etlDone);
   if (a[0] === "t") return etlTendons(a === "tStrips" ? {strips} : a === "tLines" ? {support_lines: lines} : {beams: hmSelected("f")});
   return etlGrid(a);
 }
@@ -16912,37 +16915,46 @@ async function etlGrid(a) {
   const defs = await hmDefs(), systems = ((defs && defs.grid_systems) || [((defs && defs.grid_system) || {}).name || "G1"]).map(x => x.name || x), kind = a[0], own = a === "sLines", u = hmU().l;
   const title = {s: own ? "Add Design Strips Along Support Lines" : "Add Design Strips Along Grid Lines", p: "Add Slab Panels", l: "Add Support Lines Along Grid Lines"}[kind], p0 = panes[active], cur = p0 && p0.mode === "plan" && p0.story;
   const row = (t, x, after) => `<div style="display:grid;grid-template-columns:110px 130px 30px;gap:6px;align-items:center;margin:6px 0"><span>${t}</span>${x}<span>${after || ""}</span></div>`;
-  const d = dialog(title, `<fieldset><legend>Tower and Story</legend>${row("Tower", '<input value="Not Applicable" disabled>')}${row("Story", `<select id="elS"${own ? " disabled" : ""}>${opts(stories.slice().reverse().map(s => s.name), own ? (overPts("supportlines|" + overSel("supportlines")[0]) || {}).story : cur || stories[stories.length - 1].name)}</select>`)}</fieldset>
+  const d = dialog(title, `${own ? "" : `<fieldset><legend>Tower and Story</legend>${row("Tower", '<input value="Not Applicable" disabled>')}${row("Story", `<select id="elS">${opts(stories.slice().reverse().map(s => s.name), cur || stories[stories.length - 1].name)}</select>`)}</fieldset>`}
     ${kind === "s" ? `<fieldset><legend>Option for Middle Design Strips</legend><label style="margin-left:20px"><input type="checkbox" id="elM"> Create Middle Design Strips</label></fieldset>` : ""}
-    <fieldset><legend>Parameters</legend>${own ? "" : row("Grid System", `<select id="elG">${opts(systems)}</select>`)}${own || kind === "p" ? "" : row("Grid Direction", `<select id="elD">${opts(["X", "Y"])}</select>`)}${kind === "p" ? "" : row(kind === "s" ? "Strip Layer" : "Layer", `<select id="elL">${opts(["A", "B", "Other"])}</select>`)}
+    <fieldset><legend>Parameters</legend>${own ? "" : row("Grid System", `<select id="elG">${opts(systems)}</select>`)}${own || kind === "p" ? "" : row("Grid Direction", `<select id="elD">${opts(["X", "Y"])}</select>`)}${own || kind === "p" ? "" : row(kind === "s" ? "Strip Layer" : "Layer", `<select id="elL">${opts(["A", "B", "Other"])}</select>`)}
     ${kind === "s" ? `<div style="margin:6px 0 2px">Strip Width</div>${row('<label style="margin-left:18px"><input type="radio" name="elW" value="f"> Fixed</label>', '<input id="elF" disabled>', esc(u))}${row('<label style="margin-left:18px"><input type="radio" name="elW" value="a" checked> Auto</label>', "")}` : ""}</fieldset>`,
     [["OK", x => { go(x, true); return false; }], ["Close"], ["Apply", x => { go(x, false); return false; }, true]], {width: 330});
   if (kind === "s") d.querySelectorAll("[name=elW]").forEach(r => r.onchange = () => { const on = q(d, "[name=elW]:checked").value === "f", i = q(d, "#elF"); i.disabled = !on; i.value = on ? i.value || etlN(etlUnit(3657.6)) : ""; });
   async function go(d, close) {
     const v = k => (q(d, k) || {}).value, args = {what: {s: "strips", p: "panels", l: "support_lines"}[kind], story: v("#elS")};
-    if (own) args.support_lines = overSel("supportlines"); else args.grid_system = v("#elG");
+    if (own) { args.support_lines = overSel("supportlines"); delete args.story; } else args.grid_system = v("#elG");
     if (v("#elD")) args.direction = v("#elD"); if (v("#elL")) args.layer = v("#elL");
     if (kind === "s") { args.middle = q(d, "#elM").checked; if (q(d, "[name=elW]:checked").value === "f") { const w = fnum(d, "#elF"); if (!(w > 0)) { formError(d, "The strip width is a number more than zero."); return; } args.width = w; } }
     return eteApply(d, "lay_out_slab", args, close, etlDone);
   }
   return d;
 }
-function etlWidths(strips) {
-  const s = dstrips.find(x => x.name === strips[0]) || {}, u = esc(hmU().l), r = (t, id, v) => `<span>${t}</span><input id="${id}" value="${etlN(v || 0)}"><span>${u}</span>`;
-  const d = dialog("Edit Strip Widths", `<fieldset><legend>Strip Width</legend><label style="display:block"><input type="radio" name="ewW" value="f" checked> Fixed</label><div class="g2" style="grid-template-columns:1fr 100px 24px;margin:6px 0 6px 18px">${r("Start Width Left", "ew0", s.wl)}${r("Start Width Right", "ew1", s.wr)}${r("End Width Left", "ew2", s.el)}${r("End Width Right", "ew3", s.er)}</div>
-    <label style="display:block"><input type="radio" name="ewW" value="a"> Auto, half way to the strips beside it</label></fieldset><p class="kv">${strips.length} selected strip${strips.length === 1 ? "" : "s"}: ${esc(strips.slice(0, 8).join(", "))}</p>`,
-    [["OK", x => { go(x); return false; }], ["Cancel"]], {width: 340});
-  const go = x => { const w = [0, 1, 2, 3].map(i => fnum(x, "#ew" + i)), auto = q(x, "[name=ewW]:checked").value === "a"; if (!auto && w.some(v => !(v >= 0))) return formError(x, "Each width is a number, 0 or more.");
-    return eteApply(x, "lay_out_slab", {what: "strip_widths", strips, ...(auto ? {} : {widths: w})}, true, etlDone); };
+// Edit Strip Widths, ETABS 23.2's form (pictures E5-*, 2026-12-31): one segment's four widths, or Auto for the whole strip.
+async function etlWidths(strips) {
+  const xd = (await hmRun("extra_definitions", {}, true)).result, all = ((xd && xd.strips) || []).filter(s => strips.includes(s.name)), u = esc(hmU().l); if (!all.length) return;
+  const seg = s => s.segments || [[s.width_left, s.width_right, s.end_width_left, s.end_width_right]], most = Math.max(...all.map(s => seg(s).length)), words = ["Start Width Left", "Start Width Right", "End Width Left", "End Width Right"];
+  const d = dialog("Edit Strip Widths", `<fieldset><legend>Strip Width Options</legend><label style="display:block"><input type="radio" name="ewW" value="a"> Auto Widen Entire Strip</label><label style="display:block"><input type="radio" name="ewW" value="f" checked> User Specified Strip Segment Width</label></fieldset>
+    <fieldset><legend>Select the Strip Segment to be Edited</legend><div class="g2" style="grid-template-columns:1fr 100px 24px"><span>Segment</span><select id="ewS"></select><span></span></div><div id="ewN" style="margin-top:4px"></div></fieldset>
+    <fieldset><legend>User Specified Strip Segment Widths</legend><div class="g2" style="grid-template-columns:1fr 100px 24px">${words.map((t, k) => `<span>${t}</span><input id="ew${k}"><span>${u}</span>`).join("")}</div></fieldset>`,
+    [["OK", x => { go(x, true); return false; }], ["Close"], ["Apply", x => { go(x, false); return false; }, true]], {width: 340});
+  const show = () => { const auto = q(d, "[name=ewW]:checked").value === "a", S = q(d, "#ewS"), at = auto ? 0 : +S.value || 1; S.disabled = auto; S.innerHTML = auto ? opts(["All"]) : opts(Array.from({length: most}, (_, k) => String(k + 1)), String(at));
+    const own = all.filter(s => seg(s).length >= at); q(d, "#ewN").textContent = auto ? "" : `Applies to ${own.length} of ${all.length} selected strips`;
+    words.forEach((_, k) => { const i = q(d, "#ew" + k); i.disabled = auto; i.value = auto ? "Auto" : etlN(seg(own[0])[at - 1][k]); }); };
+  d.querySelectorAll("[name=ewW]").forEach(r => r.onchange = show); q(d, "#ewS").onchange = show; show();
+  const go = async (x, close) => { const auto = q(x, "[name=ewW]:checked").value === "a", at = +q(x, "#ewS").value || 1, w = auto ? null : [0, 1, 2, 3].map(i => fnum(x, "#ew" + i)); if (w && w.some(v => !(v >= 0))) return formError(x, "Each width is a number, 0 or more.");
+    const own = auto ? all : all.filter(s => seg(s).length >= at);
+    await eteApply(x, "lay_out_slab", {what: "strip_widths", strips: own.map(s => s.name), ...(w ? {widths: w, segment: at} : {})}, close, j => { if (w) for (const s of own) { const g = seg(s).map(a => [...a]); g[at - 1] = w; s.segments = g; } etlDone(j); }); };
   return d;
 }
-// Add Tendons Using Selected Strips: ETABS 23.2's own Quick Tendon Layout form (pictures Q1-*, 2026-12-31), its boxes, lists and starting values.
-async function etlQuick(strips) {
+// Add Tendons Using Selected Strips or Support Lines: ETABS 23.2's own Quick Tendon Layout form (pictures Q1-*, B1-form and B2-form, 2026-12-31), its boxes, lists and starting values.
+// The least precompression is 125 psi: ETABS shows 0.86 MPa and works with 0.862, which its strands show (B1, 4.5 m strips).
+async function etlQuick(from) {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
   if (!(xd.tendon_sections || []).length) return hmSay("Define a tendon section first (Define > Section Properties > Tendon Sections).", true);
   const h = hmU(), us = h.l === "in" || h.l === "ft", [ul, kl] = us ? ["in", 1 / 0.0254] : ["mm", 1000], [up, kp] = us ? ["ksi", 1 / 6894.757] : ["MPa", 0.001], f = v => String(+v.toFixed(4)), size = {Banded: f(1.524 * kl), Distributed: f(0.9144 * kl)};
   const r = (t, x, a) => `<span>${t}</span>${x}<span>${a || ""}</span>`, i = (id, v) => `<input id="${id}" value="${v}">`, g = 'class="g2" style="grid-template-columns:auto 100px 34px;align-items:center;gap:6px 8px"';
-  const d = dialog("Quick Tendon Layout", `<fieldset style="padding-bottom:26px"><legend>Using Selected Design Strips</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:28px"><div>
+  const d = dialog("Quick Tendon Layout", `<fieldset style="padding-bottom:26px"><legend>Using Selected ${from.strips ? "Design Strips" : "Support Lines"}</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:28px"><div>
       <div ${g}>${r("Layout Type", `<select id="tqH">${opts(["Distributed", "Banded"], "Banded")}</select>`)}<span id="tqW">Band Width</span>${i("tqB", size.Banded)}<span>${ul}</span>${r("Tendon Property", `<select id="tqS">${opts(xd.tendon_sections.map(t => t.name))}</select>`)}${r("Vertical Profile", `<select id="tqP">${opts(["Parabola", "Reverse Parabola"])}</select>`)}</div>
       <svg id="tqD" viewBox="0 0 110 40" width="110" height="40" style="display:block;margin:6px auto 0;border:1px solid currentColor"></svg></div>
     <div><div>Precompression Level</div><div ${g} data-in>${r("Maximum", i("tqX", f(1900 * kp)), up)}${r("Minimum", i("tqN", f(860 * kp)), up)}</div><div style="margin-top:10px">Self Load Balancing Ratio</div><div ${g} data-in>${r("Maximum", i("tqR", 0.8))}${r("Minimum", i("tqQ", 0.6))}</div></div></div></fieldset>`,
@@ -16952,8 +16964,8 @@ async function etlQuick(strips) {
   q(d, "#tqP").onchange = draw; draw();
   q(d, "#tqH").onchange = () => { size[was] = q(d, "#tqB").value; was = q(d, "#tqH").value; q(d, "#tqW").textContent = was === "Banded" ? "Band Width" : "Tendon Spacing"; q(d, "#tqB").value = size[was]; };
   const go = (x, close) => { const n = k => fnum(x, "#tq" + k), b = n("B"); if (![b, n("X"), n("R")].every(v => v > 0) || !(n("N") >= 0 && n("N") <= n("X") && n("Q") >= 0 && n("Q") <= n("R"))) return formError(x, "Give a number more than zero in every box, each minimum no more than its maximum.");
-    const len = etlUnit(b / kl * 1000), P = v => v / kp / ({kn: 1, n: 0.001, kip: 4.4482216, lb: 0.0044482216, tonf: 9.80665, kgf: 0.00980665}[String(hmUnits().force || "kN").toLowerCase()] || 1) / etlUnit(1000) ** 2;
-    return eteApply(x, "lay_out_slab", {what: "tendons", strips, quick: was, [was === "Banded" ? "band" : "spacing"]: len, section: q(x, "#tqS").value, profile: q(x, "#tqP").value, max_precompression: P(n("X")), min_precompression: P(n("N")), max_balance: n("R"), min_balance: n("Q")}, close, etlDone); };
+    const len = etlUnit(b / kl * 1000), P = v => (v === +f(860 * kp) ? 862 * kp : v) / kp / ({kn: 1, n: 0.001, kip: 4.4482216, lb: 0.0044482216, tonf: 9.80665, kgf: 0.00980665}[String(hmUnits().force || "kN").toLowerCase()] || 1) / etlUnit(1000) ** 2;
+    return eteApply(x, "lay_out_slab", {what: "tendons", ...from, quick: was, [was === "Banded" ? "band" : "spacing"]: len, section: q(x, "#tqS").value, profile: q(x, "#tqP").value, max_precompression: P(n("X")), min_precompression: P(n("N")), max_balance: n("R"), min_balance: n("Q")}, close, etlDone); };
   return d;
 }
 async function etlTendons(from) {
