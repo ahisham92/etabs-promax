@@ -3811,7 +3811,7 @@ function shapeOf(sec) {
     else if (/channel|^c\b|^mc|^c\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, -w + tw], [h - tf, -w + tw], [h - tf, w], [h, w], [h, -w]]; kind = "c"; }
     // Whole words: "tee" is in "Steel I/Wide Flange" and "angle" in "Rectangle" (every steel I section was drawn as a tee).
     else if (/\btee\b|^wt|^t\b/.test(name)) { pts = [[h, -w], [h, w], [h - tf, w], [h - tf, tw / 2], [-h, tw / 2], [-h, -tw / 2], [h - tf, -tw / 2], [h - tf, -w]]; kind = "t"; }
-    else if (/\bangle\b|\bl\b|^l\d/.test(name)) { const t = Math.max(tf, tw); pts = [[-h, -w], [h, -w], [h, -w + t], [-h + t, -w + t], [-h + t, w], [-h, w]]; kind = "l"; }
+    else if (/\bangle\b|\bl\b|^l\d/.test(name)) { pts = [[-h, -w], [h, -w], [h, -w + tw], [-h + tf, -w + tw], [-h + tf, w], [-h, w]]; kind = "l"; }
     else if (/\bi\b|wide flange|i\/|^w\d|^w\b|^hp|^s\d|^ipe|^he[abm]|^ub|^uc|i-shape|ishape|i section|^i\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, tw / 2], [h - tf, tw / 2], [h - tf, w], [h, w], [h, -w], [h - tf, -w], [h - tf, -tw / 2], [-h + tf, -tw / 2], [-h + tf, -w]]; kind = "i"; }
     else pts = [[h, w], [h, -w], [-h, -w], [-h, w]];
     if (frames.length > 9000 && kind !== "rect") { kind = "rect"; pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; loops = tris = null; }
@@ -3819,8 +3819,8 @@ function shapeOf(sec) {
     const next = pts.map((_, i) => i + 1); let first = 0; for (const q of loops || [pts]) { next[first + q.length - 1] = first; first += q.length; }
     out = {pts, next, loops, smooth, d, b, kind, g, tris: tris || earclip(pts)};
     let iu = 0, ju = 0; // the outline's four outermost corners carry the long edges
-    // Its long edges: every corner of a tube or of a pair, none of a pipe.
-    out.long = smooth || kind === "pipe" ? [] : loops ? pts.map((_, i) => i) : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
+    // Its long edges: every corner of a tube or of a pair, and in SAP2000 of any steel shape (pictured 2026-12-31), none of a pipe.
+    out.long = smooth || kind === "pipe" ? [] : loops || program === "sap2000" && frames.length <= 9000 ? pts.map((_, i) => i) : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
   }
   shapeCache.set(sec, out); return out;
 }
@@ -18556,7 +18556,7 @@ function rayScene(p, asView) {
   for (const f of frames.flatMap(edxPieces)) {
     if (!vis[f.id]) continue;
     const mat = (sectionMat.get(f.section) || "") + " " + f.section, sh = shapeOf(f.section), m = /steel|^s\d|a992|a36|a500|fy/i.test(mat) || sh && /^(i|c|t|l|2l|2c|tube|pipe)$/.test(sh.kind) ? 1 : /conc|^c\d|fc|\d000psi/i.test(mat) || sh ? 2 : 3;
-    const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh && f.kind === "beam" ? sh.d / 2 : 0, col = colour(f.id);
+    const pts = sh ? sh.pts : [[thin, thin], [thin, -thin], [-thin, -thin], [-thin, thin]], ax = memberAxes(f), drop = sh ? beamDrop(f, sh) : 0, col = colour(f.id);
     const at = (q, o) => add(q, add(mul(ax.e2, o[0] - drop), mul(ax.e3, o[1]))), A = pts.map(o => at(f.a, o)), B = pts.map(o => at(f.b, o));
     for (let i = 0; i < pts.length; i++) { const j = sh ? sh.next[i] : (i + 1) % pts.length; tri(A[i], A[j], B[j], m, -1, col); tri(A[i], B[j], B[i], m, -1, col); }
     for (const t of sh ? sh.tris : [[0, 1, 2], [0, 2, 3]]) { tri(A[t[0]], A[t[1]], A[t[2]], m, -1, col); tri(B[t[0]], B[t[1]], B[t[2]], m, -1, col); }
