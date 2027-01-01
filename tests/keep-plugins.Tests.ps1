@@ -66,10 +66,23 @@ try {
     & $keeper @common
     Check ((Text $sap) -match 'PlugInName=CsiProMaxSapPlugin') 'emptied a second time, it is put back a second time'
 
-    # A program that is open is never written under: its file is rewritten when it closes. Here "open" means a
-    # process of the program's name with a window; none exists in the test, so it is checked by reading the rule.
+    # An open program does not hold the repair up (Ahmed's PC, 2027-01-01: a spare ETABS stays open all day), only one
+    # that wrote the file in the last seconds. None is open in the test, so a stand-in says so.
     $source = Get-Content -Raw -LiteralPath $keeperFile
-    Check ($source -match "if \(Test-Open \`$item.Plugin.Program \`$item.Number\) \{ \`$status = 'open' \}") 'an open program is left until it is closed'
+    Check ($source -match "if \(Test-Busy \`$item \`$item.Ini\) \{ \`$status = 'open' \}") 'a file the open program wrote just now waits'
+    & {
+        . ([scriptblock]::Create([regex]::Match($source, '(?s)function Test-Busy.*?\r?\n\}').Value))
+        $item = [pscustomobject]@{ Plugin = [pscustomobject]@{ Program = 'ETABS' }; Number = 23 }
+        $script:openNow = $true
+        function Test-Open { $script:openNow }
+        (Get-Item -LiteralPath $etabs).LastWriteTimeUtc = (Get-Date).ToUniversalTime()
+        Check (Test-Busy $item $etabs) 'written just now by an open program: it waits'
+        $script:openNow = $false
+        Check (-not (Test-Busy $item $etabs)) 'written just now and closed: it is put right at once'
+        $script:openNow = $true
+        (Get-Item -LiteralPath $etabs).LastWriteTimeUtc = (Get-Date).ToUniversalTime().AddMinutes(-1)
+        Check (-not (Test-Busy $item $etabs)) 'open, and not written for a minute: it is put right while it is open'
+    }
 
     # The off switch.
     [IO.File]::WriteAllBytes($etabs, [Text.Encoding]::GetEncoding(28591).GetBytes($emptied))
@@ -106,14 +119,20 @@ try {
     Check ([IO.File]::ReadAllBytes($xml)[0] -eq 0xEF) 'the .settings file keeps its encoding mark'
     Check ([IO.File]::ReadAllText($xml + '.before-csi-promax') -ceq $hidden) 'a copy of the .settings file is kept first'
     Check ((Text $etabs) -match 'PlugInName=CsiProMaxPlugin') 'and the .ini names CSI ProMax, for the program to take in again'
-    Check ((Get-Content -Raw -LiteralPath (Join-Path $state 'keep-plugins.log')) -match 'ETABS 23: the program had marked CSI ProMax as hidden') 'the log says so'
+    Check ((Get-Content -Raw -LiteralPath (Join-Path $state 'keep-plugins.log')) -match "ETABS 23: the program's second list, in its .settings file, named CSI ProMax as well") 'the log says so'
     $theirs = Entry 'Else' 'C:\Else\Else.dll' 'true'
     $shownText = $xmlHead + "&gt;`r`n" + $theirs + (Entry 'CsiProMaxPlugin' $inUse 'false') + '&lt;/ArrayOfString&gt;' + $xmlTail
     [IO.File]::WriteAllText($xml, $shownText, $mark)
     & $keeper @common
-    Check ([IO.File]::ReadAllText($xml) -ceq $shownText) "an entry of ours that is not hidden stays, and so does another vendor's hidden one"
+    Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + "&gt;`r`n" + $theirs + '&lt;/ArrayOfString&gt;' + $xmlTail)) "an entry of ours that is not hidden is taken out too, and another vendor's stays as it is"
+    # SAP2000 26 wrote ours with no path (2027-01-01): told by its name.
+    $sapXml = Join-Path (Split-Path -Parent $sap) 'SAP2000v26.settings'
+    $noPath = (Entry 'CsiProMaxSapPlugin' 'x' 'false').Replace('&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;', '&amp;lt;m_Path /&amp;gt;')
+    [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $noPath.Replace('CsiProMaxSapPlugin', 'Else') + $noPath + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
+    & $keeper @common
+    Check ([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + "&gt;`r`n" + $noPath.Replace('CsiProMaxSapPlugin', 'Else') + '&lt;/ArrayOfString&gt;' + $xmlTail)) 'an entry of ours with no path is taken out, and another plug-in with no path stays'
     $source = Get-Content -Raw -LiteralPath $keeperFile
-    Check ($source -match "if \(Test-Open \`$item.Plugin.Program \`$item.Number\) \{ return 'open' \}") 'the .settings file of an open program is left until it is closed'
+    Check ($source -match 'elseif \(Test-Busy \$item \$file.FullName\) \{ return') 'the .settings file waits only while the open program may be writing it'
 
     # UTF-16 settings keep their encoding.
     $utf16 = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $settings 'SAFE 23')).FullName 'SAFE.ini'

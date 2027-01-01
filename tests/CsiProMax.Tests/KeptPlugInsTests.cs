@@ -59,7 +59,7 @@ static class KeptPlugInsTests
 
         // ---- the program's second list, <Program>v<number>.settings (Ahmed's PC, 2026-12-31) ----
 
-        yield return ("tools menu: CSI ProMax marked hidden in the program's .settings file is taken out there, so the .ini's entry counts again", () =>
+        yield return ("tools menu: CSI ProMax in the program's .settings file is taken out there, so the .ini's entry counts again", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "cpm-hidden-" + Guid.NewGuid().ToString("N"));
             try
@@ -81,7 +81,7 @@ static class KeptPlugInsTests
 
                 ToolsMenu.State Look(bool open, bool change = true) => ToolsMenu.Repair(install, settings, (_, _) => open, change).Single().State;
                 Check(Look(false, change: false) == ToolsMenu.State.Missing, "asked without a change, it is said to be missing");
-                Check(Look(true) == ToolsMenu.State.Open, "an open program's file waits until it is closed");
+                Check(Look(true) == ToolsMenu.State.Open, "a file an open program wrote just now waits");
                 Check(File.ReadAllText(file) == hidden, "neither look changed the file");
                 Check(Look(false) == ToolsMenu.State.Shown, "the hidden entry was not taken out");
                 Check(File.ReadAllText(file) == SettingsText(), "the rest of the .settings file changed: " + File.ReadAllText(file));
@@ -90,11 +90,23 @@ static class KeptPlugInsTests
                 Check(File.ReadAllText(ini, System.Text.Encoding.Latin1) == listed, "the .ini changed");
                 Check(Look(false) == ToolsMenu.State.Already, "the second look finds something to do");
 
-                // Not hidden, or another vendor's: left as it is.
+                // Not hidden, and the program open (2027-01-01: ETABS closed by force, the next window left CSI ProMax out,
+                // and the spare window kept the repair waiting): ours out of it, another vendor's entry kept.
                 var others = SettingsText(Entry("Else", @"C:\Else\Else.dll", true), Entry("CsiProMaxPlugin", dll, false));
                 File.WriteAllText(file, others, utf8);
-                Check(Look(false) == ToolsMenu.State.Already && File.ReadAllText(file) == others, "an entry that is not ours or not hidden was changed");
-                Check(ToolsMenu.WithoutHidden(SettingsText(Entry("Else", @"C:\Else\Else.dll", true), Entry("CsiProMaxPlugin", dll, true)), "CsiProMaxPlugin.dll") == SettingsText(Entry("Else", @"C:\Else\Else.dll", true)), "another vendor's entry beside ours was not kept as it is");
+                var theirs = SettingsText(Entry("Else", @"C:\Else\Else.dll", true));
+                File.WriteAllText(ini, "[PlugIn]\r\n NumberPlugIns=0\r\n\r\n[Graphics]\r\n", System.Text.Encoding.Latin1);
+                foreach (var written in new[] { ini, file }) File.SetLastWriteTimeUtc(written, DateTime.UtcNow.AddMinutes(-1));
+                Check(Look(true) == ToolsMenu.State.Shown, "an open program's lists, not written for a minute, were not put right");
+                Check(File.ReadAllText(file) == theirs, "another vendor's entry beside ours was not kept as it is");
+                Check(File.ReadAllText(ini, System.Text.Encoding.Latin1) == listed, "the .ini of an open program does not name CSI ProMax");
+                Check(Look(true) == ToolsMenu.State.Already, "the look after that finds something to do");
+
+                // SAP2000 26 wrote ours with no path: told by its name. Another plug-in with no path stays.
+                var sap = ToolsMenu.PlugIns.Single(p => p.Program.Key == "sap2000");
+                var pathless = Entry("CsiProMaxSapPlugin", "x", false).Replace("&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;", "&amp;lt;m_Path /&amp;gt;");
+                Check(pathless.Contains("m_Path /") && ToolsMenu.WithoutOurs(SettingsText(pathless), sap) == SettingsText(), "an entry of ours with no path stayed");
+                Check(ToolsMenu.WithoutOurs(SettingsText(pathless.Replace("CsiProMaxSapPlugin", "Else")), sap) is null, "another plug-in with no path was taken out");
             }
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         });
