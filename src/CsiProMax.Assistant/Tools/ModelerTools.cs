@@ -477,6 +477,8 @@ public static class ModelerTools
 
     private static void Fresh(IEnumerable<string> names, string name, string what)
     {
+        // a name of blanks alone is lost in the programs' text files (random edits of 2027-01-01)
+        if (string.IsNullOrWhiteSpace(name)) throw new ToolInputException($"The {what} needs a name.");
         if (names.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new ToolInputException($"There is already a {what} named '{name}'.");
     }
 
