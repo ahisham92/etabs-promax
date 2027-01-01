@@ -96,6 +96,9 @@ static class StartPageTests
             var list = Manuals.Of(Path.Combine(folder, "ETABS 23"));
             Check(list.Select(m => m.Path).SequenceEqual([help, steel, guide, other]), "the manuals: " + string.Join(", ", list.Select(m => m.Path)));
             Check(list[1] is { Folder: "Steel Design", Name: "Steel frames", Description: "How steel is designed" }, "the list's words are not used: " + list[1]);
+            Put("ETABS 23/Manuals/Deep/Plate.pdf"); Put("ETABS 23/Manuals/List.xml", "<r name='Documents'><f name='Verification'><f name='Analysis'><d name='Plate' file='Deep\\Plate.pdf'/></f></f></r>");
+            Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Single(m => m.Listed).Folders.SequenceEqual(["Verification", "Analysis"]), "the tree's folders are not kept");
+            File.Delete(Path.Combine(folder, "ETABS 23", "Manuals", "Deep", "Plate.pdf"));
             Put("ETABS 23/Manuals/List.xml", "<r><cut");
             Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Count == 4 && Manuals.Of(Path.Combine(folder, "none")).Count == 0, "a damaged list hides the manuals");
 
@@ -106,6 +109,11 @@ static class StartPageTests
             Check((bool)Post(new { program = "etabs", open = guide })["ok"]! && opened == guide, "the manual is not opened");
             opened = "";
             Check(!(bool)Post(new { program = "etabs", open = outside })["ok"]! && opened == "", "a file that is no manual was opened");
+            var mine = Put("Mine/Own.pdf"); var at = Path.GetDirectoryName(mine)!;
+            Check(!(bool)Post(new { program = "sap2000", folder = at })["ok"]!, "a folder nobody picked was taken");
+            Manuals.Pick(at);
+            Check((string?)Post(new { program = "sap2000", folder = at })["versions"]![0]!["path"] == at && (bool)Post(new { program = "sap2000", open = mine })["ok"]! && opened == mine, "Set File Path's folder is not used");
+            opened = "";
             Check(!(bool)Post(new { program = "calc" })["ok"]!, "another program was answered");
         }));
         yield return ("Automatic backup: the interval is kept from 1 to 240 minutes, and a copy is written beside the window's thread", () =>
