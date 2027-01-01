@@ -7,6 +7,28 @@ static class EdbNewSlabSectionTests
 {
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("a new column, wall or brace that reaches the base gets the support ETABS gives it, and a wall starts at its first point (2026-12-31)", () =>
+        {
+            static void Is(bool ok, string what) { if (!ok) throw new Exception(what); }
+            foreach (var target in new[] { "etabs", "safe" })
+            {
+                var m = new CsiProMax.Model.StructuralModel { Target = target };
+                m.Stories.AddRange([new() { Name = "Base" }, new() { Name = "Story1", Height = 3 }, new() { Name = "Story2", Height = 3 }]);
+                var e = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
+                e.AddFrame(0, 0, 3, 0, 0, 6, "C"); // stands on Story1
+                Is(e.Model.PointAssigns.Count == 0, target + ": nothing at the base yet");
+                e.AddFrame(0, 0, 0, 0, 0, 3, "C");
+                e.AddArea([(6, 0, 0), (9, 0, 0), (9, 0, 3), (6, 0, 3)], "W");
+                string At(string p) => e.Model.Points.Find(x => x.Name == p) is { } q ? $"{q.X:0},{q.Y:0}" : "?";
+                Is(e.Model.Areas.Single().PointNames.Take(2).Select(At).SequenceEqual(["6,0", "9,0"]), target + ": the wall starts at its first point");
+                var held = string.Join(" ", e.Model.PointAssigns.Where(p => p.Story == "Base" && p.Restraint == "UX UY UZ").Select(p => At(p.Point)).Order());
+                Is(held == (target == "etabs" ? "0,0 6,0 9,0" : ""), target + ": held at " + held);
+                // A joint something stands on already keeps what it has: here its support was taken off.
+                e.Model.PointAssigns.Clear();
+                e.AddArea([(0, 0, 0), (6, 0, 0), (6, 0, 3), (0, 0, 3)], "W");
+                Is(e.Model.PointAssigns.Count == 0, target + ": a joint in use is left as it is");
+            }
+        });
         // The first floor of a file that has none, with no start file to take shapes from: ETABS's own saves A1 to A5 of refused-3 on
         // its T0 (a slab, a deck, a plank, three and five corners; CPM_REFUSED names the folder), Ahmed 2026-12-31.
         if (Environment.GetEnvironmentVariable("CPM_REFUSED") is { Length: > 0 } first && File.Exists(Path.Combine(first, "A1.EDB")))

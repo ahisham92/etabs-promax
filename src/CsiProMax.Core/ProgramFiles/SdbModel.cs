@@ -1286,14 +1286,14 @@ public static class SdbModel
                 }
                 Add(row, "Material", Name(materials, s.Field("Material")!.Number, $"Section {name}'s material"), from + ".Material -> Materials");
                 // 28: the Trapezoidal FSEC2 of the SAP2000 26.3 save P1 (2026-12-14).
-                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (23, "Built Up I"), (13, "SD Section"), (28, "Trapezoidal"),
+                Add(row, "Shape", Word($"Section {name} shape", shape, (1, "I/Wide Flange"), (2, "Channel"), (3, "Tee"), (4, "Angle"), (5, "Double Angle"), (6, "Box/Tube"), (7, "Pipe"), (8, "Rectangular"), (9, "Circle"), (10, "General"), (11, "Double Channel"), (23, "Built Up I"), (13, "SD Section"), (28, "Trapezoidal"),
                     // P6, P9 and P10 (pc-captures/sap-forms, 2026-12-14).
                     (17, "Cold Formed C"), (19, "Cold Formed Z"), (20, "Cold Formed L"), (22, "Cold Formed Hat"), (29, "Cold Formed Box"), (30, "Cold Formed Pipe"), (31, "Cold Formed I"), (32, "Cold Formed T")), from + ".Shape"); // 6: big test Model-B; 2 to 4: P4 2026-12-14
                 // The dimensions each shape's row gives, as the export writes them.
                 string[] dims = shape switch
                 {
                     1 => ["T3", "T2", "Tf", "Tw", "T2b", "Tfb"],
-                    2 or 3 or 4 or 6 => ["T3", "T2", "Tf", "Tw"],
+                    2 or 3 or 4 or 5 or 6 or 11 => ["T3", "T2", "Tf", "Tw"],
                     7 => ["T3", "Tw"],
                     8 => ["T3", "T2"],
                     9 => ["T3"],
@@ -1304,7 +1304,15 @@ public static class SdbModel
                 foreach (var d in dims) Add(row, d.ToLowerInvariant(), N(s.Field(d)!.Double), $"{from}.{d}");
                 var cold = SdbSave.ColdFormedCodes.FirstOrDefault(x => x.Value == shape).Key;
                 if (cold is not null) foreach (var (k, at) in SdbSave.ColdFormedSizes(cold)) { var v = int.TryParse(at, out var i19) ? At(s, i19) : s.Field(at)!; Add(row, k, N(v.Double), $"{from}.{at}"); }
-                if (shape is 1 or 2 or 3 or 4 or 6) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on Model-B; channel, tee, angle: P4)");
+                // Two angles (5) or channels (11) back to back: t2 is the width over all and field 17 what stands between them; SAP2000's table
+                // gives the width of one as well (its own double angle and double channel, 2026-12-31: opened as a 1 x 1 General until then).
+                if (shape is 5 or 11)
+                {
+                    var gap = At(s, 17).Double;
+                    Add(row, shape == 5 ? "SngAngWid" : "SngChnWid", N((s.Field("T2")!.Double - gap) / 2), from + ".T2, .17");
+                    Add(row, "dis", N(gap), from + ".17");
+                }
+                if (shape is 1 or 2 or 3 or 4 or 5 or 6 or 11) Add(row, "FilletRadius", N(At(s, 18).Double), from + ".18 (sap-vars v120; a box's: 0 on Model-B; channel, tee, angle: P4)");
                 foreach (var (k, f) in new[] { ("Area", "Area"), ("TorsConst", "J"), ("I33", "I33"), ("I22", "I22"), ("AS2", "As2"), ("AS3", "As3"), ("S33Top", "S33Top"), ("S33Bot", "S33Bot"),
                     ("S22Left", "S22Left"), ("S22Right", "S22Right"), ("Z33", "Z33"), ("Z22", "Z22"), ("R33", "R33"), ("R22", "R22"), ("Cw", "Cw") })
                     // SAP2000 20 kept one modulus an axis, before the plastic ones, and 0 in today's four (W18X50 of its own examples: 88.9 and 10.7).

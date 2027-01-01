@@ -115,6 +115,7 @@ public static partial class SdbSave
     /// <summary>What of a steel shape's values no save shows, in plain words for SdbEdits.NotProven; null when SAP2000 saved such a one.</summary>
     public static string? ShapeUnproven(string shape, Dictionary<string, string> r)
     {
+        if (shape == "Double Angle" && Num(r, "tf") != Num(r, "tw")) return "its warping constant with legs of two thicknesses, taken from ETABS 23.2's own";
         if (Num(r, "FilletRadius") <= 0) return null;
         var slice = FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius"));
         // SECVAL of 2026-12-31: 341 channels, 180 angles, 102 tees, 161 tubes and 422 I's made by SAP2000 26.3 through its API. Every value not named here is the same to 0.1%.

@@ -5527,11 +5527,11 @@ public sealed partial class SdbEdits
         // No section to copy (like null): an I/Wide Flange, a channel, a tee, an angle, a tube, a pipe or a cold formed shape starts from SAP2000 26.3's own I record, CPM-W10 as
         // PropFrame.SetISection saved it in P19c (pc-captures/sap-forms/P19, 2026-12-16), in the given material. DA's eight
         // tubes made so are SAP2000's records field for field, and so are the pile's five pipes in their sizes and values (2026-12-23).
-        if (like is null && (material is null || shape is not (1 or 2 or 3 or 4 or 6 or 7 or 10) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
+        if (like is null && (material is null || shape is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 10 or 11) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
         if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
         var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
-        var open = shape is 2 or 3 or 4 || cold || (like is null && shape is (6 or 7) || shape == 10) && sibling.Field("Shape")!.Number != shape;
+        var open = shape is 2 or 3 or 4 or 5 or 11 || cold || (like is null && shape is (6 or 7) || shape == 10) && sibling.Field("Shape")!.Number != shape;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is var own && own is not (1 or 6 or 7) && own != shape : sibling.Field("Shape")!.Number != shape)
             || !open && shape is not (1 or 6 or 7 or 10))
             throw Refused($"a section like {like} of shape {shape}");
@@ -5552,6 +5552,21 @@ public sealed partial class SdbEdits
             // A General section from a steel shape's record, in a file with none (single changes test, 2026-12-23).
             foreach (var at in Enumerable.Range(11, 16).Concat(Enumerable.Range(37, 18)).Append(62).Append(63)) if (f[at].Kind == Kind.Double) SetDouble(f[at], 0);
         }
+        PutShapedFields(section, fields);
+        // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
+        if (cold) f[76].Number = 1;
+        // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).
+        if (cold) f[77].Number = f[78].Number = shape == 20 ? 0 : 1;
+        // An I section's centre height (field 40): FSEC1 keeps d/2.
+        if (shape == 1 && !fields.ContainsKey("40") && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
+        if (color is { } c) section.Field("Color")!.Number = c;
+        sections.Add(section);
+        Recount("FrameSections");
+    }
+
+    static void PutShapedFields(Value section, IReadOnlyDictionary<string, double> fields)
+    {
+        var f = section.Items!;
         foreach (var (field, value) in fields)
         {
             if (field == "Notional")
@@ -5563,15 +5578,16 @@ public sealed partial class SdbEdits
             if (int.TryParse(field, NumberStyles.Integer, CultureInfo.InvariantCulture, out var at)) { if (f[at].Kind != Kind.Double) throw NoTemplate($"a number at field {at}"); SetDouble(f[at], value); }
             else SetDouble(section.Field(field) ?? throw NoTemplate($"a section's {field}"), value);
         }
-        // Include Shear Center Offset in Analysis is ticked on a new section (field 76; SetShearCentreOffset unticks it).
-        if (cold) f[76].Number = 1;
-        // A cold formed L keeps fields 77 and 78 at 0, the other seven shapes at 1 (DA, eight of each).
-        if (cold) f[77].Number = f[78].Number = shape == 20 ? 0 : 1;
-        // An I section's centre height (field 40): FSEC1 keeps d/2.
-        if (shape == 1 && !fields.ContainsKey("40") && fields.TryGetValue("T3", out var d) && f[40].Kind == Kind.Double && f[40].Double != 0) SetDouble(f[40], d / 2);
-        if (color is { } c) section.Field("Color")!.Number = c;
-        sections.Add(section);
-        Recount("FrameSections");
+    }
+
+    /// <summary>Puts a steel shape's values into its record, worked out from its new sizes (SdbSave.Resized); its name, material, colour, notes and modifiers stay.</summary>
+    public void SetShapedFields(string name, IReadOnlyDictionary<string, double> fields)
+    {
+        Unlocked();
+        var section = List("FrameSections").FirstOrDefault(s => s.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no frame section {name}.");
+        PutShapedFields(section, fields);
+        // An I's own centre height, half its depth (AddShapedSection).
+        if (section.Field("Shape")!.Number == 1 && !fields.ContainsKey("40") && section.Items![40].Kind == Kind.Double && section.Items[40].Double != 0) SetDouble(section.Items[40], fields["T3"] / 2);
     }
 
     /// <summary>Unticks Include Shear Center Offset in Analysis of a channel, a cold formed C or a hat, or ticks it: the record's field 76
