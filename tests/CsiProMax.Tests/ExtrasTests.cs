@@ -252,6 +252,19 @@ static class ExtrasTests
                 Check(said == "Modal · Mode 1=10; Modal · Mode 2=20; Dead=5; Modal · Mode 1=3; Modal · Mode 2=4; Dead=9", step + ": " + said);
             }
         });
+        yield return ("extras: a SAP2000 column's steel has (O/S) after it when its design has an error, and is red only when the steel is too much (S1R, pictures 30 and 31, 2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
+            var js = "const unit = 'm', res = {}, len = () => 2, sub = (a, b) => a, add = a => a, mul = a => a, sapSectionArea = () => 1.1309734;" + Line("const norm = ") + Line("const sapErr = ") + Line("const sapEuler = ") + Fn("function sapConcreteLabels(") + "\n" +
+                "const most = 'The required column flexural reinforcing exceeds maximum limit.', euler = 'Column factored axial load exceeds 0.75*Euler Force (ACI 6.6.4.5.2).', none = 'No Messages';\n" +
+                "const of = (id, rows) => { const labels = [], it = {objs: [{a: 0, b: 1}], rows: rows.map(([v, e]) => ({fields: ['DesignType', 'PMMArea', 'ErrMsg'], raw: ['Column', v, e], vals: {PMMArea: v}}))}; const c = sapConcreteLabels(it, {id: 'sap:' + id, a: ['PMMArea'], pct: id === 'pct'}, labels, {txt: [], sel: []}, !!sapErr(it)); return labels.map(l => l.text) + ' ' + c; };\n" +
+                "const m33 = [[0.077472, most], [0.22723, most], [0.011, none]], m34 = [[0.22723, most], [0.028517, euler]], m35 = [[0.028517, euler], [0.067633, euler]], fine = [[0.01131, none]];\n" +
+                "console.log(['long', 'pct'].map(id => [m33, m34, m35, fine].map(m => of(id, m)).join('; ')).join(' | '));";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
+            Check(said == "0.2272 (O/S) 2; 0.2272 (O/S) 2; 0.0676 (O/S) 0.95; 0.0113 0.95 | 20.09% (O/S) 2; 20.09% (O/S) 2; 5.98% (O/S) 0.95; 1% 0.95", said);
+        });
         yield return ("extras: the time-dependent curves of a concrete are ETABS 23.2's own numbers; steam curing, other ages and lightweight go by the codes' factors (pictures F2, 2027-01-01)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

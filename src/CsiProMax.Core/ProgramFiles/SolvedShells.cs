@@ -146,30 +146,33 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     }
 
     /// <summary>What an element is warmed and strained by, of a plain one and of a layered one, and how far its corners go for what is not even over it.</summary>
-    private bool Loosed(SolvedMembers.Shell el, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, double[] factors, Span<double> free, Span<double> given, Span<double> each, Span<double> gone, out bool some, bool listed = false)
+    private bool Loosed(SolvedMembers.Shell el, ReadOnlySpan<double> r, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, double[] factors, Span<double> free, Span<double> given, Span<double> each, Span<double> gone, out bool some, bool listed = false, Span<double> more = default)
     {
         var n = el.Joints.Length;
         if (sec.Layers is { } layers)
         {
             free.Clear(); gone.Clear();
-            // a nonlinear case takes what is uneven at each point as it is there (NTJ, NGJ and PTJ of RS26, SAP2000 26.3, 2027-01-01)
             if (!Given(el, r, factors, given, each, out some)) return false;
-            // left to the program until their rule is found: what bends one of four corners by a joint pattern (0.5% off in RS26's GJ, SJ4 and SJ5), and all but warmth by one in a nonlinear case
-            if (some && (Nonlinear || n == 4))
-                for (var k = 0; k < SolvedLayers.Given * n; k++)
-                    if (each[k] != 0 && (k % SolvedLayers.Given) is var a && (Nonlinear ? n == 3 || a > 0 : a is 1 or 2 or 7 or 8)) return false; // (a twist by one is the same)
-            if (some && !Nonlinear && !SolvedLayers.Goes(members, layers, n, xy, each, gone)) return false;
-            if (!Nonlinear) each.Clear();
+            if (!some) return true;
+            if (Nonlinear && listed) return SolvedLayers.Turned(n, xy, each);
+            Span<double> goes = stackalloc double[4 * SolvedLayers.Given];
+            goes.Clear();
+            // (in a nonlinear case what is uneven in the plane, and a shear across, is taken at each point as it is there; the joints' forces of three corners take its mean: N_ cases of RS27)
+            for (var k = 0; k < SolvedLayers.Given * n; k++) if (!Nonlinear || n == 3 || k % SolvedLayers.Given is 1 or 2 or 3 or 7 or 8 or 9) { goes[k] = each[k]; each[k] = 0; }
+            if (!SolvedLayers.Goes(members, layers, n, xy, goes, gone)) return false;
             return true;
         }
         each.Clear();
         Span<double> uneven = stackalloc double[24];
         if (!Free(el, r, mat, factors, free, uneven, out some)) return false;
-        // in a nonlinear case SAP2000's joint forces have what is uneven, and what bends a thick one, in another way than its linear cases, and its shears what bends one by a joint
-        // pattern (WP and WS of RS26's NTJ, NGT and NGJ, 26.3, 2027-01-01): not found yet, so those cases are read from the program
-        if (Nonlinear && !listed && (some || sec.Thick && (free[3] != 0 || free[4] != 0 || free[5] != 0))) return false;
-        if (Nonlinear && listed && some) for (var k = 0; k < 6 * n; k++) if (k % 6 > 2 && uneven[k] != 0) return false;
-        return !some || Goes(n, xy, sec, mat, uneven, gone, listed);
+        // in a nonlinear case SAP2000's joint forces have what bends a thick shell in another way than its linear cases (WP of RS26 and RS27, 26.3, 2027-01-01): not found yet,
+        // so those joint forces are read from the program; the forces inside are its linear cases'
+        if (Nonlinear && !listed && sec.Thick)
+        {
+            if (free[3] != 0 || free[4] != 0 || free[5] != 0) return false;
+            if (some) for (var k = 0; k < 6 * n; k++) if (k % 6 > 2 && uneven[k] != 0) return false;
+        }
+        return !some || Goes(n, xy, sec, mat, uneven, gone, listed, more);
     }
 
     internal static double Shape(int n, int k, double x, double y) => n == 4 ? 0.25 * (1 + CornerX[k] * x) * (1 + CornerY[k] * y) : k == 0 ? 1 - x - y : k == 1 ? x : y;
@@ -261,15 +264,16 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// nothing. Six values of strain for each corner; then u, v and the turn of each corner, and from the thirteenth on w and the two slopes of each.
     /// </summary>
     /// <param name="listed">For the forces SAP2000 lists in a triangle, where it holds the turns of the second and third corners together, not the first two's (TR, TRH, KR and KRH of RSK4, 2027-01-01).</param>
-    private bool Goes(int n, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, ReadOnlySpan<double> uneven, Span<double> gone, bool listed = false)
+    private bool Goes(int n, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, ReadOnlySpan<double> uneven, Span<double> gone, bool listed = false, Span<double> more = default)
     {
         var size = 3 * n;
-        gone.Clear();
+        gone.Clear(); more.Clear();
+        Span<double> rest = stackalloc double[more.IsEmpty ? 0 : 144];
         double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> one = stackalloc double[12], none = stackalloc double[12], qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], tx = stackalloc double[4], ty = stackalloc double[4];
         Span<double> cx = stackalloc double[32], cy = stackalloc double[32], jac = stackalloc double[5], w = stackalloc double[4], bubble = stackalloc double[8], o = stackalloc double[3], s = stackalloc double[3];
         // what each corner's movement strains the element by at its inner points: 3 by points by movements
-        Span<double> bm = stackalloc double[144], bb = stackalloc double[144], turns = stackalloc double[12], sways = stackalloc double[12], mean = stackalloc double[3];
+        Span<double> bm = stackalloc double[144], bb = stackalloc double[144], turns = stackalloc double[12], sways = stackalloc double[12], held = stackalloc double[12], mean = stackalloc double[3];
         double area = 0, middle = n == 4 ? 0 : 1.0 / 3;
         for (var g = 0; g < n; g++)
         {
@@ -295,13 +299,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 Sum(n, cx[(8 * g)..], cy[(8 * g)..], qb, s); for (var a = 0; a < 3; a++) bb[12 * (3 * g + a) + i] = s[a];
             }
             for (var k = 0; k < 2 * n; k++) turns[i] += (mx[k] * qm[2 * k + 1] - my[k] * qm[2 * k]) / 2;
-            if (i % 3 == 2) { var k = i / 3; turns[i] -= 1.0 / n; if (n == 4 || (listed ? k > 0 : k < 2)) sways[i] = k % 2 == 0 ? 1 : -1; }
+            if (i % 3 == 2) { var k = i / 3; turns[i] -= 1.0 / n; if (n == 4 || (listed || !more.IsEmpty ? k > 0 : k < 2)) sways[i] = k % 2 == 0 ? 1 : -1; if (n == 4 || k < 2) held[i] = k % 2 == 0 ? 1 : -1; }
         }
         Span<double> h = stackalloc double[9 * 10], ways = stackalloc double[size - 3], full = stackalloc double[144], f = stackalloc double[12], c1 = stackalloc double[12], c2 = stackalloc double[12];
         for (var side = 0; side < 2; side++)
         {
             var b = side == 0 ? bm : bb; var rigid = side == 0 ? em : eb;
-            full.Clear(); f.Clear(); h.Clear();
+            full.Clear(); f.Clear(); h.Clear(); rest.Clear();
             var any = false;
             for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) any |= uneven[6 * k + 3 * side + a] != 0;
             if (!any) continue;
@@ -336,8 +340,9 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 for (var i = 0; side == 0 && i < size; i++)
                     for (var j = 0; j < size; j++)
                     {
-                        if (det > 0) full[12 * j + i] -= (c1[j] * (k22 * c1[i] - k12 * c2[i]) + c2[j] * (k11 * c2[i] - k12 * c1[i])) / det;
-                        full[12 * j + i] += shear * (Drill * turns[i] * turns[j] + Hourglass * sways[i] * sways[j]);
+                        double bubbled = det > 0 ? (c1[j] * (k22 * c1[i] - k12 * c2[i]) + c2[j] * (k11 * c2[i] - k12 * c1[i])) / det : 0, swayed = shear * Hourglass * sways[i] * sways[j];
+                        full[12 * j + i] += shear * Drill * turns[i] * turns[j] + swayed - bubbled;
+                        if (!rest.IsEmpty) rest[12 * j + i] = shear * Hourglass * held[i] * held[j] - bubbled;
                     }
             }
             // the first corner is held, which takes off what moves the element as a whole and strains nothing
@@ -345,6 +350,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var j = 0; j < left; j++) { for (var i = 0; i < left; i++) h[line * j + i] = full[12 * (j + 3) + i + 3]; h[line * j + left] = f[j + 3]; }
             SolvedSolids.Solve(h[..(left * line)], ways);
             for (var i = 0; i < left; i++) { if (!double.IsFinite(ways[i])) return false; gone[12 * side + 3 + i] = ways[i]; }
+            if (!more.IsEmpty) for (var j = 0; j < size; j++) for (var i = 0; i < left; i++) more[12 * side + j] += rest[12 * j + i + 3] * ways[i];
         }
         return true;
     }
@@ -398,8 +404,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4];
         Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
         Span<double> sm = stackalloc double[16], sd = stackalloc double[16], sb = stackalloc double[16], tm = stackalloc double[12], tb = stackalloc double[12];
-        Span<double> free = stackalloc double[6], then = stackalloc double[6], given = stackalloc double[SolvedLayers.Given], givenThen = stackalloc double[SolvedLayers.Given], each = stackalloc double[4 * SolvedLayers.Given], eachThen = stackalloc double[4 * SolvedLayers.Given], gone = stackalloc double[24];
-        if (!Plane(el, r, xy, off) || !Loosed(el, r, xy, sec, mat, factors, free, given, each, gone, out var some) || !Points(el, u, r, xy, off, um, ub, qm, qd, qb, some ? gone : default)) return false;
+        Span<double> free = stackalloc double[6], then = stackalloc double[6], given = stackalloc double[SolvedLayers.Given], givenThen = stackalloc double[SolvedLayers.Given], each = stackalloc double[4 * SolvedLayers.Given], eachThen = stackalloc double[4 * SolvedLayers.Given], gone = stackalloc double[24], more = stackalloc double[Nonlinear && sec.Layers is null ? 24 : 0];
+        if (!Plane(el, r, xy, off) || !Loosed(el, r, xy, sec, mat, factors, free, given, each, gone, out var some, more: more) || !Points(el, u, r, xy, off, um, ub, qm, qd, qb, some ? gone : default)) return false;
         givenThen.Clear(); eachThen.Clear();
         if (start is not null)
         {
@@ -527,6 +533,9 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             }
         }
         if (sec.Thick) plate[..(3 * n)].CopyTo(fb);
+        // a nonlinear case takes off what the warmth or strain puts on corners that are held without letting the movements inside the element go along, and without the tie of
+        // the corners turning against each other (the held shells of RS27, SAP2000 26.3, 2027-01-01)
+        if (some) for (var k = 0; k < 3 * n && !more.IsEmpty; k++) { fm[k] += more[k]; fb[k] += more[12 + k]; }
         if (sec.Layers is { } layers && !SolvedLayers.Joints(members, layers, n, xy, um, ub, given, fm, fb, each)) return false;
         for (var k = 0; k < n; k++) { fb[3 * k + 1] += off[k] * fm[3 * k]; fb[3 * k + 2] += off[k] * fm[3 * k + 1]; }
         for (var k = 0; k < n; k++)
@@ -766,7 +775,19 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, shown, free)) return false;
             for (var g = 0; g < n; g++) five.Slice(5 * g, 3).CopyTo(f.Slice(8 * g + 3, 3));
         }
-        // shears from the slope of the moments
+        // shears from the slope of the moments; in a nonlinear case from the slope of those the turns alone make, what bends it by a joint pattern left in (WS and WST of RS27, 2027-01-01)
+        Span<double> turned = stackalloc double[12];
+        for (var g = 0; g < n; g++) f.Slice(8 * g + 3, 3).CopyTo(turned.Slice(3 * g, 3));
+        if (Nonlinear && some && !sec.Thick && sec.Layers is null)
+        {
+            if (!Points(el, u, r, xy, off, um, ub, qm, qd, qb)) return false;
+            for (var g = 0; g < n; g++)
+            {
+                Slopes(n, n == 4 ? QuadX[g] : TriX[g], n == 4 ? QuadY[g] : TriY[g], lx, ly, qx, qy);
+                Strain(n, jac.Slice(5 * g, 5), qx, qy, qb, one);
+                Stiff(eb, mat, sec.Modifiers, 3, one[0], one[1], one[2], turned.Slice(3 * g, 3));
+            }
+        }
         Span<double> v = stackalloc double[4], vx = stackalloc double[4], vy = stackalloc double[4];
         for (var g = 0; g < n && sec.Layers is null; g++)
         {
@@ -776,8 +797,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var k = 0; k < n; k++)
             {
                 double dx = (ye * vx[k] - yx * vy[k]) / det, dy = (-xe * vx[k] + xx * vy[k]) / det;
-                q1 -= dx * f[8 * k + 3] + dy * f[8 * k + 5];
-                q2 -= dx * f[8 * k + 5] + dy * f[8 * k + 4];
+                q1 -= dx * turned[3 * k] + dy * turned[3 * k + 2];
+                q2 -= dx * turned[3 * k + 2] + dy * turned[3 * k + 1];
             }
             f[8 * g + 6] = q1; f[8 * g + 7] = q2;
         }

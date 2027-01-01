@@ -84,7 +84,7 @@ static class DesignForcesTests
             {
                 m.LoadPatterns.Add(new LoadPattern { Name = c, Type = type?.Invoke(c) ?? (c switch { "Dead" => "Dead", "SDL" => "Super Dead", "LIV" => "Live", "LRF" => "Roof Live", "LI2" => "Reducible Live", "EQ" => "Seismic", "WA" => "Wind", _ => "Other" }) });
                 var lines = c.StartsWith("SP", StringComparison.Ordinal) ? new List<List<string>> { new() { "TYPE", "\"Response Spectrum\"" }, new() { "ACCEL", "\"U1\"", "FUNC", "\"F\"", "SF", "1" } }
-                    : [["TYPE", c.StartsWith("NG", StringComparison.Ordinal) ? "\"Nonlinear Static\"" : "\"Linear Static\""], ["LOADPAT", $"\"{c}\"", "SF", "1"]];
+                    : [["TYPE", c.StartsWith("NG", StringComparison.Ordinal) ? "\"Nonlinear Static\"" : c.StartsWith("TH", StringComparison.Ordinal) ? "\"Linear Modal History\"" : "\"Linear Static\""], ["LOADPAT", $"\"{c}\"", "SF", "1"]];
                 m.LoadCases.Add(new LoadCase { Name = c, Lines = lines });
             }
             foreach (var (n, _) in Defs) m.Combos.Add(new LoadCombo { Name = n, Lines = n[0] == 'U' ? [["TYPE", "\"Linear Add\""], ["DESIGN", "\"Steel\"", "COMBOTYPE", "\"Strength\""], ["DESIGN", "\"Composite\"", "COMBOTYPE", "\"Strength\""], ["DESIGN", "\"Concrete\"", "COMBOTYPE", "\"Strength\""]] : [["TYPE", "\"Linear Add\""]] });
@@ -247,6 +247,17 @@ static class DesignForcesTests
                 Make(s, folder, Content(s, method));
                 Check(Same(s, folder, cases, 2e-3) > 300, "every row was compared");
             }));
+        // GB2 of ETABS 23.2 (2027-01-01): by Last Step a time history counts by its last step beside dead, live, wind, earthquake, a nonlinear case or another history.
+        // CPM_DESIGN_FORCES_TH=file holds all of its members against it in the same way.
+        foreach (var file in new[] { Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-history.tsv"), Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES_TH") })
+            if (file is { Length: > 0 })
+                yield return ($"design forces with a time history, steps taken by Last Step ({Path.GetFileNameWithoutExtension(file)})", () => With(file, (s, folder, cases) =>
+                {
+                    Make(s, folder, Content(s, "Last Step"));
+                    var rows = Same(s, folder, cases, 2e-3);
+                    Check(rows > 500, "every row was compared");
+                    Console.WriteLine($"  {rows} rows");
+                }));
         // RX8 and RX9 of ETABS 23.2 (2027-01-01): a live load factor of the engineer's own, in a frame's design overwrites, stands in for the program's; with Application to
         // Columns: All Forces/Components a column's moments and shears are reduced with its axial force.
         foreach (var (every, file) in new[] { (false, "design-forces-own-factor.tsv"), (true, "design-forces-all-of-columns.tsv") })

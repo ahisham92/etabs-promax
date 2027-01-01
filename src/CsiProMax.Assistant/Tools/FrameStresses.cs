@@ -190,9 +190,10 @@ internal static class FrameStresses
             say?.Invoke($"Reading {name} for {loadCase}, to work out the others from the frame forces");
             return combo ? link.ReadTable(key, [], [loadCase]) : link.ReadTable(key, [loadCase], []);
         }
+        TableData? last = null;
         while (true)
         {
-            var theirs = Ask(cases[next], false);
+            var theirs = last = Ask(cases[next], false);
             if (theirs.Rows.Count == 0) return $"it gave no rows for {cases[next]}";
             if (Needed.FirstOrDefault(f => Field(theirs.Fields, f) < 0) is { } missing) return $"its fields are not the ones known (no {missing})";
             if (fields.Count == 0) fields.AddRange(theirs.Fields);
@@ -209,10 +210,17 @@ internal static class FrameStresses
         // One it was not learnt from, every value of it: the one with the largest forces of those it can be made for.
         var check = sizes.Where(s => !learnt.Contains(s.Case)).OrderByDescending(s => Enumerable.Range(0, 6).Sum(k => top[k] > 0 ? s.Size[k] / top[k] : 0))
             .Select(s => s.Case).Cast<int?>().FirstOrDefault(i => Of(i!.Value).All(r => !made.TryGetValue(SectionOf(r.Frame), out var s) || s.Knows(r.Forces)));
-        if (check is not { } proof) return "no load case is left to check it on";
-        var own = Ask(cases[proof], false);
+        // Every load case was needed to learn it (five load cases on a real model, each with a force of its own, 2027-01-01): all of them were
+        // then read, and reading them once more gives nothing new. What was learnt is set against every station of each instead, far more of
+        // them than the forces of a section, so a section that is no fixed sum still shows; the last load case is compared whole.
+        var every = check is null;
+        if (every && single.Except(learnt).Any()) return "no load case is left to check it on";
+        var proof = check ?? learnt[^1];
+        if (every && Alike(made, samples) is { } apartAt) return $"what the frame forces give is not the same for the load cases it was learnt from ({apartAt})";
+        var own = every ? last! : Ask(cases[proof], false);
         if (Differs(own, Stresses(Of(proof), f => made.GetValueOrDefault(SectionOf(f)))) is { } off) return $"what the frame forces give is not the same for {cases[proof]} ({off})";
-        said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from {string.Join(", ", learnt.Select(i => cases[i]))}, checked on every value of {cases[proof]} ({own.Rows.Count:N0} rows).");
+        if (every) said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from every load case ({string.Join(", ", learnt.Select(i => cases[i]))}) and the same at each of their stations.");
+        else said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from {string.Join(", ", learnt.Select(i => cases[i]))}, checked on every value of {cases[proof]} ({own.Rows.Count:N0} rows).");
 
         // Those that are no sum: the program's own rows, as many as there is time for.
         var kept = new JsonArray();
@@ -376,6 +384,36 @@ internal static class FrameStresses
             return sum;
         }).ToArray()).ToArray();
         return s;
+    }
+
+    /// <summary>
+    /// Null when the sums give back every stress they were learnt from (to 1E-7 of the largest in the section), each from more stations
+    /// than it has kinds of force; else what does not.
+    /// </summary>
+    private static string? Alike(Dictionary<string, Section> made, Dictionary<string, List<(double[] Forces, double[][] Stresses)>> samples)
+    {
+        foreach (var (key, rows) in samples)
+        {
+            var s = made[key];
+            var frames = key[2..];
+            if (rows.Count(r => r.Forces.Any(f => f != 0)) is var loaded && loaded > 0 && loaded <= s.Known.Length) return $"{frames} has too few stations to tell";
+            var near = Math.Max(1e-9, 1e-7 * rows.Max(r => r.Stresses.Max(p => p.Max(Math.Abs))));
+            var most = 0.0;
+            foreach (var (forces, stresses) in rows)
+            {
+                var at = s.At(forces);
+                for (var p = 0; p < at.Length; p++)
+                    for (var k = 0; k < 3; k++)
+                        if (Math.Abs(at[p][k] - stresses[p][k]) is var by && by <= near) most = Math.Max(most, by);
+                        else return $"{frames}, point {s.Points[p].Name}: {Stress[k]} {stresses[p][k].ToString("G8", Inv)}, made {at[p][k].ToString("G8", Inv)}";
+            }
+            // A kind of force there was only a trace of (the last digits of a twist no load case has) gives a sum of chance, which a mode
+            // that does twist would show as a stress: what is left over, against how much of it there was, says how well it is known.
+            var largest = s.Sums.Max(p => p.Max(k => k.Max(Math.Abs)));
+            foreach (var d in s.Known)
+                if (rows.Max(r => Math.Abs(Dot(d, s.Scaled(r.Forces)))) is var had && most > 1e-5 * largest * had) return $"{frames} has too little of one kind of force to tell";
+        }
+        return null;
     }
 
     /// <summary>One stress point's row: where it is, its step, and the six stresses.</summary>

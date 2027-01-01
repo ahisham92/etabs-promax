@@ -607,11 +607,25 @@ static class SapOtherObjectsTests
             // Make Best Shape: the second area drawn from another corner and the other way round gives the straight block again; Regular Shape
             // (Block): the upright block of two faces, and nothing of others (SAP2000's EX6 to EX11, 2027-01-01).
             double[][] turned = [B[2], B[1], B[0], B[3]];
+            double Volume(double[][] x)
+            {
+                double[] D(int i) => [x[i][0] - x[0][0], x[i][1] - x[0][1], x[i][2] - x[0][2]];
+                double[] e = D(1), f = D(2), g = D(4);
+                return e[0] * (f[1] * g[2] - f[2] * g[1]) - e[1] * (f[0] * g[2] - f[2] * g[0]) + e[2] * (f[0] * g[1] - f[1] * g[0]);
+            }
             var straight = SapOtherObjects.BetweenAreas(A, SapOtherObjects.BestPairing(A, turned), 2, 2, 2);
             Check(straight.SelectMany(x => x).SelectMany(x => x).SequenceEqual(block.SelectMany(x => x).SelectMany(x => x)) && SapOtherObjects.BestPairing(A, B).SequenceEqual(B), "the corners paired across");
             double[][] pulled = [[0, 0, 4], [5, 0.5, 4], [4, 4, 4], [0, 4, 4]];
             var (low, high) = SapOtherObjects.Block(A, turned, 2);
             Check(At(low[0], 0, 0, 3) && At(low[2], 4, 4, 3) && At(high[1], 4, 0, 4) && At(SapOtherObjects.Block(A, turned, 0).Second[2], 4, 4, 4), "the block of two faces");
+            // The second and third direction (the form's two others) fill the same block, seen along Y and along X (NOT-PROVEN.md: SAP2000's own were not seen).
+            foreach (var along in new[] { 1, 0 })
+            {
+                var (near, far) = SapOtherObjects.Block(A, turned, along);
+                Check(near.All(p => p[along] == 0) && far.All(p => p[along] == 4), $"the faces across axis {along}");
+                var parts = SapOtherObjects.BetweenAreas(near, far, 1, 2, 3);
+                Check(parts.Count == 6 && parts.All(x => Math.Abs(Volume(x)) > 0) && Math.Abs(parts.Sum(Volume) - 16) < 1e-9, $"the whole block is filled, all solids right handed, axis {along}: {parts.Sum(Volume)}");
+            }
             var nothing = false; try { SapOtherObjects.Block(A, pulled, 2); } catch (ArgumentException) { nothing = true; }
             Check(nothing, "no block of areas that are not its faces (SAP2000's EX9)");
 

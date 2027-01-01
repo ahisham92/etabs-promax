@@ -193,6 +193,25 @@ static class KeptPlugInsTests
             Check(ToolsMenu.WithoutGoneFiles(Ini(@"C:\A\1.EDB", @"C:\A\gone (CSI ProMax run).EDB", @"C:\A\3.EDB", @"C:\A\gone.EDB", @"C:\A\$1.EDB"), Gone) == Ini(@"C:\A\1.EDB", @"C:\A\3.EDB", @"C:\A\$1.EDB"), "the ones that are there do not move up, or something else changed");
             Check(ToolsMenu.WithoutGoneFiles(Ini(@"C:\A\1.EDB", @"C:\A\2.EDB"), Gone) is null && ToolsMenu.WithoutGoneFiles(Ini(), Gone) is null && ToolsMenu.WithoutGoneFiles("[PlugIn]\r\n NumberPlugIns=0\r\n", Gone) is null, "a list with none gone is written again");
             Check(ToolsMenu.WithoutGoneFiles(Ini(@"C:\gone"), Gone) == Ini(), "the only one stays");
+
+            // One on a drive that is not connected is taken out, its name is kept beside the .ini, and it comes back with its drive.
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-away-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            try
+            {
+                var ini = Path.Combine(folder, "ETABS.ini");
+                var before = Ini(@"Q:\A\1.EDB", @"D:\A\2.EDB", @"\\server\A\3.EDB");
+                var connected = false;
+                ToolsMenu.State? Look(bool open = false) => ToolsMenu.WithoutGoneFiles(ini, () => open, true, f => connected || f[0] != 'Q');
+                File.WriteAllText(ini, before);
+                Check(Look(open: true) is ToolsMenu.State.Open && File.ReadAllText(ini) == before, "a list the open program may be writing was changed");
+                Check(Look() is ToolsMenu.State.Shown && File.ReadAllText(ini) == Ini(@"D:\A\2.EDB", @"\\server\A\3.EDB"), "the model on the drive that is not connected stays, or another one went");
+                Check(Look() is null && File.ReadAllLines(ini + ToolsMenu.AwayFile) is [@"Q:\A\1.EDB"], "its name is not kept");
+                connected = true;
+                Check(Look() is null && File.ReadAllText(ini) == Ini(@"D:\A\2.EDB", @"\\server\A\3.EDB", @"Q:\A\1.EDB") && !File.Exists(ini + ToolsMenu.AwayFile), "it does not come back with its drive");
+                Check(Look() is null, "a list with all there is written again");
+            }
+            finally { Directory.Delete(folder, true); }
         });
 
         yield return ("kept plug-ins: the .settings list is put back too, and nothing else in that file changes", () =>

@@ -65,7 +65,7 @@ public static class ToolsMenu
         {
             State.Added => $"{Label}: CSI ProMax was missing from the Tools menu and is added now. Open {Label} again to see it.",
             State.Moved => $"{Label}: the Tools menu named a CSI ProMax file that is gone or a copy outside the installed folder, or named CSI ProMax twice, and names this install now, once.",
-            State.Shown => $"{Label}: something in {Label}'s own settings could keep CSI ProMax out of the Tools menu (a second entry of it, or a recent model that is gone). It is put right now. Open {Label} again to see it.",
+            State.Shown => $"{Label}: something in {Label}'s own settings could keep CSI ProMax out of the Tools menu (a second entry of it, or a recent model that is gone or on a drive that is not connected). It is put right now. Open {Label} again to see it.",
             State.Already => $"{Label}: CSI ProMax is in the Tools menu.",
             State.Missing => $"{Label}: CSI ProMax is not in the Tools menu, and can be added.",
             State.Running => $"{Label}: CSI ProMax is in the Tools menu: this window was opened from it. {Label} writes its plug-in list to its settings file when it closes, so the file does not list it yet; if it is still missing after {Label} closes, CSI ProMax adds it then.",
@@ -425,24 +425,68 @@ public static class ToolsMenu
     /// model that is no longer there, shows only the recent models before it, and leaves out every plug-in the user added,
     /// whatever its plug-in lists say (Ahmed's PC, 2027-01-01: the fifth was a deleted run copy, and CSI ProMax stayed out
     /// of the Tools menu at every start until that line was emptied). The ones that are there move up and the rest is empty,
-    /// as the program writes the list itself. A file on a drive that is not there now, or on the network, is left. Null: nothing to do.
+    /// as the program writes the list itself. A file on a drive letter that is not connected now (a stick, a network drive)
+    /// is taken out too, and its name is kept beside the .ini (<see cref="AwayFile"/>) and put back at the end of the list once
+    /// the file is there again. One named by its server (\\server\...) is left, as asking for it could wait long. Null: nothing to say.
     /// </summary>
-    private static State? WithoutGoneFiles(string ini, Func<bool> open, bool change)
+    /// <param name="there">For tests: whether a file is there. Left out: asked of Windows.</param>
+    internal static State? WithoutGoneFiles(string ini, Func<bool> open, bool change, Func<string, bool>? there = null)
     {
         var bytes = File.ReadAllBytes(ini);
         if (bytes.Contains((byte)0)) return null; // UTF-16: no program was seen to write its .ini so
-        if (WithoutGoneFiles(Encoding.Latin1.GetString(bytes), Gone) is not { } edited) return null;
-        if (!change) return State.Missing;
-        if (Busy(ini, open)) return State.Open;
-        if (!File.Exists(ini + ".before-csi-promax")) File.Copy(ini, ini + ".before-csi-promax");
-        File.WriteAllBytes(ini, Encoding.Latin1.GetBytes(edited));
-        return State.Shown;
+        var text = Encoding.Latin1.GetString(bytes);
+        var ask = there ?? (OperatingSystem.IsWindows() ? File.Exists : _ => true);
+        var drives = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase); // a drive that is not there is asked for once: a network drive can take seconds to say no
+        bool There(string file) => (drives.TryGetValue(file[..3], out var on) ? on : drives[file[..3]] = there is not null || !OperatingSystem.IsWindows() || Directory.Exists(file[..3])) && ask(file);
+        var away = new List<string>();
+        var edited = WithoutGoneFiles(text, f =>
+        {
+            if (Gone(f)) return true;
+            if (!OnDriveLetter(f) || There(f)) return false;
+            away.Add(f);
+            return true;
+        });
+        var kept = File.Exists(ini + AwayFile) ? File.ReadAllLines(ini + AwayFile).Where(OnDriveLetter).ToList() : [];
+        var back = kept.Where(There).ToList();
+        var whole = WithFiles(edited ?? text, back);
+        if (whole == text && back.Count == 0) return null;
+        if (!change) return edited is null ? null : State.Missing;
+        if (Busy(ini, open)) return edited is null ? null : State.Open;
+        // The names first: a model is never out of both lists. The program keeps ten at most, so no more are kept here.
+        var left = away.Concat(kept.Except(back, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Take(10).ToList();
+        if (left.Count > 0) File.WriteAllLines(ini + AwayFile, left);
+        if (whole != text)
+        {
+            if (!File.Exists(ini + ".before-csi-promax")) File.Copy(ini, ini + ".before-csi-promax");
+            File.WriteAllBytes(ini, Encoding.Latin1.GetBytes(whole));
+        }
+        if (left.Count == 0) File.Delete(ini + AwayFile);
+        return edited is null ? null : State.Shown;
     }
+
+    /// <summary>Put after the .ini's name: the recent models taken out because their drive is not connected, one on a line. keep-plugins.ps1 reads and writes it too.</summary>
+    internal const string AwayFile = ".recent-away";
+
+    private static bool OnDriveLetter(string file) => Regex.IsMatch(file, @"^[A-Za-z]:\\[ -~]+$");
+
+    /// <summary>The text with these files in the first empty places of the recent list; one that is listed already, or finds no place, is passed over.</summary>
+    internal static string WithFiles(string text, IEnumerable<string> files)
+    {
+        foreach (var file in files)
+        {
+            var lines = Regex.Matches(text, RecentLine, RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (lines.Any(l => l.Groups[2].Value.Equals(file, StringComparison.OrdinalIgnoreCase)) || lines.FirstOrDefault(l => l.Groups[2].Length == 0) is not { } empty) continue;
+            text = text[..empty.Index] + empty.Groups[1].Value + file + text[(empty.Index + empty.Length)..];
+        }
+        return text;
+    }
+
+    private const string RecentLine = @"^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)";
 
     /// <summary>The same on a text, with <paramref name="gone"/> saying which file is gone; null when none is.</summary>
     internal static string? WithoutGoneFiles(string text, Func<string, bool> gone)
     {
-        var lines = Regex.Matches(text, @"^([ \t]*InputFilePath\d+[ \t]*=)[ \t]*([^\r\n]*?)[ \t]*(?=\r?$)", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).ToList();
+        var lines = Regex.Matches(text, RecentLine, RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).ToList();
         var kept = lines.Select(l => l.Groups[2].Value).Where(f => f.Length > 0 && !gone(f)).ToList();
         if (kept.Count == lines.Count(l => l.Groups[2].Length > 0)) return null;
         for (var i = lines.Count - 1; i >= 0; i--)

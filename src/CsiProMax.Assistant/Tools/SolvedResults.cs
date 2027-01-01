@@ -666,8 +666,12 @@ internal sealed partial class SolvedResults
         // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
         // what a higher licence makes of it in a nonlinear case was not seen
         ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null)
+        ?? (call is "AreaStressShell" or "AreaStrainShell" && _ribs.TryGetValue(_m.ShellSections[s.Section].Name, out var axes) && (axes is null || !_sap && (_safe ??= Wrote(_y.BasePath + ".LOG", "SAFE")) == true) ? "a ribbed or waffle slab, whose stresses are not a plain shell's" : null)
         // (nothing says how one bends that no moment goes with: SAP2000 lists rotations' rest there, RS22's ZBa, 26.3, 2027-01-01)
         ?? (call == "AreaStrainShell" && _m.ShellSections[s.Section] is { Thick: true, Layered: false, Modifiers: [_, _, _, 0, 0, 0] } ? "a thick shell with no bending stiffness" : null);
+
+    /// <summary>Whether SAFE wrote the results: its own stresses of a ribbed slab have not been seen.</summary>
+    private bool? _safe;
 
     /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
     private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
@@ -1439,26 +1443,30 @@ internal sealed partial class SolvedResults
     /// stresses on the whole thickness, strains from the stiffness with its modifiers (ETABS 23.2, capture model m5, 2026-12-23). The
     /// moments and the shears go with the section's bending thickness when it has one of its own (SAP2000 26.3, TS2, 2026-12-24).
     /// </summary>
-    private void Face(string call, int at, Span<double> o)
+    private void Face(string call, int at, Span<double> o) =>
+        Face(call, _m, _m.ShellSections[_m.Shells[at].Section], _ribs.GetValueOrDefault(_m.ShellSections[_m.Shells[at].Section].Name), o);
+
+    /// <summary>The same for a section and how far down its bending axes are as shares of its thickness: the middle, but for a ribbed or waffle slab (<see cref="RibTops"/>).</summary>
+    internal static void Face(string call, SolvedMembers m, SolvedMembers.ShellSection sec, (double One, double Two)? axes, Span<double> o)
     {
-        var sec = _m.ShellSections[_m.Shells[at].Section];
+        var (top1, top2) = axes ?? (0.5, 0.5);
         double t = sec.Thickness, tb = sec.BendingThickness, f1 = o[0], f2 = o[1], f3 = o[2], m1 = o[3], m2 = o[4], m3 = o[5];
         if (call == "AreaStressShell")
         {
             double b = 6 / (tb * tb);
-            o[0] = f1 / t - b * m1; o[1] = f2 / t - b * m2; o[2] = f3 / t - b * m3;
-            o[3] = f1 / t + b * m1; o[4] = f2 / t + b * m2; o[5] = f3 / t + b * m3;
+            o[0] = f1 / t - 2 * top1 * b * m1; o[1] = f2 / t - 2 * top2 * b * m2; o[2] = f3 / t - b * m3;
+            o[3] = f1 / t + 2 * (1 - top1) * b * m1; o[4] = f2 / t + 2 * (1 - top2) * b * m2; o[5] = f3 / t + b * m3;
             o[6] /= tb; o[7] /= tb;
             return;
         }
-        var mat = _m.Materials[sec.Material];
+        var mat = m.Materials[sec.Material];
         // (the forces of one with a modifier of 0 are given as if it had none)
         if (Idle(sec)) sec = sec with { Modifiers = [1, 1, 1, 1, 1, 1], Shear13 = 1, Shear23 = 1 };
         var (e1, e2, e3) = Strain(mat, sec.Modifiers, 0, t, f1, f2, f3);
         var (k1, k2, k3) = Strain(mat, sec.Modifiers, 3, tb * tb * tb / 12, m1, m2, m3);
         var h = tb / 2;
-        o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
-        o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
+        o[0] = e1 - top1 * tb * k1; o[1] = e2 - top2 * tb * k2; o[2] = e3 - h * k3;
+        o[3] = e1 + (1 - top1) * tb * k1; o[4] = e2 + (1 - top2) * tb * k2; o[5] = e3 + h * k3;
         if (mat.Across(sec.Shear13, sec.Shear23) is var (g13, g23, both) && both == 0) { o[6] *= 1.2 / (g13 * tb); o[7] *= 1.2 / (g23 * tb); return; }
         double v13 = o[6] * 1.2 / tb, v23 = o[7] * 1.2 / tb, held = g13 * g23 - both * both;
         o[6] = (g23 * v13 - both * v23) / held; o[7] = (g13 * v23 - both * v13) / held;

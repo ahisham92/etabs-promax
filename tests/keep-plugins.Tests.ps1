@@ -166,13 +166,22 @@ try {
     # ETABS 23.2 stops reading its .ini at a recent model that is gone, before the plug-ins (Ahmed's PC, 2027-01-01).
     & {
         . ([scriptblock]::Create([regex]::Match($source, '(?s)function Edit-Recent.*?\n\}').Value))
+        . ([scriptblock]::Create([regex]::Match($source, '(?s)function Add-Recent.*?\n\}').Value))
         function Test-Gone([string]$file) { $file -match 'gone' }
+        function Test-Away([string]$file) { $file -match '^Q:' }
         $line = " InputFilePath{0}={1}`r`n"
         $was = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'C:\A\gone (CSI ProMax run).EDB') + ($line -f 3, 'C:\A\3.EDB') + ($line -f 4, '') + "`r`n[PlugIn]`r`n NumberPlugIns=0`r`n"
         $want = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'C:\A\3.EDB') + ($line -f 3, '') + ($line -f 4, '') + "`r`n[PlugIn]`r`n NumberPlugIns=0`r`n"
         Check ((Edit-Recent $was) -ceq $want) 'a recent model that is gone is taken out, and the ones that are there move up'
         Check ($null -eq (Edit-Recent $want)) 'a list with none gone is not written again'
         Check ((Edit-Recent ("[System]`r`n" + ($line -f 1, 'C:\gone'))) -ceq ("[System]`r`n" + ($line -f 1, ''))) 'the only one is taken out too'
+        # One on a drive that is not connected is taken out, and put back at the end once the drive is there.
+        $on = "[System]`r`n" + ($line -f 1, 'Q:\A\2.EDB') + ($line -f 2, 'C:\A\1.EDB')
+        $off = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, '')
+        Check ((Edit-Recent $on) -ceq $off) 'a recent model on a drive that is not connected is taken out'
+        $again = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'Q:\A\2.EDB')
+        Check ((Add-Recent $off @('Q:\A\2.EDB')) -ceq $again) 'it is put back in the first empty place'
+        Check ((Add-Recent $again @('q:\a\2.edb', 'Q:\A\3.EDB')) -ceq $again) 'one that is listed, or finds no place, is passed over'
     }
 
     # UTF-16 settings keep their encoding.

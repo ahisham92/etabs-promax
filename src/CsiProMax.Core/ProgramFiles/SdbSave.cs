@@ -3707,7 +3707,7 @@ public static partial class SdbSave
                 var fields = ShapedFields(code, r);
                 if (fields is null && ColdFormedCodes.ContainsKey(shape)) { No($"frame section {name} ({shape}: its sizes are not complete, or leave no flat part between the corners)"); continue; }
                 if (fields is null) { No($"frame section {name} ({shape}: {(D(r, "FilletRadius") > 0 ? (shape == "I/Wide Flange" ? "its fillets do not fit between its flanges" : shape == "Pipe" ? "a fillet radius, which a pipe has not" : "its fillets do not fit its plates") : "sizes not complete")})"); continue; }
-                var unproven = ColdFormedUnproven(shape, r) ?? ShapeUnproven(shape, r);
+                var unproven = ShapeUnproven(shape, r);
                 var offset = shape is "Cold Formed C" or "Cold Formed Hat" && S(r, "IncludeSCAn") == "No"; // field 76 alone (P5)
                 var (from2, colour2) = (like is null ? null : S(like, "SectionName"), S(r, "Color"));
                 DoSection($"add {shape} section {name} {(from2 is null ? "from SAP2000's I record" : "like " + from2)}{(material is null ? "" : " in " + material)}", e =>
