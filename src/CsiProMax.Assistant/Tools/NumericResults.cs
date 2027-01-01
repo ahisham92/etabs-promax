@@ -159,6 +159,7 @@ internal static class NumericResults
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
         // (2026-11-29 18:54): looked up on the wrapper, every call was "not there" and the run fell back to tables.
+        EditableTables.SetUnitsAgain(m); // or the numbers may be a thousand times too small or too large (2027-01-01)
         object results = m.Results;
         var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
