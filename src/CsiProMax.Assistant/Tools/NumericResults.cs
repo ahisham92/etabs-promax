@@ -143,6 +143,10 @@ internal static class NumericResults
         return null;
     });
 
+    /// <summary>Whether a call to the program is one of <see cref="Call(ICsiLink, string, IReadOnlyList{string}, IReadOnlyList{string}, string, int)"/>'s, which set the units before each read.</summary>
+    internal static bool SetsUnits(string what) => 
+        what.Split(' ', 4) is ["read", var call, "for", _] && call.Length > 4 && char.IsUpper(call[0]) && call.All(char.IsLetter);
+
     /// <summary>The results of one load case by one call (see the overload for several).</summary>
     internal static Read Call(ICsiLink link, string call, string loadCase) => Call(link, call, [loadCase]);
 
@@ -1321,16 +1325,17 @@ internal static class NumericResults
     {
         /// <summary>Fewer rows are sent as text, which takes no time then.</summary>
         internal static int Least { get; set; } = 50_000;
-        private readonly List<byte[]> _parts = [];
+        private readonly List<(long At, Array Values)> _parts = [];
         private long _length;
 
-        private long Put(byte[] part) { var at = _length; _parts.Add(part); _length += part.Length; if (_length % 8 is > 0 and var over) { _parts.Add(new byte[8 - over]); _length += 8 - over; } return at; }
+        /// <summary>Where the values come in the answer, each column at a place a number may begin; they are copied once, when it is made.</summary>
+        private long Put(Array values) { var at = _length; _parts.Add((at, values)); _length = (at + Buffer.ByteLength(values) + 7) / 8 * 8; return at; }
 
         /// <summary>A table: each field is a list of names with each row's place in it, one name for every row, or numbers with the form they are written in.</summary>
         internal JsonObject Of(string name, Read read, string loadCase, List<(string Name, string[] Values)> keys, List<(string Name, double[] Values)> nums, int obj, int elm, List<string> fields)
         {
             static string Clean(string s) => s.AsSpan().IndexOfAny('\t', '\n', '\r') < 0 ? s : s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
-            var coded = new (List<string> Names, byte[] At)[keys.Count];
+            var coded = new (List<string> Names, int[] At)[keys.Count];
             Parallel.For(0, keys.Count, k =>
             {
                 List<string> names = []; var place = new Dictionary<string, int>(StringComparer.Ordinal); var at = new int[read.Rows];
@@ -1343,10 +1348,10 @@ internal static class NumericResults
                     if (!ReferenceEquals(v, last)) { last = v; if (!place.TryGetValue(v, out of)) { place[v] = of = names.Count; names.Add(Clean(v)); } }
                     at[i] = of;
                 }
-                coded[k] = (names, MemoryMarshal.AsBytes(at.AsSpan()).ToArray());
+                coded[k] = (names, at);
             });
             var columns = new JsonArray(coded.Select(c => (JsonNode)new JsonObject { ["names"] = new JsonArray(c.Names.Select(n => (JsonNode)n).ToArray()), ["at"] = Put(c.At) }).ToArray()) { new JsonObject { ["one"] = Clean(loadCase) } };
-            foreach (var n in nums) columns.Add(new JsonObject { ["digits"] = n.Name == "StepNum" ? 0 : read.Width == 4 ? 7 : 10, ["at"] = Put(MemoryMarshal.AsBytes(n.Values.AsSpan(0, read.Rows)).ToArray()) });
+            foreach (var n in nums) columns.Add(new JsonObject { ["digits"] = n.Name == "StepNum" ? 0 : read.Width == 4 ? 7 : 10, ["at"] = Put(n.Values.Length == read.Rows ? n.Values : n.Values[..read.Rows]) });
             return new JsonObject { ["name"] = name, ["fields"] = new JsonArray(fields.Select(f => (JsonNode)f).ToArray()), ["count"] = read.Rows, ["columns"] = columns };
         }
 
@@ -1356,12 +1361,16 @@ internal static class NumericResults
             if (_length == 0) return null;
             var text = Encoding.UTF8.GetBytes(answer.ToJsonString());
             var start = 8 + (text.Length + 7) / 8 * 8;
-            var all = new byte[start + _length];
+            var all = GC.AllocateUninitializedArray<byte>(checked((int)(start + _length)));
             BitConverter.TryWriteBytes(all, (long)text.Length);
             all.AsSpan(8, start - 8).Fill((byte)' ');
             text.CopyTo(all, 8);
-            long at = start;
-            foreach (var p in _parts) { p.CopyTo(all, at); at += p.Length; }
+            Parallel.ForEach(_parts, p =>
+            {
+                var (to, length) = ((int)(start + p.At), Buffer.ByteLength(p.Values));
+                Buffer.BlockCopy(p.Values, 0, all, to, length);
+                all.AsSpan(to + length, (8 - length % 8) % 8).Clear();
+            });
             return all;
         }
     }

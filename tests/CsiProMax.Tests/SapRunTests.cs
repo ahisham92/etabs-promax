@@ -356,6 +356,20 @@ static class SapRunTests
             }
         }, "solved-sap-nonlinear"));
 
+        // RMEC on the PC closed CSI ProMax (stack overflow): the rows' layout asked each case its kind, and a nonlinear case's kind asked for the layout.
+        yield return ("sap2000's own run: a nonlinear case that comes before every plain one has its frame forces, with the layout taken from the program's own rows (RS17, 2027-01-01)", () => Each10((folder, model, early) =>
+        {
+            var file = Directory.GetFiles(Path.Combine(folder, ".."), "*.sdb").Single(); var results = Path.Combine(folder, "..", "..", "results in another order");
+            var loads = model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf);
+            var all = SolvedResults.CasesOf(model.Model); early.GiveNonlinearRows(1, 1); var nonlinear = all.Where(c => early.RowsOfNonlinear(c) > 0).ToList(); var cases = nonlinear.Concat(all.Except(nonlinear)).ToList();
+            if (early.Take("FrameForce") is { } no) throw new Exception(no);
+            var plain = cases.FindIndex(early.OneStep); Check(plain >= nonlinear.Count && nonlinear.Count > 1, "the sample's cases");
+            NumericResults.Keep(Directory.CreateDirectory(results).FullName, "FrameForce", plain, early.Rows("FrameForce", cases[plain]));
+            var solved = SolvedResults.Open(file, results, cases, loads, "kN", "m", out var why) ?? throw new Exception(why);
+            solved.Give(model.Model); solved.GiveNonlinearRows(1, 1);
+            foreach (var c in nonlinear) Check(solved.KindOf("FrameForce", c) == early.KindOf("FrameForce", c), c);
+        }, "solved-sap-sums"));
+
         yield return ("sap2000's own run: a combination that adds two nonlinear cases is never built from their largest and smallest, also when those were read from the program; its own values are taken where they were read, and it is named where not (RS14, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
         {
             var defs = Combos.Mark(Combos.Of(model.Model.Combos), model.Model);
