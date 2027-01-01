@@ -150,7 +150,7 @@ internal static class EarlyCuts
                 for (var i = 0; i < made.Count; i++) rows[i].Add([made[i].Def.Name, name, "LinRespSpec", "Max", "", .. sums[i].Select(Shown), .. made[i].Middle.Select(Shown)]);
                 continue;
             }
-            if (solved.HistoryOf(name) is { } history && solved.HasEndForcesOfModes(name))
+            if (etabs && solved.HistoryOf(name) is { } history && solved.HasEndForcesOfModes(name)) // SAP2000 puts the members' own masses in, which are not in the files
             {
                 double[][]? high = null, low = null;
                 var listed = each is not null && etabs && StepRows.Few(history.Steps, made.Count);
@@ -162,6 +162,12 @@ internal static class EarlyCuts
                     at++;
                 }
                 for (var i = 0; i < made.Count; i++) { Row(i, "Max", "", high![i]); Row(i, "Min", "", low![i]); }
+                continue;
+            }
+            if (solved.NonlinearSteps(name) is > 0 and var kept)
+            {
+                if (each is null || !etabs || !StepRows.Few(kept, made.Count)) continue;
+                for (var s = 0; s < kept; s++) { var on = solved.NonlinearForces(name, s, frames, shells); for (var i = 0; i < made.Count; i++) Row(i, StepRows.Type, solved.StepName(name, s).ToString("G10", CultureInfo.InvariantCulture), Sum(i, on)); }
                 continue;
             }
             if (!solved.HasEndForces(name)) continue;

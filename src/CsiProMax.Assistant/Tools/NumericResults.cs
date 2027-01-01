@@ -1436,7 +1436,7 @@ internal static class NumericResults
 
     /// <summary>One mode's or step's rows of a call (by the name <see cref="OneMode"/> took), from the folder or from the program's own files; null when neither has it.</summary>
     internal static Read? OfMode(string folder, string call, int at, string name, string modal, int mode) =>
-        IsStep(name, modal) ? (SolvedResults.Of(folder) is { } solved && solved.Shows(call) && solved.Has(call, modal) && mode <= solved.StepsOfCase(modal) ? solved.Step(call, modal, mode) : null)
+        IsStep(name, modal) ? (SolvedResults.Of(folder) is { } solved && mode <= solved.StepsShown(call, modal) ? solved.Step(call, modal, mode) : null)
         : InFolder(folder, call, at) ? Only(Load(folder, call, at), mode) : Worked(folder, call, at) is { } by && mode <= by.From.ModesOfCase(modal) ? by.From.Mode(call, modal, mode) : null;
 
     private static Read Only(Read all, int mode)
@@ -1456,7 +1456,7 @@ internal static class NumericResults
         var o = new JsonObject();
         var calls = tables.Select(t => FrameStresses.Is(t) ? "FrameForce" : CallFor(t)).ToList();
         if (SolvedResults.Of(folder) is { } solved)
-            foreach (var c in cases) if (solved.StepsOfCase(c) is var n && n > 1 && calls.All(k => k is not null && solved.Shows(k) && solved.Has(k, c))) o[c] = n;
+            foreach (var c in cases) if (calls.Count > 0 && calls.Min(k => k is null ? 0 : solved.StepsShown(k, c)) is > 1 and var n) o[c] = n;
         return o;
     }
 

@@ -44,13 +44,18 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>The response spectrum and time history cases of the model that was analysed; before <see cref="Take"/>.</summary>
-    internal void Give(StructuralModel model) => Give(SpectraOf(model), TimesOf(model));
+    internal void Give(StructuralModel model)
+    {
+        Give(SpectraOf(model), TimesOf(model));
+        foreach (var c in model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)))
+            if (!AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)) _bends.Add(c.Name);
+    }
 
     internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times)
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
         }
@@ -81,11 +86,11 @@ internal sealed partial class SolvedResults
     private readonly Dictionary<string, Timed> _steps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, History?> _histories = new(StringComparer.Ordinal);
 
-    /// <summary>The time histories from modes of a model.</summary>
+    /// <summary>The time histories of a model: those from modes, and the direct ones, whose steps are kept whole (SolvedNonlinear.cs).</summary>
     internal static Dictionary<string, Timed> TimesOf(StructuralModel model)
     {
         var made = new Dictionary<string, Timed>(StringComparer.Ordinal);
-        foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c) is var type && type.Contains("Modal", StringComparison.OrdinalIgnoreCase) && type.Contains("History", StringComparison.OrdinalIgnoreCase)))
+        foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c) is var type && type.Contains("History", StringComparison.OrdinalIgnoreCase)))
             if (AnalysisDefs.ReadCase(c) is { Steps: > 0 and < 1_000_000, StepSize: > 0 } d)
                 made[c.Name] = new(d.Steps + 1, d.StepSize, [.. d.Loads.Select(l => new TimedLoad(WayOf(l), l.Function is { } f ? E2kText.Unquote(f) : "", l.Factor, l.Arrival))]);
         return made;
@@ -175,10 +180,15 @@ internal sealed partial class SolvedResults
 
     /// <summary>The program's word for a load case's kind in its tables.</summary>
     internal string TypeOf(string loadCase, IReadOnlySet<string> ritz) => IsModes(loadCase) ? ritz.Contains(loadCase) ? "LinModRitz" : "LinModEigen" : IsSpectrum(loadCase) ? "LinRespSpec"
-        : HistoryOf(loadCase) is not null ? _y.Case(loadCase)!.Code == 505 ? "LinModHist" : "NonModHist" : "LinStatic";
+        : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", _ => "LinStatic" };
 
     /// <summary>What a step is called: its number, or a time history's time.</summary>
-    internal double StepName(string loadCase, int step) => HistoryOf(loadCase) is { } h ? Math.Round(step * h.Size, 9) : step + 1;
+    internal double StepName(string loadCase, int step) => _y.Case(loadCase) switch
+    {
+        { Code: 505 or 506 or 509 } when _steps.GetValueOrDefault(loadCase) is { } t => Math.Round(step * t.Size, 9),
+        { Code: 502, Steps: > 1 } => step, // the first is where the case starts; one that keeps its final state only calls it 1
+        _ => step + 1,
+    };
 
     /// <summary>A time history's largest and smallest values: each mode's are worked out once, and put together at every step.</summary>
     private (double[][] Max, double[][] Min) HistoryRows(string call, History h, Layout l, int worked, int fields)

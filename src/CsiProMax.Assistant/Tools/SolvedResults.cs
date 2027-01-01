@@ -912,8 +912,8 @@ internal sealed partial class SolvedResults
         {
             // each program's own word for it in its results
             var history = HistoryOf(loadCase);
-            Fill(read, call, l, rows, names, history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1)),
-                Enumerable.Repeat(!_sap ? "Step By Step" : history is null ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
+            Fill(read, call, l, rows, names, history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1)),
+                Enumerable.Repeat(!_sap ? "Step By Step" : history is null && c.Code != 509 ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
             Principal.Work(call, read);
         }
         finally { lock (_lock) _y.Dispose(); }
@@ -945,19 +945,18 @@ internal sealed partial class SolvedResults
         finally { lock (_lock) _y.Dispose(); }
     }
 
-    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null)
     {
         var made = new double[]?[frames.Count + shells.Count];
         {
             var loadCase = c.Name;
-            var (framed, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
-            var plates = new SolvedShells(_m, _way.Ties, _way.Thick);
+            var (framed, plates) = state ?? WorkOf(c);
             double force = _force, moment = _force * _length;
             Parallel.For(0, made.Length, i =>
             {
                 var isFrame = i < frames.Count;
                 var rows = new double[isFrame ? 12 : Math.Max(24, 6 * _m.Shells[shells[i - frames.Count]].Joints.Length)];
-                if (!(isFrame ? framed.Work(frames[i], u, factors, default, default, rows) : plates.Joints(shells[i - frames.Count], u, start, factors, rows))) return;
+                if (!(isFrame ? framed(frames[i], u, factors, default, default, rows) : plates(shells[i - frames.Count], u, factors, rows))) return;
                 for (var k = 0; k < rows.Length; k++) rows[k] *= k % 6 < 3 ? force : moment;
                 made[i] = rows;
             });
@@ -1131,7 +1130,15 @@ internal sealed partial class SolvedResults
     };
 
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
-    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null)
+    /// <summary>The frames and shells of a linear case or of modes, with the axial forces of the P-delta case it starts from.</summary>
+    private (FrameWork Frames, ShellWork Shells) WorkOf(RunCase c)
+    {
+        var (frames, start) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows));
+    }
+
+    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null)
     {
         var rows = l.Elm.Length;
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
@@ -1145,8 +1152,8 @@ internal sealed partial class SolvedResults
             return v;
         }
         // a mode has no load on it: its forces are those of its own shape
-        var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
-        var (frames, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
+        var factors = kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+        var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
@@ -1164,10 +1171,10 @@ internal sealed partial class SolvedResults
                         var s = count <= 64 ? stations[..count] : new double[count];
                         for (var i = 0; i < count; i++) s[i] = l.ElmSta[from + i] / _length;
                         if (6 * count > into.Length) into = many.Length >= 6 * count ? many : many = new double[6 * count + 60];
-                        ok = frames.Work(at, u, factors, s, into, default);
+                        ok = frames(at, u, factors, s, into, default);
                         break;
-                    case "FrameJointForce": ok = count == 2 && frames.Work(at, u, factors, default, default, into); break;
-                    case "AreaJointForceShell": ok = shells.Joints(at, u, start, factors, into); break;
+                    case "FrameJointForce": ok = count == 2 && frames(at, u, factors, default, default, into); break;
+                    case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);

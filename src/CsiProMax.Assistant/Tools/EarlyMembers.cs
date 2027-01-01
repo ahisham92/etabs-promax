@@ -115,6 +115,19 @@ internal static class EarlyMembers
                 foreach (var (type, v) in new[] { ("Max", most!), ("Min", least!) }) { order.Add((c, type, "")); values[(c, type, "")] = v; }
                 continue;
             }
+            if (solved.NonlinearSteps(cases[c]) is > 0 and var kept)
+            {
+                // what ETABS lists of it by itself (its largest and smallest, or its last step) is the model's own choice: only the steps are made
+                if (steps is null || !StepRows.Few(kept, sets.Sum(set => set.Count))) continue;
+                for (var s = 0; s < kept; s++)
+                {
+                    if (stop?.Invoke() == true) return [];
+                    var forces = solved.NonlinearForces(cases[c], s, frameList, shellList);
+                    var key = (c, StepRows.Type, solved.StepName(cases[c], s).ToString("G10", CultureInfo.InvariantCulture));
+                    order.Add(key); values[key] = [.. sets.Select(set => set.AsParallel().AsOrdered().Select(cut => Sum(cut, forces, frameList.Count)).ToArray())];
+                }
+                continue;
+            }
             if (!solved.HasEndForces(cases[c])) continue; // nonlinear cases come with ETABS's own table
             var modes = solved.IsModes(cases[c]);
             var count = modes ? Math.Min(ModesListed, solved.ModesOfCase(cases[c])) : Math.Max(1, solved.StepsOfCase(cases[c]));

@@ -196,6 +196,49 @@ public sealed class RunResults : IDisposable
         return steps;
     }
 
+    /// <summary>
+    /// The factor of every load pattern of the model at each kept step of a nonlinear static case, what it goes on from included, or of a direct
+    /// history without load patterns of its own (the case it goes on from, as that ends). A case that keeps only its final state has a line for its
+    /// start too, before it (RS1P and RS2U of 2026-12-31: every frame's ends follow from these to the last digit). Null when the record is not of that shape.
+    /// </summary>
+    public double[][]? StepFactors(RunCase c)
+    {
+        double[]? before = null;
+        if (c.After.Length > 0)
+        {
+            if (Case(c.After) is not { HasResults: true, Code: 502 } first || first == c || StepFactors(first) is not { } had) return null;
+            before = had[^1];
+        }
+        var none = new double[Members.Patterns.Count];
+        if (c.Code == 509) return [.. Enumerable.Repeat(before ?? none, c.Steps)];
+        if (c.Code != 502 || !c.Results.TryGetValue("Case", out var blocks) || blocks.Count != 1 || FileOf("Case") is not { } f) return null;
+        var (start, end) = blocks[0];
+        if (end > f.Length || end - start is < 180 or > 100_000_000) return null;
+        var b = new byte[end - start];
+        f.Position = start;
+        f.ReadExactly(b);
+        var n = BitConverter.ToInt32(b, 0);
+        if (n is < 1 or > 5000 || 4 + 4L * n > b.Length) return null;
+        // the first 42 numbers only, when there are more patterns than that the lines stand further on, which no file showed yet
+        if (n > 42) return null;
+        var line = 136 + 12 * n;
+        var from = before is not null || c.Steps == 1 ? 1 : 0;
+        var steps = new double[c.Steps][];
+        for (var s = 0; s < steps.Length; s++)
+        {
+            var at = 172 + line * (s + from);
+            if (at + 8 * n > b.Length) return null;
+            steps[s] = [.. before ?? none];
+            for (var k = 0; k < n; k++)
+            {
+                var pattern = BitConverter.ToInt32(b, 4 + 4 * k) - 1;
+                if (pattern < 0 || pattern >= none.Length) return null;
+                steps[s][pattern] += BitConverter.ToDouble(b, at + 8 * k);
+            }
+        }
+        return steps;
+    }
+
     private double[][]? ByJoint(string family, RunCase c, int step)
     {
         if (JointValues(family, c, step) is not { } all) return null;
