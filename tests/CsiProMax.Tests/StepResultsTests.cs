@@ -98,13 +98,13 @@ static class StepResultsTests
             console.log([[...sapFnLoads.keys()].join("+"), sapFnLoadPts("acc dir 1", "LMH").map(p => p.join(":")).join("/"), sapFnLoadPts("EX", "FNC").map(p => p.join(":")).join("/"), at([1, 1, 0]), at([3, 1, 0], true), at([5, 1, 0]), at([2, 1, 0], false, "MMAX")].join());
             """, "acc dir 1+EX,0:0/0.5:0/1:1.5/1.5:3/2:3,0:0/1:1/2:2,2,8,out,5.605551"));
 
-        // An area's virtual work (2027-01-01): forces on its element's joints times the other case's displacements, over its volume; worked by hand.
-        yield return ("virtual work of areas: joint forces times displacements over the volume, none for a case of steps", () => Same("""
-            const col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf("C"), six = [0, 0, 0, 0, 0];
+        // An area's virtual work (2027-01-01): shell forces times the other case's strains over the volume; worked by hand.
+        yield return ("virtual work of areas: shell forces times strains over the volume, none for a case of steps", () => Same("""
+            const col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf("C"), row = (a, j, c, n, m) => [a, a, j, c, n, 0, 0, m, 0, 0, 0, 0];
             """ + "\n" + Cut(html, "function sapVwAreas(", "\nconst sapVwTables") + """
-            const ef = {fields: ["Area", "AreaElem", "Joint", "C", "F1", "F2", "F3", "M1", "M2", "M3"], rows: [["7", "1", "a", "D", 2, ...six], ["7", "1", "b", "D", 0, 0, 3, 0, 5, 0], ["7", "2", "b", "D", 0, 0, 1, 0, 0, 0], ["8", "3", "z", "D", 1, ...six], ["7", "1", "a", "S", 1, ...six], ["7", "1", "a", "S", 2, ...six]]}, jd = {fields: ["Joint", "C", "U1", "U2", "U3", "R1", "R2", "R3"], rows: [["a", "L", 0.5, ...six], ["b", "L", 9, 0, 0.25, 0, 0.1, 0]]};
-            const say = (f, d) => [...sapVwAreas(ef, jd, f, d, () => 2)].map(x => x.join(":")).join("/") || "none"; console.log([say("D", "L"), say("S", "L"), say("D", "X")].join());
-            """, "7:1.25,none,none"));
+            const t = {fields: ["Area", "AreaElem", "Joint", "C", "F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23"], rows: [..."abcd"].flatMap(j => [row("7", j, "D", 2, 1), row("7", j, "L", 3, 2), row("8", j, "D", j === "a" || j === "d" ? 0 : 3, 0), row("9", j, "D", 1, 0)]).concat([row("7", "a", "S", 1, 0), row("7", "a", "S", 2, 0)])};
+            const say = (f, d) => [...sapVwAreas(t, f, d, n => n === "9" ? null : {E: 100, nu: 0.2, t: 0.5, tb: 1}, () => 4)].map(x => x[0] + ":" + +x[1].toFixed(6)).join("/") || "none"; console.log([say("D", "L"), say("D", "D"), say("S", "L")].join());
+            """, "7:0.72,7:0.4/8:0.12,none"));
 
         // A combination's largest and smallest at a cut: each case's own sum first, then the combination (Ahmed 2027-01-01; what ETABS's form shows is not proven yet).
         yield return ("section cut: a combination's largest and smallest are put together from each case's own forces at the cut", () => Same("""

@@ -6034,12 +6034,14 @@ function jointDisplForm(name) {
   const c = res.case, sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10), D = displUnit();
   const ax = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"], ["Rx", "RX", "R1"], ["Ry", "RY", "R2"], ["Rz", "RZ", "R3"]], read = keys => (t, r) => keys.map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; });
   const [max, min] = stepRows(n => n === "jointdisplacements", String(name), c, read(ax)), dr = sap ? [[], null] : stepRows(n => n === "jointdrifts", String(name), c, read([["DriftX", "Drift X"], ["DriftY", "Drift Y"]]));
-  // One line for each of an envelope's Max and Min; the steps of a history one at a time.
-  const all = max.length ? min ? [["Max", max[0]], ["Min", min[0]]] : bySteps(max).map(([k, r]) => ["Step " + k, r[0]]) : [["", disp.get(c).get(String(name)).concat([NaN, NaN, NaN])]];
-  // SAP2000's own small form: the joint and its element, then Trans and Rotn along the joint's axes 1, 2 and 3, in the units shown.
+  // One line for each of an envelope's Max and Min (SAP2000 shows one value a direction, the larger of the two: ENV of RS2U, 2027-01-01); the steps of a history one at a time.
+  const all = max.length ? min && sap ? [["", ax.map((_, k) => Math.abs(min[0][k]) > Math.abs(max[0][k]) ? min[0][k] : max[0][k])]] : min ? [["Max", max[0]], ["Min", min[0]]] : bySteps(max).map(([k, r]) => ["Step " + k, r[0]]) : [["", disp.get(c).get(String(name)).concat([NaN, NaN, NaN])]];
+  // SAP2000 26.3's own small form (pictured on RS2U, 2027-01-01): the joint and its element, then Trans and Rotn along 1, 2 and 3 in the units shown,
+  // five decimals, a smaller number with its power of ten, nothing as 0.
   if (sap) {
-    const S = etDU("displ"), many = all.length > 1, e = dialog("Joint Displacements", `<div style="display:flex;gap:22px;margin:2px 4px 8px"><span>Joint Object &nbsp; ${esc(name)}</span><span>Joint Element &nbsp; ${esc(name)}</span></div>${many ? `<select id="jdS" style="margin:0 4px 6px">${opts(all.map((x, i) => [i, x[0]]), 0)}</select>` : ""}<table id="jdT" style="width:100%;user-select:text"></table><div class="kv" style="margin:6px 4px 0">${esc(c)}, ${esc(S.label)}, rad</div>`, [], {width: 330});
-    const put = () => { const r = all[many ? +q(e, "#jdS").value : 0][1], f = x => `<td style="text-align:right;padding:2px 6px">${isFinite(x) ? (+x).toFixed(5) : ""}</td>`; q(e, "#jdT").innerHTML = `<tr><td></td>${[1, 2, 3].map(x => `<td style="text-align:right;padding:2px 6px">${x}</td>`).join("")}</tr><tr><td>Trans</td>${[0, 1, 2].map(k => f(S.show(r[k]))).join("")}</tr><tr><td>Rotn</td>${[3, 4, 5].map(k => f(r[k])).join("")}</tr>`; };
+    const S = etDU("displ"), many = all.length > 1, say = x => !isFinite(x) ? "" : !x ? "0" : Math.abs(x) < 5e-6 ? x.toExponential(3).replace(/e([+-])(\d)$/, "e$10$2").toUpperCase() : x.toFixed(5), tr = (w, c, b) => `<tr><td>${w}</td>${c.map(x => `<td style="text-align:right;padding:1px 6px${b ? ";font-weight:bold" : ""}">${x}</td>`).join("")}</tr>`;
+    const e = dialog("Joint Displacements", `<fieldset style="margin:0"><div style="display:grid;grid-template-columns:1fr 1fr;padding:2px 4px"><span>Joint &nbsp;Object &nbsp; <b>${esc(name)}</b></span><span>Joint Element &nbsp; <b>${esc(name)}</b></span></div>${many ? `<select id="jdS" style="margin:2px 4px">${opts(all.map((x, i) => [i, x[0]]), 0)}</select>` : ""}<table id="jdT" style="width:100%;table-layout:fixed;user-select:text"></table></fieldset>`, [], {width: 340});
+    const put = () => { const r = all[many ? +q(e, "#jdS").value : 0][1]; q(e, "#jdT").innerHTML = tr("", [1, 2, 3]) + tr("Trans", [0, 1, 2].map(k => say(S.show(r[k]))), true) + tr("Rotn", [3, 4, 5].map(k => say(+r[k])), true); };
     if (many) q(e, "#jdS").onchange = put; put(); return e;
   }
   const own = (max[0] || {}).own, label = at > 0 ? name.slice(0, at) : name, v = (x, n) => isFinite(x) ? (+x).toFixed(n) : "", cell = t => `<td style="text-align:right;padding:2px 6px">${t}</td>`, steps = all.length > 1;
@@ -8731,7 +8733,8 @@ function etrDrawEnergy(p, g, to, T) {
   g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   // SAP2000 writes four places after the point and no more (0.0009, 0.0002, 0: VW-absolute-DEAD-DEAD, 2026-12-31).
   const said = program === "sap2000" ? v => String(+(+v).toFixed(4)) : fmt;
-  for (const o of frames.concat(areas)) {
+  // SAP2000 colours an area by the scale and writes no number on it, Show Values ticked or not (RS2U, 2027-01-01).
+  for (const o of program === "sap2000" ? frames : frames.concat(areas)) {
     if (p.vis && !p.vis[o.id]) continue; const v = etrEnergy.by.get(o.name); if (v === undefined) continue;
     const c = o.type === "f" ? mul(add(o.a, o.b), 0.5) : [0, 1, 2].map(k => o.pts.reduce((s, q) => s + q[k], 0) / o.pts.length), s = to(c); if (!s[3]) continue;
     g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(said(v), s[0], s[1]); g.fillStyle = T.text; g.fillText(said(v), s[0], s[1]);
@@ -16376,15 +16379,20 @@ const sapDot = v => /^-?\d+$/.test(String(v)) ? v + "." : String(v);
 // The numbers are the work per volume, as the picture's title says (VW-*, 2026-12-31): the forces of one case times the strains the other's
 // give the section (P/EA, V/GAs, T/GJ, M/EI, with the section's and the frame's modifiers), summed along the frame and divided by area times
 // length. SAP2000's three frames, 0.0009, 0.0009 and 0.0002, are 0.00088, 0.00092 and 0.00023 by it.
-// An area's work per volume (2027-01-01): the program's own forces of one case on the joints of its elements times the other case's displacements of those
-// joints, over the area times the membrane thickness. ef, jd: the two tables; size: area label => its volume. A case read step by step gives none.
-function sapVwAreas(ef, jd, fc, dc, size) {
-  const out = new Map(); if (!ef || !jd) return out; const at = (t, n) => col(t.fields, n), U = new Map(), six = (t, ns) => ns.map(n => at(t, n)), iu = six(jd, ["U1", "U2", "U3", "R1", "R2", "R3"]), iw = six(ef, ["F1", "F2", "F3", "M1", "M2", "M3"]), ja = at(jd, "Joint"), jc = caseCol(jd.fields), a = at(ef, "Area"), e = at(ef, "AreaElem"), j = at(ef, "Joint"), c = caseCol(ef.fields), seen = new Set(), off = new Set(); if ([...iu, ...iw, ja, jc, a, j, c].some(i => i < 0)) return out;
-  for (const r of jd.rows) if (String(r[jc]) === dc) { const n = String(r[ja]); if (U.has(n)) return out; U.set(n, iu.map(i => parseFloat(r[i]) || 0)); }
-  for (const r of ef.rows) { if (String(r[c]) !== fc) continue; const n = String(r[a]), k = n + "|" + (e < 0 ? "" : r[e]) + "|" + r[j], u = U.get(String(r[j])); if (seen.has(k)) return new Map(); seen.add(k); if (!u) { off.add(n); continue; } out.set(n, (out.get(n) || 0) + iw.reduce((w, i, q) => w + (parseFloat(r[i]) || 0) * u[q], 0)); }
-  for (const [n, w] of out) { const v = size(n); if (off.has(n) || !(v > 0)) out.delete(n); else out.set(n, w / v); } return out;
+// An area's work per volume (2027-01-01), as a frame's: the shell forces of one case times the strains the other's give the section, over each element
+// (the corners' values between its joints) and the area's volume. t: the shell forces; prop: area label => {E, nu, t, tb, thick}, null when its section is
+// not a plain one of one material; size: the joints of an element => its area. A case read step by step gives none.
+function sapVwAreas(t, fc, dc, prop, size) {
+  const out = new Map(), sum = new Map(); if (!t) return out; const F = t.fields, a = col(F, "Area"), e = col(F, "AreaElem"), j = col(F, "Joint"), c = caseCol(F), at = ["F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23"].map(n => col(F, n)); if ([a, j, c, ...at].some(i => i < 0)) return out;
+  const take = k => { const m = new Map(), twice = new Set(); for (const r of t.rows) { if (String(r[c]) !== k) continue; const n = r[a] + "\u0001" + (e < 0 ? "" : r[e]); if (!m.has(n)) m.set(n, new Map()); const g = m.get(n), p = String(r[j]); if (g.has(p)) twice.add(n); g.set(p, at.map(i => parseFloat(r[i]) || 0)); } return twice.size ? new Map() : m; }, A = take(fc), B = fc === dc ? A : take(dc);
+  for (const [n, g] of A) {
+    const h = B.get(n), own = n.split("\u0001")[0], q = prop(own), js = [...g.keys()], N = js.length; if (!h || !q || N < 3 || N > 4 || js.some(x => !h.has(x))) continue; const S = size(js); if (!(S > 0)) continue; let w = 0;
+    const G = q.E / 2 / (1 + q.nu), pair = (x, y, k, d) => (x[k] * y[k] + x[k + 1] * y[k + 1] - q.nu * (x[k] * y[k + 1] + x[k + 1] * y[k])) / (q.E * d) + x[k + 2] * y[k + 2] / (G * d);
+    js.forEach((p, m) => js.forEach((r, k) => { const u = N === 3 ? (m === k ? 1 / 6 : 1 / 12) : m === k ? 4 / 36 : (m + k) % 2 ? 2 / 36 : 1 / 36, x = g.get(p), y = h.get(r); w += u * (pair(x, y, 0, q.t) + pair(x, y, 3, q.tb ** 3 / 12) + (q.thick ? (x[6] * y[6] + x[7] * y[7]) / (G * q.tb * 5 / 6) : 0)); }));
+    const v = sum.get(own) || [0, 0]; v[0] += w * S; v[1] += S * q.t; sum.set(own, v);
+  } sum.forEach((v, n) => out.set(n, v[0] / v[1])); return out;
 }
-const sapVwTables = () => [/^elementjointforces(shells|areas)$/, /^jointdisplacements$/];
+const sapVwTables = () => laterLike(n => /^elementforces(shells|areashells)$/.test(n));
 async function sapVwValues(fc, dc) {
   const by = new Map(), F = forces.get(fc), D = forces.get(dc); if (!F || !D) return by;
   const names = ["Frame Section Properties 01 - General", "Material Properties 02 - Basic Mechanical Properties", "Frame Section Assignments", "Frame Property Modifiers", "Area Section Properties"];
@@ -16401,8 +16409,10 @@ async function sapVwValues(fc, dc) {
     let w = 0; for (let i = 1; i < a.length; i++) { const h = a[i].s - a[i - 1].s; if (h > 0) for (const [k, q] of parts) w += h / 6 * (2 * a[i - 1][k] * b[i - 1][k] + 2 * a[i][k] * b[i][k] + a[i - 1][k] * b[i][k] + a[i][k] * b[i - 1][k]) / q; }
     const L = Math.hypot(...[0, 1, 2].map(k => fr.b[k] - fr.a[k])); if (L > 0) by.set(fr.name, w / (A * L));
   }
-  const thick = map("Area Section Properties", "Section"), own = new Map(areas.map(x => [x.name.replace(/@[^@]*$/, ""), x])); for (const x of areas) own.set(x.name, x); const [ef, jd] = sapVwTables().map(re => tablesLike(n => re.test(n))[0]);
-  sapVwAreas(ef, jd, fc, dc, n => { const x = own.get(n); if (!x) return 0; const o = x.pts[0], g = [0, 0, 0]; for (let i = 2; i < x.pts.length; i++) cross(sub(x.pts[i - 1], o), sub(x.pts[i], o)).forEach((q, k) => { g[k] += q / 2; }); return Math.hypot(...g) * +(thick.get(x.section) || {}).Thickness; }).forEach((w, n) => by.set(own.get(n).name, w));
+  const secA = map("Area Section Properties", "Section"), own = new Map(areas.map(x => [x.name.replace(/@[^@]*$/, ""), x])), xyz = n => pointXyz.get(n) || meshPts.get(n); for (const x of areas) own.set(x.name, x);
+  const prop = n => { const x = own.get(n), s = x && secA.get(x.section), m = s && mats.get(s.Material), t = +(s || {}).Thickness, E = +(m || {}).E1; return !s || !(E > 0) || !(t > 0) || !/^Shell-Th/i.test(s.Type || "") || (assign.a[x.name] || {}).mod || Object.keys(s).some(k => /^[FMV]\d\dMod$/.test(k) && +s[k] !== 1) ? null : {E, nu: +m.U12 || 0, t, tb: +s.BendThick || t, thick: /Thick/.test(s.Type)}; };
+  const size = js => { const p = js.map(xyz); if (p.some(x => !x)) return 0; const g = [0, 0, 0]; for (let i = 2; i < p.length; i++) cross(sub(p[i - 1], p[0]), sub(p[i], p[0])).forEach((v, k) => { g[k] += v / 2; }); return Math.hypot(...g); };
+  sapVwAreas(tablesLike(n => /^elementforces(shells|areashells)$/.test(n))[0], fc, dc, prop, size).forEach((w, n) => by.set(own.get(n).name, w));
   return by;
 }
 const sapVwShown = {}, sapVwFirst = cases => ({fc: cases.includes("DEAD") ? "DEAD" : cases[0], dc: cases.includes("DEAD") ? "DEAD" : cases[0], type: "Relative", values: true});
@@ -16418,8 +16428,8 @@ async function sapShowVirtualWork() {
   async function show() {
     const v = now(), by = await sapVwValues(v.fc, v.dc); let top = 0; by.forEach(x => { top = Math.max(top, Math.abs(x)); }); if (v.type === "Relative" && top) by.forEach((x, k) => by.set(k, 100 * x / top));
     etrEnergy = {fc: v.fc, dc: v.dc, f: v.fc, u: v.dc, values: v.values, by}; sapVwShown.now = v; if ($("colour").value === "ratio") $("colour").value = "kind"; res.mode = "energy"; colourDirty = true; syncTools(); draw(); grey();
-    // The areas' two tables are read from the analysed model when it has not given them yet; the diagram is drawn again with them.
-    const [ef, jd] = sapVwTables().map(re => laterLike(n => re.test(n))), again = () => { if (res.mode === "energy" && sapVwShown.now === v) show(); }; if (areas.length) { laterAsk(ef, v.fc, again); laterAsk(jd, v.dc, again); }
+    // The areas' forces are read from the analysed model when it has not given them yet; the diagram is drawn again with them.
+    const again = () => { if (res.mode === "energy" && sapVwShown.now === v) show(); }; if (areas.length) for (const c of new Set([v.fc, v.dc])) laterAsk(sapVwTables(), c, again);
   }
   q(d, "#svR").onclick = () => put(sapVwFirst(cases)); q(d, "#svW").onclick = () => put(sapVwShown.now);
   q(d, "#svS").onclick = () => { const v = now(); sapVwSets(had, {ForceCase: v.fc, DisplCase: v.dc, ShowValues: v.values ? "Yes" : "No", ValueType: v.type}, async () => { had = await sets(); grey(); }); };
