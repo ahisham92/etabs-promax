@@ -321,6 +321,11 @@ public sealed class LineObject
     public string PointJ { get; set; } = "";
     /// <summary>How many stories below the assigned story end I is: 1 for a column or brace, 0 for a beam.</summary>
     public int StoriesBelowI { get; set; }
+    /// <summary>How many stories its I end and its J end stand below the story it is assigned on, which is its upper end's. A column or
+    /// brace reversed in the program has -1 for StoriesBelowI: its I end is on top and its J end that many stories below (REV1 of refused-5,
+    /// ETABS 23.2's own, 2027-01-01; read until 0.5.2 as one story too high).</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int BelowI => Math.Max(0, StoriesBelowI);
+    [System.Text.Json.Serialization.JsonIgnore] public int BelowJ => Math.Max(0, -StoriesBelowI);
     /// <summary>What follows on the LINE line, as read.</summary>
     public List<string> Extra { get; set; } = [];
 }

@@ -1047,7 +1047,7 @@ public static class EtabsTableRows
         foreach (var a in m.PointAssigns) used.Add((a.Point, m.StoryIndex(a.Story)));
         foreach (var a in m.LineAssigns)
             if (lines.TryGetValue(a.Label, out var line) && m.StoryIndex(a.Story) is var s and >= 0)
-            { used.Add((line.PointI, s - line.StoriesBelowI)); used.Add((line.PointJ, s)); }
+            { used.Add((line.PointI, s - line.BelowI)); used.Add((line.PointJ, s - line.BelowJ)); }
         foreach (var a in m.AreaAssigns)
         {
             var s = m.StoryIndex(a.Story);
@@ -1091,7 +1091,7 @@ public static class EtabsTableRows
             if (!names.Frames.TryGetValue((a.Label, a.Story), out var u) || !lines.TryGetValue(a.Label, out var line)) continue;
             var s = m.StoryIndex(a.Story);
             var table = line.Kind switch { LineKind.Column => "Column Object Connectivity", LineKind.Beam => "Beam Object Connectivity", LineKind.Brace => "Brace Object Connectivity", _ => null };
-            if (table is not null && Pt(line.PointI, s - line.StoriesBelowI) is { } i && Pt(line.PointJ, s) is { } j)
+            if (table is not null && Pt(line.PointI, s - line.BelowI) is { } i && Pt(line.PointJ, s - line.BelowJ) is { } j)
                 add(table, new() { ["UniqueName"] = u, ["UniquePtI"] = i, ["UniquePtJ"] = j });
             // Insertion point: ETABS 23.2's tables show cardinal points 8 and 10 only, with no offsets.
             var cardinal = Token(a.Extra, "CARDINALPT") ?? "10";
