@@ -83,7 +83,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// What an element would stretch (11, 22, 12) and bend (11, 22, 12) by if nothing held it, along the axes it is worked out in: what it is warmed by and the strains given to it, where
     /// they are even over it. Those that change from corner to corner by a joint pattern are in <paramref name="uneven"/>, six for each corner. False when it has a load not known.
     /// </summary>
-    private static bool Free(SolvedMembers.Shell el, ReadOnlySpan<double> r, double alpha, double[] factors, Span<double> free, Span<double> uneven, out double degrees, out bool some)
+    private static bool Free(SolvedMembers.Shell el, ReadOnlySpan<double> r, in SolvedMembers.Material mat, double[] factors, Span<double> free, Span<double> uneven, out double degrees, out bool some)
     {
         var n = el.Joints.Length; degrees = 0; some = false;
         free.Clear(); uneven.Clear();
@@ -98,8 +98,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (t.Kind == SolvedMembers.LoadKind.Temperature)
             {
                 degrees += z * t.Values[0];
-                if (t.Values.Length == 1) { free[0] += z * alpha * t.Values[0]; free[1] += z * alpha * t.Values[0]; }
-                else { some = true; for (var k = 0; k < n; k++) { var e = z * alpha * t.Values[k]; uneven[6 * k] += e; uneven[6 * k + 1] += e; } }
+                var on = t.Values.Length == 1 ? free : uneven; some |= t.Values.Length > 1;
+                for (var k = 0; k < t.Values.Length; k++) { var e = z * t.Values[k]; on[6 * k] += e * mat.Alpha; on[6 * k + 1] += e * mat.Alpha2; on[6 * k + 2] += e * mat.AlphaS; }
             }
             else if (t.Kind == SolvedMembers.LoadKind.Strained)
             {
@@ -206,7 +206,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     {
         var size = 3 * n;
         gone.Clear();
-        double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
+        double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> one = stackalloc double[12], none = stackalloc double[12], qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], tx = stackalloc double[4], ty = stackalloc double[4];
         Span<double> cx = stackalloc double[32], cy = stackalloc double[32], jac = stackalloc double[5], w = stackalloc double[4], bubble = stackalloc double[8], o = stackalloc double[3], s = stackalloc double[3];
         // what each corner's movement strains the element by at its inner points: 3 by points by movements
@@ -260,20 +260,20 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                     double px = n == 4 ? QuadX[g] : TriX[g], py = n == 4 ? QuadY[g] : TriY[g];
                     s.Clear();
                     for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) s[a] += Shape(n, k, px, py) * uneven[6 * k + 3 * side + a];
-                    Stiff(rigid, mat.Nu, sec.Modifiers, 3 * side, s[0], s[1], s[2], o);
+                    Stiff(rigid, mat, sec.Modifiers, 3 * side, s[0], s[1], s[2], o);
                     for (var i = 0; i < size; i++) for (var a = 0; a < 3; a++) f[i] += w[g] * b[12 * (3 * g + a) + i] * o[a];
                     double u1 = bubble[2 * g], u2 = bubble[2 * g + 1];
                     for (var i = 0; i < size; i++)
                     {
-                        Stiff(rigid, mat.Nu, sec.Modifiers, 3 * side, b[12 * 3 * g + i], b[12 * (3 * g + 1) + i], b[12 * (3 * g + 2) + i], o);
+                        Stiff(rigid, mat, sec.Modifiers, 3 * side, b[12 * 3 * g + i], b[12 * (3 * g + 1) + i], b[12 * (3 * g + 2) + i], o);
                         for (var j = 0; j < size; j++) for (var a = 0; a < 3; a++) full[12 * j + i] += w[g] * b[12 * (3 * g + a) + j] * o[a];
                         c1[i] += w[g] * (u1 * o[0] + u2 * o[2]); c2[i] += w[g] * (u2 * o[1] + u1 * o[2]);
                     }
-                    Stiff(rigid, mat.Nu, sec.Modifiers, 3 * side, u1, 0, u2, o); k11 += w[g] * (u1 * o[0] + u2 * o[2]); k12 += w[g] * (u2 * o[1] + u1 * o[2]);
-                    Stiff(rigid, mat.Nu, sec.Modifiers, 3 * side, 0, u2, u1, o); k22 += w[g] * (u2 * o[1] + u1 * o[2]);
+                    Stiff(rigid, mat, sec.Modifiers, 3 * side, u1, 0, u2, o); k11 += w[g] * (u1 * o[0] + u2 * o[2]); k12 += w[g] * (u2 * o[1] + u1 * o[2]);
+                    Stiff(rigid, mat, sec.Modifiers, 3 * side, 0, u2, u1, o); k22 += w[g] * (u2 * o[1] + u1 * o[2]);
                 }
                 var det = k11 * k22 - k12 * k12;
-                var shear = em * (1 - mat.Nu) / 2 * sec.Modifiers[2] * area;
+                var shear = em * mat.Skew * sec.Modifiers[2] * area;
                 for (var i = 0; side == 0 && i < size; i++)
                     for (var j = 0; j < size; j++)
                     {
@@ -340,13 +340,13 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
         Span<double> sm = stackalloc double[16], sd = stackalloc double[16], sb = stackalloc double[16], tm = stackalloc double[12], tb = stackalloc double[12];
         Span<double> free = stackalloc double[6], then = stackalloc double[6], uneven = stackalloc double[24], gone = stackalloc double[24];
-        if (!Plane(el, r, xy, off) || !Free(el, r, mat.Alpha, factors, free, uneven, out var degrees, out var some)) return false;
+        if (!Plane(el, r, xy, off) || !Free(el, r, mat, factors, free, uneven, out var degrees, out var some)) return false;
         if (some && !Goes(n, xy, sec, mat, uneven, gone) || !Points(el, u, r, xy, off, um, ub, qm, qd, qb, some ? gone : default)) return false;
         double degreesThen = 0;
         if (start is not null)
         {
             some = false;
-            if (startFactors is not null && !Free(el, r, mat.Alpha, startFactors, then, uneven, out degreesThen, out some)) return false;
+            if (startFactors is not null && !Free(el, r, mat, startFactors, then, uneven, out degreesThen, out some)) return false;
             if (some && !Goes(n, xy, sec, mat, uneven, gone) || !Points(el, start, r, xy, off, tm, tb, sm, sd, sb, some ? gone : default)) return false;
         }
         Span<double> plate = stackalloc double[12];
@@ -362,7 +362,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var k = 0; k < n; k++) into[3 * k + t.Axis] += z * t.Values[t.Values.Length > 1 ? k : 0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear && sec.Layers is not null ? 1 : el.Weight) : 1);
         }
 
-        double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
+        double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> dx = stackalloc double[32], dy = stackalloc double[32], lx = stackalloc double[16], ly = stackalloc double[16], w = stackalloc double[4], bx = stackalloc double[4], by = stackalloc double[4];
         Span<double> em3 = stackalloc double[12], es3 = stackalloc double[12], ed3 = stackalloc double[12], eb3 = stackalloc double[12], mean = stackalloc double[3], meanStart = stackalloc double[3], share = stackalloc double[12];
         Span<double> tx = stackalloc double[4], ty = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], jac = stackalloc double[5];
@@ -405,25 +405,25 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var k = 0; k < 3; k++) eb3[3 * g + k] -= free[3 + k];
             double a = em3[3 * g] - mean[0] / area - free[0], b = em3[3 * g + 1] - mean[1] / area - free[1], c = em3[3 * g + 2] - mean[2] / area - free[2];
             em3[3 * g] = a; em3[3 * g + 1] = b; em3[3 * g + 2] = c;
-            Stiff(em, mat.Nu, sec.Modifiers, 0, a, b, c, o3);
+            Stiff(em, mat, sec.Modifiers, 0, a, b, c, o3);
             f1 += w[g] * (bx[g] * o3[0] + by[g] * o3[2]); f2 += w[g] * (by[g] * o3[1] + bx[g] * o3[2]);
-            Stiff(em, mat.Nu, sec.Modifiers, 0, bx[g], 0, by[g], o3);
+            Stiff(em, mat, sec.Modifiers, 0, bx[g], 0, by[g], o3);
             k11 += w[g] * (bx[g] * o3[0] + by[g] * o3[2]); k12 += w[g] * (by[g] * o3[1] + bx[g] * o3[2]);
-            Stiff(em, mat.Nu, sec.Modifiers, 0, 0, by[g], bx[g], o3);
+            Stiff(em, mat, sec.Modifiers, 0, 0, by[g], bx[g], o3);
             k22 += w[g] * (by[g] * o3[1] + bx[g] * o3[2]);
         }
         var det = k11 * k22 - k12 * k12;
         double q1 = det > 0 ? -(k22 * f1 - k12 * f2) / det : 0, q2 = det > 0 ? -(k11 * f2 - k12 * f1) / det : 0;
         for (var g = 0; g < n; g++)
         {
-            Stiff(em, mat.Nu, sec.Modifiers, 0, em3[3 * g] + bx[g] * q1, em3[3 * g + 1] + by[g] * q2, em3[3 * g + 2] + by[g] * q1 + bx[g] * q2, s3[(3 * g)..]);
+            Stiff(em, mat, sec.Modifiers, 0, em3[3 * g] + bx[g] * q1, em3[3 * g + 1] + by[g] * q2, em3[3 * g + 2] + by[g] * q1 + bx[g] * q2, s3[(3 * g)..]);
             for (var a = 0; a < 3; a++) b3[a] += w[g] * s3[3 * g + a] / area;
         }
         // the forces on the curved shapes' points, then on the corners (in the plane: u, v, turn; across it: w and slopes)
         Span<double> pm = stackalloc double[16], pd = stackalloc double[16], pb = stackalloc double[16], fm = stackalloc double[12], fb = stackalloc double[12];
         for (var g = 0; g < n; g++)
         {
-            Stiff(eb, mat.Nu, sec.Modifiers, 3, eb3[3 * g], eb3[3 * g + 1], eb3[3 * g + 2], o3);
+            Stiff(eb, mat, sec.Modifiers, 3, eb3[3 * g], eb3[3 * g + 1], eb3[3 * g + 2], o3);
             for (var k = 0; k < 2 * n; k++)
             {
                 double x = w[g] * dx[8 * g + k], y = w[g] * dy[8 * g + k];
@@ -434,7 +434,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
         // the turn about the normal, tied to the plate's own at its centre
         {
-            var g = em * (1 - mat.Nu) / 2 * sec.Modifiers[2] * area;
+            var g = em * mat.Skew * sec.Modifiers[2] * area;
             double x = n == 4 ? 0 : 1.0 / 3, turn = 0;
             Slopes(n, x, x, tx, ty, cx, cy);
             Jacobian(n, xy, tx, ty, jac);
@@ -484,12 +484,12 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var ends = new double[start is null ? 0 : n][]; Span<double> pulls = stackalloc double[6], to = stackalloc double[3], pulled = stackalloc double[12];
         for (var k = 0; k < ends.Length; k++) { for (var a = 0; a < 3; a++) to[a] = -off[k] * r[6 + a]; ends[k] = SolvedMembers.Carried(Corner(el, u, k), to); }
         Span<double> pushed = stackalloc double[32];
-        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed)) return false;
+        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed, pull: true)) return false;
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
                 // ETABS takes three quarters of it in a triangle (Ahmed's large model, timed run of 2026-12-23: 13,606 triangles, exact)
-                Stiff(em, mat.Nu, sec.Modifiers, 0, es3[3 * g] - meanStart[0] / area - then[0], es3[3 * g + 1] - meanStart[1] / area - then[1], es3[3 * g + 2] - meanStart[2] / area - then[2], o3);
+                Stiff(em, mat, sec.Modifiers, 0, es3[3 * g] - meanStart[0] / area - then[0], es3[3 * g + 1] - meanStart[1] / area - then[1], es3[3 * g + 2] - meanStart[2] / area - then[2], o3);
                 if (sec.Layers is not null) pushed.Slice(8 * g, 3).CopyTo(o3);
                 for (var a = 0; a < 3; a++)
                 {
@@ -590,6 +590,12 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     public bool Work(int at, double[][] u, double[] factors, Span<double> rows) => Work(at, u, factors, rows, -1, 0);
 
     /// <summary>
+    /// The same of an area some stiffness of which has a modifier of 0, as if it had none: what its strains come from, as no force tells how far a part
+    /// that holds nothing has moved. The shears stay those of its own moments (RS22, SAP2000 26.3, 2027-01-01).
+    /// </summary>
+    public bool Bare(int at, double[][] u, double[] factors, Span<double> rows) => Work(at, u, factors, rows, -1, 0, bare: true);
+
+    /// <summary>
     /// A layered element's stresses (or strains) at the top face of its uppermost layer and the bottom face of its lowest (11, 22, 12 each), then its two shears across it,
     /// which are the lowest's, at each corner; false where it is not one.
     /// </summary>
@@ -614,17 +620,18 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         return true;
     }
 
-    private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z, bool strains = false)
+    private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z, bool strains = false, bool bare = false)
     {
         var el = members.Shells[at];
         if (el.Why is not null) return false;
         var n = el.Joints.Length;
         var sec = members.ShellSections[el.Section];
         var mat = members.Materials[sec.Material];
+        var shown = bare ? sec with { Modifiers = [1, 1, 1, 1, 1, 1], Shear13 = 1, Shear23 = 1 } : sec;
 
         Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4];
         Span<double> free = stackalloc double[6], uneven = stackalloc double[24], gone = stackalloc double[24];
-        if (!Plane(el, r, xy, off) || !Free(el, r, mat.Alpha, factors, free, uneven, out var degrees, out var some) || some && !Goes(n, xy, sec, mat, uneven, gone)) return false;
+        if (!Plane(el, r, xy, off) || !Free(el, r, mat, factors, free, uneven, out var degrees, out var some) || some && !Goes(n, xy, sec, mat, uneven, gone)) return false;
 
         Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
         if (!Points(el, u, r, xy, off, um, ub, qm, qd, qb, some ? gone : default)) return false;
@@ -648,14 +655,16 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             area += det;
         }
 
-        double ef = mat.E / (1 - mat.Nu * mat.Nu), em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
+        // a strain nothing holds is listed whole, the warmth's in it (RS22's Z0a, Z1a and ZFa, SAP2000 26.3, 2027-01-01)
+        if (bare) for (var k = 0; k < 3; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
+        double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> f = stackalloc double[32]; // eight forces at each inner point
         for (var g = 0; g < n; g++)
         {
             for (var k = 0; k < 3; k++) sb[3 * g + k] -= free[3 + k];
             double a = sm[3 * g] - mean[0] / area - free[0], b = sm[3 * g + 1] - mean[1] / area - free[1], s = sm[3 * g + 2] - mean[2] / area - free[2];
-            Stiff(em, mat.Nu, sec.Modifiers, 0, a, b, s, f.Slice(8 * g, 3));
-            Stiff(eb, mat.Nu, sec.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
+            Stiff(em, mat, shown.Modifiers, 0, a, b, s, f.Slice(8 * g, 3));
+            Stiff(eb, mat, sec.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
         }
         // a thick shell's bending has its own shear in it
         Span<double> five = stackalloc double[20];
@@ -670,19 +679,22 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 // stretches knows nothing of the bending, one that only bends nothing of the plane (RS18, SAP2000 26.3, 2027-01-01)
                 Span<double> loose = stackalloc double[6], d3 = stackalloc double[9], hot3 = stackalloc double[3];
                 if (!SolvedLayers.Freely(members, layers, loose)) return false;
-                var l = layers[face]; var across = SolvedLayers.Plane(members.Materials[l.Material], l.Angle, d3, hot3);
+                var l = layers[face]; var across = SolvedLayers.Plane(members.Materials[l.Material], l.Angle, d3, hot3); var (one3, two3, both) = SolvedLayers.Across(members.Materials[l.Material], across);
                 f.Clear();
                 for (var g = 0; g < n; g++)
                 {
                     for (var k = 0; k < 3; k++) one[k] = (l.Kind == 2 ? 0 : e[8 * g + k] - degrees * loose[k]) - (l.Kind == 1 ? 0 : z * (e[8 * g + 3 + k] - degrees * loose[3 + k]));
                     for (var k = 0; k < 3; k++) f[8 * g + k] = strains ? one[k] : d3[3 * k] * one[0] + d3[3 * k + 1] * one[1] + d3[3 * k + 2] * one[2];
-                    for (var k = 6; k < 8; k++) f[8 * g + k] = l.Kind == 1 ? 0 : strains ? e[8 * g + k] : across * e[8 * g + k] * 5 / 6;
+                    // what an anisotropic material's ties add: the plane's stress has the shears' in full, the shears' has 5/6 of the plane's (WLA of RS23, SAP2000 26.3, 2027-01-01)
+                    if (!strains && l.Kind != 1 && members.Materials[l.Material].Sheet?.Ties is { } ties)
+                        for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) { f[8 * g + k] += ties[2 * k + j] * e[8 * g + 6 + j]; f[8 * g + 6 + j] += ties[2 * k + j] * one[k] * 5 / 6; }
+                    for (var k = 6; k < 8; k++) f[8 * g + k] = l.Kind == 1 ? 0 : strains ? e[8 * g + k] : ((k == 6 ? one3 : two3) * e[8 * g + k] + both * e[8 * g + 13 - k]) * 5 / 6 + f[8 * g + k];
                 }
             }
         }
         else if (sec.Thick)
         {
-            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, free)) return false;
+            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, shown, free)) return false;
             for (var g = 0; g < n; g++) five.Slice(5 * g, 3).CopyTo(f.Slice(8 * g + 3, 3));
         }
         // shears from the slope of the moments
@@ -701,6 +713,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             f[8 * g + 6] = q1; f[8 * g + 7] = q2;
         }
         if (sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) five.Slice(5 * g + 3, 2).CopyTo(f.Slice(8 * g + 6, 2));
+
+        if (bare && !sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) Stiff(eb, mat, shown.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
 
         // to the corners, then into the element's own axes
         ReadOnlySpan<double> ax = el.Axes ?? Global;
@@ -741,8 +755,10 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         s[0] = a; s[1] = b; s[2] = c;
     }
 
-    internal static void Stiff(double c, double nu, double[] mods, int from, double a, double b, double s, Span<double> o)
+    internal static void Stiff(double c, in SolvedMembers.Material mat, double[] mods, int from, double a, double b, double s, Span<double> o)
     {
+        if (mat.Sheet is { } sheet) { sheet.Stiff(c, mods, from, a, b, s, o); return; }
+        var nu = mat.Nu;
         double m1 = mods[from], m2 = mods[from + 1], m12 = nu * Math.Sqrt(m1 * m2);
         o[0] = c * (m1 * a + m12 * b); o[1] = c * (m12 * a + m2 * b); o[2] = c * (1 - nu) / 2 * mods[from + 2] * s;
     }
