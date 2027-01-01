@@ -124,7 +124,7 @@ internal sealed partial class SolvedResults
         if (StepsOfCase(loadCase) is > 0 and var n) return Has(call, loadCase) ? n : 0;
         if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c) return 0;
         // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which they do not have (RS2U, 0.04 of 170 kN)
-        if (IsJoint(call)) return call == "JointReact" && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
+        if (IsJoint(call)) return IsReaction(call) && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;

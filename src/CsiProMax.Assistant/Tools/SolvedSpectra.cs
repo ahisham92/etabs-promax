@@ -150,7 +150,7 @@ internal sealed partial class SolvedResults
     {
         var shapes = Enumerable.Range(0, h.Of.Length).Select(m => Joints(call, h.Modal, m)).ToList();
         var of = h.Of.ToList();
-        if (call == "JointReact")
+        if (IsReaction(call))
         {
             List<(double[][] Shape, double[] Of)> pushed;
             lock (_lock) pushed = Pushed(_y, h) ?? throw new IOException("the supports' masses are not in the program's result files");

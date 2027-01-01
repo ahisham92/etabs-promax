@@ -50,6 +50,7 @@ internal sealed partial class SolvedResults
     {
         ["JointDispl"] = (6, ["U1", "U2", "U3", "R1", "R2", "R3"]),
         ["JointReact"] = (6, ["F1", "F2", "F3", "M1", "M2", "M3"]),
+        [Soil] = (6, ["F1", "F2", "F3", "M1", "M2", "M3"]),
         ["FrameForce"] = (6, ["P", "V2", "V3", "T", "M2", "M3"]),
         ["FrameJointForce"] = (6, ["F1", "F2", "F3", "M1", "M2", "M3"]),
         ["AreaForceShell"] = (8, ["F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23", "FMax", "FMin", "FAngle", "FVM", "MMax", "MMin", "MAngle", "VMax", "VAngle"]),
@@ -57,6 +58,15 @@ internal sealed partial class SolvedResults
         ["AreaStrainShell"] = (8, ["E11Top", "E22Top", "G12Top", "E11Bot", "E22Bot", "G12Bot", "G13Avg", "G23Avg", "EMaxTop", "EMinTop", "EAngleTop", "EVMTop", "EMaxBot", "EMinBot", "EAngleBot", "EVMBot", "GMaxAvg", "GAngleAvg"]),
         ["AreaJointForceShell"] = (6, ["F1", "F2", "F3", "M1", "M2", "M3"]),
     };
+
+    /// <summary>
+    /// Our own name for the reactions of the mesh's joints that stand on an area spring. ETABS's API does not list them, but its table of joint
+    /// design reactions does, under the joint's label ("~277") and with no name: what the soil gives is the reaction of the joint ETABS makes
+    /// under it (1,039 joints of the large building; every one of RS1N's, 2026-12-31).
+    /// </summary>
+    internal const string Soil = "JointReactSoil";
+
+    private static bool IsReaction(string call) => call is "JointReact" or Soil;
 
     private static bool IsJoint(string call) => call.StartsWith("Joint", StringComparison.Ordinal);
     private static bool IsShell(string call) => call.StartsWith("Area", StringComparison.Ordinal);
@@ -476,7 +486,7 @@ internal sealed partial class SolvedResults
         // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
         // SAP2000's element joint forces of one also have the elements' own masses, pushed along, which its files do not say (RS2U, 2026-12-31)
         if (_sap && call is "FrameJointForce" or "AreaJointForceShell" && HistoryOf(loadCase) is not null) return null;
-        if (HistoryOf(loadCase) is { } history) return call == "JointReact" ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
+        if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
@@ -783,7 +793,12 @@ internal sealed partial class SolvedResults
         {
             if (_layouts.TryGetValue(call, out var had)) return had;
             var l = new Layout();
-            if (IsShell(call))
+            if (call == Soil)
+            {
+                foreach (var (joint, _) in (_grounds ??= Grounds()).Where(g => _m.JointNames[g.Joint].TrimStart().StartsWith('~'))) l.Parts.Add((joint, l.Parts.Count, 1));
+                l.Obj = l.Elm = l.Parts.Select(p => _m.JointNames[p.At].Trim()).ToArray();
+            }
+            else if (IsShell(call))
             {
                 var rows = _m.Shells.Sum(s => s.Joints.Length);
                 l.Obj = new string[rows]; l.Elm = new string[rows]; l.Point = new string[rows];
@@ -1103,8 +1118,8 @@ internal sealed partial class SolvedResults
     private double[][] Joints(string call, RunCase c, int step)
     {
         double[][] all;
-        lock (_lock) all = (call == "JointReact" ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
-        if (call == "JointReact") foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
+        lock (_lock) all = (IsReaction(call) ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
+        if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }
 
