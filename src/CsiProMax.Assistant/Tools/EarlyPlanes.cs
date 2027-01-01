@@ -49,6 +49,33 @@ internal static class EarlyPlanes
         return new(Fields, [.. data.Rows.Select(r => (string[])[.. r, .. Principals(r)])]);
     }
 
+    internal const string Forces = "Element Joint Forces - Areas";
+
+    /// <summary>
+    /// The planes' joint forces as a table of their own, of a model without shells: with shells they stand in the shells' table
+    /// (<see cref="SolvedResults.WithPlanes"/>), unless they are asked for <paramref name="alone"/>. A load case that can't be worked out has no rows.
+    /// </summary>
+    internal static TableData? JointForces(SolvedResults solved, IReadOnlyList<string> cases, IReadOnlyDictionary<string, Combos.Def> defs, Func<bool>? stop = null, bool alone = false)
+    {
+        if (!solved.HasPlanes || !alone && solved.Members.Shells.Count > 0) return null;
+        var rows = new List<string[]>();
+        foreach (var name in cases)
+        {
+            if (stop?.Invoke() == true) return null;
+            if (solved.PlaneForces(name) is not { } read) continue; // one that did not run, or comes with the program's own table
+            if (rows.Count + read.Rows > EarlySolids.Most) return null;
+            string[] T(string n) => read.Texts.First(t => t.Name == n).Values;
+            double[] N(string n) => read.Numbers.First(t => t.Name == n).Values;
+            string[] o = T("Obj"), e = T("Elm"), p = T("PointElm"), s = T("StepType"); var k = N("StepNum"); var f = new[] { "F1", "F2", "F3" }.Select(N).ToArray();
+            var type = solved.TypeOf(name, EarlySolids.Ritz);
+            for (var i = 0; i < read.Rows; i++)
+                rows.Add([o[i], e[i], p[i], name, type, s[i] == "Single Value" ? "" : s[i], k[i] == 0 ? "" : k[i].ToString(CultureInfo.InvariantCulture), .. f.Select(v => EarlySolids.Text(v[i])), "0", "0", "0"]);
+        }
+        if (rows.Count == 0) return null;
+        var data = new TableData(["Area", "AreaElem", "Joint", "OutputCase", "CaseType", "StepType", "StepNum", "F1", "F2", "F3", "M1", "M2", "M3"], rows);
+        return defs.Count > 0 ? Combos.WithCombos(data, defs, [.. defs.Keys], [], Forces) : data;
+    }
+
     /// <summary>The planes of three joints, which the table has no rows of, in a sentence; empty without any.</summary>
     internal static string Without(SolvedResults solved, CsiProgram program)
     {

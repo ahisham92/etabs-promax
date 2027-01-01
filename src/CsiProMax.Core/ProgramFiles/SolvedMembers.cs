@@ -417,14 +417,13 @@ public sealed class SolvedMembers
         if (q + 266 > at + size) return new(name.Trim(), 0, 0, 0, 0, 0, "its record is shorter than expected");
         double e = F64(b, q + 78), nu = F64(b, q + 134), g = e / (2 * (1 + nu));
         string? why = null;
-        // ETABS works an isotropic material's elements from its first E, and its Poisson's ratio, even
-        // where the other two E and the G of the record are older values (capture model m5's C30, 2026-12-23).
-        bool Same(int k) => Math.Abs(F64(b, q + k) - F64(b, q + k + 8)) <= 1e-9 * Math.Abs(F64(b, q + k));
         // a tendon's material works along it only: one E, and nothing in the other directions (RS6 of SAP2000 26.3, 2027-01-01)
         var uniaxial = b[q + 1] == 3 && e > 0 && Zero(b, q + 86, 16) && Zero(b, q + 114, 16) && Zero(b, q + 134, 24);
         if (uniaxial) return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), $"material {name.Trim()} is not isotropic") { Uniaxial = true, Mass = F64(b, q + 58) };
-        if (!(e > 0) || !Same(86) || !Same(106) || !Same(114) || !Same(134) || !Same(142))
-            why = $"material {name.Trim()} is not isotropic";
+        // ETABS works an isotropic material's elements from its first E and its first Poisson's ratio, even where the other two
+        // of each and the G of the record are older values (capture model m5's C30, 2026-12-23; a ratio changed to 0, 0.3
+        // and 0.4 in ES3, 2027-01-01, whose walls were left to ETABS until then). The record's kind says which it is: 0 isotropic.
+        if (!(e > 0) || BitConverter.ToInt32(b, q + 1) != 0) why = $"material {name.Trim()} is not isotropic";
         return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
     }
 

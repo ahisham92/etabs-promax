@@ -247,6 +247,24 @@ static class EngineLookTests
             Check(page.Contains("column: \"#00ff00\", beam: \"#ffff00\", brace: \"#ffff00\""), "the black view does not have ETABS's colours");
         });
 
+        // Ahmed 2027-01-01: Joey's layouts for every form, "but for fields ... proceed with fields as we have". tools/forms/bring.py writes the table.
+        yield return ("engine look: a form takes Joey's places and sizes and keeps every box of ours", () =>
+        {
+            int a = page.IndexOf("function jlUnits("), b = page.IndexOf("// forms: start"), c = page.IndexOf("// forms: end");
+            Check(a > 0 && a < b && b < c, "the layouts or what reads them are not in the page");
+            Check(page.Contains("  jlDress(d, title);\n  return d;") || page.Contains("  jlDress(d, title);\r\n  return d;"), "the forms are not given the layouts when they open");
+            Check(Regex.Matches(page[b..c], @"^""[^""]+"": \[""\d+\|\d+\\n", RegexOptions.Multiline).Count > 300, "layouts are missing from the table");
+            Check(!Regex.IsMatch(page[a..b], @"innerHTML|\.remove\(\)|\.append|insertBefore|\.value\s*=[^=]|\.checked\s*="), "giving a form its layout moves, removes or changes a box of it");
+            // The matching: a word by its words, a box by the words before it, and a button in the footer.
+            var js = Regex.Match(page, @"^const jlNorm = .*$", RegexOptions.Multiline).Value + "\n" + page[page.IndexOf("function jlMatch(")..page.IndexOf("function jlFit(")] + """
+                const r = (left, top, w, h) => ({left, top, width: w, height: h, right: left + w, bottom: top + h});
+                const ours = [{k: "L", t: jlNorm("&Name:"), r: r(0, 0, 50, 15)}, {k: "T", t: "", r: r(60, 0, 80, 20)}, {k: "L", t: jlNorm("Type"), r: r(0, 30, 50, 15)}, {k: "S", t: "", r: r(60, 30, 80, 20)}, {k: "B", t: jlNorm("OK"), r: r(0, 60, 60, 20)}];
+                const his = [["B", "ok", 200, 90], ["S", "", 120, 50], ["L", "type", 10, 52], ["T", "", 120, 20], ["L", "name", 10, 22]].map(([k, n, x, y]) => ({k, n, x, y, w: 60, h: 20}));
+                const m = jlMatch(ours, his); console.log(ours.map(u => m.has(u) ? m.get(u).x + "," + m.get(u).y : "-").join(" "));
+                """;
+            if (SpectrumFormCurveTests.Node(js, "") is { } output) Check(output == "10,22 120,20 10,52 120,50 200,90", output);
+        });
+
         yield return ("engine look: the status bar has a Cancel while a run goes, which asks and ends only the run's own program", () =>
         {
             Check(page.Contains("<button id=\"sbCancel\" hidden") && page.Contains("b.hidden = !v; b.disabled = false; }};"), "the button does not come and go with the run");

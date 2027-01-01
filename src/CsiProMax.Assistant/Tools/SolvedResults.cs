@@ -982,7 +982,7 @@ internal sealed partial class SolvedResults
         finally { lock (_lock) _y.Dispose(); }
     }
 
-    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false, double[][]? pushed = null)
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false, double[][]? pushed = null, Func<List<double[]>>? leant = null)
     {
         if (inside) return ShellForces(u, factors, shells);
         var made = new double[]?[frames.Count + shells.Count];
@@ -990,15 +990,17 @@ internal sealed partial class SolvedResults
             var loadCase = c.Name;
             var (framed, plates) = state ?? WorkOf(c);
             double force = _force, moment = _force * _length;
-            var tied = frames.Any(f => f >= _m.Frames.Count + _m.JointNames.Count) ? TiedFor(c) : [];
+            var held = frames.Any(f => f >= _m.Frames.Count + _m.JointNames.Count);
+            var tied = held && leant is null ? TiedFor(c) : [];
+            var leaning = held ? leant?.Invoke() : null;
             Parallel.For(0, made.Length, i =>
             {
                 var isFrame = i < frames.Count;
                 if (isFrame && frames[i] - _m.Frames.Count - _m.JointNames.Count is >= 0 and var tie)
                 {
                     // a tie's beam: its forces on its first end, the joint it holds and its last end
-                    var (js, pulls) = tied[tie]; var on = new double[18];
-                    for (var r = 0; r < 18; r++) { for (var k = 0; k < 18; k++) on[r] += pulls[r, k] * u[js[k / 6]][k % 6]; on[r] *= r % 6 < 3 ? force : moment; }
+                    var on = leaning?[tie] ?? On(tied[tie].Joints, tied[tie].Pulls, u);
+                    for (var r = 0; r < 18; r++) on[r] *= r % 6 < 3 ? force : moment;
                     made[i] = on;
                     return;
                 }
@@ -1040,6 +1042,24 @@ internal sealed partial class SolvedResults
             for (var i = had.Count; i < _tied.Count; i++) had.Add((_tied[i].Joints, _tied[i].Pulls(start)));
             return [.. had]; // another thread can be keeping more meanwhile
         }
+    }
+
+    /// <summary>A tie's forces on its three joints, in the file's units.</summary>
+    private static double[] On(int[] joints, double[,] pulls, double[][] u)
+    {
+        var on = new double[18];
+        for (var r = 0; r < 18; r++) for (var k = 0; k < 18; k++) on[r] += pulls[r, k] * u[joints[k / 6]][k % 6];
+        return on;
+    }
+
+    /// <summary>
+    /// The ties' forces at a step of a nonlinear case with P-delta: each leans by what its own pull grew by since P-delta began, as a frame does
+    /// (ES3 and ES4, 2027-01-01: every step, where P-delta begins at once and where it begins after a case without it).
+    /// </summary>
+    private List<double[]> Leaning(double[][] u, double[][] now, double[][]? before)
+    {
+        var grown = before is null ? now : [.. now.Select((v, j) => v.Select((d, k) => d - before[j][k]).ToArray())];
+        lock (_tied) return [.. _tied.AsParallel().AsOrdered().Select(t => On(t.Joints, t.Pulls(grown), u))];
     }
 
     /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>

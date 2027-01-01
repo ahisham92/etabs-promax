@@ -1,0 +1,72 @@
+# Story Drifts
+Story	OutputCase	CaseType	StepType	StepNumber	Direction	Drift	Drift/	Label	X	Y	Z
+Story3	ENV	Combination	Max		X	8E-05	1/12458	3	6	0	10.5
+Story3	ENV	Combination	Max		Y	0.000295	1/3393	2	0	5	10.5
+Story3	ENV	Combination	Min		X	9.5E-05	1/10563	3	6	0	10.5
+Story3	ENV	Combination	Min		Y	8.4E-05	1/11969	2	0	5	10.5
+Story3	ADD	Combination			X	2.9E-05	1/34323	6	12	5	10.5
+Story3	ADD	Combination			Y	6.7E-05	1/14835	2	0	5	10.5
+Story2	ENV	Combination	Max		X	0.000171	1/5862	8	6	9	7
+Story2	ENV	Combination	Max		Y	0.000282	1/3544	1	0	0	7
+Story2	ENV	Combination	Min		X	5.7E-05	1/17400	5	12	0	7
+Story2	ENV	Combination	Min		Y	2.1E-05	1/48309	1	0	0	7
+Story2	ADD	Combination			X	9.7E-05	1/10282	8	6	9	7
+Story1	ENV	Combination	Max		X	0.000293	1/3415	7	0	9	3.5
+Story1	ENV	Combination	Max		Y	0.000362	1/2762	2	0	5	3.5
+Story1	ENV	Combination	Min		X	7.9E-05	1/12615	5	12	0	3.5
+Story1	ENV	Combination	Min		Y	3.1E-05	1/32036	7	0	9	3.5
+Story1	ADD	Combination			X	0.000174	1/5742	5	12	0	3.5
+# Story Max Over Avg Drifts
+Story	OutputCase	CaseType	StepType	StepNumber	Direction	Max Drift	Avg Drift	Ratio
+Story3	ENV	Combination	Max		X	0.000281	0.000194	1.448
+Story3	ENV	Combination	Max		Y	0.001032	0.000602	1.715
+Story3	ENV	Combination	Min		X	0.000331	0.000235	1.407
+Story3	ENV	Combination	Min		Y	0.000292	0.000134	2.19
+Story3	ADD	Combination			X	0.000102	2.4E-05	4.206
+Story3	ADD	Combination			Y	0.000236	8.8E-05	2.669
+Story2	ENV	Combination	Max		X	0.000597	0.000376	1.587
+Story2	ENV	Combination	Max		Y	0.000988	0.000572	1.727
+Story2	ENV	Combination	Min		X	0.000201	3.7E-05	5.443
+Story2	ENV	Combination	Min		Y	7.2E-05	3E-05	2.42
+Story2	ADD	Combination			X	0.00034	0.000295	1.154
+Story1	ENV	Combination	Max		X	0.001025	0.000708	1.448
+Story1	ENV	Combination	Max		Y	0.001267	0.000671	1.888
+Story1	ENV	Combination	Min		X	0.000277	0.000111	2.51
+Story1	ENV	Combination	Min		Y	0.000109	5.3E-05	2.066
+Story1	ADD	Combination			X	0.00061	0.000413	1.477
+# Diaphragm Max Over Avg Drifts
+Story	OutputCase	CaseType	StepType	StepNumber	Item	Max Drift	Avg Drift	Ratio	Label	Max Loc X	Max Loc Y	Max Loc Z
+Story3	ENV	Combination	Max		Diaph SEMI X	8E-05	5.5E-05	1.448	3	6	0	10.5
+Story3	ENV	Combination	Max		Diaph SEMI Y	0.000295	0.000172	1.715	2	0	5	10.5
+Story3	ENV	Combination	Min		Diaph SEMI X	9.5E-05	6.7E-05	1.407	3	6	0	10.5
+Story3	ENV	Combination	Min		Diaph SEMI Y	8.4E-05	3.8E-05	2.19	2	0	5	10.5
+Story3	ADD	Combination			Diaph SEMI X	2.9E-05	7E-06	4.206	6	12	5	10.5
+Story3	ADD	Combination			Diaph SEMI Y	6.7E-05	2.5E-05	2.669	2	0	5	10.5
+Story2	ENV	Combination	Max		Diaph SEMI X	5.2E-05	4.8E-05	1.078	5	12	0	7
+Story2	ENV	Combination	Max		Diaph SEMI Y	0.000282	0.000163	1.727	1	0	0	7
+Story2	ENV	Combination	Min		Diaph SEMI X	5.7E-05	1.1E-05	5.443	5	12	0	7
+Story2	ENV	Combination	Min		Diaph SEMI Y	2.1E-05	9E-06	2.42	1	0	0	7
+Story2	ADD	Combination			Diaph SEMI X	8.6E-05	7.9E-05	1.092	5	12	0	7
+Story1	ENV	Combination	Max		Diaph RIG X	0.000281	0.000277	1.016	5	12	0	3.5
+Story1	ENV	Combination	Max		Diaph RIG Y	0.000362	0.000192	1.888	2	0	5	3.5
+Story1	ENV	Combination	Min		Diaph RIG X	7.9E-05	3.2E-05	2.51	5	12	0	3.5
+Story1	ENV	Combination	Min		Diaph RIG Y	3E-05	1.4E-05	2.069	2	0	5	3.5
+Story1	ADD	Combination			Diaph RIG X	0.000174	0.000171	1.02	5	12	0	3.5
+# Story Max Over Avg Displacements
+Story	OutputCase	CaseType	StepType	StepNumber	Direction	Maximum	Average	Ratio
+Story3	ENV	Combination	Max		X	0.001433	0.001318	1.088
+Story3	ENV	Combination	Max		Y	0.003286	0.001844	1.782
+Story2	ENV	Combination	Max		X	0.001162	0.001127	1.03
+Story2	ENV	Combination	Max		Y	0.002255	0.001243	1.814
+Story1	ENV	Combination	Max		X	0.000985	0.000969	1.016
+Story1	ENV	Combination	Max		Y	0.001267	0.000671	1.888
+Story3	ENV	Combination	Min		X	0.000798	0.000363	2.199
+Story3	ENV	Combination	Min		Y	0.000469	0.000214	2.194
+Story2	ENV	Combination	Min		X	0.000479	0.000132	3.635
+Story2	ENV	Combination	Min		Y	0.000177	8.1E-05	2.199
+Story1	ENV	Combination	Min		X	0.000277	0.000111	2.51
+Story1	ENV	Combination	Min		Y	0.000105	5.1E-05	2.069
+Story3	ADD	Combination			X	0.000951	0.000845	1.126
+Story3	ADD	Combination			Y	0.000355	0.000126	2.827
+Story2	ADD	Combination			X	0.00091	0.000872	1.043
+Story1	ADD	Combination			X	0.00061	0.000598	1.02

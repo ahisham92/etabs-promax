@@ -172,8 +172,17 @@ static partial class SolvedResultsTests
                 if (own.Fields.Count < t.Fields.Count) own = ([.. t.Fields], own.Rows.Select(r => { var x = r.ToList(); foreach (var f in steps) x.Insert(t.Fields.ToList().IndexOf(f), ""); return x.ToArray(); }).ToList());
                 // the first 12 modes are made; a run whose window was told to show more lists more
                 own.Rows = own.Rows.Where(r => own.Fields.IndexOf("StepNumber") is var n && !(n >= 0 && r[n - 1] == "Mode" && ETABSv1.SolvedFake.Number(r[n]) > 12)).ToList();
-                own.Rows = Enveloped(own.Fields, own.Rows, own.Fields.IndexOf(name == "Integrated Wall Reactions" ? "FX" : name == EarlyCuts.Name ? "F1" : "P"));
                 var from = own.Fields.IndexOf(name == "Integrated Wall Reactions" ? "FX" : name == EarlyCuts.Name ? "F1" : "P");
+                // the steps made beside the table are set against the program's steps, its largest and smallest against those of its steps
+                int on = own.Fields.IndexOf("OutputCase"), kind = own.Fields.IndexOf("StepType");
+                if (mine.FirstOrDefault(m => m.Name == name + PackTables.StepSuffix).Data is { } each && kind >= 0)
+                {
+                    var stepped = each.Rows.Select(r => r[on]).ToHashSet();
+                    var ranged = t.Rows.Where(r => r[kind] is "Max" or "Min").Select(r => r[on]).ToHashSet();
+                    own.Rows = [.. own.Rows.Where(r => stepped.Contains(r[on]) && r[kind] == StepRows.Type), .. Enveloped(own.Fields, own.Rows.Where(r => ranged.Contains(r[on]) || !stepped.Contains(r[on])).ToList(), from)];
+                    t = new(t.Fields, [.. t.Rows, .. each.Rows]);
+                }
+                else own.Rows = Enveloped(own.Fields, own.Rows, from);
                 string Key(string[] r) => string.Join("|", r.Take(from).Where((_, i) => own.Fields[i] != "CaseType"));
                 var by = t.Rows.GroupBy(Key).ToDictionary(g => g.Key, g => g.First());
                 int same = 0, values = 0, absent = 0; var odd = new List<string>();

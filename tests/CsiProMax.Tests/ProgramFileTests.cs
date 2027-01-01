@@ -305,6 +305,45 @@ static class ProgramFileTests
             Check(auto.Count == 1 && auto[0].Items![16].Double == 0, "one auto seismic record left, its worked-out coefficient 0");
             Check(back.Section(1).Items![0].Columns == 2 && back.Section(1).Items![2].Columns == 1, "the lists' counts follow");
         });
+        yield return ("analysis results cleared: a pattern of one direction that names itself stays; a wind load's sets, their records and joint forces go", () =>
+        {
+            // R1 (after a run) to R2 (unlocked), ETABS 23.2, 2027-01-01: EQ1 is its own one generated pattern, WA makes two.
+            var layouts = RecordLayouts.Parse("""
+                Section@1: L(o) L(o) L(o) L(o) L(o) o
+                LoadPattern@4: s:Name b*7 i:AutoWind i:AutoSeismic b*8 i:NUserLateral L(i)
+                LoadCase@13: s:Name b:HasResults i:RunState i:RunOrder L(o)
+                LoadAssignment@2: i i i i L(i)
+                AutoSeismicLoad@10: s:Guid b*15 d
+                AutoWindLoad@11: s:Guid
+                Joint@8: b*36 L(o)
+                JointForceLoad@1: b i i i L(d) b
+                WindowState@10: i:ShowsResults
+                """);
+            byte[] text(string t) => [(byte)t.Length, .. Encoding.ASCII.GetBytes(t)];
+            byte[] ints(params int[] n) => [1, .. BitConverter.GetBytes(n.Length), .. n.SelectMany(BitConverter.GetBytes)];
+            byte[] list(params byte[][] items) => [1, .. BitConverter.GetBytes(items.Length), .. items.SelectMany(i => i)];
+            byte[] pattern(string name, int seismic, int wind, params int[] children) => Record("LoadPattern", 4,
+                [.. text(name), .. new byte[7], .. BitConverter.GetBytes(wind), .. BitConverter.GetBytes(seismic), .. new byte[8], .. BitConverter.GetBytes(children.Length), .. ints(children)]);
+            byte[] lcase(string name, params int[] patterns) => Record("LoadCase", 13, [.. text(name), 1, .. BitConverter.GetBytes(10005), .. BitConverter.GetBytes(1),
+                .. list(Record("LoadAssignment", 2, [.. new byte[16], .. ints(patterns)]))]);
+            byte[] force(int pattern, byte own) => Record("JointForceLoad", 1, [1, .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(pattern), .. new byte[4], .. list(BitConverter.GetBytes(5.0)), own]);
+            byte[] joint(params byte[][] forces) => Record("Joint", 8, [.. new byte[36], .. list(forces)]);
+            var s1 = new MemoryStream();
+            s1.Write(list(pattern("Dead", 0, 0), pattern("EQ1", 1, 0, 2), pattern("WA", 0, 1, 4, 5), pattern("WA(1/2)", 0, 2), pattern("WA(2/2)", 0, 3), pattern("~LLRF", 0, 0)));
+            s1.Write(list(lcase("EQ1"), lcase("WA", 4, 5), lcase("~LLRF")));
+            s1.Write(list(Record("AutoSeismicLoad", 10, [.. text("g"), .. new byte[15], .. BitConverter.GetBytes(0.1)])));
+            s1.Write(list(Record("AutoWindLoad", 11, text("a")), Record("AutoWindLoad", 11, text("b")), Record("AutoWindLoad", 11, text("c"))));
+            s1.Write(list(joint(force(1, 0), force(4, 1)), joint(force(5, 1))));
+            s1.Write(Record("WindowState", 10, BitConverter.GetBytes(1)));
+            var model = ProgramModel.Open(ProgramFile.Read(File("ETABS", "23.05", "23.2.0", null, null, Data("ETABS", "23.05", "23.2.0", s1.ToArray()), os: 10)), layouts);
+            var done = AnalysisResults.Clear(model);
+            var back = ProgramModel.Open(ProgramFile.Read(model.Write()), layouts);
+            var patterns = back.Section(1).All("LoadPattern").ToList();
+            Check(patterns.Select(p => p.Field("Name")!.Text).SequenceEqual(["Dead", "EQ1", "WA"]) && patterns.All(p => p.Field("NUserLateral")!.Number == 0), "only the defined patterns are left: " + string.Join("; ", done));
+            Check(back.Section(1).All("AutoSeismicLoad").Count() == 1 && back.Section(1).All("AutoWindLoad").Single().Field("Guid")!.Text == "a", "EQ1's and WA's own records are left");
+            Check(back.Section(1).All("LoadAssignment").ElementAt(1).Items![4].Items!.All(v => v.Number == 0), "WA's case keeps its two places, at 0");
+            Check(back.Section(1).All("JointForceLoad").Single().Items![2].Number == 1, "the engineer's joint force alone is left: with no generated seismic pattern, the next pattern added takes number 4, the first wind set's");
+        });
         yield return ("record layouts: a GUID-named record that is not there is the text ~NothingObject~ alone, read and written back", () =>
         {
             var layouts = RecordLayouts.Parse("Section@1: g g\nG_ab_cd@1: i");
