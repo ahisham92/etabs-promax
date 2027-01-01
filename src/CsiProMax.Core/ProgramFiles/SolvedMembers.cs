@@ -624,8 +624,8 @@ public sealed class SolvedMembers
     }
 
     /// <summary>
-    /// Leaves to the program what was only held against SAP2000's own results (RS16, 2027-01-01): frames and shells whose stiffness is away from their joints, where
-    /// ETABS's or SAFE's own have not been seen yet.
+    /// Leaves to the program the sections and elements that only SAP2000's own results have shown (RS17, 2027-01-01). Members whose stiffness is away from their
+    /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
     /// </summary>
     public void LeaveAway()
     {
@@ -633,8 +633,6 @@ public sealed class SolvedMembers
         for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || Sections[g.Section].I23 != 0)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section].Layers is not null) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
         for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Away: not null } f) Frames[k] = (Frames[k].Index, f with { Why = f.Why ?? "its stiffness is offset from its joints", Hinged = false });
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Away: not null } s) Shells[k] = s with { Why = s.Why ?? "it is offset from its joints" };
     }
 
     /// <summary>A joint's movement at a place <paramref name="away"/> from it that it holds rigidly.</summary>

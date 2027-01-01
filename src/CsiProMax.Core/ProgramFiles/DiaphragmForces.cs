@@ -26,12 +26,6 @@ public sealed class DiaphragmForces
     public IReadOnlyList<string> FrameNames { get; }
     public IReadOnlyList<string> WallNames { get; }
 
-    /// <summary>
-    /// The first slab or wall element at a slope where it is not known whether ETABS takes it for a wall
-    /// (<see cref="SolvedShells.Tied"/>); null when there is none. A model with one has this table read from the program.
-    /// </summary>
-    public string? Sloping { get; }
-
     private readonly SolvedMembers _m;
     private readonly List<End> _ends = [];
     private readonly List<(int Row, SolvedMembers.JointLoad Load)> _loads = [];
@@ -67,12 +61,11 @@ public sealed class DiaphragmForces
         for (var k = 0; k < members.Shells.Count; k++)
         {
             var s = members.Shells[k];
-            if (s.Joints.Length == 0 || !s.Joints.Any(row.ContainsKey) || !(wall(s.Name) || floor(s.Name) && !Flat(s.Joints)) || s.Joints.Length > 2 && SolvedShells.Tied(Upright(s.Joints)) == false) continue;
+            if (s.Joints.Length == 0 || !s.Joints.Any(row.ContainsKey) || !(wall(s.Name) || floor(s.Name) && !Flat(s.Joints)) || s.Joints.Length > 2 && !SolvedShells.Tied(Upright(s.Joints))) continue;
             double low = s.Joints.Min(Z), high = s.Joints.Max(Z), size = s.Joints.Max(j => Far(s.Joints[0], j));
             for (var c = 0; c < s.Joints.Length; c++)
                 if (row.TryGetValue(s.Joints[c], out var r)) { _ends.Add(new(r, true, k, c, Level(Z(s.Joints[c]) - low, size) && !Level(high - low, size))); walls.Add(s.Name); }
         }
-        Sloping = members.Shells.FirstOrDefault(s => s.Joints.Length > 2 && (floor(s.Name) || wall(s.Name)) && SolvedShells.Tied(Upright(s.Joints)) is null)?.Name.Trim();
         var held = new bool[Joints.Count];
         foreach (var e in _ends) held[e.Row] = true;
         Held = held; FrameNames = [.. frames]; WallNames = [.. walls];

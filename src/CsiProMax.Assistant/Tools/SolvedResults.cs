@@ -106,7 +106,7 @@ internal sealed partial class SolvedResults
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         if (_sap) m.LetHinges();
-        else m.LeaveAway(); // members whose ends are away from their joints were held against SAP2000's own numbers only (RS16, 2027-01-01)
+        else m.LeaveAway(); // what only SAP2000's own numbers have shown (RS17, 2027-01-01)
         _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {

@@ -48709,19 +48709,33 @@ async function sapDxfIn(path) {
       const turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[o.up];
       // Joints nearer than the tolerance are one.
       const seen = [], P = (a, b, c) => { const v = turn(a * k, b * k, c * k), had = seen.find(s => Math.hypot(s[0] - v[0], s[1] - v[1], s[2] - v[2]) <= near); if (had) return had; seen.push(v); return v; };
-      const frames = [], frame_layers = [], add = (l, a, b) => { const [i, e] = [P(...a), P(...b)]; if (i !== e) { frames.push([...i, ...e]); frame_layers.push(l); } };
-      const fl = ticked("sxF"); for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
-      for (const p of bent) if (fl.includes(p.layer)) for (let i = 1; i < p.pts.length + (p.closed ? 1 : 0); i++) { const a = p.pts[i - 1], b = p.pts[i % p.pts.length]; add(p.layer, [a[0], a[1], a[2] ?? p.z], [b[0], b[1], b[2] ?? p.z]); }
-      for (const c of arcs) if (fl.includes(c.layer)) { const n = Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9)), at = i => [c.x + c.r * Math.cos(c.from + c.sweep * i / n), c.y + c.r * Math.sin(c.from + c.sweep * i / n), c.z]; for (let i = 0; i < n; i++) add(c.layer, at(i), at(i + 1)); }
-      const links = [], link_layers = []; for (const l of lines) if (ticked("sxL").includes(l.layer)) { links.push([...P(l.x1, l.y1, l.z1), ...P(l.x2, l.y2, l.z2)]); link_layers.push(l.layer); }
-      const areas = [], area_layers = []; for (const p of shells) if (ticked("sxS").includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
-      if (ticked("sxJ").length) { formError(x, "The Engine does not take special joints from a drawing yet: untick Special Joints, and draw them with Draw > Draw Special Joint."); return false; }
-      if (!frames.length && !areas.length && !links.length) { formError(x, "Tick the layers to import."); return false; }
+      // What came in from D7.dxf with every layer ticked (SAP2000 26.3, 2027-01-01): faces, polylines and meshes first, then lines, then arcs; a side two
+      // of them share, or a line drawn twice, is one frame, from its lower, left or nearer end. SAP2000 leaves out the last side of an open polyline and
+      // gives a face of four corners its diagonal in place of two sides: here each side drawn is a frame (docs/NOT-PROVEN.md).
+      const fl = ticked("sxF"), frames = [], frame_layers = [], curves = [], had = new Set();
+      const add = (l, a, b) => { let [i, e] = [P(...a), P(...b)]; if (i === e) return false; if ((i[2] - e[2] || i[0] - e[0] || i[1] - e[1]) > 0) [i, e] = [e, i]; const key = seen.indexOf(i) + "," + seen.indexOf(e); if (had.has(key)) return false; had.add(key); frames.push([...i, ...e]); frame_layers.push(l); return true; };
+      const cells = g => { const at = []; for (let r = 0; r + 1 < g.m; r++) for (let c = 0; c + 1 < g.n; c++) { const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([y, x]) => P(...g.pts[y * g.n + x])), own = q.filter((v, n) => q.indexOf(v) === n); if (own.length === 4) at.push(own); } return at; };
+      for (const p of [...bent.map(x => ({p: x})), ...meshes.map(x => ({g: x}))]) {
+        if (p.p && fl.includes(p.p.layer)) for (let i = 1; i < p.p.pts.length + (p.p.closed ? 1 : 0); i++) { const a = p.p.pts[i - 1], b = p.p.pts[i % p.p.pts.length]; add(p.p.layer, [a[0], a[1], a[2] ?? p.p.z], [b[0], b[1], b[2] ?? p.p.z]); }
+        if (p.g && fl.includes(p.g.layer)) for (let r = 0; r + 1 < p.g.m; r++) for (let c = 0; c + 1 < p.g.n; c++) { const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([y, x]) => p.g.pts[y * p.g.n + x]); if (new Set(q.map(v => P(...v))).size === 4) q.forEach((v, n) => add(p.g.layer, v, q[(n + 1) % 4])); }
+      }
+      for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
+      for (const c of arcs) if (fl.includes(c.layer)) { const at = t => [c.x + c.r * Math.cos(c.from + c.sweep * t), c.y + c.r * Math.sin(c.from + c.sweep * t), c.z]; if (add(c.layer, at(0), at(1))) curves.push([frames.length - 1, ...turn(...at(0.5).map(v => v * k)), Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9))]); }
+      const links = [], link_layers = [], ends = new Set(), tie = (l, v) => { const key = v.join(); if (ends.has(key)) return; ends.add(key); links.push(v); link_layers.push(l); };
+      const ll = ticked("sxL"); for (const c of dots) if (ll.includes(c.layer)) tie(c.layer, [...P(c.x, c.y, c.z)]);
+      for (const l of lines) if (ll.includes(l.layer)) { let [i, e] = [P(l.x1, l.y1, l.z1), P(l.x2, l.y2, l.z2)]; if (i === e) continue; if ((i[2] - e[2] || i[0] - e[0] || i[1] - e[1]) > 0) [i, e] = [e, i]; tie(l.layer, [...i, ...e]); }
+      const sl = ticked("sxS"), areas = [], area_layers = []; for (const p of shells) if (sl.includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
+      for (const g of meshes) if (sl.includes(g.layer)) for (const c of cells(g)) { areas.push(c); area_layers.push(g.layer); }
+      // A solid is a mesh of 6 by 3 points, as SAP2000 writes one: its corners by their place in it.
+      const solids = [], solid_layers = [], ol = ticked("sxO"); let odd = 0;
+      for (const g of meshes) if (ol.includes(g.layer)) { const c = g.m === 6 && g.n === 3 ? [4, 1, 7, 10, 3, 0, 6, 9].map(n => P(...g.pts[n])) : []; if (new Set(c).size === 8) { solids.push(c); solid_layers.push(g.layer); } else odd++; }
+      const jl = ticked("sxJ"), joints = [], joint_layers = []; for (const c of dots) if (jl.includes(c.layer)) { joints.push(P(c.x, c.y, c.z)); joint_layers.push(c.layer); }
+      if (!frames.length && !areas.length && !links.length && !solids.length && !joints.length) { formError(x, odd ? "The meshes ticked under Solids are not solids: SAP2000 writes one as a mesh of 6 by 3 points with eight corners." : "Tick the layers to import."); return false; }
       const fs = (defs.frame_sections || []).map(s => s.name || s), ss = (defs.shell_sections || []).map(s => s.name || s);
       if (frames.length && !fs.length || areas.length && !ss.length) { formError(x, `The model has no ${frames.length && !fs.length ? "frame" : "area"} section yet: define one first.`); return false; }
-      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers});
+      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers}); if (curves.length) args.curves = curves; if (solids.length) Object.assign(args, {solids, solid_layers}); if (joints.length) Object.assign(args, {joints, joint_layers});
       if (fs.length) args.beam = args.column = args.brace = fs[0]; if (ss.length) args.floor = args.wall = ss[0];
-      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? ` and ${links.length} links` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.`)) : formError(x, r.error));
+      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? `, ${links.length} links` : ""}${solids.length ? `, ${solids.length} solids` : ""}${joints.length ? `, ${joints.length} joints` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.${odd ? ` ${odd} mesh${odd > 1 ? "es" : ""} under Solids with other than 6 by 3 points left out.` : ""}`)) : formError(x, r.error));
       return false; }, true], ["Cancel"]], {width: 560});
     d.querySelectorAll(".sxB").forEach(bx => { const paint = () => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); }); paint(); bx.onclick = e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(y => y.classList.remove("on")); l.classList.add("on"); paint(); }; });
     return d;
@@ -49467,8 +49481,8 @@ function etDxfParse(text) {
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
     if (face) { if (c === 8) { face.layer = v; layers.add(v); } else if (c >= 10 && c <= 33) face[c] = +v; continue; }
     if (poly && poly.old) { const at = poly.corner;
-      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 30 && !at) poly.z = +v;
-      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 8 ? +v : poly.z; continue; }
+      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 71 && !at) poly.m = +v; else if (c === 72 && !at) poly.n = +v; else if (c === 30 && !at) poly.z = +v;
+      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 24 ? +v : poly.z; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
   return {lines, polys, marks, arcs, meshes, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};

@@ -853,6 +853,7 @@ public static partial class ModelOps
         else (line.PointI, line.PointJ) = (line.PointJ, line.PointI);
         foreach (var c in (m.Curves ?? []).Where(c => c.Kind == "line" && c.Label == o.Label && c.Story == o.Story)) { c.Label = target.Label; EtabsObjects.Turn(c); }
         TurnEnds(assign);
+        if (m.Target == ProgramOptions.Sap2000) foreach (var l in m.LineLoads.Where(l => l.Object == target.Label && l.Story == o.Story)) TurnPlace(l);
         PropertyDefs.SetHinges(m, target.Label, o.Story, tails.Count > 0 ? [] : hinges);
         PutHinges(m, new Obj(true, target.Label, o.Story), tails);
         return new Obj(true, target.Label, o.Story);
