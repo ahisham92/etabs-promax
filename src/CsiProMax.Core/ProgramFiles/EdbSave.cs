@@ -428,7 +428,7 @@ public static partial class EdbSave
         // Frames given a label of their own because a story deleted or inserted runs past them alone (EdbSave.LineSplits.cs).
         var lineSplits = LineSplits(before, planned, names);
         // A wall, slab or deck given no section, or an area that had none a section, goes by a label of the other kind.
-        if (!safe20 && !safe227) lineSplits.AddRange(NoSectionTurns(before, planned, names));
+        lineSplits.AddRange(NoSectionTurns(before, planned, names));
         // Frames and areas relabelled in place (relabel_objects, Edit > Auto Relabel All): the same objects under other
         // labels. The bays are renamed first and the rest of the plan sees the Engine's model under the file's labels.
         var (lineLabels, areaLabels) = LabelRenames(before, planned);
@@ -1316,7 +1316,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^new area .+: made an opening$|^label [0-9]+ new objects with the labels the relabel freed$|^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^label [^ ]+ for area [^ ]+ on |^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
         // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
         + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
