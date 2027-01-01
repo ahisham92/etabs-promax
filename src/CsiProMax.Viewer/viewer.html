@@ -5406,11 +5406,11 @@ function drawScene(p, M, R, dpr, mode) {
   // The mesh on the ground is in the program's 3-D view only; SAP2000 has none.
   if (p.aux && opt.horizon && p.mode === "3d" && program !== "sap2000") { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
   if (opt.arch) archDraw(p, M);
-  const savedK = curDefK;
+  const savedK = curDefK, ownAreas = !!(p.diag && p.diag.areas);
   // The shape before loading, faint behind the deformed one.
   if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
   // In plan and elevation the floors and walls lie under the members, faint, so every beam stays readable.
-  const under = see && !contourOn && p.mode !== "3d";
+  const under = see && !contourOn && p.mode !== "3d" && !ownAreas;
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : look.ink.floor ? 0.5 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
   // SAP2000 fills an extruded frame half see-through and unshaded (pictured 2026-12-31).
   const sapFill = extrude && program === "sap2000";
@@ -5418,27 +5418,32 @@ function drawScene(p, M, R, dpr, mode) {
   else if (extrude) solids(bufs.solidF, 1, true);
   const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS && +res.etrS.transp || (contourOn ? look.contourAlpha : 0);
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
-  else if (!see || contourOn) solids(bufs.solidA, 1);
+  else if ((!see || contourOn) && !ownAreas) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
   if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   // White edges are drawn once: over the see-through faces below, where those are drawn.
-  const overFaces = see && !contourOn && !under && !extrude && !T.dark;
+  const facesSeen = see && !contourOn && !under && !ownAreas, overFaces = facesSeen && !extrude && !T.dark;
   if (sapFill) { thin(bufs.sapEown, 1); thin(bufs.sapEblack, 1, T.dark ? undefined : [0, 0, 0]); }
   // SAP2000's mesh over a contour is black and two dots wide (a1, a12).
   if (opt.edges && contourOn && program === "sap2000" && !extrude) { const v = gl.getParameter(gl.VIEWPORT); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, [0, 0, 0]); } gl.viewport(...v); }
-  else if (opt.edges && !overFaces) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
-  if (see && !contourOn && !under) {
+  else if (opt.edges && !overFaces && !ownAreas) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
+  if (facesSeen) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     solids(bufs.solidA, look.alpha.floor ?? (T.dark ? 0.34 : 0.55), false, look.alpha.wall);
     gl.depthMask(true); gl.disable(gl.BLEND);
     // The program draws the floors' and walls' edges white over their see-through faces.
     if (opt.edges && !extrude && !T.dark) thin(bufs.edges, 1, [1, 1, 1]);
   }
-  if (opt.edges) thick(bufs.wide, 1, 0.8);
-  if (p.diag) {
+  if (opt.edges && !ownAreas) thick(bufs.wide, 1, 0.8);
+  if (p.diag && p.diag.areas) {
+    // SAP2000's virtual work of areas: each one the scale's full colour inside a black outline two dots wide.
+    const pr = prog.flat, v = gl.getParameter(gl.VIEWPORT); gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, M.vp);
+    if (p.diag.tris.count) { gl.uniform1f(pr.u.uBias, 0); gl.bindVertexArray(p.diag.tris.vao); gl.drawArrays(gl.TRIANGLES, 0, p.diag.tris.count); }
+    if (p.diag.outl.count) { gl.uniform1f(pr.u.uBias, 0.0009); gl.bindVertexArray(p.diag.outl.vao); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); gl.drawArrays(gl.LINES, 0, p.diag.outl.count); } gl.viewport(...v); }
+  } else if (p.diag) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const pr = prog.flat; gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, M.vp); gl.uniform1f(pr.u.uBias, 0.002);
     if (p.diag.tris.count) { gl.bindVertexArray(p.diag.tris.vao); gl.drawArrays(gl.TRIANGLES, 0, p.diag.tris.count); }
@@ -5475,11 +5480,11 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
-    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
+    const vwA = sapEnergyAreas(), dSig = vwA ? ["vw", sapVwShown.now.fc, sapVwShown.now.dc, sapVwShown.now.type, numberOf(etrEnergy.by), (bandsOwn || []).join(), p.visSig, geometryStamp].join("|") : res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
-      const d = dSig ? diagram(p, M) : null;
+      const d = vwA ? sapEnergyDiag(p) : dSig ? diagram(p, M) : null;
       if (p.diag) { for (const b of [p.diag.tris, p.diag.outl]) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } }
-      p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels, ends: d.ends, along: d.along} : null;
+      p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels, ends: d.ends, along: d.along, areas: d.areas} : null;
       p.diagSig = dSig;
     }
     const sig = p.fl || p.pop || printing ? "" : sceneSig(p, M, R, T);
@@ -6583,11 +6588,12 @@ function rightClick(p, x, y, shift, cx, cy) {
 // laid out as their pictures of 2027-01-01 (FORMS336): ETABS has no loads for a combination and no deflection for a column.
 function stepRows(test, name, key, read) {
   // An envelope's rows are Max and Min; any other case has one row a station, two where the mesh cuts the frame. [the rows shown, the Min rows or null]
-  const max = [], min = [];
+  // SAP2000's views name a history's step ("LMH · Time 0.1") and a part of an envelope ("ENV · Absolute Max") after the case: the rows are under the case's own name (2027-01-02).
+  const max = [], min = [], part = program === "sap2000" ? casePart(key) : null, time = part && part.by === "Time" ? +part.n : null; if (part) key = time === null ? envOf(key).base : part.base;
   for (const t of tablesLike(test)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"); if (u < 0 || c < 0) continue;
     const nm = /joint/i.test(t.name) ? jointNamer(t, u) : r => String(r[u]);
-    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
+    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key && (time === null || sn < 0 || Math.abs(parseFloat(r[sn]) - time) <= 1e-6 * Math.max(1, Math.abs(time)))) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
   }
   return [max, min.length ? min : null];
 }
@@ -9567,6 +9573,18 @@ function etrEnergyColour(o) {
   const v = etrEnergy.by.get(o.name); if (v === undefined) return null;
   const [a, b] = energyEnds(), bands = bandSet(), t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))];
 }
+// SAP2000 draws an area's virtual work on the area made smaller about its own middle, by its Shrink Factor of 70%, ticked or not; its frames keep their length (RS2U, 2027-01-01).
+const sapEnergyAreas = () => program === "sap2000" && res.mode === "energy" && !!(etrEnergy && etrEnergy.by && sapVwShown.now) && areas.some(o => etrEnergy.by.has(o.name));
+function sapEnergyDiag(p) {
+  const tris = new FL(), outl = new FL();
+  for (const o of areas) {
+    const said = p.vis[o.id] && o.kind !== "opening" && etrEnergyColour(o), c = said && rgb(said); if (!c) continue;
+    const mid = mul(o.pts.reduce(add, [0, 0, 0]), 1 / o.pts.length), pts = o.pts.map(q => add(mid, mul(sub(q, mid), look.shrink || 0.7)));
+    for (const tr of areaTris(pts)) for (const k of tr) tris.push(...pts[k], c[0], c[1], c[2], 1);
+    pts.forEach((q, i) => outl.push(...q, 0, 0, 0, 1, ...pts[(i + 1) % pts.length], 0, 0, 0, 1));
+  }
+  return {areas: true, tris: tris.out(), outl: outl.out()};
+}
 function etrDrawEnergy(p, g, to, T) {
   if (!(res.mode === "energy" && etrEnergy && etrEnergy.by && etrEnergy.values)) return;
   g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -9610,7 +9628,7 @@ function sapLowest(k) {
 // The title alone stands on the window's tab: what is shown, its case, the step or the units.
 function sapResTitle() {
   const m = res.mode, k = casePart(res.case), part = envOf(res.case).part, u = (P.manifest && P.manifest.units) || {}, F = u.force || "", L = u.length || lu() || "";
-  if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (m === "shell" && res.case === etgShellCase && res.etgSh && res.etgSh.title) return res.etgSh.title; if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
+  if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (m === "shell" && res.case === etgShellCase && res.etgSh && res.etgSh.title) return res.etgSh.title; if (m === "energy" && sapVwShown.now) return `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})`; if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
   const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by === "Time" ? ` - Step ${sapTimes(k.base).findIndex(x => x.n === k.n)}; Time ${/\./.test(k.n) ? k.n : k.n + "."}` : k.by ? ` - ${k.by} ${k.n}` : "";
   if (m === "deformed" || m === "contour") { const t = k.by === "Mode" ? sapPeriod(k) : ""; if (m === "contour") return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : ""} - Contours for ${{UX: "Ux", UY: "Uy", UZ: "Uz", UN: "Normal to Surface"}[res.comp] || "Resultant"}${L ? `\u00a0 [${L}]` : ""}`; return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : L ? ` [${L}]` : ""}`; }
   if (m === "reactions") return `Joint Reactions\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : F ? `\u00a0 [${F}, ${F}-${L}]` : "");
@@ -18220,7 +18238,10 @@ const etcYes = ["Yes", "No"], etcCols = ["1 column", "2 columns"];
 // The lists as the 23.2 form drops them down (W30, 2026-12-23; the slip-critical ones are cut off after "Cl" in the picture).
 const etcBoltTypes = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"], etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
 const etcAnchors = ["F1554 Gr 36", "F1554 Gr 55", "F1554 Gr 105"], etcHeads = ["Square", "Heavy Square", "Hex", "Heavy Hex"];
-const etcHoles = ["STD", "OVS"], etcWelds = ["E60XX", "E70XX", "E80XX", "E90XX", "E100XX", "E110XX"];
+const etcHoles = ["STD", "OVS"], etcWelds = ["E60XX", "E70XX", "E80XX", "E90XX", "E100XX", "E110XX", "E120XX"];
+// A metric model's bolt sizes, and its weld thickness: still a number of sixteenths, which ETABS shows as 25 mm for each (4 is 100; pictured 2027-01-02).
+const etcBoltMetric = ["M12", "M16", "M20", "M22", "M25", "M27", "M32", "M35", "M38"], etcIsWeld = label => /\[1\/16\]/.test(label);
+const etcWeldShow = v => etcUS() ? v : Math.round(Number(v) * 250) / 10, etcWeldFrom = n => etcUS() ? n : +(n / 25).toPrecision(14);
 const etcDesc = {
   "Consider Eccentricity": "Consider eccentricity in the design when computing the strength of the bolt group.",
   "Number of Bolt Column, N": "Number of vertical bolt lines", "Bolt Column Gap, g": "Gap between vertical bolt lines", "Plate Thickness, T": "Thickness of the plate.",
@@ -18243,7 +18264,7 @@ const etcTabs = {
 };
 const etcItem = label => label.replace(/ \(in\)$/, "");
 const etcIsLen = label => / \(in\)$/.test(label) && !/\[1\/16\]/.test(label);
-const etcShowLabel = label => etcIsLen(label) && !etcUS() ? label.replace(/ \(in\)$/, " (mm)") : label;
+const etcShowLabel = label => (etcIsLen(label) || etcIsWeld(label)) && !etcUS() ? label.replace(/ \(in\)$/, " (mm)") : label;
 const etcGroup = (tab, type) => type ? tab + "|" + type : tab;
 const etcSchedDef = {"Default Mode": "Auto", Horizontal: "10", Partial: "30"};
 // The preview of each type, redrawn to the measures of ETABS 23.2's own (pictures Design/70 to 83; Ahmed 2026-12-26, every
@@ -18388,9 +18409,9 @@ async function etcPrefs() {
     q(d, "#etcPL").textContent = "Preview - " + etcTabs[tab].types[type][0];
     q(d, "#etcP").innerHTML = etcPreview(tab, type);
     q(d, "#etcB").innerHTML = rows.map((r, i) => {
-      const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : v;
+      const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : etcIsWeld(r.label) ? String(etcWeldShow(v)) : v;
       const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && !etcSame(r.label, cur[k], etcDef(r)) ? "k" : "b";
-      const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list;
+      const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list === etcBoltSizes && !etcUS() ? etcBoltMetric : r.list;
       const cell = r.grey ? esc(shown) : list && [etcYes, etcCols, etcBoltTypes, etcHoles, etcAnchors, etcHeads].includes(list) ? `<select data-i="${i}">${opts(list.includes(v) ? list : [...list, v], v)}</select>` : `<input data-i="${i}" value="${esc(shown)}" ${list ? `list="etcL${i}"` : ""}>${list ? `<datalist id="etcL${i}">${list.map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}`;
       return `<tr data-r="${i}" class="${picked.has(k) || i === at ? "on" : ""}"><td>${i === at ? "&#9654; " : ""}${String(i + 1).padStart(2, "0")}</td><td class="${cls}">${esc(etcShowLabel(r.label))}</td><td class="${cls}">${cell}</td></tr>`;
     }).join("");
@@ -18403,7 +18424,7 @@ async function etcPrefs() {
     d.querySelectorAll("#etcB [data-i]").forEach(x => x.onchange = () => {
       const r = rows[+x.dataset.i], k = grp + "|" + etcItem(r.label);
       let v = x.value.trim();
-      if (etcIsLen(r.label) || /Number of Bolts|Weld Thickness/.test(r.label)) { const n = Number(v); if (!v || !isFinite(n) || n < 0) { formError(d, etcItem(r.label) + " is a number, not negative."); x.value = etcIsLen(r.label) ? etcToShow(val(grp, r)) : val(grp, r); return; } v = String(etcIsLen(r.label) ? etcFromShow(n) : n); }
+      if (etcIsLen(r.label) || /Number of Bolts|Weld Thickness/.test(r.label)) { const n = Number(v); if (!v || !isFinite(n) || n < 0) { formError(d, etcItem(r.label) + " is a number, not negative."); x.value = etcIsLen(r.label) ? etcToShow(val(grp, r)) : etcIsWeld(r.label) ? etcWeldShow(val(grp, r)) : val(grp, r); return; } v = String(etcIsLen(r.label) ? etcFromShow(n) : etcIsWeld(r.label) ? etcWeldFrom(n) : n); }
       formError(d, ""); cur[k] = v; paint();
     });
   };
@@ -23104,14 +23125,15 @@ function eteChamfer() {
     await eteReplace(d, pairs, close);
   });
 }
-function eteUnion(polys) {
+function eteUnion(polys, straight) {
   // The outline of floors that touch edge to edge: the edges only one of them has, chained into one loop.
   const k = p => p[0].toFixed(6) + "," + p[1].toFixed(6), edges = new Map();
   for (const pg of polys) { const split = eteAddEdgePoints(pg, polys.flat()); for (let i = 0; i < split.length; i++) { const a = split[i], b = split[(i + 1) % split.length], key2 = [k(a), k(b)].sort().join("|"); if (edges.has(key2)) edges.delete(key2); else edges.set(key2, [a, b]); } }
   const list = [...edges.values()]; if (!list.length) return null;
   const loop = [list[0][0], list[0][1]]; list.shift();
   while (list.length) { const end = k(loop[loop.length - 1]), i = list.findIndex(e => k(e[0]) === end || k(e[1]) === end); if (i < 0) return null; const e = list.splice(i, 1)[0]; const nxt = k(e[0]) === end ? e[1] : e[0]; if (k(nxt) === k(loop[0])) { if (list.length) return null; break; } loop.push(nxt); }
-  // Corners on a straight run are dropped.
+  // Corners on a straight run are dropped, but not in ETABS, whose Merge Shells keeps them (MERGE1, 2027-01-02: F1 and F2 give six corners).
+  if (straight) return loop;
   return loop.filter((p, i) => { const a = loop[(i + loop.length - 1) % loop.length], b = loop[(i + 1) % loop.length]; return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-9; });
 }
 const eteStoryOf = o => o.name.includes("@") ? o.name.slice(o.name.lastIndexOf("@") + 1) : "";
@@ -23120,7 +23142,7 @@ function eteMergedAreas(floors) {
   const groups = []; for (const o of floors) { const k = eteStoryOf(o) + "|" + o.section, g = groups.find(x => x.k === k); if (g) g.list.push(o); else groups.push({k, list: [o]}); }
   return groups.flatMap(g => {
     const parts = g.list.map(o => [[o], o.pts.map(p => [p[0], p[1]])]);
-    for (let again = true; again;) { again = false; for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length && !again; j++) { const u = eteUnion([parts[i][1], parts[j][1]]); if (u) { parts[i] = [[...parts[i][0], ...parts[j][0]], u]; parts.splice(j, 1); again = true; } } }
+    for (let again = true; again;) { again = false; for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length && !again; j++) { const u = eteUnion([parts[i][1], parts[j][1]], true); if (u) { parts[i] = [[...parts[i][0], ...parts[j][0]], u]; parts.splice(j, 1); again = true; } } }
     return parts;
   }).filter(p => p[0].length > 1);
 }
@@ -23142,7 +23164,7 @@ function eteMergeForm(fl) {
   const d = dialog("Merge Shells", `<div style="display:flex;gap:4px;margin-bottom:4px"><button data-z="1.25" title="Zoom In">&#128269;+</button><button data-z="0.8" title="Zoom Out">&#128269;&minus;</button><button data-z="0" title="Restore Full View">&#9635;</button></div>
     <canvas id="mgC" width="800" height="300" style="display:block;background:#fff;width:800px;height:300px"></canvas>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><fieldset><legend>Story/Elevation and Shell Section Property to Display</legend><div class="g2"><span>Story/Elevation</span><select id="mgS">${opts(levels.map(s => [s, label(s)]), levels[0])}</select><span id="mgPl">Shell Section Property</span><select id="mgP"></select></div></fieldset>
-      <fieldset><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label><input type="checkbox" id="mgJ" checked> Show Joint ID</label><label class="dis"><input type="checkbox" disabled> Hide Common Edges</label><label><input type="checkbox" id="mgN" checked> Show Shell ID</label><label><input type="checkbox" id="mgF" checked> Fill Shells</label></div></fieldset>
+      <fieldset><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label><input type="checkbox" id="mgJ" checked> Show Joint ID</label><label><input type="checkbox" id="mgH"> Hide Common Edges</label><label><input type="checkbox" id="mgN" checked> Show Shell ID</label><label><input type="checkbox" id="mgF" checked> Fill Shells</label></div></fieldset>
       <fieldset><legend>Use Assignments from this Area for Merged Area(s)</legend><div class="g2"><span>Apply Assignments from</span><select id="mgA"></select></div></fieldset>
       <fieldset><legend>View:</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="mgV" value="" checked> Selected Floor Areas</label><label><input type="radio" name="mgV" value="1"> Areas Created by Merging</label></div></fieldset></div>
     <div style="display:grid;grid-template-columns:1fr 150px;gap:0 10px"><fieldset><legend>Click to:</legend><div style="display:grid;grid-template-columns:3fr 2fr;gap:0 10px"><fieldset><legend>View Selected Floor Shell Areas</legend><div style="height:120px;overflow:auto;background:#a0a0a0"><table id="mgT1" class="mgT"></table></div></fieldset><fieldset><legend>Preview Merged Area(s)</legend><div style="height:120px;overflow:auto;background:#a0a0a0"><table id="mgT2" class="mgT"></table></div></fieldset></div></fieldset><div id="mgOk"></div></div>`,
@@ -23155,8 +23177,11 @@ function eteMergeForm(fl) {
     const X = p => cv.width / 2 + view.x + (p[0] - (x0 + x1) / 2) * k, Y = p => cv.height / 2 + view.y - (p[1] - (y0 + y1) / 2) * k;
     const shape = (pts, line, w, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = line; g.lineWidth = w; g.stroke(); };
     const mid = pts => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length], fill = q(d, "#mgF").checked;
-    g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; list.forEach((o, i) => shape(o.pts, "#222", 1, fill ? !merged && i === at && list.length > 1 ? "#d6dde8" : "#dedede" : ""));
-    if (merged) made().forEach((a, i) => shape(a[1], i === pick ? "#1414e0" : "#7070d0", i === pick ? 2.5 : 1.5));
+    g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; list.forEach(o => shape(o.pts, "#222", 1, fill ? "#dedede" : ""));
+    // Hide Common Edges: an edge two floors share is drawn over in white, as ETABS's picture shows it.
+    if (q(d, "#mgH").checked && !merged) { const key = (a, b) => [a, b].map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).sort().join("|"), seen = new Set(); for (const o of list) o.pts.forEach((p, i) => { const n = o.pts[(i + 1) % o.pts.length], e = key(p, n); if (seen.has(e)) { g.beginPath(); g.moveTo(X(p), Y(p)); g.lineTo(X(n), Y(n)); g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke(); } seen.add(e); }); }
+    // Areas Created by Merging: each as one grey area with its number.
+    if (merged) made().forEach(a => shape(a[1], "#222", 1, fill ? "#dedede" : "#fff"));
     g.fillStyle = "#4040c0"; if (q(d, "#mgN").checked) (merged ? made().map((a, i) => [String(i + 1), a[1]]) : list.map(o => [plain(o), o.pts])).forEach(([n, pts]) => { const c = mid(pts); g.fillText(n, X(c), Y(c)); });
     g.fillStyle = "#222"; const joints = new Map(); for (const p of all) joints.set(p[0].toFixed(5) + "," + p[1].toFixed(5), p); const names = new Map(); for (const [n, p] of pointXyz) if (Math.abs(p[2] - list[0].pts[0][2]) < tol() * 10) names.set(p[0].toFixed(5) + "," + p[1].toFixed(5), n);
     for (const [key, p] of joints) { g.fillRect(X(p) - 2, Y(p) - 2, 4, 4); if (q(d, "#mgJ").checked && names.has(key)) g.fillText(String(names.get(key)).replace(/@.*$/, ""), X(p) + 5, Y(p) + 12); }
@@ -23169,8 +23194,8 @@ function eteMergeForm(fl) {
     const a = m[pick]; q(d, "#mgA").disabled = !a; q(d, "#mgA").innerHTML = a ? opts(a[0].map(o => [o.name, plain(o)]), from.get(a).name) : ""; draw();
   };
   const look = on => { merged = on; d.querySelectorAll("[name=mgV]").forEach(r => r.checked = !!r.value === on); tables(); };
-  const sections = () => { const s = [...new Set(fl.filter(o => eteStoryOf(o) === story()).map(o => o.section))]; q(d, "#mgP").innerHTML = opts(s.map(x => [x, x || "None"]), s[0]); q(d, "#mgP").disabled = s.length < 2; q(d, "#mgPl").classList.toggle("dis", s.length < 2); at = pick = 0; tables(); };
-  q(d, "#mgS").onchange = sections; q(d, "#mgP").onchange = () => { at = pick = 0; tables(); }; ["#mgJ", "#mgN", "#mgF"].forEach(s => q(d, s).onchange = draw);
+  const sections = () => { const s = [...new Set(fl.filter(o => eteStoryOf(o) === story()).map(o => o.section))]; q(d, "#mgP").innerHTML = opts(s.map(x => [x, x || "None"]), s[0]); at = pick = 0; tables(); };
+  q(d, "#mgS").onchange = sections; q(d, "#mgP").onchange = () => { at = pick = 0; tables(); }; ["#mgJ", "#mgH", "#mgN", "#mgF"].forEach(s => q(d, s).onchange = draw);
   q(d, "#mgA").onchange = () => { const a = made()[pick]; from.set(a, a[0].find(o => o.name === q(d, "#mgA").value)); }; d.querySelectorAll("[name=mgV]").forEach(r => r.onchange = () => look(!!r.value));
   d.querySelectorAll("[data-z]").forEach(b => b.onclick = () => { if (+b.dataset.z) view.k *= +b.dataset.z; else { view.k = 1; view.x = view.y = 0; } draw(); });
   const cv = q(d, "#mgC"); cv.onwheel = e => { e.preventDefault(); view.k *= e.deltaY < 0 ? 1.15 : 1 / 1.15; draw(); }; cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); cv.onpointermove = m => { view.x += m.movementX; view.y += m.movementY; draw(); }; }; cv.onpointerup = () => { cv.onpointermove = null; };
@@ -41975,6 +42000,9 @@ async function hmRunCases() {
   // SAP2000's named sets of cases to run, in the model as SAP2000 keeps them (its table NAMED SETS - RUN ANALYSIS, a save of 2026-12-31): a row a case.
   const runTable = "Named Sets - Run Analysis"; let runRows = sap ? await etlRows(runTable) : [];
   const sets = () => { const all = {}; runRows.forEach(r => { const on = all[r.RANamedSet] = all[r.RANamedSet] || []; if (r.Action === "Run") on.push(r.LoadCase); }); return all; };
+  // A set keeps the form's two choices too, said on its first case's row (NSET1, 2027-01-02).
+  const setWords = () => { const m = q(d, "[name=rcM]:checked").value, s = Math.max(0, parseInt(q(d, "#rcMs").value) || 0); return {MonitorOpt: m === "never" ? "Never Show" : m === "after" && s ? `Show After ${s} Seconds` : "Always Show", ShowMsgOpt: {errors: "Only if Errors", warnings: "If Errors or Warnings", always: "Always"}[q(d, "[name=rcS]:checked").value]}; };
+  const showWords = n => { const r = runRows.find(x => x.RANamedSet === n && x.MonitorOpt) || {}, s = /After (\d+)/.exec(r.MonitorOpt || ""), set = (name, v) => { const x = q(d, `[name=${name}][value=${v}]`); if (x) { x.checked = true; if (x.onchange) x.onchange(); } }; if (!r.MonitorOpt) return; q(d, "#rcMs").value = s ? s[1] : ""; set("rcM", s ? "after" : /never/i.test(r.MonitorOpt) ? "never" : "always"); set("rcS", /warn/i.test(r.ShowMsgOpt) ? "warnings" : /^always/i.test(r.ShowMsgOpt) ? "always" : "errors"); };
   const putSet = async (n, rows) => { const err = await sapXRun("define_table_rows", {table: runTable, name: n, rows}); if (!err) { runRows = await etlRows(runTable); count(); } return err; };
   if (sap) {
     // Its list as pictured: the headings above a grey box, the actions on white, no lines between the rows.
@@ -41983,8 +42011,8 @@ async function hmRunCases() {
     q(d, "#rcNow").style.fontWeight = "400"; q(d, "#rcNow").classList.add("primary");
     const f = document.createElement("div"); f.id = "rcOk"; q(d, "#rcNow").parentElement.appendChild(f); dfInto(d, "#rcOk", true);
     q(d, "#rcShow").onclick = async () => { const c = list.find(x => x.sel), a = await hmAnalysis(), own = c && a.load_cases.find(x => x.name === c.name), xd = (await hmRun("extra_definitions", {}, true)).result || {}; if (own) hmSapCase(own, a, xd, () => {}); else if (c) hmSapCases(); };
-    q(d, "#rcSave").onclick = () => dialog("Save Named Set", `<div class="gu" style="grid-template-columns:70px 1fr"><span>Name</span><input id="rnN"></div>`, [["OK", x => { const n = q(x, "#rnN").value.trim(); if (!n) return formError(x, "Give the set a name."), false; putSet(n, list.map(c => ({LoadCase: c.name, Action: c.run ? "Run" : "Do Not Run"}))).then(err => { if (err) return formError(x, err); x.close(); hmSay(`${n}: saved in the model.`); }); return false; }], ["Cancel"]], {width: 320});
-    q(d, "#rcSet").onclick = () => { const all = sets(), x = dialog("Show Named Set", `<select id="rnL" size="8" style="width:100%">${opts(Object.keys(all), Object.keys(all)[0])}</select><div style="text-align:right;margin-top:6px"><button type="button" id="rnD">Delete</button></div>`, [["OK", y => { const on = all[q(y, "#rnL").value]; if (on) { list.forEach(c => { c.run = on.includes(c.name); }); paint(); } }], ["Cancel"]], {width: 320}); q(x, "#rnD").onclick = async () => { const err = await putSet(q(x, "#rnL").value, []); if (err) return formError(x, err); x.close(); }; };
+    q(d, "#rcSave").onclick = () => dialog("Save Named Set", `<div class="gu" style="grid-template-columns:70px 1fr"><span>Name</span><input id="rnN"></div>`, [["OK", x => { const n = q(x, "#rnN").value.trim(); if (!n) return formError(x, "Give the set a name."), false; putSet(n, list.map((c, i) => ({LoadCase: c.name, Action: c.run ? "Run" : "Do Not Run", ...i ? {} : setWords()}))).then(err => { if (err) return formError(x, err); x.close(); hmSay(`${n}: saved in the model.`); }); return false; }], ["Cancel"]], {width: 320});
+    q(d, "#rcSet").onclick = () => { const all = sets(), x = dialog("Show Named Set", `<select id="rnL" size="8" style="width:100%">${opts(Object.keys(all), Object.keys(all)[0])}</select><div style="text-align:right;margin-top:6px"><button type="button" id="rnD">Delete</button></div>`, [["OK", y => { const n = q(y, "#rnL").value, on = all[n]; if (on) { list.forEach(c => { c.run = on.includes(c.name); }); showWords(n); paint(); } }], ["Cancel"]], {width: 320}); q(x, "#rnD").onclick = async () => { const err = await putSet(q(x, "#rnL").value, []); if (err) return formError(x, err); x.close(); }; };
     const after = () => { const on = q(d, "[name=rcM]:checked").value === "after", x = q(d, "#rcMs"); x.disabled = !on; if (!on) x.value = ""; else if (x.value === "") x.value = 4; }; d.querySelectorAll("[name=rcM]").forEach(x => x.onchange = after); after();
   }
   const paint = () => { body.innerHTML = rows() + (sap ? '<tr class="fill"><td></td><td></td><td></td><td></td></tr>' : ""); count(); };

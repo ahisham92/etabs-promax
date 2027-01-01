@@ -605,19 +605,25 @@ public static class EtabsObjects
     /// going back to a point it has passed. Copied as it is, so that the model is the one ETABS would make (B17 of DIV1 and of CUR-T5, CUR-3 and CUR-BEZ:
     /// every point within 0.03 mm; of CUR-UNEVEN the cut within 0.2 mm, and 2 of its 15 points half a step further along the curve; 2027-01-01).
     /// </summary>
-    /// <param name="mm">What a millimetre is in the model's unit.</param>
-    public static List<CurveData> Cut(CurveData c, IReadOnlyList<double> at, double mm)
+    /// <remarks>ETABS draws in the model's own length unit: in a model of kip and ft every point lies on a sixteenth of a foot, and a curve of a few units is
+    /// drawn and cut on one and the same drawing, finer than a large one's (CURFT1 and CURFT2, 13 ft long, 2027-01-02: every point of both). Where small ends is taken as
+    /// Windows's own 1,024 units, not seen in ETABS.</remarks>
+    /// <param name="unit">The model's own length unit, in the unit the curve is given in.</param>
+    /// <param name="foot">A foot in the model's own unit.</param>
+    public static List<CurveData> Cut(CurveData c, IReadOnlyList<double> at, double unit, double foot)
     {
         static double Far(double[] a, double[] b) => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => (a[d] - b[d]) * (a[d] - b[d])));
         static List<double> Lengths(List<double[]> p) { var l = new List<double> { 0 }; for (var i = 1; i < p.Count; i++) l.Add(l[^1] + Far(p[i], p[i - 1])); return l; }
-        var spans = Spans(c).Select(s => s.Select(p => p.Select(v => Math.Ceiling(v / mm * 16 - 1e-6) / 16).ToArray()).ToArray()).ToList();
-        var (fine, rough, own) = (Drawn(spans, 3.8, 3.8), Drawn(spans, 12, 11), c.Points.Select(p => p.Select(v => v / mm).ToArray()).ToList());
+        var spans = Spans(c).Select(s => s.Select(p => p.Select(v => Math.Ceiling(v / unit * 16 - 1e-6) / 16).ToArray()).ToArray()).ToList();
+        var small = Enumerable.Range(0, 2).All(d => spans.Max(s => s.Max(p => p[d])) - spans.Min(s => s.Min(p => p[d])) < 1024);
+        var (fine, rough, own) = (small ? Drawn(spans, 2, 2) : Drawn(spans, 3.8, 3.8), small ? Drawn(spans, 2, 2) : Drawn(spans, 12, 11), c.Points.Select(p => p.Select(v => v / unit).ToArray()).ToList());
         var kept = new List<double[]> { own[0] };
         foreach (var (p, last, span) in fine.Skip(1))
             if (last && span < spans.Count - 1 && Far(p, own[span + 1]) < 0.1 && own[span + 1].All(v => Math.Abs(v * 16 - Math.Round(v * 16)) < 1e-6)) kept.Add(own[span + 1]);
             else if (last) kept.Add(span == spans.Count - 1 ? own[^1] : p);
-            else if (Far(p, kept[^1]) >= 304.8) kept.Add(p);
+            else if (Far(p, kept[^1]) >= foot * (1 - 1e-9)) kept.Add(p);
         var line = rough.Select(r => r.At).ToList();
+        (line[0], line[^1]) = (own[0], own[^1]);
         var (along, far) = (Lengths(kept), Lengths(line));
         var ends = at.Select(t =>
         {
@@ -630,7 +636,7 @@ public static class EtabsObjects
         {
             var (t0, t1) = (k == 0 ? 0 : at[k - 1], k == at.Count ? 1 : at[k]);
             List<double[]> pts = [k == 0 ? kept[0] : ends[k - 1], .. kept.Where((_, i) => i > 0 && i < kept.Count - 1 && along[i] >= t0 * along[^1] && along[i] < t1 * along[^1]), k == at.Count ? kept[^1] : ends[k]];
-            made.Add(new CurveData { Kind = c.Kind, Label = c.Label, Story = c.Story, Edge = c.Edge, Type = "Multilinear Curve", Points = [.. pts.Select(p => p.Select(v => v * mm).ToArray())] });
+            made.Add(new CurveData { Kind = c.Kind, Label = c.Label, Story = c.Story, Edge = c.Edge, Type = "Multilinear Curve", Points = [.. pts.Select(p => p.Select(v => v * unit).ToArray())] });
         }
         return made;
     }

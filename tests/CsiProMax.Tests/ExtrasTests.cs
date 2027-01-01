@@ -312,7 +312,8 @@ static class ExtrasTests
                 "const r = eteMergedAreas([sq('F1@L1', 0, 0), sq('F2@L1', 6, 0), sq('F3@L1', 0, 6), sq('F4@L1', 30, 0), sq('F5@L1', 12, 0, 'S2'), sq('F1@L2', 0, 0), sq('F2@L2', 6, 0)]);\n" +
                 "console.log(r.map(([l, o]) => l.map(x => x.name).sort().join('+') + ':' + o.length).join(' '));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return;
-            Check(said == "F1@L1+F2@L1+F3@L1:6 F1@L2+F2@L2:4", "merged: " + said);
+            // ETABS keeps the corners on a straight side: two slabs of four corners gave one of six (MERGE1, saved by ETABS 23.2, 2027-01-02).
+            Check(said == "F1@L1+F2@L1+F3@L1:8 F1@L2+F2@L2:6", "merged: " + said);
         });
         yield return ("extras: Export to XML File writes a section as the program's own property libraries have it, and our import reads the same size back (2027-01-01)", () =>
         {

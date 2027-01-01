@@ -104,6 +104,12 @@ static class SdbFormSavesTests
                     DefineTables.Set(m, table, "TWO", [new() { ["LoadCase"] = "LIVE", ["Action"] = "Run" }]);
                     var saved = SdbSave.Save(set, m, to);
                     Check(saved.Written && Rows(to).Count == 3 && Rows(to).Single(r => r["RANamedSet"] == "Q-RUN" && r["LoadCase"] == "DEAD")["Action"] == "Do Not Run", "changed and added: " + string.Join("; ", saved.Refused) + Text(Rows(to)));
+                    // The form's two choices, in SAP2000's words for the numbers of NSET1 (2027-01-02): on the first case's row alone.
+                    DefineTables.Set(m, table, "Q-RUN", [new() { ["LoadCase"] = "DEAD", ["Action"] = "Run", ["MonitorOpt"] = "Never Show", ["ShowMsgOpt"] = "Always" }, new() { ["LoadCase"] = "LIVE", ["Action"] = "Run" }]);
+                    DefineTables.Set(m, table, "TWO", [new() { ["LoadCase"] = "LIVE", ["Action"] = "Run", ["MonitorOpt"] = "Show After 10 Seconds", ["ShowMsgOpt"] = "If Errors or Warnings" }]);
+                    saved = SdbSave.Save(set, m, to);
+                    string Said(string name, string load) => Rows(to).Single(r => r["RANamedSet"] == name && r["LoadCase"] == load) is var r ? r.GetValueOrDefault("MonitorOpt") + "|" + r.GetValueOrDefault("ShowMsgOpt") : "";
+                    Check(saved.Written && Said("Q-RUN", "DEAD") == "Never Show|Always" && Said("Q-RUN", "LIVE") == "|" && Said("TWO", "LIVE") == "Show After 10 Seconds|If Errors or Warnings", "the choices: " + string.Join("; ", saved.Refused) + Text(Rows(to)));
                     DefineTables.Set(m, table, "Q-RUN", []);
                     DefineTables.Set(m, table, "TWO", []);
                     saved = SdbSave.Save(set, m, to);
