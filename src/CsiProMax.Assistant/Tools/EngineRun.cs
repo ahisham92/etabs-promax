@@ -555,6 +555,7 @@ public static class EngineRun
                 Say("Running the analysis");
                 var runStarted = DateTime.UtcNow;
                 _answered = false;
+                if (_model!.Model.LoadCases.Exists(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase))) _made.NonlinearRows = SolvedResults.RowsAsked(window.Link);
                 early = Early(mon, runStarted, program, folder, copyName, stamp, kinds.Count > 0);
                 var ran = ctx.Tool("run_analysis");
                 if (copyName is not null && stamp is not null && window is ScratchProgram kept) KeepMeshStamp(folder, copyName, stamp, kept.ModelPath, runStarted);

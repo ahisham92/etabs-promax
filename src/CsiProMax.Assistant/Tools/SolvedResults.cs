@@ -678,7 +678,7 @@ internal sealed partial class SolvedResults
         if (rows.Select(i => elm[i].Trim()).Distinct(StringComparer.Ordinal).Count() != odd.Count) return false;
         var part = NumericResults.Pick(read, rows);
         var times = Times(call);
-        var kept = new NumericResults.Read { Rows = part.Rows };
+        var kept = new NumericResults.Read { Rows = part.Rows, Nonlinear = part.Nonlinear };
         kept.Texts.Add(("Elm", part.Texts.First(t => t.Name == "Elm").Values.Select(e => e.Trim()).ToArray()));
         foreach (var name in Fields[call].Names)
             kept.Numbers.Add((name, part.Numbers.First(n => n.Name == name).Values.Take(part.Rows).Select(v => times == 1 || name.Contains("Angle", StringComparison.Ordinal) ? v : v / times).ToArray()));
@@ -1114,7 +1114,7 @@ internal sealed partial class SolvedResults
         var l = LayoutOf(call);
         var (worked, names) = Fields[call];
         var rows = l.Elm.Length;
-        var read = new NumericResults.Read();
+        var read = new NumericResults.Read { Nonlinear = c.Code is 502 or 509 };
         try
         {
             if (IsSpectrum(loadCase)) // the largest of each value on its own: no principal ones, as with an envelope
@@ -1324,7 +1324,7 @@ internal sealed partial class SolvedResults
                         var s = count <= 64 ? stations[..count] : new double[count];
                         for (var i = 0; i < count; i++) s[i] = l.ElmSta[from + i] / _length;
                         if (6 * count > into.Length) into = many.Length >= 6 * count ? many : many = new double[6 * count + 60];
-                        if (ends.Length > 0 && kept!.Differ.Contains(at)) { if (!OfEnds(kept, ends[_m.Frames[at].Index], at, s, into, false, frames, u, factors)) continue; ok = true; break; }
+                        if (ends.Length > 0 && kept!.Differ.Contains(at)) { if (!OfEnds(kept, ends[_m.Frames[at].Index], at, s, into, false)) continue; ok = true; break; }
                         ok = frames(at, u, factors, s, into, default);
                         break;
                     case "FrameJointForce" when ends.Length > 0 && kept!.Differ.Contains(at): ok = count == 2 && OfEnds(kept, ends[_m.Frames[at].Index], at, default, into, true); break;

@@ -271,9 +271,10 @@ public sealed class SolvedFrames
             double p = -p0, v2 = -fv[0], v3 = -fw[0], t = -t0, m2 = -fw[1] + fw[0] * x3, m3 = -fv[1] + fv[0] * x2;
             if (n != 0)
             {
-                Shapes(x3 / l3, l3, phi3, h);
+                // one with hinges takes its bent shape without what the shear deforms (RS2U's pushover, SAP2000 26.3, every station, 2027-01-01)
+                Shapes(x3 / l3, l3, el.Hinged ? 0 : phi3, h);
                 m2 += n * (h[0] * w[0] + h[1] * w[1] + h[2] * w[2] + h[3] * w[3] - w[0]);
-                Shapes(x2 / l2, l2, phi2, h);
+                Shapes(x2 / l2, l2, el.Hinged ? 0 : phi2, h);
                 m3 += n * (h[0] * v[0] + h[1] * v[1] + h[2] * v[2] + h[3] * v[3] - v[0]);
             }
             if (pieces is not null)

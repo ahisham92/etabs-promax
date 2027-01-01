@@ -119,6 +119,28 @@ internal sealed partial class SolvedResults
         lock (_lock) return (FramesOf(n, n.Geometric ? _y.GetFrameEndForces(n.Case, step)! : []), ShellsOf(n, _y.GetDisplacements(n.Case, step)!));
     }
 
+    /// <summary>
+    /// The joints' movements and the load patterns' factors of each step of a nonlinear case, for the solids and planes (SAP2000 26.3: RS14's five cases, 2027-01-01). With
+    /// <paramref name="only"/> the one step. Null when it is no such case, when it is not known which rows the program's tables have of it, or when its frames say that it is
+    /// one that is not worked out (a model without frames can't say so, and is left to the program).
+    /// </summary>
+    internal List<(double[][] U, double[] Factors)>? NonlinearStates(string loadCase, int only = 0)
+    {
+        if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || NonlinearOf(loadCase) is not { } n || _m.Frames.Count == 0 || !MostAre(n)) return null;
+        // without a step: the last one, or all of them for the largest and smallest, as the model's tables show such a case
+        var rows = RowsOfNonlinear(c);
+        if (only == 0 && rows is not (1 or 3) || only > c.Steps) return null;
+        if (only == 0 && rows == 3) only = c.Steps;
+        try { return [.. Enumerable.Range(only > 0 ? only - 1 : 0, only > 0 ? 1 : c.Steps).Select(s => (Joints("JointDispl", c, s), n.Factors[s]))]; }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
+    /// <summary>
+    /// Whether a case is a nonlinear one with P-delta. The stresses and strains of solids and planes in it are worked out, their joint forces are not: those hold what the
+    /// stresses pull sideways with, which SAP2000 has to its own convergence only (within 0.01 % of ours in RS14, 2027-01-01), so they are left to the program.
+    /// </summary>
+    internal bool Pulls(string loadCase) => _y.Case(loadCase)?.Code is 502 or 509 && _bends.Contains(loadCase);
+
     /// <summary>How many steps of a load case can be shown one by one for a call: of a load case of several, a time history, a nonlinear case. 0 for another.</summary>
     internal int StepsShown(string call, string loadCase)
     {
@@ -163,13 +185,21 @@ internal sealed partial class SolvedResults
     /// </summary>
     internal int RowsOfNonlinear(RunCase c) => c.Code == 509 ? _nonlinearRows.Direct : _nonlinearRows.Static;
 
+    internal int RowsOfNonlinear(string loadCase) => _y.Case(loadCase) is { Code: 502 or 509 } c ? RowsOfNonlinear(c) : 0;
+
     internal void GiveNonlinearRows(int ofStatic, int ofDirect) => _nonlinearRows = (ofStatic, ofDirect);
 
     private void AskNonlinear(ICsiLink link)
     {
         if (!_cases.Any(c => _y.Case(c) is { HasResults: true, Code: 502 or 509 })) return;
+        _nonlinearRows = RowsAsked(link);
+    }
+
+    /// <summary>Which rows the model's tables have of its nonlinear static cases and direct time histories: 1 the largest and smallest, 2 every step, 3 the last step; 0 when it does not say.</summary>
+    internal static (int Static, int Direct) RowsAsked(ICsiLink link)
+    {
         int Ask(string call) { try { return CsiTools.Try(link, "read how a nonlinear case's results are given", call) is { } got && (got["values"] as JsonObject)?.Select(v => ApiCall.Number(v.Value)).FirstOrDefault(double.IsFinite) is >= 1 and <= 3 and var v ? (int)v : 0; } catch (Exception ex) when (ex is InvalidOperationException or System.Reflection.TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return 0; } }
-        _nonlinearRows = (Ask("Results.Setup.GetOptionNLStatic"), Ask("Results.Setup.GetOptionDirectHist"));
+        return (Ask("Results.Setup.GetOptionNLStatic"), Ask("Results.Setup.GetOptionDirectHist"));
     }
 
     /// <summary>The frames left out of a nonlinear case's steps (<see cref="OfEnds"/>); null for any other.</summary>
@@ -218,71 +248,13 @@ internal sealed partial class SolvedResults
         return on;
     }
 
-    /// <summary>
-    /// The stations of a frame whose ends are the kept ones: its ends are turned beside their joints, as a hinge there turns them, until its moments are those; then
-    /// what it is bent between them, and so what P-delta adds, is its own too. False when its other end is not what the program kept.
-    /// </summary>
-    private bool Between(FrameWork work, int at, double[][] u, double[] factors, (double[] I, double[] J) ends, double l, ReadOnlySpan<double> axes, ReadOnlySpan<double> stations, Span<double> rows)
-    {
-        int i = _m.Frames[at].Frame.I, j = _m.Frames[at].Frame.J;
-        Span<double> tips = [0, l], first = stackalloc double[12], then = stackalloc double[12];
-        if (!work(at, u, factors, tips, first, default)) return false;
-        var turned = (double[][])u.Clone();
-        Span<(double I, double J)> turns = stackalloc (double, double)[2];
-        // the moments about axis 2 and about axis 3, each at the two ends and by the turns there
-        foreach (var k in new[] { 4, 5 })
-        {
-            double[,] by = new double[2, 2];
-            const double Unit = 1e-3;
-            for (var end = 0; end < 2; end++)
-            {
-                (turned[i], turned[j]) = (u[i], u[j]);
-                Turn(end == 0 ? i : j, k, Unit, axes);
-                if (!work(at, turned, factors, tips, then, default)) return false;
-                by[0, end] = (then[k] - first[k]) / Unit; by[1, end] = (then[6 + k] - first[6 + k]) / Unit;
-            }
-            double size = Math.Max(Math.Abs(by[0, 0] * by[1, 1]), Math.Abs(by[0, 1] * by[1, 0])), det = by[0, 0] * by[1, 1] - by[0, 1] * by[1, 0], a = ends.I[k] - first[k], b = ends.J[k] - first[6 + k];
-            turns[k - 4] = !(Math.Abs(det) > 1e-9 * size) ? (0, 0) : ((a * by[1, 1] - b * by[0, 1]) / det, (b * by[0, 0] - a * by[1, 0]) / det);
-        }
-        (turned[i], turned[j]) = (u[i], u[j]);
-        for (var k = 0; k < 2; k++) { Turn(i, 4 + k, turns[k].I, axes); Turn(j, 4 + k, turns[k].J, axes); }
-        if (!work(at, turned, factors, tips, first, default) || !work(at, turned, factors, stations, rows, default)) return false;
-        // what is left is a hinge along the frame: its force is the same from end to end
-        double force = 0, moment = 0;
-        for (var k = 0; k < 6; k++) { var big = Math.Max(Math.Abs(ends.I[k]), Math.Abs(ends.J[k])); if (k < 3) force = Math.Max(force, big); else moment = Math.Max(moment, big); }
-        moment = Math.Max(moment, 1e-3 * l * force);
-        Span<double> more = stackalloc double[6];
-        for (var k = 0; k < 6; k++)
-        {
-            more[k] = k is 0 or 3 ? ends.I[k] - first[k] : 0;
-            var near = EndsMost * (k < 3 ? force : moment) + 1e-12;
-            if (Math.Abs(first[k] + more[k] - ends.I[k]) > near || Math.Abs(first[6 + k] + more[k] - ends.J[k]) > near) return false;
-        }
-        for (var s = 0; s < stations.Length; s++) for (var k = 0; k < 6; k++) rows[6 * s + k] += more[k];
-        return true;
-
-        void Turn(int joint, int k, double by, ReadOnlySpan<double> r)
-        {
-            var moved = (double[])turned[joint].Clone();
-            for (var q = 0; q < 3; q++) moved[3 + q] += by * r[3 * (k - 3) + q];
-            turned[joint] = moved;
-        }
-    }
-
-    /// <summary>
-    /// A frame that differs, from what the program kept of its ends. What is between them follows from those (<see cref="Between"/>;
-    /// the hinged beams, columns and braces of RS2U's pushover with P-delta, 2027-01-01). False when it does not: then the element is left out.
-    /// </summary>
-    private bool OfEnds(Nonlinear n, (double[] I, double[] J) ends, int at, ReadOnlySpan<double> stations, Span<double> rows, bool joints, FrameWork? work = null, double[][]? u = null, double[]? factors = null)
+    /// <summary>A frame that differs, from what the program kept of its ends. False when it lists more stations than those: then the element is left out.</summary>
+    private bool OfEnds(Nonlinear n, (double[] I, double[] J) ends, int at, ReadOnlySpan<double> stations, Span<double> rows, bool joints)
     {
         Span<double> r = stackalloc double[9];
         var l = SolvedFrames.Axes(_m, _m.Frames[at].Frame, r);
         if (joints) { OnJoints(ends, r).CopyTo(rows); return true; }
-        if (stations.Length != 2 || Math.Abs(stations[0]) > 1e-6 * l || Math.Abs(stations[1] - l) > 1e-6 * l)
-        {
-            if (work is not null && Between(work, at, u!, factors!, ends, l, r, stations, rows)) return true;
-            n.Left[_m.Frames[at].Frame.Name] = true; return false;
-        }
+        if (stations.Length != 2 || Math.Abs(stations[0]) > 1e-6 * l || Math.Abs(stations[1] - l) > 1e-6 * l) { n.Left[_m.Frames[at].Frame.Name] = true; return false; }
         ends.I.CopyTo(rows); ends.J.CopyTo(rows[6..]);
         return true;
     }

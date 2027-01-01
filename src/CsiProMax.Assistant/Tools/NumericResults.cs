@@ -107,6 +107,8 @@ internal static class NumericResults
         public int Rows;
         /// <summary>The bytes its numbers were kept in (4 for a file 0.4.92 to 0.4.95 wrote): shown to the digits they hold.</summary>
         public int Width = 8;
+        /// <summary>Whether they are a nonlinear case's largest and smallest, worked out here.</summary>
+        public bool Nonlinear;
         public List<(string Name, string[] Values)> Texts = [];
         public List<(string Name, double[] Values)> Numbers = [];
     }
