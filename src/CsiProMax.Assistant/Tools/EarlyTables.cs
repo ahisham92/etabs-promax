@@ -456,7 +456,8 @@ internal static class EarlyTables
     /// <summary>
     /// The drifts ETABS's "Story Stiffness" divides a story's shear by: at each story, each way, half of the largest and the smallest movement over
     /// the story, both without their signs (its "average" drift keeps the signs, so the two are the same only where all joints go one way). Found in the 21
-    /// rows of ETABS 23.2's own table of a sloping building with six seismic steps, 2026-12-31. By load case and step, then story and direction.
+    /// rows of ETABS 23.2's own table of a sloping building with six seismic steps, 2026-12-31. Only upright columns and wall edges count: the
+    /// large building's leaning members move up to four times as much, and ETABS's drift has nothing of it (2027-01-01). By load case and step, then story and direction.
     /// </summary>
     internal static Dictionary<(string Case, int Step), Dictionary<int, double[]>> Moves(string edb, IReadOnlyList<string> cases, double length, IReadOnlyList<(string Name, double Z)> stories, IReadOnlyList<Upright>? uprights)
     {
@@ -464,13 +465,15 @@ internal static class EarlyTables
         using var y = YJointResults.Open(edb, out _);
         if (y is null || Standing(y)) return moves;
         var (_, pairs) = Pairs(y, length, stories, uprights);
+        // a story without an upright one is not given: what ETABS does there has not been seen
+        var upright = pairs.Select(p => (p.Story, Joints: p.Joints.Where(j => PlanKey(j.Joint, length) == PlanKey(j.Below, length)).ToList())).Where(p => p.Joints.Count > 0).ToList();
         foreach (var name in cases)
         {
             if (y.Case(name) is not { HasResults: true } c) continue;
             for (var s = 0; s < c.Steps; s++)
             {
                 if (y.GetDisplacements(c, s) is not { } u) return [];
-                moves[(name, s)] = pairs.ToDictionary(p => p.Story, p =>
+                moves[(name, s)] = upright.ToDictionary(p => p.Story, p =>
                 {
                     var high = stories[p.Story].Z - stories[p.Story + 1].Z;
                     double Of(int d) { var v = p.Joints.Select(j => Math.Abs((u[j.Joint.Index][d] - u[j.Below.Index][d]) * high / (j.Joint.Z - j.Below.Z))).ToList(); return (v.Max() + v.Min()) / 2; }
