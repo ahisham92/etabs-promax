@@ -46,16 +46,18 @@ internal sealed partial class SolvedResults
     /// <summary>The response spectrum and time history cases of the model that was analysed; before <see cref="Take"/>.</summary>
     internal void Give(StructuralModel model)
     {
-        Give(SpectraOf(model), TimesOf(model), StepLoadsOf(model));
-        foreach (var c in model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)))
-            if (!AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)) _bends.Add(c.Name);
+        Give(SpectraOf(model), TimesOf(model), StepLoadsOf(model), BendsOf(model));
     }
 
-    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null)
+    /// <summary>The nonlinear load cases of a model in which the axial forces bend the members (P-delta).</summary>
+    internal static List<string> BendsOf(StructuralModel model) => [.. model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)
+        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name)];
+
+    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null, IReadOnlyList<string>? bends = null)
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []);
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
             foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;

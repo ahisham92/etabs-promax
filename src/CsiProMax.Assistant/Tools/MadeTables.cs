@@ -87,6 +87,9 @@ internal sealed class MadeTables
         Into(pack);
     }
 
+    /// <summary>Which rows the model's tables have of its nonlinear cases (<see cref="SolvedResults.RowsAsked"/>), asked before the analysis.</summary>
+    internal (int Static, int Direct) NonlinearRows { get; set; }
+
     /// <summary>
     /// Makes the pier, spandrel, wall and story forces beside whatever the Run does next, once: <paramref name="files"/> is the model file the result
     /// files stand beside. Only ETABS has the four; a section cut's forces are made in each program that has cuts. Any trouble only means they come with the program's own.
@@ -95,8 +98,8 @@ internal sealed class MadeTables
     {
         if (_cuts is not null || _stop) return;
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
-        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model))) return;
-        var what = etabs ? "pier, wall and story forces" : EarlySolids.Any(model.Model) ? "section cuts', solids' and planes' results" : "section cuts' forces";
+        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model) && !EarlyLinks.Any(model.Model))) return;
+        var what = etabs ? "pier, wall and story forces" : EarlyLinks.Any(model.Model) ? "section cuts', solids', planes' and links' results" : EarlySolids.Any(model.Model) ? "section cuts', solids' and planes' results" : "section cuts' forces";
         _cuts = new Thread(() =>
         {
             try
@@ -106,6 +109,7 @@ internal sealed class MadeTables
                 var cases = SolvedResults.CasesOf(model.Model);
                 var loads = model.Model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf, StringComparer.Ordinal);
                 if (SolvedResults.Early(files, Path.GetDirectoryName(files)!, cases, loads, info.Force, info.Length, out var why) is not { } solved) { say($"The {what} come with {program.Name}'s own tables ({why})."); return; }
+                solved.GiveNonlinearRows(NonlinearRows.Static, NonlinearRows.Direct);
                 var made = EarlyResults.Cuts(solved, model, program, designing ? EarlyResults.Automatic(model.Model) : [], () => _stop);
                 if (_stop || made.Count == 0) return;
                 ready(made, watch.Elapsed);

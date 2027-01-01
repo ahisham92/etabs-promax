@@ -555,6 +555,7 @@ public static class EngineRun
                 Say("Running the analysis");
                 var runStarted = DateTime.UtcNow;
                 _answered = false;
+                if (_model!.Model.LoadCases.Exists(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase))) _made.NonlinearRows = SolvedResults.RowsAsked(window.Link);
                 early = Early(mon, runStarted, program, folder, copyName, stamp, kinds.Count > 0);
                 var ran = ctx.Tool("run_analysis");
                 if (copyName is not null && stamp is not null && window is ScratchProgram kept) KeepMeshStamp(folder, copyName, stamp, kept.ModelPath, runStarted);
@@ -718,7 +719,7 @@ public static class EngineRun
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
-                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (numeric.Spectra, numeric.Histories, numeric.StepLoads) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed), SolvedResults.StepLoadsOf(analysed)); }
+                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (numeric.Spectra, numeric.Histories, numeric.StepLoads, numeric.Bends) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed), SolvedResults.StepLoadsOf(analysed), SolvedResults.BendsOf(analysed)); }
                     try
                     {
                         var served = numeric.Fast(window.Link, wantedCalls);

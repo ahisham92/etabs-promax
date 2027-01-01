@@ -62,7 +62,7 @@ internal static class EarlySolids
                     }
                 });
                 // the elements' own masses, pushed along with the ground, are in the forces at their joints: when those are not known, a time history's are the program's own
-                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
+                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) || solved.Pulls(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
             }
         }
         if (rows[0].Count == 0) return [];
@@ -131,6 +131,18 @@ internal static class EarlySolids
                 high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
             }
             return high is null ? null : [("Max", "", high), ("Min", "", low!)];
+        }
+        if (solved.NonlinearStates(name, only) is { } states)
+        {
+            // the model says whether its tables show such a case's largest and smallest or its last step (RS14, 26.3, both, 2027-01-01)
+            double[][]? big = null, little = null;
+            foreach (var (u, factors) in states)
+            {
+                if (At(u, factors) is not { } v) return null;
+                if (only > 0) return [("", "", v)];
+                big = big is null ? v : [.. big.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; little = little is null ? v : [.. little.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
+            }
+            return states.Count == 1 && solved.RowsOfNonlinear(name) == 3 ? [("Last Step", "", big!)] : [("Max", "", big!), ("Min", "", little!)];
         }
         if (!solved.HasShellForces(name)) return null;
         if (only > 0) return solved.Moved(name, only - 1) is { } that && At(that.U, solved.IsModes(name) ? none : that.Factors) is { } picked ? [solved.IsModes(name) ? ("Mode", only.ToString(CultureInfo.InvariantCulture), picked) : ("", "", picked)] : null;

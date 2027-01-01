@@ -234,7 +234,9 @@ public sealed class RunResults : IDisposable
         if (c.Code == 509) return [.. Enumerable.Repeat(before ?? none, c.Steps)];
         if (c.Code != 502 || !c.Results.TryGetValue("Case", out var blocks) || blocks.Count != 1 || FileOf("Case") is not { } f) return null;
         var (start, end) = blocks[0];
-        if (end > f.Length || end - start is < 180 or > 100_000_000) return null;
+        // SAP2000 writes the last of its last case's record only when it lets the files go (RS14, 2027-01-01): what is there is enough when every step's line is
+        end = Math.Min(end, f.Length);
+        if (end - start is < 180 or > 100_000_000) return null;
         var b = new byte[end - start];
         f.Position = start;
         f.ReadExactly(b);
