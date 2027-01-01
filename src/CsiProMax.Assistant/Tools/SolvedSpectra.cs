@@ -98,10 +98,10 @@ internal sealed partial class SolvedResults
     // ---- time histories from modes ----
 
     private JsonObject TimesJson() => new(_steps.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)new JsonArray(s.Value.Steps, s.Value.Size,
-        new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Way is null ? null : new JsonArray(l.Way.Select(w => (JsonNode)w).ToArray()), l.Function, l.Factor, l.Arrival, l.Pattern)).ToArray())))));
+        new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Way is null ? null : new JsonArray(l.Way.Select(w => (JsonNode)w).ToArray()), l.Function, l.Factor, l.Arrival, l.Pattern, l.Slower)).ToArray())))));
 
     private static Dictionary<string, Timed> TimesFrom(JsonObject? o) => (o ?? []).ToDictionary(h => h.Key, h => new Timed(h.Value![0]!.GetValue<int>(), h.Value[1]!.GetValue<double>(),
-        [.. h.Value[2]!.AsArray().Select(l => new TimedLoad(l![0]?.AsArray().Select(w => w!.GetValue<double>()).ToArray(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>(), l.AsArray().Count > 4 ? l[4]!.GetValue<string>() : ""))]), StringComparer.Ordinal);
+        [.. h.Value[2]!.AsArray().Select(l => new TimedLoad(l![0]?.AsArray().Select(w => w!.GetValue<double>()).ToArray(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>(), l.AsArray().Count > 4 ? l[4]!.GetValue<string>() : "", l.AsArray().Count > 5 ? l[5]!.GetValue<double>() : 1))]), StringComparer.Ordinal);
 
     internal const string Historic = "time history";
 
@@ -119,8 +119,9 @@ internal sealed partial class SolvedResults
     /// <summary>A time history as the model has it: its steps, its start included, the time of one, and its loads in the model's order (<see cref="TimedLoad"/>).</summary>
     internal sealed record Timed(int Steps, double Size, IReadOnlyList<TimedLoad> Loads);
 
-    /// <summary>One load of a time history. Way: where the ground moves; none for a load pattern, null for the ground turning or a load not known.</summary>
-    internal sealed record TimedLoad(double[]? Way, string Function, double Factor, double Arrival, string Pattern = "");
+    /// <summary>One load of a time history. Way: where the ground moves; none for a load pattern, null for the ground turning or a load not known.
+    /// Slower: what the function's times are multiplied by, SAP2000's time factor.</summary>
+    internal sealed record TimedLoad(double[]? Way, string Function, double Factor, double Arrival, string Pattern = "", double Slower = 1);
 
     private readonly Dictionary<string, Timed> _steps = new(StringComparer.Ordinal);
     private readonly Dictionary<string, History?> _histories = new(StringComparer.Ordinal);
@@ -132,6 +133,10 @@ internal sealed partial class SolvedResults
         foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c) is var type && type.Contains("History", StringComparison.OrdinalIgnoreCase)))
             if (AnalysisDefs.ReadCase(c) is { Steps: > 0 and < 1_000_000, StepSize: > 0 } d)
                 made[c.Name] = new(d.Steps + 1, d.StepSize, [.. d.Loads.Select(l => new TimedLoad(WayOf(l), l.Function is { } f ? E2kText.Unquote(f) : "", l.Factor, l.Arrival, l.Kind == "accel" ? "" : E2kText.Unquote(l.Name)))]);
+        // SAP2000's time factor is in its own tables alone, a row for each load in the case's order
+        foreach (var of in TablesOf(model, "CASE - MODAL HISTORY 2").GroupBy(r => r.GetValueOrDefault("Case") ?? ""))
+            if (made.TryGetValue(of.Key, out var t) && of.ToList() is var rows && rows.Count == t.Loads.Count)
+                made[of.Key] = t with { Loads = [.. t.Loads.Zip(rows, (l, r) => E2kText.TryNumber(r.GetValueOrDefault("TimeFactor") ?? "", out var by) && by > 0 ? l with { Slower = by } : l)] };
         return made;
 
         static double[]? WayOf(CaseLoad l)
@@ -148,10 +153,10 @@ internal sealed partial class SolvedResults
     private static (List<(double[] Way, double[] Of)>? Ground, List<(string Pattern, double[] Of)>? Loads) GroundOf(RunResults y, Timed t, double[][] given)
     {
         if (given.Length == 0 || t.Loads.Any(l => l.Way is null)) return default;
-        var lines = new List<(double[] Way, string Pattern, double[] Of)>();
+        var lines = new List<(double[] Way, string Pattern, double[] Of)>(); var on = IsSap(y.BasePath + ".LOG");
         foreach (var l in t.Loads)
         {
-            if (y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) lines.Add((l.Way!, l.Pattern, [.. Enumerable.Range(0, t.Steps).Select(s => l.Factor * At(f.Times, f.Values, s * t.Size - l.Arrival))]));
+            if (y.FunctionPoints(l.Function) is { Times.Length: > 1 } f) lines.Add((l.Way!, l.Pattern, [.. Enumerable.Range(0, t.Steps).Select(s => l.Factor * At(f.Times, f.Values, (s * t.Size - l.Arrival) / l.Slower, on))]));
             else if (given.Length == 1 && t.Loads.Count == 1 && l.Way is not [not 0, not 0, _]) return Split([(l.Way!, l.Pattern, given[0])], [0]); // one load is the one line there is
             else return default;
         }
@@ -166,7 +171,7 @@ internal sealed partial class SolvedResults
         foreach (var g in lines.Where(l => l.Way.Length == 0).GroupBy(l => l.Pattern)) added.Add(([], g.Key, [.. Enumerable.Range(0, t.Steps).Select(s => g.Sum(l => l.Of[s]))]));
         if (given.Length != added.Count) return default;
         // with one load pattern at the most there is no other order, whatever they make of its functions (a time factor, a start between two steps: LH3 of RS15)
-        if (added.Count - ground <= 1 && IsSap(y.BasePath + ".LOG")) return Split(added, [.. Enumerable.Range(0, added.Count)]);
+        if (added.Count - ground <= 1 && on) return Split(added, [.. Enumerable.Range(0, added.Count)]);
         var order = Enumerable.Range(0, ground).ToList(); var free = Enumerable.Range(ground, added.Count - ground).ToList();
         foreach (var l in added.Skip(ground))
         {
@@ -195,8 +200,10 @@ internal sealed partial class SolvedResults
             return true;
         }
 
-        static double At(double[] times, double[] values, double at)
+        // (SAP2000 goes on with the function's last value after its end: LH3 of RS15, 2027-01-01)
+        static double At(double[] times, double[] values, double at, bool on)
         {
+            if (at > times[^1] && on) return values[^1];
             if (at < times[0] || at > times[^1]) return 0;
             var i = Array.BinarySearch(times, at);
             if (i >= 0) return values[i];

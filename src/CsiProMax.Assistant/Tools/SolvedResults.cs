@@ -656,12 +656,8 @@ internal sealed partial class SolvedResults
         }
     }
 
-    /// <summary>
-    /// Why a shell is not worked out for a call. A layered one's forces are always SAP2000's own (RS17, 26.3, 2027-01-01); its stresses at the two faces where its outer layers are of
-    /// one material, as there; its strains have not been held against the program's yet.
-    /// </summary>
-    private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why ?? (_m.ShellSections[s.Section].Layered is not { } ends ? null
-        : call == "AreaStrainShell" ? "it is layered, whose strains are not worked out yet" : call == "AreaStressShell" && !ends ? "it is layered, with outer layers of two materials, bars, or layers that only stretch or bend" : null);
+    /// <summary>Why a shell is not worked out for a call. A layered one's forces, stresses and strains at its two faces are SAP2000's own (RS17 and RS18, 26.3, 2027-01-01).</summary>
+    private static string? WhyOf(string call, SolvedMembers.Shell s) => s.Why;
 
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>
@@ -1366,7 +1362,7 @@ internal sealed partial class SolvedResults
                     case "FrameJointForce" when ends.Length > 0 && kept!.Differ.Contains(at): ok = count == 2 && OfEnds(kept, ends[_m.Frames[at].Index], at, default, into, true); break;
                     case "FrameJointForce": ok = count == 2 && frames(at, u, factors, default, default, into); break;
                     case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
-                    case "AreaStressShell" when _m.ShellSections[_m.Shells[at].Section].Layered is not null: ok = shells.Faces(at, u, factors, into); break;
+                    case "AreaStressShell" or "AreaStrainShell" when _m.ShellSections[_m.Shells[at].Section].Layered: ok = shells.Faces(at, u, factors, into, call == "AreaStrainShell"); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);

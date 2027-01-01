@@ -55,8 +55,8 @@ public sealed class SolvedMembers
         public double MassPerArea { get; init; }
         /// <summary>The layers of a layered one, from axis 3's start up, which is another element than a plain shell (<see cref="SolvedLayers"/>); null for a plain one.</summary>
         internal SolvedLayers.Layer[]? Layers { get; init; }
-        /// <summary>Null for a plain one; for a layered one whether its two outer layers are of one material.</summary>
-        public bool? Layered => Layers is not { } l ? null : l.MaxBy(x => x.At + x.Thickness / 2).Material == l.MinBy(x => x.At - x.Thickness / 2).Material && l.All(x => x is { Kind: 0, Alike: true });
+        /// <summary>That it is a layered one.</summary>
+        public bool Layered => Layers is not null;
     }
 
     public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
@@ -588,17 +588,17 @@ public sealed class SolvedMembers
             if (linear != 1 || !b.AsSpan(p + 48, straight.Length).SequenceEqual(straight) || b[p + 57] != (kind == 2 ? 0 : 1) || b[p + 58] != b[p + 57] || !b.AsSpan(p + 59, plain.Length).SequenceEqual(plain)) return No($"shell section {name} has a layer that is not linear");
             if (Materials[mat] is { Why: { } why, Uniaxial: false }) return No($"shell section {name} has a layer whose {why}");
             if (Materials[mat].Uniaxial && !SolvedLayers.Seen(angle)) return No($"shell section {name} has bars at another angle than 0, 30 and 90 degrees");
-            list[k] = new(mat, t, z, kind, points, Materials[mat].Uniaxial ? angle : 0, !Materials[mat].Uniaxial);
+            list[k] = new(mat, t, z, kind, points, Materials[mat].Uniaxial ? angle : 0);
             thick += t;
             if (kind != 2) { weight += t * Materials[mat].Weight; mass += t * Materials[mat].Mass; }
         }
         return new(name, list[0].Material, thick, thick, [1, 1, 1, 1, 1, 1], weight, null, true) { MassPerArea = mass, Layers = list };
     }
 
-    /// <summary>Why a layered shell is not worked out for where its corners are: only flat ones of four corners, at their joints, are known (RS17).</summary>
+    /// <summary>Why a layered shell is not worked out for where its corners are: one of four corners out of one plane has not been met, SAP2000 makes triangles of it (RS18).</summary>
     private string? Uneven(int[] joints, double[]? away)
     {
-        if (joints.Length != 4) return "it is layered and has three corners";
+        if (joints.Length != 4) return null;
         double[] P(int k) => [Xyz[3 * joints[k]], Xyz[3 * joints[k] + 1], Xyz[3 * joints[k] + 2]];
         double[] a = P(0), b = P(1), c = P(2), d = P(3), one = [.. c.Zip(a, (x, y) => x - y)], two = [.. d.Zip(b, (x, y) => x - y)];
         double[] up = [one[1] * two[2] - one[2] * two[1], one[2] * two[0] - one[0] * two[2], one[0] * two[1] - one[1] * two[0]];

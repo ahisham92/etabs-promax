@@ -17,10 +17,10 @@ internal static class EarlyMotions
     /// <summary>The joints' five tables, in the order of <see cref="SolvedResults.MotionRows"/>.</summary>
     internal static readonly string[] Joints = ["Joint Displacements - Absolute", "Joint Velocities - Relative", "Joint Velocities - Absolute", "Joint Accelerations - Relative", "Joint Accelerations - Absolute"];
 
-    /// <summary>The most rows the joints' tables are made with, each: they are five of the same size, and are left to the program in a larger model.</summary>
-    internal static int Most { get; set; } = 150_000;
+    /// <summary>The most rows the joints' tables are made with, each: five of the same size, of some 300 bytes a row, may take a third of the PC's memory; beyond it they are left to the program.</summary>
+    internal static long Most { get; set; } = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 3 / (5 * 300);
 
-    private static string N(double v) => v.ToString("G15", CultureInfo.InvariantCulture);
+    private static string N(double v) => v == 0 ? "0" : v.ToString("G15", CultureInfo.InvariantCulture);
 
     /// <summary>The tables with their combinations. One that is not worked out for the model is not there.</summary>
     internal static List<(string Name, TableData Data)> Make(SolvedResults solved, StructuralModel model, IReadOnlyList<string> cases, IReadOnlyDictionary<string, Combos.Def> defs, Func<bool>? stop = null)
@@ -45,9 +45,11 @@ internal static class EarlyMotions
             if (stop?.Invoke() == true) return null;
             if (solved.MotionRows(name) is not { } each) continue;
             var type = solved.TypeOf(name, EarlySolids.Ritz);
-            foreach (var (step, number, five) in each)
-                for (var t = 0; t < five.Length; t++)
-                    for (var j = 0; five[t].Length > 0 && j < joints.Length; j++) rows[t].Add([joints[j], name, type, step, number, .. five[t][j].Select(N)]);
+            Parallel.For(0, Joints.Length, t =>
+            {
+                foreach (var (step, number, five) in each)
+                    for (var j = 0; five[t].Length > 0 && j < joints.Length; j++) { var v = five[t][j]; rows[t].Add([joints[j], name, type, step, number, N(v[0]), N(v[1]), N(v[2]), N(v[3]), N(v[4]), N(v[5])]); }
+            });
         }
         return rows[0].Count == 0 ? null : rows;
     }
@@ -201,27 +203,43 @@ internal sealed partial class SolvedResults
             finally { _y.Dispose(); }
     }
 
-    /// <summary>Whether the ground's acceleration in a history goes straight from each step to the next: its functions' points, moved by their loads' arrival, all stand at steps, and give what the files have.</summary>
-    private bool TurnsAtSteps(History h, Timed t)
+    /// <summary>
+    /// How fast the ground goes and how far it is at every step of a history, along X, Y and Z, in the file's units: the functions' own straight lines added up exactly, also where
+    /// one turns between two steps, starts late or is drawn out by its time factor, and its last value held after its end (LH3 of RS15, SAP2000 26.3, 2027-01-01, to the
+    /// last digit shown). Null when the functions do not give what the files have at the steps.
+    /// </summary>
+    private (double[][] Speed, double[][] Way)? GroundGoes(History h, Timed t)
     {
-        var made = new[] { new double[h.Steps], new double[h.Steps], new double[h.Steps] };
+        double[][] Three() => [new double[h.Steps], new double[h.Steps], new double[h.Steps]];
+        double[][] push = Three(), speed = Three(), way = Three();
         foreach (var l in t.Loads.Where(l => l.Way is { Length: 3 }))
         {
-            if (_y.FunctionPoints(l.Function) is not { Times.Length: > 1 } f) return false;
-            double[] at = [.. f.Times.Select(x => (x + l.Arrival) / t.Size)];
-            if (at.Any(x => x > 0 && x < h.Steps - 1 && Math.Abs(x - Math.Round(x)) > 1e-6)) return false;
+            if (_y.FunctionPoints(l.Function) is not { Times.Length: > 1 } f) return null;
+            double[] at = [.. f.Times.Select(x => x * l.Slower + l.Arrival)];
+            // one that comes late and does not start at 0 climbs there in the last ten-thousandth of a step: the ground then has that much speed already (LH3's upward one)
+            double v = at[0] > 0 ? f.Values[0] * t.Size * 1e-4 / 2 : 0, d = 0; var i = 0; // at the function's point i
             for (var s = 0; s < h.Steps; s++)
             {
-                if (s < at[0] - 1e-6 || s > at[^1] + 1e-6) continue;
-                var i = Array.FindIndex(at, x => x >= s - 1e-6);
-                var v = i == 0 || Math.Abs(at[i] - s) < 1e-6 ? f.Values[i] : f.Values[i - 1] + (f.Values[i] - f.Values[i - 1]) * (s - at[i - 1]) / (at[i] - at[i - 1]);
-                for (var k = 0; k < 3; k++) made[k][s] += l.Factor * l.Way![k] * v;
+                var now = s * t.Size;
+                if (now < at[0] - 1e-9 * t.Size) continue;
+                (double A, double V, double D) To(double time)
+                {
+                    double by = time - at[i], a = f.Values[i], rise = i + 1 < at.Length ? (f.Values[i + 1] - a) / (at[i + 1] - at[i]) : 0;
+                    return (a + rise * by, v + by * (a + rise * by / 2), d + by * (v + by * (a / 2 + rise * by / 6)));
+                }
+                while (i + 1 < at.Length && at[i + 1] <= now + 1e-9 * t.Size) { if (at[i + 1] > at[i]) (_, v, d) = To(at[i + 1]); i++; }
+                var here = To(now);
+                for (var k = 0; k < 3; k++) { var by = l.Factor * l.Way![k]; push[k][s] += by * here.A; speed[k][s] += by * here.V; way[k][s] += by * here.D; }
             }
         }
         double[][] own = [.. Enumerable.Range(0, 3).Select(k => Enumerable.Range(0, h.Steps).Select(s => h.Ground!.Sum(g => g.Way[k] * g.Of[s])).ToArray())];
-        double most = made.Max(v => v.Max(Math.Abs)), had = own.Max(v => v.Max(Math.Abs));
+        double most = push.Max(v => v.Max(Math.Abs)), had = own.Max(v => v.Max(Math.Abs));
+        if (most == 0) return had == 0 ? (speed, way) : null;
         // the files' unit of length is not the factors', so they are alike but for a scale
-        return most == 0 ? had == 0 : made.Zip(own).All(p => p.First.Zip(p.Second).All(x => Math.Abs(x.First * had / most - x.Second) <= 1e-5 * had));
+        var scale = had / most;
+        if (!push.Zip(own).All(p => p.First.Zip(p.Second).All(x => Math.Abs(x.First * scale - x.Second) <= 1e-5 * had))) return null;
+        foreach (var v in speed.Concat(way)) for (var s = 0; s < v.Length; s++) v[s] *= scale;
+        return (speed, way);
     }
 
     /// <summary>How many rows a joint has of a load case in <see cref="MotionRows"/>, at the most.</summary>
@@ -232,8 +250,8 @@ internal sealed partial class SolvedResults
     /// values a joint (none of a kind that is left to the program); a set for each mode, or the largest and smallest. Null when it is not worked out.
     ///
     /// A static case has displacements alone. A mode of circular frequency w moves at w times its shape and is accelerated by -w² times it, and a spectrum puts those
-    /// together as the shapes. A history has both from its modes, and absolute is what the ground does added: its acceleration, the sum of that by trapezoids, and the sum of
-    /// that as if the acceleration went straight from one step to the next (RS2N and RS10 of SAP2000 26.3, 2027-01-01, all to the last digits).
+    /// together as the shapes. A history has both from its modes, and absolute is what the ground does added: its acceleration, and what its functions' straight
+    /// lines add up to (<see cref="GroundGoes"/>; RS2N and RS10 of SAP2000 26.3, 2027-01-01, all to the last digits).
     /// </summary>
     internal List<(string Step, string Number, double[][][] Five)>? MotionRows(string loadCase)
     {
@@ -265,13 +283,10 @@ internal sealed partial class SolvedResults
                     if (HistoryOf(loadCase) is not { Ground: { } ground } h || _y.GetHistory(c, h.Steps, "VelocHist") is not { } speed || _y.GetHistory(c, h.Steps, "AccelHist") is not { } push) return null;
                     var shapes = Enumerable.Range(0, h.Of.Length).Select(m => Shown(Joints("JointDispl", h.Modal, m))).ToArray();
                     // the ground's own way: how it is accelerated, how fast it goes and how far it is, along X, Y and Z
-                    double[][] ga = [.. Enumerable.Range(0, 3).Select(k => Enumerable.Range(0, h.Steps).Select(t => _length * ground.Sum(g => g.Way[k] * g.Of[t])).ToArray())], gv = [.. ga.Select(_ => new double[h.Steps])], gd = [.. ga.Select(_ => new double[h.Steps])];
-                    for (var k = 0; k < 3; k++)
-                        for (var t = 1; t < h.Steps; t++)
-                        {
-                            gv[k][t] = gv[k][t - 1] + h.Size * (ga[k][t - 1] + ga[k][t]) / 2;
-                            gd[k][t] = gd[k][t - 1] + h.Size * gv[k][t - 1] + h.Size * h.Size * (2 * ga[k][t - 1] + ga[k][t]) / 6;
-                        }
+                    double[][] ga = [.. Enumerable.Range(0, 3).Select(k => Enumerable.Range(0, h.Steps).Select(t => _length * ground.Sum(g => g.Way[k] * g.Of[t])).ToArray())];
+                    var goes = GroundGoes(h, _steps[loadCase]);
+                    double[][] Met(double[][]? g) => g is null ? [.. ga.Select(_ => new double[h.Steps])] : [.. g.Select(v => v.Select(x => x * _length).ToArray())];
+                    double[][] gv = Met(goes?.Speed), gd = Met(goes?.Way);
                     double[][][] high = [.. Enumerable.Range(0, 5).Select(_ => Still())], low = [.. Enumerable.Range(0, 5).Select(_ => Still())];
                     Parallel.For(0, nothing.Length, j =>
                     {
@@ -284,8 +299,8 @@ internal sealed partial class SolvedResults
                                 for (var q = 0; q < 5; q++) { if (t == 0 || five[q] > high[q][j][k]) high[q][j][k] = five[q]; if (t == 0 || five[q] < low[q][j][k]) low[q][j][k] = five[q]; }
                             }
                     });
-                    // between two steps the program follows the ground's function: where that turns there, how far and how fast it is are not the steps' sums (LH3 of RS15)
-                    if (!TurnsAtSteps(h, _steps[loadCase])) foreach (var q in new[] { 0, 2 }) high[q] = low[q] = [];
+                    // where the functions are not the files', how far and how fast the ground goes is left to the program
+                    if (goes is null) foreach (var q in new[] { 0, 2 }) high[q] = low[q] = [];
                     return [("Max", "", high), ("Min", "", low)];
                 }
                 double[][][] At(double[][] u) => [u, nothing, nothing, nothing, nothing];
