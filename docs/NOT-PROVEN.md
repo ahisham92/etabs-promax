@@ -925,14 +925,14 @@ Built from ETABS 23.2's, SAP2000 26.3's and SAFE's forms, menus and saved files.
 | Assign Pier and Spandrel Force Acceptance Criteria: how the two forms are laid out, and what they show with walls of several piers selected. The values, the .EDB and the .e2k are proven (ETABS 23.2's saves A02 to A12) | The fields and words of ETABS's own two tables | A picture of each form, with the type at Force and at the ratio |
 
 
-## SAP2000's Extrude, what is still refused (2027-01-01)
+## SAP2000's Extrude, built before its proof (2027-01-01)
 
-ETABS has neither form: its Extrude is linear or radial only.
+ETABS has neither form: its Extrude is linear or radial only. Ahmed 2027-01-01: write them from what we know, and prove them once his PC is unlocked.
 
-| What | Why | What would prove it |
+| What | Built from | What would prove it |
 | --- | --- | --- |
-| An extrusion path with a twist, a skew or a scale other than 1 (Extrude, Advanced) | SAP2000's saves of it have 0 and 1 there, so about which point and in which order it turns and scales is not known | REF6, part 5: EX1 to EX5 |
-| Make Best Shape and Regular Shape (Block) of Add Solids between Areas | Its one save has both unticked, between two equal areas | REF6, part 5: EX6 to EX11 |
+| An extrusion path with a twist, a skew or a scale other than 1 (Extrude, Advanced): scaled along 2 and 3, then skewed, then twisted, about the path's first point, axis 1 along its first step | The columns' names; SAP2000's saves of it have 0 and 1 there | REF6, part 5: EX1 to EX5 |
+| Make Best Shape (the corners paired for the least twist) and Regular Shape (Block) (the upright block that holds both areas) of Add Solids between Areas | The names; its one save has both unticked, between two equal areas | REF6, part 5: EX6 to EX11 |
 
 ## Load tools in SAP2000 and SAFE (2026-12-31)
 

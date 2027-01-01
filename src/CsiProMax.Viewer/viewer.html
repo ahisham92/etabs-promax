@@ -18270,7 +18270,7 @@ async function sapExtrudeForm() {
       const n = id => parseFloat(q(d, id).value) || 0, whole = id => Math.round(n(id));
       const axis = q(d, 'input[name="sxA"]:checked').value, c1 = n("#sxC1"), c2 = n("#sxC2");
       const args = {areas, property, delete_source: q(d, "#sxDel").checked,
-        ...(page === "adv" ? {mode: "path", path: (hm.sapPath || []).map(r => r.map(sapM))} : page === "rad" ? {mode: "radial", axis, cx: axis === "X" ? 0 : c1, cy: axis === "X" ? c1 : axis === "Y" ? 0 : c2, cz: axis === "Z" ? 0 : c2, angle: n("#sxAng"), number: whole("#sxRN") || 1, total_rise: n("#sxRise")}
+        ...(page === "adv" ? {mode: "path", path: sapPathSent()} : page === "rad" ? {mode: "radial", axis, cx: axis === "X" ? 0 : c1, cy: axis === "X" ? c1 : axis === "Y" ? 0 : c2, cz: axis === "Z" ? 0 : c2, angle: n("#sxAng"), number: whole("#sxRN") || 1, total_rise: n("#sxRise")}
           : q(d, 'input[name="sxD"]:checked').value === "normal" ? {mode: "normal", plus_thickness: n("#sxPT"), plus_number: whole("#sxPN"), minus_thickness: n("#sxMT"), minus_number: whole("#sxMN")}
           : {mode: "linear", dx: n("#sxDx"), dy: n("#sxDy"), dz: n("#sxDz"), number: whole("#sxN") || 1})};
       return submit(d, "extrude_areas_to_solids", args, () => { sel.clear(); selChanged(); });
@@ -18553,12 +18553,14 @@ function sapDevelItem() {
 // Quick Path (Straight Line; 3D Circular Arc (center given), 3D Circular Arc (3rd point given), Bezier Curve, B Splines,
 // From General Ref Line), Start and End X Y Z, Number of Divisions and Insert. The path is remembered for the next
 // extrude form, as SAP2000 remembers it. Each path point after the first is where the objects move to, less the first
-// (part 3 05-07). The Engine takes twist and skew 0 and scale 1 only (what was captured), the Straight Line quick path
+// (part 3 05-07). Twist, skew and scale are built from what we know (Ahmed 2027-01-01) and not proven yet; the Straight Line quick path
 // only, and has no Edit menu (Cut, Copy, Paste, Delete, Select All, Interpolate Range) on this form.
+// The path for the tool: its places in the model's units, the turns and scales as they are.
+const sapPathSent = () => (hm.sapPath || []).map(r => r.slice(0, 3).map(sapM).concat(r.slice(3)));
 function sapPathForm(then) {
   // The rows are shown and typed in the model's units; hm.sapPath keeps them in metres.
   const toU = v => +sapM(v).toPrecision(10), toM = v => v / sapM(1);
-  let rows = (hm.sapPath || []).map(r => [toU(r[0]), toU(r[1]), toU(r[2]), 0, 0, 0, 1, 1]);
+  let rows = (hm.sapPath || []).map(r => [toU(r[0]), toU(r[1]), toU(r[2]), ...(r.length === 8 ? r.slice(3) : [0, 0, 0, 1, 1])]);
   while (rows.length < 8) rows.push([]);
   const L = esc(hmU().l), cols = ["X", "Y", "Z", "Twist about 1", "Skew about 2", "Skew about 3", "Scale 2", "Scale 3"];
   const d = dialog("Define Extrusion Path", `<fieldset><legend>Extrusion Path</legend><div style="max-height:220px;overflow:auto"><table class="grid" id="epT"></table></div>
@@ -18570,9 +18572,9 @@ function sapPathForm(then) {
     [["OK", d => {
       read(); const pts = rows.filter(r => r.length);
       if (pts.some(r => r.slice(0, 3).some(v => !isFinite(v)))) { formError(d, "Enter X, Y and Z in each row used."); return false; }
-      if (pts.some(r => r[3] !== 0 || r[4] !== 0 || r[5] !== 0 || r[6] !== 1 || r[7] !== 1)) { formError(d, "Twist and skew other than 0, and scale other than 1, are not in the Engine yet."); return false; }
+      if (pts.some(r => !r.slice(3).every(isFinite) || !(r[6] > 0 && r[7] > 0))) { formError(d, "Twist and skew are degrees, and a scale is more than 0."); return false; }
       if (pts.length < 2) { formError(d, "A path has two points at least."); return false; }
-      hm.sapPath = pts.map(r => r.slice(0, 3).map(toM)); if (then) then(hm.sapPath);
+      hm.sapPath = pts.map(r => r.slice(0, 3).map(toM).concat(r.slice(3).every((v, i) => v === (i < 3 ? 0 : 1)) ? [] : r.slice(3))); if (then) then(hm.sapPath);
     }, true], ["Cancel"]], {width: 640});
   function read() {
     d.querySelectorAll("#epT tr[data-i]").forEach(tr => {
@@ -21429,7 +21431,7 @@ function eteExtrude(what) {
     const lin = q(d, ".itabs button.on").dataset.page === "lin", n = s => fnum(d, s);
     if (q(d, ".itabs button.on").dataset.page === "adv") {
       if (!hm.sapPath) { formError(d, "Define the path first (Define/Modify Path...)."); return; }
-      const path = hm.sapPath.map(r => r.map(sapM)), args = {what: frames_ ? "lines" : "points", path};
+      const path = sapPathSent(), args = {what: frames_ ? "lines" : "points", path};
       if (!frames_) { args.points = [...selJ].map(x => pointXyz.get(String(x))).filter(Boolean); if (!args.points.length) { formError(d, "Select the joints to extrude."); return; } args.section = (await drawSection("beam")).now; }
       else { const fs = [...sel].map(objOf).filter(o => o && o.type === "f"); if (!fs.length) { formError(d, "Select the frames to extrude."); return; } args.lines = fs.map(o => [...o.a, ...o.b]); args.section = (await drawSection("slab")).now; }
       const j = await hmRun("extrude_along_path", args, true); if (!j.ok) { formError(d, j.error); return; }
@@ -39499,7 +39501,6 @@ function etsCutSums(els, a, b, h, kindOf, at, deg, normal) {
   const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), turn = v => [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2], c * v[3] + s * v[4], c * v[4] - s * v[3], v[5]];
   return {Left: turn(sums.Left), Right: turn(sums.Right), count, along};
 }
-// The shell contour's values along a cut on a plan, as ETABS's form draws them (picture 1-SDL of RS1P, 2026-12-31): [share of the line, value].
 // The twelve forces of a cut for a case or combination that has a largest and a smallest value: each load case's own forces at the cut first (every
 // step of a case of several), then put together as the combination does, so the twelve are the cut's largest and smallest and not a sum of each
 // element's. {Left: [[largest, smallest] x 6], Right, count, along}, {ask, key} for what is still to be read, or {why}. combos: name to {type, parts:
@@ -39522,6 +39523,7 @@ function etsCutRange(key, sumsOf, combos, steps, on = []) {
   if (t === "srss") return join(got, v => { const a = Math.hypot(...v.map(most)); return [a, -a]; });
   return {why: `The combination ${key} is of a kind (${c.type}) whose cut is not put together here.`};
 }
+// The shell contour's values along a cut on a plan, as ETABS's form draws them (picture 1-SDL of RS1P, 2026-12-31): [share of the line, value].
 // The elements are the run's own mesh, or the floor itself where it has none.
 function etsCutLine(p, e, parts = 160) {
   if (res.mode !== "shell" || !contour || !contour.at) return [];
@@ -39577,10 +39579,10 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
     for (const o of etsCutObjects(p, e, h, kinds(), n)) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
     g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
   };
-  // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
   // The model's combinations, for a case with a largest and a smallest value.
   const defs = (await hmDefs().catch(() => null)) || {}, combos = new Map((defs.combinations || []).map(c => [c.name, {type: c.type, parts: (c.cases || []).map(x => [x.case ?? x.name, +(x.factor ?? x.sf ?? 1)])}]));
   const etsCutSteps = () => [...new Set([...caseSteps, ...later.modes])];
+  // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
   const key = res.case, clear = () => d.querySelectorAll("[data-sum]").forEach(x => x.value = "");
   const kindAt = new Map([...frames, ...areas].map(o => [String(o.name), o])), counts = x => { const o = x.link ? {kind: "link"} : kindAt.get(x.o); return !!o && etsCutKinds.some(k => kinds().includes(k[0]) && k[1](o)); };
   const forces = () => {
