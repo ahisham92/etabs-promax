@@ -2597,14 +2597,14 @@ function buildDesignView() {
   const fam = design.find(f => f.key === res.dfam); if (!fam) return;
   if (res.dshow && res.dshow.startsWith("in:")) return buildDesignInput(fam, res.dshow.slice(3));
   if (res.dshow && res.dshow.startsWith("etg:")) return etgDesignView(fam, res.dshow.slice(4));
-  const shows = designShows(fam), show = shows.find(s => s.id === res.dshow) || (res.dshow && res.dshow.startsWith("field:") ? {id: res.dshow, name: res.dshow.slice(6), a: res.dshow.slice(6), ratio: (fam.fields.find(f => f.name === res.dshow.slice(6)) || {}).ratio, area: areaField(res.dshow.slice(6))} : shows[0]);
+  const shows = designShows(fam), show = res.dshow && res.dshow.startsWith("sap:") ? sapDesignShow(fam, res.dshow.slice(4)) : shows.find(s => s.id === res.dshow) || (res.dshow && res.dshow.startsWith("field:") ? {id: res.dshow, name: res.dshow.slice(6), a: res.dshow.slice(6), ratio: (fam.fields.find(f => f.name === res.dshow.slice(6)) || {}).ratio, area: areaField(res.dshow.slice(6))} : shows[0]);
   if (!show) return;
   const rf = new Set(fam.fields.filter(f => f.ratio).map(f => f.name));
   // A row's value: the first field asked for that it has, or the largest of them (or of every ratio when none is named). A detail table is no source for the governing ratio.
   const valOf = (row, f) => { if (row.detail && (show.id === "dc" || show.id === "long" && fam.key === "compcol") || show.table && !show.table.test(norm(row.t))) return undefined; if (f && !(show.max && f === fa)) { for (const k of [].concat(f)) if (row.vals[k] !== undefined) return row.vals[k]; return undefined; } let b; for (const k of f || rf) if (row.vals[k] !== undefined && (b === undefined || row.vals[k] > b)) b = row.vals[k]; return b; };
   const big = (rows, f) => { let b; for (const r of rows) { const v = valOf(r, f); if (v !== undefined && (b === undefined || Math.abs(v) > Math.abs(b))) b = v; } return b; };
   // Areas of steel in square metres read better in mm², as the programs show them.
-  const k = show.area && unit === "m" ? 1e6 : 1, suffix = show.area && unit === "m" ? " (mm²)" : "";
+  const k = show.area && unit === "m" && program !== "sap2000" ? 1e6 : 1, suffix = k !== 1 ? " (mm²)" : "";
   const byObj = new Map(), labels = [], fa = show.a || null, fb = show.b || null, has = r => valOf(r, fa) !== undefined || (fb && valOf(r, fb) !== undefined);
   // What the table says in words where it has no number ("O/S", "Not Required"), shown as it is.
   const said = rows => { for (const f of [].concat(fa || [])) for (const r of rows) { const i = r.fields.indexOf(f), x = i < 0 ? "" : String(r.raw[i] ?? "").trim(); if (x && !isNum(x) && !/^none$/i.test(x)) return x; } return ""; };
@@ -2656,9 +2656,81 @@ function buildDesignView() {
       }
     }
   }
+  if (show.id.startsWith("sap:")) sapDesignPaint(fam, show, byObj, labels);
   const vs = [...byObj.values(), ...labels.filter(l => l.pt && !l.words).map(l => l.v)].filter(v => isFinite(v));
-  dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix,
-    title: fam.name + " · " + (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
+  dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix, limit: show.ratio ? designLimit(fam) : 0, code: designCode(fam), sap: show.title || show.name,
+    title: fam.key === "compcol" && show.id === "dc" ? "Composite Column Ratios" : (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
+}
+// The code a design was made to, as its tables name it: "Steel Design 1 - Summary Data - AISC 360-16".
+function designCode(fam) { for (const t of [...fam.tables].sort((a, b) => /summary/i.test(b) - /summary/i.test(a))) { const x = t.split(" - ").pop(); if (t.includes(" - ") && /\d/.test(x)) return x; } return ""; }
+// The D/C Ratio Limit of the design's preferences, where ETABS's ratio colours turn red. SAP2000's stay at 1 (its picture, with a limit of 0.95).
+function designLimit(fam) {
+  if (program === "sap2000") return 0; const own = norm(/^(pier|spandrel)$/.test(fam.key) ? "Shear Wall Design" : fam.name) + "preferences", code = norm(designCode(fam));
+  const t = Object.values(P.tables).filter(t => norm(t.name).startsWith(own) && t.rows && t.rows.length && t.fields).sort((a, b) => norm(b.name).endsWith(code) - norm(a.name).endsWith(code))[0]; if (!t) return 0;
+  const i = t.fields.findIndex(f => norm(f) === "dclimit"); return i < 0 ? 0 : +t.rows[0][i] || 0;
+}
+// ---- SAP2000's design results: the lists of "Display Steel Design Results (AISC 360-16)" and "Display Concrete Design Results (ACI 318-19)"
+// (SAP2000 26.3, four pictures of 2026-12-31), what each shows, and the members' colours, which stay those of the ratio whatever the numbers say (Ahmed 2027-01-01).
+const sapDesignOut = {
+  steel: [["max", "Maximum Stress Ratios", {a: ["ratio"], ratio: true}], ["maxc", "Maximum Stress Ratios (color only)", {a: ["ratio"], ratio: true, bare: true, title: "Maximum Stress Ratios"}], ["pmm", "P-M-M Interaction Ratios", {a: ["totalratio"], ratio: true}],
+    ["shear", "Shear Ratios (Major,Minor)", {a: ["vmajorratio", "vmajratio"], b: ["vminorratio", "vminratio"], ratio: true}], ["plates", "Cont. Plate Area/Doubler Plate Thickness", {a: ["contplarea"], b: ["dblplthick"]}], ["bc", "Beam/Column Capacity Ratios", {a: ["bcmajratio"], b: ["bcminratio"], ratio: true}],
+    ["endshear", "Max Colors/Beam Shear Force", {a: ["vmajorleft"], b: ["vmajorright"]}], ["brace", "Max Colors/Brace Axial Force", {a: ["pmaxtens"], b: ["pmaxcomp"]}], ["fpm", "Max Colors/Identify P-M Failure", {fail: "pm"}], ["fshear", "Max Colors/Identify Shear Failure", {fail: "shear"}], ["fall", "Max Colors/Identify All Failures", {fail: "all"}]],
+  concrete: [["long", "Longitudinal Reinforcing", {a: ["ftoparea", "astop", "pmmarea"], b: ["fbotarea", "asbot"], title: "Longitudinal Reinforcing Area"}], ["pct", "Rebar Percentage", {pct: true}], ["shear", "Shear Reinforcing", {a: ["vmajrebar", "vrebar"], b: ["vminrebar"]}],
+    ["pmm", "Column P-M-M Interaction Ratios", {a: ["pmmratio"], ratio: true}], ["bc", "(6/5) Beam/Column Capacity Ratios", {a: ["bcmajratio"], b: ["bcminratio"], ratio: true}], ["cb", "Column/Beam Capacity Ratios", {a: ["cbmajratio"], b: ["cbminratio"]}],
+    ["js", "Joint Shear Capacity Ratios", {a: ["jsmajratio"], b: ["jsminratio"], ratio: true}], ["tor", "Torsion Reinforcing", {a: ["ttrnrebar"], b: ["tlngrebar", "tlngarea"]}]],
+};
+const sapDesignIn = {
+  steel: [["Design Sections", "designsect"], ["Design Framing Type", "framingtype", "frametype"], ["Live Load Red Factors", "rllf"], ["Unbraced Length Ratios", "xlmajor;xlminor"], ["Effective Length Factors, K1", "k1major;k1minor", "xkmajor;xkminor"], ["Effective Length Factors, K2", "k2major;k2minor"], ["Effective Length Factors, Kltb", "kltb"], ["Cm Factors", "cmmajor;cmminor"], ["Cb Factor", "cb"],
+    ["B1 Factors", "b1major;b1minor"], ["B2 Factors", "b2major;b2minor"], ["Net Area Ratio", "arearatio"], ["Omega0 Factors", "omega0"], ["Yield Stress, Fy", "fy"], ["Axial Capacities", "pccomp;pctension", "phipnc;phipnt", "fa;ft"], ["Bending Capacities", "mcmajor;mcminor", "phimnmajor;phimnminor", "fbmajor;fbminor"], ["Shear Capacities", "phivnmajor;phivnminor", "fvmajor;fvminor"]],
+  concrete: [["Design Sections", "designsect"], ["Design Type", "designtype"], ["Live Load Red Factors", "rllf"], ["Unbraced Length L-Ratios", "xlmajor;xlminor"], ["Effective Length K-Factors", "xkmajor;xkminor", "kmajor;kminor"], ["Cm Factors", "cmmajor;cmminor"], ["DNS Factors", "dnsmajor;dnsminor"], ["DS Factors", "dsmajor;dsminor"]],
+};
+function sapDesignShow(fam, id) {
+  const out = (sapDesignOut[fam.key] || []).find(x => x[0] === id), inp = id.startsWith("in") && (sapDesignIn[fam.key] || [])[+id.slice(2)], have = names => (names || []).map(n => (fam.fields.find(f => norm(f.name) === n) || {}).name).filter(Boolean);
+  if (inp) return {id: "sap:" + id, name: inp[0], a: [], input: inp.slice(1)}; if (!out) return null;
+  const w = out[2], a = have(w.a), b = have(w.b); return {id: "sap:" + id, name: out[1], title: w.title, a, b: b.length ? b : null, ratio: !!w.ratio, paint: true, fail: w.fail, pct: w.pct, bare: w.bare};
+}
+// The member's value of a field in any of its tables (its overwrites last); "a;b" gives both, as SAP2000 writes a pair.
+function sapDesSaid(it, names) {
+  const over = sapDesignOver(it.fam), rows = it.rows.map(r => [r.fields, r.raw]).concat(over && over.by.has(it.label) ? [[over.fields, over.by.get(it.label)]] : []);
+  const one = n => { for (const [f, raw] of rows) { const i = f.findIndex(x => norm(x) === n), v = i < 0 ? "" : String(raw[i] ?? "").trim(); if (v) return isNum(v) ? sapDesignNum(+v) : v; } return ""; };
+  for (const n of names) { const got = n.split(";").map(one); if (got.some(Boolean)) return got.filter(Boolean).join("; "); } return "";
+}
+function sapDesignOver(key) {
+  const word = {steel: "steel", concrete: "concrete", aluminum: "aluminum", coldformed: "coldformed"}[key]; if (!word) return null;
+  const t = Object.values(P.tables).find(t => norm(t.name).startsWith("overwrites" + word + "design") && t.fields && t.rows); if (!t) return null; const f = t.fields.findIndex(x => norm(x) === "frame"); return f < 0 ? null : {fields: t.fields, by: new Map(t.rows.map(r => [String(r[f]), r]))};
+}
+// A section's area as SAP2000's own property table gives it, for the rebar percentage.
+function sapSectionArea(name) { for (const t of Object.values(P.tables)) if (/^framesectionprop\w*01/.test(norm(t.name)) && t.fields) { const n = t.fields.findIndex(f => norm(f) === "sectionname"), a = t.fields.findIndex(f => norm(f) === "area"), r = n < 0 || a < 0 ? null : t.rows.find(r => r[n] === name); if (r) return +r[a] || 0; } return 0; }
+const sapDesignNum = v => v === 0 ? "0" : Math.abs(v) < 1e-3 ? v.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : String(+v.toPrecision(Math.abs(v) >= 1000 ? 7 : 4));
+// The colours by the member's own ratio, and the numbers SAP2000's form asks for: one to a member for a ratio, at its middle.
+function sapDesignPaint(fam, show, byObj, labels) {
+  const mid = it => it.objs.length === 1 && it.objs[0].type === "f" ? mul(add(it.objs[0].a, it.objs[0].b), 0.5) : null, said = {txt: [], sel: []}; byObj.clear();
+  const words = it => it.rows.flatMap(r => r.fields.map((f, i) => /msg|status/i.test(f) ? String(r.raw[i] ?? "") : "")).filter(x => x && !/^no message/i.test(x)).join(" "), high = (it, names) => { let b; for (const r of it.rows) for (const n of names || []) { const v = r.vals[n]; if (v !== undefined && (b === undefined || v > b)) b = v; } return b; };
+  const one = show.ratio || show.input || show.pct || show.fail || show.bare; if (one) labels.length = 0; else for (const l of labels) if (l.v !== undefined) { l.text = sapDesignNum(l.v); l.over = false; }
+  for (const it of fam.list) {
+    const at = mid(it); if (!at) continue; it.fam = fam.key; const bad = /o\/s|failure|capacity exceeded|overstress/i.test(words(it)), own = it.ratio ?? (bad ? 2 : fam.key === "concrete" ? 0 : undefined);
+    if (!show.input) { const ratioNow = show.ratio ? Math.max(high(it, show.a) ?? -Infinity, high(it, show.b) ?? -Infinity) : own; let v = isFinite(ratioNow) ? ratioNow : undefined;
+      if (show.fail) { const shear = high(it, ["VMajorRatio", "VMinorRatio", "VMajRatio", "VMinRatio"]) > 1 || /shear/i.test(words(it)), all = own > 1 || bad, pm = high(it, ["TotalRatio"]) > 1 || all && !shear; v = (show.fail === "pm" ? pm : show.fail === "shear" ? shear : all || shear) ? 2 : 0; }
+      if (v !== undefined) for (const o of it.objs) byObj.set(o.id, v); }
+    if (!one || show.fail || show.bare) continue;
+    if (show.input) { const t = sapDesSaid(it, show.input); if (t) labels.push({at, text: t, dy: 0, objs: it.objs}); continue; }
+    if (show.pct) { const sec = sapSectionArea(it.objs[0].section), as = high(it, ["PMMArea", "FTopArea", "FBotArea"]); if (sec && as !== undefined) labels.push({at, text: sapDesignNum(as / sec * 100), dy: 0, objs: it.objs, v: as / sec}); continue; }
+    const put = (names, dy) => { const v = high(it, names); if (v === undefined || res.dabove !== undefined && res.dabove !== null && !(v > res.dabove)) return; labels.push({at, text: String(+v.toFixed(3)), dy, objs: it.objs, v}); said.sel.push(...it.objs); };
+    put(show.a, show.b ? -1 : 0); if (show.b) put(show.b, 1);
+  }
+  show.shown = [...new Set(said.sel)];
+}
+// "Display Steel Design Results (AISC 360-16)": Design Output with the two ticks that count for ratios only, or Design Input.
+function sapDesignForm(key) {
+  const fam = design.find(f => f.key === key), lists = sapDesignOut[key], code = designCode(fam), outs = lists ? lists.map(x => ["sap:" + x[0], x[1]]) : designOutputs(fam), ins = lists ? sapDesignIn[key].map((x, i) => ["sap:in" + i, x[0]]) : designInputs(fam), now = res.mode === "design" && res.dfam === key ? res.dshow : "", inNow = ins.some(x => x[0] === now);
+  const d = dialog(`Display ${fam.name.replace(/ Frame Design$| Design$/, "")} Design Results${code ? ` (${code})` : ""}`, `<style>.sapD{display:grid;grid-template-columns:130px 1fr;gap:9px 8px;align-items:center;padding:12px 8px}.sapD .in{grid-column:1/3;margin-left:22px;display:flex;justify-content:space-between;gap:8px}.sapD .off{opacity:.5}</style>
+    <fieldset><div class="sapD"><label><input type="radio" name="sdK" value="out"> Design Output</label><select id="sdO">${opts(outs, inNow ? undefined : now)}</select>
+    <label class="in"><span><input type="checkbox" id="sdA"> Show Ratio Values Above</span><input id="sdV" style="width:110px"></label><label class="in"><span><input type="checkbox" id="sdS"> Select Frame Objects for which Ratios are Displayed</span></label>
+    <label><input type="radio" name="sdK" value="in"> Design Input</label><select id="sdI">${opts(ins, inNow ? now : undefined)}</select></div></fieldset>`, [["OK", d => {
+      const out = q(d, "[name=sdK][value=out]").checked, pick = q(d, out ? "#sdO" : "#sdI").value, above = out && q(d, "#sdA").checked && !q(d, "#sdA").disabled, v = +q(d, "#sdV").value; if (above && (q(d, "#sdV").value.trim() === "" || !isFinite(v))) return formError(d, "Give the ratio above which values are shown.");
+      res.dabove = above ? v : null; res.dvalues = pick !== "dc:nov"; const chosen = out && q(d, "#sdS").checked && !q(d, "#sdS").disabled; showDesign(key, pick === "dc:nov" ? "dc" : pick); if (chosen && dview && dview.show.shown) { for (const o of dview.show.shown) sel.add(o.id); selChanged(); } }, true], ["Cancel"]], {width: 440});
+  const grey = () => { const out = q(d, "[name=sdK][value=out]").checked, s = out && (lists ? (lists.find(x => "sap:" + x[0] === q(d, "#sdO").value) || [])[2] || {} : {}), ok = out && s.ratio && !s.bare; q(d, "#sdO").disabled = !out; q(d, "#sdI").disabled = out; for (const id of ["#sdA", "#sdS"]) { q(d, id).disabled = !ok; q(d, id).closest("label").classList.toggle("off", !ok); } q(d, "#sdV").disabled = !ok || !q(d, "#sdA").checked; };
+  q(d, `[name=sdK][value=${inNow ? "in" : "out"}]`).checked = true; if (!ins.length) q(d, "[name=sdK][value=in]").disabled = true; if (res.dabove != null) { q(d, "#sdA").checked = true; q(d, "#sdV").value = res.dabove; } d.querySelectorAll("input,select").forEach(x => x.addEventListener("change", grey)); grey(); return d;
 }
 // A Design Input shown on the members: the value the design used (its section, framing type, factors), as written.
 function buildDesignInput(fam, field) {
@@ -2672,11 +2744,11 @@ function buildDesignInput(fam, field) {
     labels.push({at, text, dy: 0, objs: it.objs});
   }
   const name = (designInputs(fam).find(i => i[0] === "in:" + field) || [0, field])[1];
-  dview = {fam, show: {id: "in:" + field, name, a: field}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", title: fam.name + " · " + name};
+  dview = {fam, show: {id: "in:" + field, name, a: field}, byObj, labels, lo: 0, hi: 1, k: 1, suffix: "", title: name, code: designCode(fam)};
 }
 function designColour(v) {
   if (v === undefined || !isFinite(v)) return null;
-  if (dview.show.ratio) return ratioColour(v);
+  if (dview.show.ratio || dview.show.paint) return ratioColour(v);
   const b = bandSet(), f = dview.hi > dview.lo ? (v - dview.lo) / (dview.hi - dview.lo) : 0.5;
   return b[Math.max(0, Math.min(b.length - 1, Math.floor(f * b.length - 1e-9)))];
 }
@@ -2688,7 +2760,14 @@ function drawDesign(p, g, to, T) {
   for (const l of dview.labels) {
     if (l.pt ? !ptShown(p, l.at) : !p.vis || !l.objs.some(o => p.vis[o.id])) continue;
     const q = to(l.at); if (!q[3]) continue;
-    const tw = g.measureText(l.text).width, x = q[0], y = q[1] + l.dy * 9;
+    const tw = g.measureText(l.text).width, o = l.objs.length === 1 && l.objs[0].type === "f" ? l.objs[0] : null;
+    if (o) { // along its member, read from the left, beside the line (above it for the upper of two)
+      const a = to(o.a), b = to(o.b); if (!a[3] || !b[3]) continue; let t = Math.atan2(b[1] - a[1], b[0] - a[0]); if (t > Math.PI / 2 - 1e-6) t -= Math.PI; else if (t < -Math.PI / 2 - 1e-6) t += Math.PI;
+      const off = (l.dy < 0 ? -1 : 1) * 8, x = q[0] - Math.sin(t) * off, y = q[1] + Math.cos(t) * off, hw = Math.abs(Math.cos(t)) * tw / 2 + Math.abs(Math.sin(t)) * 5, hh = Math.abs(Math.sin(t)) * tw / 2 + Math.abs(Math.cos(t)) * 5;
+      if (taken.some(r => x - hw < r[2] && x + hw > r[0] && y - hh < r[3] && y + hh > r[1])) continue; taken.push([x - hw, y - hh, x + hw, y + hh]);
+      g.save(); g.translate(x, y); g.rotate(t); g.lineWidth = 2; g.strokeStyle = css(T.canvas); g.strokeText(l.text, 0, 0); g.fillStyle = l.over && l.v === undefined ? "#ff0000" : T.text; g.fillText(l.text, 0, 0); g.restore(); continue;
+    }
+    const x = q[0], y = q[1] + l.dy * 9;
     if (taken.some(r => x - tw / 2 < r[2] && x + tw / 2 > r[0] && y - 6 < r[3] && y + 6 > r[1])) continue;
     taken.push([x - tw / 2 - 2, y - 6, x + tw / 2 + 2, y + 6]);
     g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(l.text, x, y);
@@ -4231,13 +4310,27 @@ let objRows = 1, baseColour = new Uint8Array(4), objData = new Uint8Array(4);
 
 // ---- colours of the objects ----
 const sortedSections = () => { const f = new Set(), a = new Set(); for (const o of frames) f.add(o.section); for (const o of areas) a.add(o.section); return [...[...f].map(x => "f:" + x), ...[...a].map(x => "a:" + x)].sort(); };
-const ratioOwn = ["#38b6e8", "#35c24a", "#f0d824", "#f3961c", "#e8291c"], ratioAt = [0.5, 0.7, 0.9, 1];
-let ratioCols = ratioOwn, ratioVals = ratioAt; // Options > Graphics Colors > Output changes them (lookLoad)
-const ratioStep = r => r > ratioVals[3] ? 4 : r > ratioVals[2] ? 3 : r > ratioVals[1] ? 2 : r > ratioVals[0] ? 1 : 0;
-function ratioColour(r) { return r === undefined ? null : ratioCols[ratioStep(r)]; }
+// The ratio colours as the programs draw them (ETABS 23.2's Composite Column Ratios and SAP2000 26.3's Maximum Stress Ratios, pictures of 2026-12-31): the fourth
+// is magenta in ETABS and orange in SAP2000, and a sixth, grey, stands below 0. SAFE's are taken as ETABS's (no SAFE to look at).
+const ratioOwn = {etabs: ["#00ffff", "#00ff00", "#ffff00", "#ff00ff", "#ff0000"], sap2000: ["#00ffff", "#00ff00", "#ffff00", "#ff8000", "#ff0000"]}, ratioAt = [0.5, 0.7, 0.9, 1];
+let ratioCols = ratioOwn.etabs, ratioVals = ratioAt, ratioGrey = "#c0c0c0"; // Options > Graphics Colors > Output changes them (lookLoad)
+// ETABS's last number is the design's own D/C Ratio Limit (0.95 on a composite column's view, 1.00 on a connection's).
+const ratioEdges = () => dview && dview.limit && dview.limit > ratioVals[2] ? [...ratioVals.slice(0, 3), dview.limit] : ratioVals;
+const ratioStep = r => { const v = ratioEdges(); return r > v[3] ? 4 : r > v[2] ? 3 : r > v[1] ? 2 : r > v[0] ? 1 : 0; };
+function ratioColour(r) { return r === undefined ? null : r < 0 ? ratioGrey : ratioCols[ratioStep(r)]; }
 const ratioText = v => Number.isInteger(+v) ? (+v).toFixed(1) : String(+v);
 const ratioLabel = r => { if (r === undefined) return "no ratio"; const k = ratioStep(r); return k === 4 ? "above " + ratioText(ratioVals[3]) : k ? ratioText(ratioVals[k - 1]) + " to " + ratioText(ratioVals[k]) : "up to " + ratioText(ratioVals[0]); };
-const ratioTick = k => k === 0 ? "0.00" : k < 5 ? (+ratioVals[k - 1]).toFixed(2) : ">" + +ratioVals[3];
+// The scale of the ratios: six blocks. ETABS (and SAFE) lays them over the whole width at the window's foot with the numbers on them; SAP2000 stands them at the right, red on top.
+function ratioScale(g, T, w, h) {
+  const cols = [ratioGrey, ...ratioCols], at = [0, ...ratioEdges()]; g.font = lookFont(11); g.textBaseline = "middle";
+  if (program === "sap2000") {
+    const bw = Math.max(12, Math.min(25, w * 0.033)), bh = h * 0.7 / 6, x = w - bw - Math.max(5, w * 0.02), y = h * 0.15; if (w < 120 || h < 120) return;
+    cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(x, y + (5 - i) * bh, bw, bh + 0.5); });
+    g.fillStyle = T.text; g.textAlign = "right"; at.forEach((v, i) => g.fillText(Number.isInteger(+v) ? +v + "." : String(+v), x - 4, y + (5 - i) * bh)); return;
+  }
+  const bw = w / 6, y = h - 21; cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(i * bw, y, bw + 0.5, 21); });
+  g.fillStyle = "#202020"; g.textAlign = "center"; at.forEach((v, i) => g.fillText((+v).toFixed(2), (i + 1) * bw, y + 11));
+}
 let legend = new Map();
 const kindInk = (o, T) => T[o.kind] || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.other);
 // What designs a frame, and its colour in Options > Graphics Colors > Display: the procedure chosen for it, else by its material's type.
@@ -4257,7 +4350,7 @@ function buildColours() {
   const kindName = {column: "Columns", beam: "Beams", brace: "Braces", floor: "Floors", wall: "Walls", ramp: "Ramps", opening: "Openings"};
   for (const o of frames.concat(areas)) {
     let c, label;
-    if (dview) { const v = dview.byObj.get(o.id); c = designColour(v) || (o.type === "a" ? (T.dark ? "#3a4248" : "#dde2e5") : T.dark ? "#59636a" : "#b4bcc1"); label = null; }
+    if (dview) { const v = dview.byObj.get(o.id); c = designColour(v) || (dview.fam ? kindInk(o, T) : o.type === "a" ? (T.dark ? "#3a4248" : "#dde2e5") : T.dark ? "#59636a" : "#b4bcc1"); label = null; } // what is not designed keeps its own colour
     else if (mode === "section") { c = own(o.type, o.section) || palette[secs.indexOf(o.type + ":" + o.section) % palette.length]; label = o.section || "(none)"; }
     else if (mode === "material" && sectionMat.size) { const m = sectionMat.get(o.section) || ""; c = own("mat", m) || palette[(mats.indexOf(m) + 3) % palette.length]; label = m || "(not known)"; }
     else if (mode === "spring") { const s = (o.type === "f" ? assign.f : assign.a)[o.name] || {}; label = s.spr || "None"; c = s.spr ? own("spr", s.spr) || palette[springs.indexOf(s.spr) % palette.length] : (T.dark ? "#59636a" : "#b4bcc1"); }
@@ -5062,9 +5155,9 @@ function overlay(p, g, M, T, w, h) {
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) sapBar(g, T, w, h, ...energyEnds());
   else if (res.mode === "forces" && program === "sap2000") { if (sapR.opt === "cont" && p.diag && p.diag.ends) sapBar(g, T, w, h, ...p.diag.ends); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
-  else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, ratioTick);
+  else if (dview && (dview.show.ratio || dview.show.paint)) ratioScale(g, T, w, h);
   else if (dview && dview.items !== 0) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
-  else if ($("colour").value === "ratio" && ratio.size) hScale(g, T, w, h, "Design ratio (demand / capacity)", ratioCols, ratioTick);
+  else if ($("colour").value === "ratio" && ratio.size) ratioScale(g, T, w, h);
   if (opt.axes) drawAxes(p, g, M, T, h);
   if (window.cpmLive) { crossDraw(p, g, w, h); snapGuideDraw(p, g, M); wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
   if (p.spoly && p.spoly.length) { const pts = p.spoly.concat(p.spolyNext ? [p.spolyNext] : []); g.save(); g.strokeStyle = T.pick; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); if (pts.length > 2) g.closePath(); g.stroke(); g.restore(); }
@@ -5511,14 +5604,14 @@ function ddMenu(btn, items) {
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : tool === "d:reshape" ? "\u00a0 Reshape Mode" : tool === "d:devel" ? `\u00a0 Devel Elev Draw Mode (${edx.devName || "Elev1"})` : "";
 function paneTitle(p) {
-  const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
   else if (p.mode === "plot") return plotSpec && plotSpec.kind === "xy" ? "Plot Functions - " + plotSpec.title : "Story Response Plot - " + ((plotSpec || defaultStorySpec() || {}).title || "");
   else t = "3-D View";
   const own = program === "sap2000" ? sapResTitle() : ""; if (own) return own + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "");
-  return what ? t + "  ·  " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "") : t;
+  return what ? t + "\u00a0 " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "") : t;
 }
 function drawLegend() {
   const el = $("legend"), list = [...legendSeen].sort((a, b) => byNumber(a[0], b[0]));
@@ -8886,7 +8979,7 @@ function sapLowest(k) {
 // The title alone stands on the window's tab: what is shown, its case, the step or the units.
 function sapResTitle() {
   const m = res.mode, k = casePart(res.case), part = envOf(res.case).part, u = (P.manifest && P.manifest.units) || {}, F = u.force || "", L = u.length || lu() || "";
-  if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
+  if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
   const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by ? ` - ${k.by} ${k.n}` : "";
   if (m === "deformed" || m === "contour") { const t = k.by === "Mode" ? sapPeriod(k) : ""; return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : L ? ` [${L}]` : ""}`; }
   if (m === "reactions") return `Joint Reactions  (${k.base}${env})` + (step ? step + ";" : "");
@@ -12436,6 +12529,7 @@ async function etlSheetSave(d, un, k) {
 }
 function openDesign(key) {
   if (!design.length) return dialogs.designSummary();
+  if (program === "sap2000" && key && design.some(f => f.key === key) && frameFam(key) || program === "sap2000" && key === "concrete" && design.some(f => f.key === key)) return sapDesignForm(key);
   const cur = design.find(f => f.key === (key || res.dfam)) || design[0];
   const pickOf = fam => res.dfam === fam.key && res.dshow ? (res.dshow === "dc" && res.dvalues === false && frameFam(fam.key) ? "dc:nov" : res.dshow) : (designOutputs(fam)[0] || [""])[0];
   const isInput = fam => designInputs(fam).some(i => i[0] === pickOf(fam));
@@ -12468,7 +12562,7 @@ function applyDesign(d) {
 function showDesign(key, show) {
   // Straight to one design shown by its first output, as the menu's own items do.
   const fam = design.find(f => f.key === key); if (!fam) return;
-  res.mode = "design"; res.dfam = key; res.dshow = show || (designShows(fam)[0] || {}).id || ("field:" + (fam.fields[0] || {}).name);
+  res.mode = "design"; res.dfam = key; res.dshow = show || (program === "sap2000" && sapDesignOut[key] ? "sap:" + sapDesignOut[key][0][0] : "") || (designShows(fam)[0] || {}).id || ("field:" + (fam.fields[0] || {}).name);
   if ($("colour").value === "ratio") $("colour").value = "kind";
   colourDirty = true; syncResults(); syncTools(); draw();
 }
@@ -20151,7 +20245,7 @@ function lookApply(disp, out, gfx) {
   look.ink = ink; look.out = fill; look.alpha = alpha; look.dark = (num0(disp, "Darkness", 0.3) - 0.3) * 0.6;
   look.type = Object.fromEntries([["Steel Frame", "ColorStlDesign"], ["Concrete Frame", "ColorConcDesign"], ["No Design", "ColorNoDesign"]].map(([n, k]) => [n, dOwn(k)]).filter(x => x[1]));
   look.contourAlpha = Math.max(0, Math.min(1, num0(out, sap ? "Transpare" : "TransContours", 0)));
-  ratioCols = ratios.some(oOwn) ? ratios.map(k => lookSet(out[k]) ? hex(out[k]) : outDef(k)) : ratioOwn;
+  const ratioDef = sap ? ratioOwn.sap2000 : ratioOwn.etabs; ratioCols = ratios.map((k, i) => oOwn(k) || ratioDef[i]); ratioGrey = oOwn("RatioNotD") || "#c0c0c0";
   const vals = ratioAt.map((d, i) => num0(out, "RatioVal" + (i + 1), d)); ratioVals = vals.every((v, i) => !i || v >= vals[i - 1]) ? vals : ratioAt;
   const aa = etoYes(gfx.AntiAliasing, "Yes");
   // SAP2000 keeps the same choices under Preferences > Dimensions/Tolerances.
