@@ -125,7 +125,7 @@ static class SapRunTests
                 solved.Give(model.Model);
                 var (made, same, odd) = CutsAgainst(Path.Combine(root, "tables"), model, CsiProgram.Etabs, solved);
                 Console.WriteLine($"      {string.Join(" ", made)}: {same:N0} values, {odd.Count} differ; left to the program: {EarlyCuts.Defs(model.Model).Left}");
-                Check(odd.Count == 0 && made.Count >= 11, $"{odd.Count} differ{Few(odd)}");
+                Check(odd.Count == 0 && made.Count >= 11, $"{odd.Count} differ: {string.Join(", ", odd.GroupBy(o => o.Split((char)124)[0]).Select(g => $"{g.Key} {g.Count()}"))}{Few(odd)}");
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
