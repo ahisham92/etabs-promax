@@ -152,23 +152,26 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         if (sec.Layers is { } layers)
         {
             free.Clear(); gone.Clear();
-            // a nonlinear case takes what is uneven at each point as it is there (NTJ, NGJ and PTJ of RS26, SAP2000 26.3, 2027-01-01)
             if (!Given(el, r, factors, given, each, out some)) return false;
-            // left to the program until their rule is found: what bends one of four corners by a joint pattern (0.5% off in RS26's GJ, SJ4 and SJ5), and all but warmth by one in a nonlinear case
-            if (some && (Nonlinear || n == 4))
-                for (var k = 0; k < SolvedLayers.Given * n; k++)
-                    if (each[k] != 0 && (k % SolvedLayers.Given) is var a && (Nonlinear ? n == 3 || a > 0 : a is 1 or 2 or 7 or 8)) return false; // (a twist by one is the same)
-            if (some && !Nonlinear && !SolvedLayers.Goes(members, layers, n, xy, each, gone)) return false;
-            if (!Nonlinear) each.Clear();
+            if (!some) return true;
+            if (Nonlinear && listed) return SolvedLayers.Turned(n, xy, each);
+            Span<double> goes = stackalloc double[4 * SolvedLayers.Given];
+            goes.Clear();
+            // (in a nonlinear case what is uneven in the plane, and a shear across, is taken at each point as it is there; the joints' forces of three corners take its mean: N_ cases of RS27)
+            for (var k = 0; k < SolvedLayers.Given * n; k++) if (!Nonlinear || n == 3 || k % SolvedLayers.Given is 1 or 2 or 3 or 7 or 8 or 9) { goes[k] = each[k]; each[k] = 0; }
+            if (!SolvedLayers.Goes(members, layers, n, xy, goes, gone)) return false;
             return true;
         }
         each.Clear();
         Span<double> uneven = stackalloc double[24];
         if (!Free(el, r, mat, factors, free, uneven, out some)) return false;
-        // in a nonlinear case SAP2000's joint forces have what is uneven, and what bends a thick one, in another way than its linear cases, and its shears what bends one by a joint
-        // pattern (WP and WS of RS26's NTJ, NGT and NGJ, 26.3, 2027-01-01): not found yet, so those cases are read from the program
-        if (Nonlinear && !listed && (some || sec.Thick && (free[3] != 0 || free[4] != 0 || free[5] != 0))) return false;
-        if (Nonlinear && listed && some) for (var k = 0; k < 6 * n; k++) if (k % 6 > 2 && uneven[k] != 0) return false;
+        // in a nonlinear case SAP2000's joint forces have what is uneven in the plane, and what bends a thick one, in another way than its linear cases (WP and WS of RS26 and RS27, 26.3,
+        // 2027-01-01): not found yet, so those joint forces are read from the program; the forces inside, and a thin one's bending, are its linear cases'
+        if (Nonlinear && !listed)
+        {
+            if (sec.Thick && (some || free[3] != 0 || free[4] != 0 || free[5] != 0)) return false;
+            if (some) for (var k = 0; k < 6 * n; k++) if (k % 6 < 3 && uneven[k] != 0) return false;
+        }
         return !some || Goes(n, xy, sec, mat, uneven, gone, listed);
     }
 
@@ -766,7 +769,19 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, shown, free)) return false;
             for (var g = 0; g < n; g++) five.Slice(5 * g, 3).CopyTo(f.Slice(8 * g + 3, 3));
         }
-        // shears from the slope of the moments
+        // shears from the slope of the moments; in a nonlinear case from the slope of those the turns alone make, what bends it by a joint pattern left in (WS and WST of RS27, 2027-01-01)
+        Span<double> turned = stackalloc double[12];
+        for (var g = 0; g < n; g++) f.Slice(8 * g + 3, 3).CopyTo(turned.Slice(3 * g, 3));
+        if (Nonlinear && some && !sec.Thick && sec.Layers is null)
+        {
+            if (!Points(el, u, r, xy, off, um, ub, qm, qd, qb)) return false;
+            for (var g = 0; g < n; g++)
+            {
+                Slopes(n, n == 4 ? QuadX[g] : TriX[g], n == 4 ? QuadY[g] : TriY[g], lx, ly, qx, qy);
+                Strain(n, jac.Slice(5 * g, 5), qx, qy, qb, one);
+                Stiff(eb, mat, sec.Modifiers, 3, one[0], one[1], one[2], turned.Slice(3 * g, 3));
+            }
+        }
         Span<double> v = stackalloc double[4], vx = stackalloc double[4], vy = stackalloc double[4];
         for (var g = 0; g < n && sec.Layers is null; g++)
         {
@@ -776,8 +791,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var k = 0; k < n; k++)
             {
                 double dx = (ye * vx[k] - yx * vy[k]) / det, dy = (-xe * vx[k] + xx * vy[k]) / det;
-                q1 -= dx * f[8 * k + 3] + dy * f[8 * k + 5];
-                q2 -= dx * f[8 * k + 5] + dy * f[8 * k + 4];
+                q1 -= dx * turned[3 * k] + dy * turned[3 * k + 2];
+                q2 -= dx * turned[3 * k + 2] + dy * turned[3 * k + 1];
             }
             f[8 * g + 6] = q1; f[8 * g + 7] = q2;
         }
