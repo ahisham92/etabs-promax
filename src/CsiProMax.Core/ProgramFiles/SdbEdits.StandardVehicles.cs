@@ -35,16 +35,56 @@ public sealed partial class SdbEdits
     static VehicleLoad Trail(double uniform) => new("Trailing Load", uniform, 0, 0, 0);
     static VehicleLoad[] Permit(int groups) => [Lead(26), .. Enumerable.Repeat(Fixed(48, 18), groups)];
 
-    /// <summary>The loads of a standard vehicle in the model's units (Tonf and m, the only ones the reader knows: SdbModel.Units), times its
+    /// <summary>The loads of a standard vehicle in the model's units (SdbModel.Units), times its
     /// scale; null when it is none of SAP2000's the Engine knows.</summary>
     internal static List<VehicleLoad>? StandardVehicleLoads(string type, double scale, long units)
     {
-        const double kip = 0.4535924, foot = 0.3048; // P1 and P17a: 8 kip is 3.6287392 there
+        var (kip, foot) = KipFoot(units);
         // SAP2000's own table names the H and HS trucks HSn-44 and Hn-44 with n as the scale factor: "a scale factor of 20 for a HSn-44 type
         // vehicle means a HS20-44 vehicle" (its description of Vehicles 1's ScaleFactor).
         if (type.ToUpperInvariant() is "HSN-44" or "HN-44") (type, scale) = (type.StartsWith("HS", StringComparison.OrdinalIgnoreCase) ? "HS20-44" : "H20-44", scale / 20);
-        if (units != VehicleUnits || StandardVehicles.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is not { } s) return null;
+        if (StandardVehicles.FirstOrDefault(x => x.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is not { } s) return null;
         return s.Loads.Select(l => new VehicleLoad(l.Type, l.Uniform * scale * kip / foot, l.Axle * scale * kip, l.Min * foot, l.Max * foot)).ToList();
+    }
+
+    /// <summary>A kip and a foot in the file's units. The saves with vehicles are all in Tonf and m (P1 and P17a: 8 kip is 3.6287392 there); a vehicle's
+    /// numbers follow the model's units as every other of the file does, so another unit has the same loads in it (2027-01-01, the 0.5.2 test on a
+    /// model in kip and inches).</summary>
+    static (double Kip, double Foot) KipFoot(long units)
+    {
+        var words = (SdbModel.Units.GetValueOrDefault(units) ?? throw new InvalidDataException("The file's units are not ones SAP2000 has.")).Split(',');
+        return (words[0].Trim().ToUpperInvariant() switch { "LB" => 1000, "KIP" => 1, "KN" => 4.448222, "N" => 4448.222, "KGF" => 453.5924, _ => 0.4535924 },
+            words[1].Trim() switch { "in" => 12, "ft" => 1, "mm" => 304.8, "cm" => 30.48, _ => 0.3048 });
+    }
+
+    long UnitsNow => root.Field("StartUp")?.Items?[0].Number ?? VehicleUnits;
+
+    /// <summary>What no save shows yet: a vehicle in a model that is not in Tonf and m.</summary>
+    void VehicleInUnits(string name) { if (UnitsNow != VehicleUnits) NotProven($"vehicle {name} in {SdbModel.Units.GetValueOrDefault(UnitsNow)}"); }
+
+    /// <summary>P1's HL-93K in the model's units.</summary>
+    Value OwnHl93K()
+    {
+        var v = Model.Layouts.ReadRecord(VehicleSeed, Model.Version);
+        if (UnitsNow == VehicleUnits) return v;
+        var foot = KipFoot(UnitsNow).Foot;
+        foreach (var (axle, l) in v.Field("Axles")!.Items!.Zip(StandardVehicleLoads("HL-93K", 1, UnitsNow)!))
+        {
+            SetDouble(axle.Field("Uniform")!, l.Uniform); SetDouble(axle.Field("Axle")!, l.Axle);
+            foreach (var (field, at) in new[] { ("MinDistance", l.Min), ("MaxDistance", l.Max) }) if (axle.Field(field)!.Double != 0) SetDouble(axle.Field(field)!, at);
+            if (axle.Items![5].Double != 0) SetDouble(axle.Items[5], 10 * foot);
+            if (axle.Items[6].Double != 0) SetDouble(axle.Items[6], 6 * foot);
+        }
+        LaneEdges(v, foot);
+        return v;
+    }
+
+    /// <summary>What SAP2000's own vehicles have beside their loads: 1, and 1 ft and 2 ft between a wheel and the edge of its lane (Q01).</summary>
+    static void LaneEdges(Value v, double foot)
+    {
+        if (v.Items![5] is not { Kind: Kind.Raw, Bytes.Length: 73 } edges) return;
+        edges.Bytes = (byte[])edges.Bytes.Clone();
+        foreach (var (at, x) in new[] { (49, 1.0), (57, foot), (65, 2 * foot) }) BinaryPrimitives.WriteDoubleLittleEndian(edges.Bytes.AsSpan(at), x);
     }
 
     /// <summary>Whether the file can keep a vehicle as SAP2000's own: P1's HL-93K at scale 1.</summary>
@@ -53,9 +93,9 @@ public sealed partial class SdbEdits
     /// <summary>AASHTO's alternate military load and the lane loads of the H and HS trucks, with their number in the record, which SAP2000 26.3 saves as its own
     /// (V1-veh-3, 4 and 9 of 2026-12-31): two axles of 24 kip 4 ft apart (Standard Specifications 3.7.4), and 0.64 kip/ft with 18 kip for moment and 26 kip for
     /// shear, times n / 20 (3.7.6). Null for another type, or a scale the record has no place for.</summary>
-    static (int Number, int Scale, VehicleLoad[] Loads)? OwnVehicle(string type, double scale)
+    static (int Number, int Scale, VehicleLoad[] Loads)? OwnVehicle(string type, double scale, long units = VehicleUnits)
     {
-        const double kip = 0.4535924, foot = 0.3048;
+        var (kip, foot) = KipFoot(units);
         if (type == "AML") return Math.Abs(scale - 1) < 1e-12 ? (2, 0, [new("Leading Load", 0, 24 * kip, 0, 0), new("Fixed Length", 0, 24 * kip, 4 * foot, 4 * foot)]) : null;
         if (type is not ("HSn-44L" or "Hn-44L") || scale != Math.Round(scale) || scale is < 1 or > 1000) return null;
         return (type == "HSn-44L" ? 4 : 6, (int)scale, [new("Trailing Load", 0.64 * scale / 20 * kip / foot, 0, 0, 0)]);
@@ -64,9 +104,8 @@ public sealed partial class SdbEdits
     /// <summary>One of those vehicles, new or in place of one the model has.</summary>
     public void SetOwnVehicle(string name, string type, double scale)
     {
-        const double kip = 0.4535924;
-        if (root.Field("StartUp")?.Items?[0].Number != VehicleUnits) throw Refused($"vehicle {name} in a model whose units are not Tonf, m (the save's), since its loads are kept in the model's units");
-        if (OwnVehicle(type, scale) is not { } own) throw Refused($"vehicle {name}: {type} at scale {scale}");
+        var (kip, foot) = KipFoot(UnitsNow);
+        if (OwnVehicle(type, scale, UnitsNow) is not { } own) throw Refused($"vehicle {name}: {type} at scale {scale}");
         SetConvertedVehicle(name, type, scale, own.Loads);
         var v = root.Field("BridgeMisc")!.Field("Vehicles")!.Items!.First(x => x.Field("Name")?.Text == name);
         SetText(v.Field("Type")!, type);
@@ -78,20 +117,20 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(20), 18 * kip * scale / 20);
         BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(28), 26 * kip * scale / 20);
         foreach (var at in new[] { 36, 40 }) BinaryPrimitives.WriteInt32LittleEndian(head.AsSpan(at), 5);
-        foreach (var at in new[] { 44, 52 }) BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(at), 3.048);
+        foreach (var at in new[] { 44, 52 }) BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(at), 10 * foot);
         head[60] = 1;
-        foreach (var axle in v.Field("Axles")!.Items!) { axle.Items![4].Number = 5; SetDouble(axle.Items[6], 3.048); }
+        foreach (var axle in v.Field("Axles")!.Items!) { axle.Items![4].Number = 5; SetDouble(axle.Items[6], 10 * foot); }
     }
 
     /// <summary>Turns a vehicle the model has into P1's HL-93K, its name, its place and the classes that hold it staying.</summary>
     public void MakeStandardVehicle(string name)
     {
         Unlocked();
-        if (root.Field("StartUp")?.Items?[0].Number != VehicleUnits) throw Refused($"vehicle {name} in a model whose units are not Tonf, m (the save's), since its axle loads are kept in the model's units");
         var vehicles = root.Field("BridgeMisc")?.Field("Vehicles")?.Items;
         var at = vehicles?.FindIndex(x => x.Field("Name")?.Text == name) ?? -1;
         if (at < 0) throw new InvalidDataException($"The file has no vehicle {name}.");
-        var v = Model.Layouts.ReadRecord(VehicleSeed, Model.Version);
+        var v = OwnHl93K();
+        VehicleInUnits(name);
         SetText(v.Field("Name")!, name);
         vehicles![at] = v;
         NotProven($"vehicle {name} changed to SAP2000's HL-93K");
@@ -102,21 +141,18 @@ public sealed partial class SdbEdits
     {
         SetGeneralVehicle(name, loads, false, true);
         var v = root.Field("BridgeMisc")!.Field("Vehicles")!.Items!.First(x => x.Field("Name")?.Text == name);
-        // What SAP2000's own vehicles have beside their loads: 1, and 1 ft and 2 ft between a wheel and the edge of its lane; and where they come from (Q01).
-        if (v.Items![5] is { Kind: Kind.Raw, Bytes.Length: 73 } edges)
-        {
-            edges.Bytes = (byte[])edges.Bytes.Clone();
-            foreach (var (at, x) in new[] { (49, 1.0), (57, 0.3048), (65, 0.6096) }) BinaryPrimitives.WriteDoubleLittleEndian(edges.Bytes.AsSpan(at), x);
-        }
+        LaneEdges(v, KipFoot(UnitsNow).Foot);
+        VehicleInUnits(name);
         if (v.Field("Source") is { } source) SetText(source, "Program Default");
     }
 
     /// <summary>The widths SAP2000's own vehicles have (P1 and P17a: 3, 2, 3.048 and 1.8288): a lane load of 10 ft and wheels 6 ft apart.</summary>
-    static void OwnWidths(Value axle)
+    void OwnWidths(Value axle)
     {
         axle.Items![3].Number = 3; axle.Items[4].Number = 2;
         if (axle.Field("LoadType")!.Number == 3) SetDouble(axle.Field("MaxDistance")!, axle.Field("MinDistance")!.Double); // a fixed length is there twice (P1, P17a)
-        SetDouble(axle.Items[5], 3.048); SetDouble(axle.Items[6], 1.8288000000000002);
+        var foot = KipFoot(UnitsNow).Foot;
+        SetDouble(axle.Items[5], 10 * foot); SetDouble(axle.Items[6], 6 * foot);
     }
 
     /// <summary>What SAP2000 keeps of one of its own vehicles beside its loads: the H and HS trucks' scale (bytes 5 to 8, 15 of an H15-44; no other kind has one) and the

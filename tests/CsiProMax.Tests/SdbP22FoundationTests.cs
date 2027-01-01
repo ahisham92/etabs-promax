@@ -26,7 +26,7 @@ static class SdbP22FoundationTests
         new SdbEdits(m).AddFoundationProperty(new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["Name"] = "CPM-FOOT3", ["Type"] = "Isolated Footing", ["Material"] = "CPM-C30", ["Lx"] = "2", ["Ly"] = "2", ["T"] = "0.6", ["MeshSize"] = "1", ["SoilCover"] = "1",
-            ["Layers"] = "2,1835.46,0.1;2,3670.92,0.1",
+            ["Layers"] = "2,18000,0.1;2,36000,0.1",
         });
         var mine = holder.Items![0];
         var (myGuid, sapGuid) = (mine.Field("Entity")!.Field("Guid")!.Text, sap.Field("Entity")!.Field("Guid")!.Text);
