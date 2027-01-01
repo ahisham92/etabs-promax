@@ -280,6 +280,8 @@ static class SapSafeEditSweepTests
         }
     }
 
+    private const int Parts = 8;
+
     public static IEnumerable<(string, Action)> All()
     {
         yield return ("edit sweep: a frame drawn after one with hinges in a .sdb has none itself; a divided beam's hinges go to their own places", () =>
@@ -302,8 +304,9 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
-        foreach (var program in new[] { "sap2000", "safe" })
-            yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}", () =>
+        // In parts, so that several machines share them: one of the two alone took over ten minutes of a part of the checks (2027-01-01).
+        foreach (var (program, part) in new[] { "sap2000", "safe" }.SelectMany(p => Enumerable.Range(1, Parts).Select(k => (p, k))))
+            yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}, part {part} of {Parts}", () =>
             {
                 var folder = Directory.CreateTempSubdirectory("cpm-sweep-").FullName;
                 try
@@ -312,14 +315,16 @@ static class SapSafeEditSweepTests
                     Build(program, start);
                     var edits = Edits(program).ToList();
                     if (Environment.GetEnvironmentVariable("CPM_SWEEP_ONLY") is { Length: > 0 } only) edits = edits.Where(e => only.Split('|').Any(w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
-                    if (Environment.GetEnvironmentVariable("CPM_SWEEP_TOGETHER") is { Length: > 0 } together) { Together(start, edits, together); return; }
+                    if (Environment.GetEnvironmentVariable("CPM_SWEEP_TOGETHER") is { Length: > 0 } together) { if (part == 1) Together(start, edits, together); return; }
+                    edits = edits.Where((_, k) => k % Parts == part - 1).ToList();
                     var answers = new string?[edits.Count];
                     Parallel.For(0, edits.Count, k => answers[k] = Try(start, edits[k].Name, edits[k].Edit));
                     var refused = edits.Select((e, k) => (e.Name, Answer: answers[k])).Where(x => x.Answer is not null).ToList();
                     if (Environment.GetEnvironmentVariable("CPM_SWEEP_REPORT") is { Length: > 0 } report)
-                        File.WriteAllLines(report + "-" + program + ".txt", edits.Select((e, k) => $"{(answers[k] is null ? "ok" : "REFUSED")}\t{e.Name}\t{answers[k]?.Replace('\n', ' ')}"));
-                    // SAFE's refusals still open, named in docs/NOT-PROVEN.md: this number only goes down (Ahmed 2027-01-01). SAP2000 has none.
-                    if (refused.Count > (program == "safe" ? 3 : 0)) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.Select(x => $"      {x.Name}: {x.Answer}")));
+                        File.WriteAllLines($"{report}-{program}-{part}.txt", edits.Select((e, k) => $"{(answers[k] is null ? "ok" : "REFUSED")}\t{e.Name}\t{answers[k]?.Replace('\n', ' ')}"));
+                    // SAP2000 refuses none. SAFE three, each for what this test gives it: a tendon without a section, rebar without a size, nothing to relabel.
+                    if (program == "safe") refused = refused.Where(x => x.Name is not ("draw a tendon" or "draw slab rebar" or "relabel every object")).ToList();
+                    if (refused.Count > 0) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.Select(x => $"      {x.Name}: {x.Answer}")));
                 }
                 finally { Directory.Delete(folder, true); }
             });
