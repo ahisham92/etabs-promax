@@ -48,8 +48,10 @@ internal static class FrameStresses
         /// <summary>What the forces and the moments are divided by, and the directions among the six that had any.</summary>
         public double Force = 1, Moment = 1;
         public double[][] Known = [];
-        /// <summary>The largest stress it was learnt from, and, where the program's table is rounded, the most of a force too small to tell that there was.</summary>
-        public double Largest, Rest;
+        /// <summary>The largest stress it was learnt from, and, where the program's table is rounded, the most there was of each
+        /// direction and how much a stress may be off for one of it (three times what rounding alone gives).</summary>
+        public double Largest;
+        public double[] Learnt = [], Doubt = [];
 
         public double[] Scaled(double[] f) => [f[0] / Force, f[1] / Force, f[2] / Force, f[3] / Moment, f[4] / Moment, f[5] / Moment];
 
@@ -58,10 +60,14 @@ internal static class FrameStresses
         {
             var f = Scaled(forces);
             var size = f.Sum(x => x * x);
-            if (Known.Length == 6 || size == 0) return true;
+            if (size == 0) return true;
+            // As much of it as it was learnt with is right within the table's digits; more only while that is under half of a stress's fourth digit.
+            for (var d = 0; d < Learnt.Length; d++)
+                if (Math.Abs(Dot(Known[d], f)) is var on && on > Learnt[d] && on * Doubt[d] > 5e-4 * At(forces).Max(p => p.Max(Math.Abs))) return false;
+            if (Known.Length == 6) return true;
             var rest = (double[])f.Clone();
             foreach (var d in Known) { var on = Dot(d, f); for (var k = 0; k < 6; k++) rest[k] -= on * d[k]; }
-            return rest.Sum(x => x * x) <= Math.Max(None * None * size, Rest * Rest);
+            return rest.Sum(x => x * x) <= None * None * size;
         }
 
         /// <summary>The six stresses of each point.</summary>
@@ -330,7 +336,7 @@ internal static class FrameStresses
             ["case_types"] = new JsonObject(CaseTypes(link, content, cases).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)t.Value))),
             ["sections"] = new JsonArray(made.Values.Select(s => (JsonNode)new JsonObject
             {
-                ["force"] = s.Force, ["moment"] = s.Moment, ["rest"] = s.Rest, ["known"] = new JsonArray(s.Known.Select(k => (JsonNode)Of1(k)).ToArray()),
+                ["force"] = s.Force, ["moment"] = s.Moment, ["learnt"] = Of1(s.Learnt), ["doubt"] = Of1(s.Doubt), ["known"] = new JsonArray(s.Known.Select(k => (JsonNode)Of1(k)).ToArray()),
                 ["points"] = new JsonArray(s.Points.Select(p => (JsonNode)new JsonArray(p.Name, p.X2, p.X3, p.Shear)).ToArray()),
                 ["sums"] = new JsonArray(s.Sums.Select(p => (JsonNode)new JsonArray(p.Select(c => (JsonNode)Of1(c)).ToArray())).ToArray()),
             }).ToArray()),
@@ -425,26 +431,14 @@ internal static class FrameStresses
         var size = u.Select(c => Math.Sqrt(c.Sum(x => x * x))).ToArray();
         var most = size.Max();
         var known = Enumerable.Range(0, 6).Where(k => size[k] > None * most && size[k] > 0).ToList();
+        s.Known = known.Select(k => v[k]).ToArray();
         if (digits.Rounded)
         {
-            // The rounding hides a stress smaller than itself: a force whose stress isn't known to a hundredth is left out, and how much
-            // of it there was is kept, so that a load case with more of it is never made without it.
-            var half = digits.Unit(s.Largest) / 2;
-            known.RemoveAll(d =>
-            {
-                var effect = 0.0;
-                for (var p = 0; p < points.Count; p++)
-                    for (var k = 0; k < 3; k++)
-                    {
-                        var on = 0.0;
-                        for (var i = 0; i < rows.Count; i++) on += u[d][i] * rows[i].Stresses[p][k];
-                        effect = Math.Max(effect, Math.Abs(on) / (size[d] * size[d]));
-                    }
-                return effect < 100 * half / size[d];
-            });
-            s.Rest = Enumerable.Range(0, rows.Count).Select(i => Math.Sqrt(Enumerable.Range(0, 6).Except(known).Sum(d => u[d][i] * u[d][i]))).Max() * (1 + 1e-9);
+            // Rounded stresses tell little of a force that is small in all of them, and yet each is part of theirs: on S1 a cross beam's -0.0296
+            // was the axial force alone (the PC's second try, 2027-01-02). So every force counts, and how sure its part is is kept with it.
+            s.Learnt = known.Select(k => u[k].Max(Math.Abs) * (1 + 1e-9)).ToArray();
+            s.Doubt = known.Select(k => 1.5 * digits.Unit(s.Largest) / size[k]).ToArray();
         }
-        s.Known = known.Select(k => v[k]).ToArray();
         s.Sums = points.Select((_, p) => Enumerable.Range(0, 3).Select(k =>
         {
             var sum = new double[6];
@@ -680,7 +674,7 @@ internal static class FrameStresses
         static double[] V(JsonNode? n) => n!.AsArray().Select(x => x!.GetValue<double>()).ToArray();
         var sections = state["sections"]!.AsArray().Select(s => new Section
         {
-            Force = s!["force"]!.GetValue<double>(), Moment = s["moment"]!.GetValue<double>(), Rest = s["rest"]?.GetValue<double>() ?? 0, Known = s["known"]!.AsArray().Select(V).ToArray(),
+            Force = s!["force"]!.GetValue<double>(), Moment = s["moment"]!.GetValue<double>(), Learnt = s["learnt"] is JsonArray l ? V(l) : [], Doubt = s["doubt"] is JsonArray u ? V(u) : [], Known = s["known"]!.AsArray().Select(V).ToArray(),
             Points = s["points"]!.AsArray().Select(p => new Point(p![0]!.ToString(), p[1]!.ToString(), p[2]!.ToString(), p[3]!.GetValue<bool>())).ToList(),
             Sums = s["sums"]!.AsArray().Select(p => p!.AsArray().Select(V).ToArray()).ToArray(),
         }).ToList();

@@ -10797,10 +10797,12 @@ function etfRead(f, key) {
   for (const [label, ...n] of k[2]) { const i = col(F, ...n); if (i >= 0) out.ids.push(narrow(label, i)); }
   const at = n => { const i = col(F, n); return i < 0 ? -1 : i; }, loc = at("Location"), st = at("Station"), jt = at("Joint"), el = at("ShellElm");
   if (/^(Beam|Column|Brace) Force$/.test(f.type) && st >= 0 || f.type === "Pier Force" && loc >= 0) {
-    // ETABS asks for a distance along the object, relative first; the table has the object's stations, and a place between two of them is in no table.
+    // ETABS asks for a distance along the object, relative first; the table has the object's stations.
     const pier = f.type === "Pier Force", u = at("UniqueName"), m = P.model || {}, one = left[0] && left[0][0], fr = !pier && one && u >= 0 && (m.frames || []).find(x => String(x[0]) === String(one[u])), sy = pier && (m.stories || []).find(x => x.name === f.id.Story);
     const place = a => pier ? /^top$/i.test(a[0][loc]) ? 1 : 0 : +a[0][st], far = pier ? 1 : left.reduce((a, b) => Math.max(a, place(b)), 0), L = pier ? sy && sy.height || 1 : fr ? Math.hypot(fr[7] - fr[4], fr[8] - fr[5], fr[9] - fr[6]) || far : far || 1, rel = (f.id.lt = f.id.lt || "Relative Distance") === "Relative Distance"; if (!isNum(f.id.st)) f.id.st = "0";
-    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far); left = left.filter(a => Math.abs(place(a) - want) < 1e-3 * (pier ? 1 : L)).slice(0, 1); out.long = L;
+    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far), near = pier ? 1e-3 : all.reduce((a, b) => Math.min(a, Math.abs(b - want)), Infinity) + 1e-6 * L; out.long = L;
+    // Between two stations ETABS takes the nearest, and where two elements meet the one that begins there (B1 of RS1P at 0.1 and 0.13, 2027-01-02).
+    left = left.filter(a => Math.abs(place(a) - want) < near).slice(pier ? 0 : -1).slice(0, 1);
     if (!left.length && all.length) out.none = `ETABS's table has this ${f.type.split(" ")[0].toLowerCase()}'s forces at ${[...new Set(all)].sort((a, b) => a - b).map(x => +(rel && !pier ? x / L : pier && !rel ? x * L : x).toFixed(4)).join(", ")} only.`; // ETABS itself
     out.more.push(["Location Type", "lt", ["Relative Distance", "Absolute Distance"]], [rel ? "Relative Distance" : `Absolute Distance (${etrUnits().l})`, "st", null]);
   }

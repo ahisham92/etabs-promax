@@ -296,6 +296,7 @@ static class FrameStressesTests
         try
         {
             var rows = File.ReadLines(Path.Combine(from, "stresses.tsv")).Select(l => l.Split('\t')).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
+            if (Environment.GetEnvironmentVariable("CPM_ROUNDED_CASES")?.Split(',') is { } some) foreach (var c in rows.Keys.Except(some).ToList()) rows.Remove(c); // only some of its load cases
             var frames = File.ReadLines(Path.Combine(from, "frames.tsv")).Select(l => l.Split('\t')).Select(f => new FrameRow(f[0], f[1], "", "", 0, 0, 0, 1, 0, 0)).ToList();
             var cases = rows.Keys.ToArray();
             File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray("FrameForce"), ["complete"] = true }.ToJsonString());
