@@ -32,7 +32,8 @@ public static partial class SdbSave
             if (old is not null)
             {
                 handled(CurveTable, old);
-                if (Row(old) == Row(c)) continue;
+                // A curved frame put on other joints or turned end for end keeps its row, but its points are worked out again.
+                if (Row(old) == Row(c) && (!wasFrames.TryGetValue(name, out var before) || !nowFrames.TryGetValue(name, out var after) || S(before, "JointI") == S(after, "JointI") && S(before, "JointJ") == S(after, "JointJ"))) continue;
             }
             if (SapCurve.Type(S(c, "CurveType")) is not { } type)
             {

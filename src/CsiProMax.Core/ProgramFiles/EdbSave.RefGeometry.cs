@@ -85,7 +85,7 @@ public static partial class EdbSave
 
         // Link objects, written as tonight's E1-E3 saves showed them (2026-12-14, EdbEdits.LinkObjects): a two-joint link
         // added, its property and angle changed, the last one deleted, reversed (F2), an end moved in plan (G08a). What no
-        // save shows stays named: a link moved to other stories, a one-joint link, words the writer does not know, a link deleted before others.
+        // save shows stays named: a link moved to other stories, a one-joint link, words the writer does not know.
         static string Link(LinkObject k, string? name = null) =>
             $"{name ?? k.Label} from {k.PointI} at {k.StoryI} to {k.PointJ} at {k.StoryJ}, property {k.Property ?? "none"}, angle {E2k.E2kText.Number(k.Angle)}"
             + string.Concat(k.Extra.Concat(k.AssignExtra.SelectMany(x => x)).Select(x => " " + x));
@@ -94,13 +94,12 @@ public static partial class EdbSave
         // A link given another unique name is compared under the name the file has it by; the names go in last, all at once.
         var linkNow = (now.Links ?? []).GroupBy(k => InFile(k, was)).ToDictionary(g => g.Key, g => g.First());
         var renamed = linkNow.Where(x => x.Key != x.Value.Label).ToDictionary(x => x.Key, x => x.Value.Label);
-        const string linkWhy = "no ETABS save shows it: tonight's E1-E3 show a link drawn (Draw > Draw Links), its property and angle changed, and the last one deleted";
-        // Deleted: only from the end of the file's list, last first, as E3 did.
+        const string linkWhy = "no ETABS save shows it: tonight's E1-E3 show a link drawn (Draw > Draw Links), its property and angle changed, and one deleted";
+        // Deleted: last first, as E3 did; one before others too (K02 and K03 of refused-5, 2027-01-01).
         var order = (was.Links ?? []).Select(k => k.Label).ToList();
         var gone = order.Where(l => !linkNow.ContainsKey(l)).ToList();
         foreach (var l in Enumerable.Reverse(gone))
         {
-            if (order.Skip(order.LastIndexOf(l) + 1).Any(x => linkNow.ContainsKey(x))) { No($"deleting link {Link(linkWas[l])} before others ({linkWhy})"); continue; }
             Do($"delete link {l}", x => x.DeleteLink(l));
         }
         foreach (var (l, k) in linkNow)

@@ -44,15 +44,14 @@ static class EdbNewSlabSectionTests
                 var e = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
                 string Said(string tool, string args) { try { tools[tool].Run(Args(args), e); return ""; } catch (Exception x) { return x.Message; } }
                 var slab = Said("add_slabs", """{"section":"None","outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["S1"]}""");
-                if (target == "safe") { Is(slab.Contains("no slab section 'None'"), "SAFE: " + slab); continue; }
-                Is(slab == "", slab);
+                Is(slab == "", target + ": " + slab); // SAFE is taken to do as ETABS does (Ahmed 2027-01-01; docs/NOT-PROVEN.md)
                 Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,3],[9,0,3],[9,5,3]]]}""") == "", "by points");
                 Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3],[6,0,3]]]}""") == "", "upright");
-                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3]]]}""").Contains("no section"), "three corners upright are refused");
+                Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3]]]}""") == "" && e.Model.AreaOn("A4", "S1") is { Section: "None" }, "three corners upright (A01 of refused-5)");
                 // Shell Assignment - Slab Section: a slab to none and back, its load with it (N3 to N5 of refused-4, 2027-01-01).
                 Is(Said("set_section", """{"section":"S","areas":["A2@S1"]}""") == "" && e.Model.AreaOn("F1", "S1") is { Section: "S" } && e.Model.AreaOn("A2", "S1") is null, "A2 is the slab F1");
                 e.Model.AreaLoads.Add(new() { Object = "F1", Story = "S1" });
-                Is(Said("set_section", """{"section":"None","areas":["F1@S1"]}""") == "" && e.Model.AreaOn("A4", "S1") is { Section: "None" } && e.Model.AreaLoads.Single().Object == "A4", "F1 is A4, and so is its load's area");
+                Is(Said("set_section", """{"section":"None","areas":["F1@S1"]}""") == "" && e.Model.AreaOn("A5", "S1") is { Section: "None" } && e.Model.AreaLoads.Single().Object == "A5", "F1 is A5, and so is its load's area");
                 Is(Said("set_section", """{"section":"S","areas":["A3@S1"]}""") == "" && e.Model.Areas.Find(x => x.Label == "W1") is { Kind: CsiProMax.Model.AreaKind.Wall }, "an upright one is a wall");
                 // Of two walls under one label only the upper (M11 of refused-4).
                 e.Model.Stories.Add(new() { Name = "S2", Height = 3 });

@@ -50,6 +50,8 @@ public sealed partial class SdbEdits
         if (root.Field("BridgeMisc")?.Field("FoundationProperties") is not { Items: { } list }) return null;
         var materials = root.Field("Materials")?.Items ?? [];
         var rows = new List<Dictionary<string, string>>();
+        var (length, stiff) = FoundationUnits(root);
+        string Si(string? v, double by) => double.IsNaN(Num(v)) ? v ?? "" : N(double.Parse((Num(v) / by).ToString("G12", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture));
         foreach (var p in list)
         {
             if (!Is(p, "S_BridgeFoundationSpring", 2) || p.Field("Entity")?.Field("Xml") is not { Items: { } bytes }) continue;
@@ -62,18 +64,28 @@ public sealed partial class SdbEdits
                 ["Type"] = type,
                 ["Material"] = materials.FirstOrDefault(m => m.Field("Guid")?.Text.Equals(guid, StringComparison.OrdinalIgnoreCase) == true)?.Field("Name")?.Text ?? "",
             };
-            if (type == "Isolated Footing") row["Lx"] = Tag(xml, "FootingLx") ?? "";
-            row["Ly"] = Tag(xml, "FootingLy") ?? "";
-            if (type == "Combined Footing") { row["L1"] = Tag(xml, "FootingLeftCantilever") ?? ""; row["L2"] = Tag(xml, "FootingRightCantilever") ?? ""; }
-            row["T"] = Tag(xml, "FootingTh") ?? "";
-            row["MeshSize"] = Tag(xml, "MaximumMeshSize") ?? "";
-            row["SoilCover"] = Tag(xml, "SoilCover") ?? "";
+            if (type == "Isolated Footing") row["Lx"] = Si(Tag(xml, "FootingLx"), length);
+            row["Ly"] = Si(Tag(xml, "FootingLy"), length);
+            if (type == "Combined Footing") { row["L1"] = Si(Tag(xml, "FootingLeftCantilever"), length); row["L2"] = Si(Tag(xml, "FootingRightCantilever"), length); }
+            row["T"] = Si(Tag(xml, "FootingTh"), length);
+            row["MeshSize"] = Si(Tag(xml, "MaximumMeshSize"), length);
+            row["SoilCover"] = Si(Tag(xml, "SoilCover"), length);
             // SAP2000 keeps "Ks,thickness,shear factor"; the Engine's row "thickness,Ks,shear factor".
             row["Layers"] = string.Join(";", (Tag(xml, "Layers") ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries)
-                .Select(l => l.Split(',')).Select(v => v.Length == 3 ? $"{v[1]},{v[0]},{v[2]}" : string.Join(",", v)));
+                .Select(l => l.Split(',')).Select(v => v.Length == 3 ? $"{Si(v[1], length)},{Si(v[0], stiff)},{v[2]}" : string.Join(",", v)));
             rows.Add(row);
         }
         return rows;
+    }
+
+    /// <summary>A metre and a kN/m3 in the file's units. SAP2000 keeps a foundation property in the model's units and the Engine in m and kN, so up to 0.5.1 the Ks of
+    /// a model in Tonf read 9.8 times too small (found 2027-01-01). P7: 18000 kN/m3 is 1835.46 in Tonf and m, so a kN is 0.10197 Tonf to SAP2000.</summary>
+    static (double Length, double Stiffness) FoundationUnits(Value root)
+    {
+        var words = (SdbModel.Units.GetValueOrDefault(root.Field("StartUp")?.Items?[0].Number ?? 0) ?? "KN, m, C").Split(',');
+        var metre = words[1].Trim() switch { "in" => 1 / 0.0254, "ft" => 1 / 0.3048, "mm" => 1000, "cm" => 100, _ => 1.0 };
+        var kn = words[0].Trim().ToUpperInvariant() switch { "LB" => 1 / 0.0044482216152605, "KIP" => 1 / 4.4482216152605, "N" => 1000, "KGF" => 101.97, "TONF" => 0.10197, _ => 1 };
+        return (metre, kn / (metre * metre * metre));
     }
 
     /// <summary>Why a foundation property row cannot be written as SAP2000 26.3 saves it, or null when it can: only the
@@ -135,7 +147,6 @@ public sealed partial class SdbEdits
         if (first)
         {
             if (row["Type"] != "Isolated Footing") throw Refused($"foundation property {name}: the first property of a model is in the saves only as an Isolated Footing (P7)");
-            if (root.Field("StartUp")?.Items?[0].Number != 12) throw Refused($"foundation property {name}, the model's first, in a model whose units are not Tonf, m (P7's): its Ks and average Ks are kept in the model's units");
             holder!.Items = []; holder.Columns = 0; holder.Rows = 1;
         }
         if (holder?.Items is not { } list)
@@ -159,13 +170,19 @@ public sealed partial class SdbEdits
         SetText(entity.Field("Guid")!, guid);
         SetText(entity.Field("References")!.Items![0].Field("Guid")!, matGuid);
         var xml = Encoding.UTF8.GetString(bytes.Select(b => (byte)b.Number).ToArray());
-        var t = Num(row["T"]);
+        var (length, stiff) = FoundationUnits(root);
+        if (length != 1 || stiff != 1 && !first) NotProven($"foundation property {name} in {SdbModel.Units.GetValueOrDefault(UnitsNow)}");
+        var t = Num(row["T"]) * length;
+        // The values the form's defaults stand for, in the model's units, and the average of them (27000 kN/m3; it stayed so when a Ks was changed).
+        xml = SetTag(xml, "AverageKs", N(27000 * stiff));
+        foreach (var tag in new[] { "MaximumMeshSize", "SoilCover" }) xml = SetTag(xml, tag, N(length));
+        if (!iso) foreach (var tag in new[] { "FootingLeftCantilever", "FootingRightCantilever", "FootingLx" }) xml = SetTag(xml, tag, N(Num(Tag(xml, tag)) * length));
         xml = SetTag(xml, "Name", System.Security.SecurityElement.Escape(name));
         xml = SetTag(xml, "MyGUID", guid);
         xml = SetTag(xml, "FootingMaterialGUID", matGuid);
         xml = SetTag(xml, "VerticalOffset", N(t / 2));
-        if (iso) xml = SetTag(xml, "FootingLx", N(Num(row["Lx"])));
-        xml = SetTag(xml, "FootingLy", N(Num(row["Ly"])));
+        if (iso) xml = SetTag(xml, "FootingLx", N(Num(row["Lx"]) * length));
+        xml = SetTag(xml, "FootingLy", N(Num(row["Ly"]) * length));
         xml = SetTag(xml, "FootingTh", N(t));
         // Each layer "Ks,thickness,shear factor"; a Ks equal to the record's keeps SAP2000's own text (18000.000000000004).
         var seed = (Tag(xml, "Layers") ?? "").Split('|');
@@ -173,8 +190,8 @@ public sealed partial class SdbEdits
         xml = SetTag(xml, "Layers", string.Join("|", layers.Select((l, i) =>
         {
             var had = i < seed.Length ? seed[i].Split(',') : [];
-            var ks = had.Length == 3 && Same(Num(had[0]), l[1]) ? had[0] : N(l[1]);
-            return $"{ks},{N(l[0])},{N(l[2])}";
+            var ks = had.Length == 3 && Same(Num(had[0]), l[1] * stiff) ? had[0] : N(l[1] * stiff);
+            return $"{ks},{N(l[0] * length)},{N(l[2])}";
         })));
         xmlList.Items = Encoding.UTF8.GetBytes(xml).Select(b => new Value { Kind = Kind.Byte, Number = b }).ToList();
         Count(xmlList);

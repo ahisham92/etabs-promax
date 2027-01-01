@@ -149,8 +149,17 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         var now = Environment.TickCount64;
         if (_unitsSet != 0 && now - _unitsSet < 1000) return;
         EditableTables.SetUnitsAgain((dynamic)m);
-        _unitsSet = now;
+        _unitsSet = Environment.TickCount64; // from its end: on the large building it takes ETABS 2.3 s
     }
+
+    /// <summary>
+    /// Whether a call's numbers go by the present units. A table's do not: ETABS gives it in units of its own, right also while the present
+    /// ones are wrong inside (<see cref="EditableTables.SetUnitsAgain"/>). On the analysed large building setting them takes 2.3 s, and as
+    /// each table took longer than a second they were set before every one: 30 of the 49 s its 13 design tables took (Run of 2027-01-01).
+    /// The reads of <see cref="Tools.NumericResults"/> set them themselves, each time.
+    /// </summary>
+    internal static bool ByUnits(string what) =>
+        what is not ("read a table" or "list the tables" or "read the fields of a table" or "count the objects") && !Tools.NumericResults.SetsUnits(what);
 
     /// <summary>
     /// Runs one piece of work on the program's thread and waits for it, for at most <see cref="CallLimit"/>
@@ -173,7 +182,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (InvalidOperationException) { throw new EtabsException($"The link to {app} was closed."); }
         void Job()
         {
-            try { var m = Model(); UnitsAgain(m); done.SetResult(body(m)); }
+            try { var m = Model(); if (ByUnits(what)) UnitsAgain(m); done.SetResult(body(m)); }
             catch (EtabsException ex) { done.SetException(ex); }
             // Out of memory stays itself: a table read then reads a load case at a time (ReadTable).
             catch (OutOfMemoryException ex) { done.SetException(ex); }

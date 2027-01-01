@@ -324,7 +324,8 @@ static class AssignTablesTests
             var m = link.Model;
             var beam = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Beam && a.Story == "Story1");
             var slab = m.AreaAssigns.First(a => a.Story == "Story1");
-            Refused(link, "set_section", new { frames = new[] { beam.Label + "@Story1" }, section = "None" }, "There is no frame section 'None'");
+            // ETABS's own None makes the beam a null line since F06 of refused-5 (2027-01-01); any other name it does not have is refused.
+            Refused(link, "set_section", new { frames = new[] { beam.Label + "@Story1" }, section = "Nothing" }, "There is no frame section 'Nothing'");
             m = link.Model; // a refused edit puts the model back as it was
             beam = m.LineAssigns.First(a => a.Label == beam.Label && a.Story == "Story1");
             slab = m.AreaAssigns.First(a => a.Label == slab.Label && a.Story == "Story1");

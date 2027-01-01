@@ -10,7 +10,8 @@ namespace CsiProMax.Host;
 
 /// <summary>
 /// What the Engine's Site Design Criteria form asks the internet (Ahmed 2026-12-31: "site maps with seismic values", for ETABS,
-/// SAP2000 and SAFE): a place by its name or address, the map's tiles, and the seismic design values of ASCE 7-16 and 7-22.
+/// SAP2000 and SAFE): a place by its name or address, the map's tiles, and the seismic design values of ASCE 7-16 and 7-22
+/// (and, for the forms that take Ss and S1 by the place, of ASCE 7-05, 7-10 and AASHTO 2009).
 /// The address search and the reading of the USGS answer are after Joey's (cubicrootofi) UsgsDesignMaps.cs and SiteGeocoder.cs of
 /// Cobalt, used with the author's approval as told by Ahmed on 2026-12-31.
 ///
@@ -174,9 +175,12 @@ internal static class SiteLookup
     /// <summary>The values each edition's answer is read for, in the order the form lists them.</summary>
     internal static readonly string[] Names716 = ["Ss", "S1", "Fa", "Fv", "SMS", "SM1", "SDS", "SD1", "TL", "PGAM"], Names722 = ["Ss", "S1", "SMS", "SM1", "SDS", "SD1", "TL", "PGAM"];
 
+    /// <summary>The older maps, asked only by the "?" of a seismic form that goes by the place (Ahmed 2027-01-01): what those forms take from them.</summary>
+    internal static readonly string[] NamesOlder = ["Ss", "S1", "TL"], NamesAashto = ["Ss", "S1", "PGA"];
+
     internal static Uri UsgsAddress(string code, double latitude, double longitude, string risk, string siteClass)
     {
-        var edition = code switch { "ASCE 7-16" => "asce7-16", "ASCE 7-22" => "asce7-22", _ => throw new SiteException($"The USGS gives values for ASCE 7-16 and ASCE 7-22, not {code}.") };
+        var edition = code switch { "ASCE 7-16" => "asce7-16", "ASCE 7-22" => "asce7-22", "ASCE 7-10" => "asce7-10", "ASCE 7-05" => "asce7-05", "AASHTO 2009" => "aashto-2009", _ => throw new SiteException($"The USGS gives values for ASCE 7-05 to ASCE 7-22 and AASHTO 2009, not {code}.") };
         if (!(latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180)) throw new SiteException("The latitude is from -90 to 90 degrees and the longitude from -180 to 180.");
         if (siteClass.Length is 0 or > 12 || !siteClass.All(char.IsAsciiLetter)) throw new SiteException("Choose a site class.");
         if (risk is not ("I" or "II" or "III" or "IV")) throw new SiteException("The risk category is I, II, III or IV.");
@@ -223,7 +227,7 @@ internal static class SiteLookup
         var data = Object(response, "data") ?? throw new SiteException("The USGS service's answer has no values.");
         var values = new JsonObject();
         var notes = new JsonArray();
-        foreach (var name in code == "ASCE 7-16" ? Names716 : Names722)
+        foreach (var name in code switch { "ASCE 7-16" => Names716, "ASCE 7-22" => Names722, "AASHTO 2009" => NamesAashto, _ => NamesOlder })
         {
             var x = Number(data, name.ToLowerInvariant());
             values[name] = x;

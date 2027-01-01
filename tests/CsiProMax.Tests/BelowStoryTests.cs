@@ -42,7 +42,7 @@ static class BelowStoryTests
             (m, o) = New(); Equal("Story2 0 0.5 6 > 6 0.5 6", At(m, ModelOps.Move(m, [o], 0, 0.5, 1)), "moved up onto its story");
             (m, o) = New(); Equal("Story1 0 0 2.5 > 6 0 2.5", At(m, ModelOps.Move(m, [o], 0, 0, -2.5)), "moved down past a level");
             (m, o) = New(); Equal("Story1 0 0.5 3 > 6 0.5 3", At(m, ModelOps.Move(m, [o], 0, 0.5, -2)), "moved down onto the level below");
-            (m, o) = New(); Check(Refused(() => ModelOps.Move(m, [o], 0, 0, 1.5)).Contains("above the top story"), "above the top");
+            (m, o) = New(); Equal("Story2 0 0 6.5 > 6 0 6.5", At(m, ModelOps.Move(m, [o], 0, 0, 1.5)), "moved above the top story, as F14 of refused-5 stands");
             (m, o) = New(); Equal("Story2 0 1.5 5 > 6 1.5 5; Story2 0 3 5 > 6 3 5", At(m, ModelOps.ReplicateLinear(m, [o], 0, 1.5, 2)), "replicated in plan");
             (m, o) = New(); Equal("Story2 0 0 4.5 > 6 0 4.5; Story2 0 0 4 > 6 0 4", At(m, ModelOps.ReplicateLinear(m, [o], 0, 0, -0.5, 2)), "replicated down");
             (m, o) = New(); Equal("Story1 0 0 2 > 6 0 2", At(m, ModelOps.ReplicateStories(m, [o], ["Story1"])), "replicated to a story");
@@ -59,8 +59,26 @@ static class BelowStoryTests
             (m, o) = New(); var on = Beam(m, "Story2", 0, 1, 6, 1, 0, "B78");
             Equal("Story2 0 1 5.5 > 6 1 5.5", At(m, ModelOps.Move(m, [on], 0, 0, -0.5)), "a beam of the level moved down");
             m.Stories[1].Height = 0.8; Check(Refused(() => ModelOps.ReplicateStories(m, [o], ["Story1"])).Contains("under the bottom of Story1"), "too deep for the story");
-            // SAFE keeps its refusal: no save of its own shows it.
-            (m, o) = New(); m.Target = ProgramOptions.Safe; Check(Refused(() => ModelOps.Move(m, [o], 0, 1, 0)).Contains("below its story"), "SAFE");
+            // SAFE the same, taken to be as ETABS (Ahmed 2027-01-01: "for safe assume and we will check later"; docs/NOT-PROVEN.md).
+            (m, o) = New(); m.Target = ProgramOptions.Safe; Equal("Story2 0 1 5 > 6 1 5", At(m, ModelOps.Move(m, [o], 0, 1, 0)), "SAFE, moved in plan");
+        });
+        // ETABS 23.2's own C01b and C02b of refused-5 (Ahmed 2027-01-01): the area is drawn again under the next label, and the base joint's
+        // support goes along with the wall's foot.
+        yield return ("below the story: an ETABS wall's end at the base and a floor's corner onto a joint, reshaped", () =>
+        {
+            var m = Templates.ConcreteFrame("T", [6], [5], 2, 3);
+            string P(double x, double y) => m.PointAt(x, y).Name;
+            m.Areas.Add(new AreaObject { Label = "W90", Kind = AreaKind.Wall, PointNames = [P(20, 9), P(24, 9), P(24, 9), P(20, 9)], StoriesBelow = [1, 1, 0, 0] });
+            m.AreaAssigns.Add(new AreaAssign { Label = "W90", Story = "Story1", Section = "None" });
+            m.Areas.Add(new AreaObject { Label = "F90", Kind = AreaKind.Floor, PointNames = [P(20, 5), P(24, 5), P(24, 8), P(20, 8)], StoriesBelow = [0, 0, 0, 0] });
+            m.AreaAssigns.Add(new AreaAssign { Label = "F90", Story = "Story1", Section = "None" });
+            m.PointAssigns.Add(new PointAssign { Point = P(20, 9), Story = m.Stories[0].Name });
+            var wall = ModelOps.Reshape(m, new ModelOps.Obj(false, "W90", "Story1"), 20, 9, 19, 9);
+            string Corners(ModelOps.Obj o) => string.Join(" ", m.Area(o.Label)!.PointNames.Select(n => FormattableString.Invariant($"{m.Point(n)!.X},{m.Point(n)!.Y}")));
+            Equal("19,9 24,9 24,9 19,9", Corners(wall), "the wall's end");
+            Check(wall.Label != "W90" && m.Area("W90") is null && m.PointOn(P(19, 9), m.Stories[0].Name) is not null && !m.PointAssigns.Exists(a => a.Point == P(20, 9)), "the base joint goes along");
+            var floor = ModelOps.Reshape(m, new ModelOps.Obj(false, "F90", "Story1"), 20, 5, 24, 9);
+            Equal("24,9 24,5 24,8 20,8", Corners(floor), "the floor's corner onto the wall's joint");
         });
         if (Environment.GetEnvironmentVariable("CPM_BELOW") is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "T0.EDB"))) yield break;
         StructuralModel Edb(string n) => EdbSave.Open(Path.Combine(folder, n + ".EDB"));
