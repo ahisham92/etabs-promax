@@ -100,7 +100,7 @@ static class EditTests
             Check(m.AreaAssigns.Single(a => a.Label == l2 && a.Story == "Story1").Section == slab.Section, "its section went with it");
         });
 
-        yield return ("edit: Divide Frames makes equal beams; uniform loads go on each, releases stay at the ends; a point load goes on the part it stands on, in SAFE as in ETABS; a column is divided in an ETABS model, and refused in a SAFE one", () =>
+        yield return ("edit: Divide Frames makes equal beams; uniform loads go on each, releases stay at the ends; a point load goes on the part it stands on, in SAFE as in ETABS; so does a column, whose parts meet between two levels", () =>
         {
             var link = Frame();
             var m = link.Model;
@@ -121,11 +121,14 @@ static class EditTests
             Check(PropertyDefs.ReleasesOf(assigns[2]).J.SequenceEqual(["T"]) && PropertyDefs.ReleasesOf(assigns[2]).I.Count == 0, "the J release on the last part only");
             Check(parts.All(p => m.LineLoads.Count(l => l.Object == Split(p).Label && l.Story == story) == 1), "the uniform load on every part");
             var column = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Column);
-            // ETABS divides a column and shares out a point load (DIV1 of refused-5, 2027-01-01). SAFE follows its rule for the load until a save of its own says otherwise; its joints stand on levels only.
-            m.Target = ProgramOptions.Safe;
-            Refused(link, "divide_frames", new { objects = new[] { column.Label + "@" + column.Story }, parts = 2 }, "is not a story level");
-            m = link.Model; m.Target = "";
-            Check(Names(Run(link, "divide_frames", new { objects = new[] { column.Label + "@" + column.Story }, parts = 2 }), "parts").Count == 2, "a column in two");
+            // ETABS divides a column and shares out a point load (DIV1 of refused-5, 2027-01-01). SAFE is taken to do the same until a save of its own says otherwise.
+            foreach (var program in new[] { ProgramOptions.Safe, "" })
+            {
+                var own = Frame(); own.Model.Target = program;
+                var halves = Names(Run(own, "divide_frames", new { objects = new[] { column.Label + "@" + column.Story }, parts = 2 }), "parts").ToHashSet();
+                var ends = Physical.Frames(own.Model).Where(f => halves.Contains(f.Label + "@" + f.Story)).SelectMany(f => new[] { f.I.Z, f.J.Z }).Order().ToList();
+                Check(halves.Count == 2 && ends.Count == 4 && Math.Abs(ends[0]) < 1e-6 && Math.Abs(ends[1] - 1.6) < 1e-6 && Math.Abs(ends[2] - 1.6) < 1e-6 && Math.Abs(ends[3] - 3.2) < 1e-6, $"a column in two at its middle{program}: {string.Join(" ", ends)}");
+            }
             Refused(link, "divide_frames", new { objects = new[] { parts[0] }, parts = 30 }, "2 to 20");
             foreach (var program in new[] { ProgramOptions.Safe, "" })
             {
