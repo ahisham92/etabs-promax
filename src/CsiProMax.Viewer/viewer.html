@@ -31028,9 +31028,10 @@ async function sdDefinedPick(go) {
 // 20 points at curvature kmax i (i + 3) / 418, where kmax takes the farthest bar, measured from the section's centre, to
 // the end of its curve; a material's curve is a few points joined by straight lines; bars use Fy and Fu, not the expected
 // ones; the concrete a bar stands in is not taken out.
-// Ahmed 2027-01-01: the sections left are written from what we know and proven once his PC is open (REF6 part 2, C7 to C10; NOT PROVEN yet): a
-// material on another curve goes by the points ETABS's own stress-strain plot draws (matCurvePoints), steel too at Fy and Fu; a steel shape takes the
-// concrete's place; kmax takes the first of the farthest bar and the farthest steel to come to the end of its curve, or, with neither, the concrete.
+// Ahmed 2027-01-01: the sections left were written from what we know and then corrected by ETABS 23.2's own tables (C7 to C10, equal to 0.5 kN-m at
+// its curvatures): a material on another curve goes by the points its stress-strain plot draws (matCurvePoints), steel too at Fy and Fu; a steel I takes
+// the concrete's place and each of its plates counts as three pieces; kmax is the largest last strain of any material over the farthest bar's distance; a
+// section without bars has no curve (ETABS greys the button). Where ETABS's own search fails on the way it takes half a step there; ours takes the whole.
 // A material's stress-strain curve as [strains, stresses], tension positive. Null: its values make no curve.
 function sdStrainCurve(m, psi) {
   const V = (m && m.values) || {}, X = (m && m.texts) || {}, E = +V.E, n = k => parseFloat(V[k] ?? X[k]), slope = Math.abs(n("FINALSLOPE") || 0.1), kind = String(X.SSTYPE || "").toUpperCase();
@@ -31051,7 +31052,7 @@ function sdStrainCurve(m, psi) {
 }
 // The curve's points as {k, m} in the model's units, or {why} when the section holds something not compared with ETABS.
 function sdMomentCurvature(sd, base, bars, u, P, angle) {
-  const mat = n => sdMatTable.find(m => m.name === n), rows = [], ks = [], ends = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t);
+  const mat = n => sdMatTable.find(m => m.name === n), rows = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t); let lever = 0, last = 0;
   const area = sd.shapes.filter(s => s.known && sdOutline(s).length), steel = s => s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel), pr = sdProps(sd, 0);
   if (!pr) return {why: "The section has no area shape."};
   const own = s => s.material || (s.ext ? sdUnq(sdGet(s.main, "MATERIAL")) : ""), rebar = s => s.rebarMat || (s.ext ? sdUnq(sdGet(s.main, "REBARMATERIAL")) : "") || own(s), curveOf = n => { const c = sdStrainCurve(mat(n), psi); return c || null; };
@@ -31061,15 +31062,21 @@ function sdMomentCurvature(sd, base, bars, u, P, angle) {
   for (const {p, n, hole, steel: st} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
     // The concrete a steel part stands in.
     const mid = [0, 1].map(k => p.reduce((a, v) => a + v[k], 0) / p.length), around = st && !hole ? polys.find(x => !x.steel && !x.hole && inside(x.p, mid[0], mid[1])) : null, lost = around && curveOf(around.n);
+    last = Math.max(last, c[0][c[0].length - 1]);
+    // A steel part counts as three pieces along its length, each at its own middle (ETABS's C7, equal to 0.1 kN-m with three and with no other number).
+    if (st && !hole && p.length === 4) { const len = j => Math.hypot(p[j][0] - p[(j + 1) % 4][0], p[j][1] - p[(j + 1) % 4][1]), j = len(0) >= len(1) ? 0 : 1, a = len(0) * len(1) / 3;
+      const on = (i, w) => { const A = p[i], B = p[(i + 1) % 4]; return [A[0] + (B[0] - A[0]) * w, A[1] + (B[1] - A[1]) * w]; };
+      for (const w of [1 / 6, 1 / 2, 5 / 6]) { const g = on(j, w), h = on((j + 2) % 4, 1 - w), y = V((g[0] + h[0]) / 2, (g[1] + h[1]) / 2) - y0; rows.push([y, a, c]); breaks.push([y, c[0][0]], [y, c[0][c[0].length - 1]]); if (lost) rows.push([y, -a, lost]); }
+      continue; }
     // Strips along the angle's axis: the width of the shape at the middle of each.
     const q2 = p.map(([x, y]) => [x * Math.cos(t) + y * Math.sin(t), V(x, y) - y0]), lo = Math.min(...q2.map(a => a[1])), hi = Math.max(...q2.map(a => a[1])), N = 1000, dy = (hi - lo) / N;
     for (let i = 0; i < N; i++) { const y = lo + (i + 0.5) * dy, x = []; q2.forEach((a, j) => { const b = q2[(j + 1) % q2.length]; if ((a[1] > y) !== (b[1] > y)) x.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); });
       x.sort((a, b) => a - b); let w = 0; for (let j = 0; j + 1 < x.length; j += 2) w += x[j + 1] - x[j]; rows.push([y, w * dy * (hole ? -1 : 1), c]); if (lost) rows.push([y, -w * dy, lost]); }
-    const far = Math.max(Math.abs(lo), Math.abs(hi)); if (st) ks.push(c[0][c[0].length - 1] / far); else ends.push(-c[0][0] / far);
   }
   for (const {b, n} of barsOf) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
-    const y = V(b.x, b.y) - y0; rows.push([y, b.a, c]); breaks.push([y, c[0][0]], [y, c[0][c[0].length - 1]]); const at0 = polys.find(q2 => !q2.hole && inside(q2.p, b.x, b.y)); if (at0) rows.push([y, -b.a, curveOf(at0.n)]); if (Math.abs(y) > 0) ks.push(c[0][c[0].length - 1] / Math.abs(y)); }
-  const kmax = Math.min(...(ks.length ? ks : ends)), at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
+    const y = V(b.x, b.y) - y0; rows.push([y, b.a, c]); breaks.push([y, c[0][0]], [y, c[0][c[0].length - 1]]); const at0 = polys.find(q2 => !q2.hole && inside(q2.p, b.x, b.y)); if (at0) rows.push([y, -b.a, curveOf(at0.n)]); lever = Math.max(lever, Math.abs(y)); last = Math.max(last, c[0][c[0].length - 1]); }
+  if (!(lever > 0)) return {why: "The section has no bars away from its centre."};
+  const kmax = last / lever, at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
   const sum = (e, k) => { let N = -P, M = 0; for (const [y, a, c] of rows) { const f = at(c, e - k * y) * a; N += f; M -= f * y; } return [N, M]; };
   // The axial strain at the centre that balances the axial force, the nearest to the point before it.
   const top = Math.max(...rows.map(r => Math.abs(r[0]))), solve = (k, e0) => { const w = k * top + 0.01, grid = Array.from({length: 301}, (_, i) => e0 - w + 2 * w * i / 300);
@@ -31078,15 +31085,16 @@ function sdMomentCurvature(sd, base, bars, u, P, angle) {
     grid.sort((x, y) => x - y); let best = null, a = grid[0], fa = sum(a, k)[0];
     for (let i = 1; i < grid.length; i++) { const b = grid[i], fb = sum(b, k)[0]; if (fa * fb <= 0 && fa !== fb) { let lo = a, hi = b, fl = fa; for (let j = 0; j < 40; j++) { const m = (lo + hi) / 2, fm = sum(m, k)[0]; if (fl * fm <= 0) hi = m; else { lo = m; fl = fm; } }
       const r = (lo + hi) / 2, g = sum(r, k); if (Math.abs(g[0]) < 1e-3 * scale && (!best || Math.abs(r - e0) < Math.abs(best[0] - e0))) best = [r, g[1]]; } a = b; fa = fb; } return best; };
-  const scale = rows.reduce((s, [, a, c]) => s + Math.abs(a) * Math.max(...c[1].map(Math.abs)), 0), pts = [{k: 0, m: 0}]; let e = 0;
+  const scale = rows.reduce((s, [, a, c]) => s + Math.abs(a) * Math.max(...c[1].map(Math.abs)), 0), pts = [{k: 0, m: 0}]; let e = 0, way = 1;
   for (let i = 1; i < 20; i++) {
     let k = kmax * i * (i + 3) / 418, r = solve(k, e);
-    // Where the last step finds no balance, or one far down another branch, ETABS takes half of that step, or ends there.
-    if (i === 19 && (!r || Math.abs(r[1]) < 0.5 * pts[18].m)) { k = kmax * 199 / 209; r = solve(k, e); }
-    if (!r) break; e = r[0]; pts.push({k, m: Math.abs(r[1]), e});
+    // Where the last step finds no balance, one the other way round or one far down another branch, ETABS halves that step, up to three
+    // times (C10 at the half, C9 at the eighth), or ends there: once only when the moment has already turned over (C1 at P -1000).
+    if (i === 19 && (!r || r[1] * way < 0.5 * pts[18].m)) for (const h of way > 0 ? [0.5, 0.25, 0.125] : [0.5]) { k = pts[18].k + (kmax - pts[18].k) * h; r = solve(k, e); if (r && r[1] * way > 0) break; r = null; }
+    if (!r) break; e = r[0]; way = Math.sign(r[1]) || way; pts.push({k, m: Math.abs(r[1]), e});
   }
-  const plain = m => m && (m.type === "Concrete" && /^mander$/i.test((m.texts || {}).SSTYPE) || m.type === "Rebar" && /^simple$/i.test((m.texts || {}).SSTYPE));
-  return {pts, kmax, unseen: polys.some(x => x.steel) ? "steel in concrete" : !barsOf.length ? "a section without bars" : [...polys, ...barsOf].every(x => plain(mat(x.n))) ? "" : "a material on another curve"};
+  const seen = m => m && ({Concrete: /^(mander|user)$/i, Rebar: /^(simple|park)$/i, Steel: /^simple$/i}[m.type] || /^$/).test((m.texts || {}).SSTYPE || "");
+  return {pts, kmax, unseen: area.some(s => steel(s) && s.type !== "STEEL I/WIDE FLANGE") ? "a steel shape other than the I" : [...polys, ...barsOf].every(x => seen(mat(x.n))) ? "" : "a material on another curve"};
 }
 // Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
 // (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. The form's own status line stays empty and Done
@@ -31212,7 +31220,7 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats, pier) {
       ["Reference Line", [["Point", () => setMode("x:REF POINT", "Left click once to draw ReferencePoint.")], ["Line", () => setMode("refline", "Click the reference line's start, then its end")], ["Circle", () => setMode("x:REF CIRCLE", "Left click once to draw ReferenceCircle. Center of object is at click location.")]]], 0,
       ["Snap To", ["Points and Guideline Intersections", "Line Ends and Midpoints", "Line Intersections", "Perpendicular Projections", "Lines and Edges", "Fine Grids"].map(n => [n, () => { snapTo = n; }, "", false, () => snapTo === n])], 0, ["Settings...", () => sdDrawingOptions(u, draw)]],
     Select: [["Pointer/Window", () => { mode = "select"; }], ["Intersecting Line", () => { mode = "select"; }], ["All", () => { sel = new Set(sd.shapes.map((_, i) => i)); draw(); }, "Ctrl+A"], 0, ["Deselect Intersecting Line"], ["Deselect Window"], ["Clear Selection", () => { prevSel = [...sel]; sel.clear(); draw(); }], 0, ["Get Previous Selection", () => { sel = new Set(prevSel); draw(); }, "Ctrl+J"]],
-    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasConcrete()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u, base, bars), "", () => !hasConcrete()]]};
+    Display: [["Section Properties...", () => sdPropsForm(sd, base, u), "", () => !hasArea()], 0, ["Interaction Surface...", () => sdInteractionForm(sd, base, u, bars), "", () => !hasConcrete() || !hasBars()], ["Moment-Curvature Curve...", () => sdMomentCurvatureForm(sd, u, base, bars), "", () => !hasConcrete() || !hasBars()]]};
   let snapTo = "Points and Guideline Intersections", defSec = null;
   const tools = [["undo", "Undo", () => step(undo, redo)], ["redo", "Redo", () => step(redo, undo)], ["pen", "Refresh Window", () => draw()], ["zr", "Rubberband Zoom", () => { mode = "zoom"; }], ["zf", "Restore Full View", () => { fit(); draw(); }], ["zp", "Previous Zoom", () => { if (prevView.length) { view = prevView.pop(); draw(); } }], ["zi", "Zoom In One Step", () => zoom(1.25)], ["zo", "Zoom Out One Step", () => zoom(0.8)], ["pan", "Pan", () => { mode = "pan"; }], ["sp", "Section Properties...", () => sdPropsForm(sd, base, u)], ["is", "Interaction Surface...", () => hasConcrete() && sdInteractionForm(sd, base, u, bars)], ["mc", "Moment-Curvature Curve...", () => hasConcrete() && sdMomentCurvatureForm(sd, u, base, bars)]];
   const side = [["Select Mode", () => { mode = "select"; }], ["Reshape Mode", () => { mode = "select"; }], 0, ["Draw Steel Shape ▾", () => setMode("isec", "Click where the I section's center goes")], ["Draw Concrete Shape ▾", () => { mode = "rect"; status("Click where the rectangle's center goes"); }], ["Draw Rebar Shape ▾", () => setMode("bar", "Click where the bar goes")], ["Draw Reference Line ▾", () => setMode("refline", "Click the reference line's start, then its end")], 0,
@@ -31228,6 +31236,8 @@ function hmSdWindow(lines, base, mats, rmats, bars, u, done, smats, pier) {
   const setMode = (m, t) => { mode = m; poly = []; status(t); };
   const hasArea = () => sd.shapes.some(s => s.known && sdOutline(s).length);
   // Both curves are grey for a section of steel alone, as ETABS 23.2 has them (capture C3, 2026-12-31). // ETABS itself
+  // Without bars ETABS greys both (C8, 2027-01-01).
+  const hasBars = () => sd.shapes.some(s => sdBars(s, bars).length);
   const hasConcrete = () => sd.shapes.some(s => s.known && sdOutline(s).length && !(s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel)));
   const fit = () => { const bx = sd.shapes.filter(s => s.known).map(sdBox).filter(Boolean); if (!bx.length) { view = {s: 6 / inTo(1, u), x: 0, y: 0}; return; } const a = Math.min(...bx.map(b => b[0])), b = Math.max(...bx.map(b => b[1])), c = Math.min(...bx.map(b => b[2])), e = Math.max(...bx.map(b => b[3])); view = {s: Math.min(W / Math.max(b - a, 1e-6), H / Math.max(e - c, 1e-6)) * 0.45, x: (a + b) / 2, y: (c + e) / 2}; };
   let poly = [];

@@ -6,13 +6,14 @@ so ("Not proven: ..."). An item leaves this list when a save of the program show
 
 ## Section Designer's Moment-Curvature Curve
 
-Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ETABS". It equals ETABS 23.2's tables on four concrete sections, ten tables
-(two squares, one with bars at three corners only, one round; angles 0, 30, 90, 120 and 180; axial force 0 and -1000 kN): most points within 0.1 kN-m, the farthest 1.6 of 176.
+Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ETABS". It equals ETABS 23.2's tables on seven concrete sections, sixteen tables
+(two squares, one with bars at three corners only, one round; angles 0, 30, 90, 120 and 180; axial force 0 and -1000 kN): most points within 0.1 kN-m, the farthest 1.6 of 176, but for the last points named below.
 
 | What | Built from | What would prove it |
 | --- | --- | --- |
-| The curve's last points, where the bars break: ETABS halves its last step or stops when it finds no balance, and the Engine does so by the one table that shows it | C1 at P 0 and P -1000 | More tables with a break at the end |
-| A section with steel shapes in the concrete, without bars, or with a material on another curve (Park, user): shown since 2027-01-01, and the form says it is not compared yet | ETABS's own stress-strain plot for each material (strengths Fy and Fu, as the bars'), the concrete taken out where steel stands, and the largest curvature from the farthest bar or steel part, or from the concrete when there is neither | ETABS's table for one of each: REF6, part 2 (C7 to C10) |
+| The curve's last point, where the bars break: ETABS halves its last step up to three times, or stops, when its own search finds no balance. The Engine does the same by its own search, which can end elsewhere: of eleven curves two differ in their last point (C9: 201 against 85 kN-m at P 0, 22 against 14 at P -1000) | ETABS's tables of C1 to C10 | Nothing asked: it is how ETABS's own search ends |
+| ETABS takes half a step at a point in the middle where its search fails (one point in C7, C9 and C10, two in C10); the Engine takes the whole step, a point of the same curve | The same tables | Nothing asked |
+| A steel shape other than the I in the concrete, and the strand or the parabola as a material's curve: the form says it is not compared. (Proven 2027-01-01, C7, C9, C10: a steel I in the concrete, a user curve, Park's rebar; a section without bars has no curve, C8) | The rules of the steel I | One table with a steel tube or channel |
 
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
