@@ -2239,7 +2239,7 @@ function load(pack, keep, moved) {
   selO.clear(); if (keep) overWas.filter(k => overPts(k)).forEach(k => selO.add(k));
   if (!keep) { layout = savedLayout ?? (program === "safe" ? 2 : innerWidth < 760 ? 1 : 2); }
   // The 3-D shapes are made again when an object moved, or when a section changed that a window draws in its true size, or an end offset that SAP2000's Offset view draws.
-  if (!still || moved.sizes || moved.sections.length && panes.some(p => (p.view || {opt}).opt.extrude || (p.view || {opt}).opt.extrudeA) || moved.keys.has("assign") && panes.some(p => (p.view || {opt}).opt.offsetView)) { geometryDirty = true; shapeCache.clear(); }
+  if (!still || moved.sizes || moved.sections.length && panes.some(p => (p.view || {opt}).opt.extrude || (p.view || {opt}).opt.extrudeA) || moved.keys.has("assign") && panes.some(p => (p.view || {opt}).opt.offsetView || (p.view || {opt}).opt.extrude)) { geometryDirty = true; shapeCache.clear(); }
   geometryStamp++; colourDirty = true; selVersion++;
   if (before) refreshPanes(); else buildPanes(null);
   // After a change to the model on the screen, the picture comes first and the lists beside it right after.
@@ -4060,7 +4060,13 @@ function earclip(pts) {
   else for (let i = 1; i + 1 < idx.length; i++) out.push([idx[0], idx[i], idx[i + 1]]);
   return out;
 }
+// A member turned by its Local Axis Angle is drawn turned, extruded, rendered, exported and in its diagrams (until 2027-01-01 only its axes' arrows were).
 function memberAxes(f) {
+  const x = ownAxes(f), t = ((typeof assign === "undefined" ? {} : assign).f || {})[f.name], r = t && t.ang ? t.ang * Math.PI / 180 : 0; if (!r) return x;
+  const c = Math.cos(r), s = Math.sin(r) * (dot(cross(x.a, x.e2), x.e3) < 0 ? -1 : 1);
+  return {a: x.a, len: x.len, e2: add(mul(x.e2, c), mul(x.e3, s)), e3: add(mul(x.e3, c), mul(x.e2, -s))};
+}
+function ownAxes(f) {
   const dx = f.b[0] - f.a[0], dy = f.b[1] - f.a[1], dz = f.b[2] - f.a[2], L = Math.hypot(dx, dy, dz) || 1, a = [dx / L, dy / L, dz / L];
   const plan = Math.hypot(dx, dy);
   if (f.kind === "column" || plan < L * 1e-3) return {a, len: L, e2: [1, 0, 0], e3: [0, 1, 0]};
@@ -5047,8 +5053,9 @@ function hScale(g, T, w, h, title, cols, label) {
 // green, 3 blue), end offsets as a thick line along the length offset, and joint springs as a coil.
 const shortName = n => String(n).replace(/@[^@]*$/, "");
 function axesOf(f, ang) {
-  const ax = memberAxes(f), r = (ang || 0) * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-  return [ax.a, add(mul(ax.e2, c), mul(ax.e3, s)), add(mul(ax.e3, c), mul(ax.e2, -s))];
+  // Axis 3 is always 1 across 2 (the programs' right-hand rule), and the angle turns 2 towards it.
+  const ax = ownAxes(f), r = (ang || 0) * Math.PI / 180, e2 = add(mul(ax.e2, Math.cos(r)), mul(cross(ax.a, ax.e2), Math.sin(r)));
+  return [ax.a, e2, cross(ax.a, e2)];
 }
 function shellAxes(a, ang) {
   const n = newell(a.pts), up = Math.abs(n[2]) > 0.99;
@@ -54698,22 +54705,52 @@ function connEnds() {
   const ends = new Map(), fam = design.find(x => x.key === "connection"), put = (f, i, j) => { const e = ends.get(f.id) || [f, false, false], more = (a, b) => typeof a === "number" && typeof b === "number" ? Math.max(a, b) : typeof a === "number" ? a : b || a; ends.set(f.id, [f, more(e[1], i), more(e[2], j)]); };
   if (fam) for (const it of fam.items.values()) for (const id of it.objs || []) { 
     const f = frames.find(x => x.id === id); if (!f) continue; let named = false;
-    for (const r of it.rows || []) { const e = String(r.raw[col(r.fields, "End")] ?? "").trim(), v = parseFloat(r.raw[col(r.fields, "D/C Ratio")]), at = isNaN(v) || v; if (e === "I" || e === "J") { named = true; put(f, e === "I" && at, e === "J" && at); } }
+    for (const r of it.rows || []) { const e = String(r.raw[col(r.fields, "End")] ?? "").trim(), v = parseFloat(r.raw[col(r.fields, "D/C Ratio")]), at = isNaN(v) || v; if (String(r.raw[col(r.fields, "Between")] ?? "") === "Column-Footing") { named = true; const low = f.a[2] <= f.b[2]; put(f, low && at, !low && at); } if (e === "I" || e === "J") { named = true; put(f, e === "I" && at, e === "J" && at); } }
     if (!named) put(f, true, true);
   }
   for (const f of frames) { const w = ((assign.f[f.name] || {}).w || {}).fConn; if (w) { const i = /\bI[- ]?end/i.test(w), j = /\bJ[- ]?end/i.test(w); put(f, i || !j, j || !i); } }
   return [...ends.values()];
 }
+// The base plates of Design > Steel Connection Design, one for each column that has one: its plate and its bolts, in the members' units. Their
+// sizes are ETABS's own, kept in the model file beside the column's section; the page's section gives the units.
+function basePlates() {
+  const fam = design.find(x => x.key === "connection"), out = []; if (!fam) return out;
+  for (const it of fam.items.values()) for (const r of it.rows || []) {
+    const v = n => r.raw[col(r.fields, n)], f = (it.objs || []).map(id => frames.find(x => x.id === id)).find(Boolean), n = ["Plate Width", "Plate Depth", "Plate Thickness", "Column Width"].map(k => parseFloat(v(k)));
+    if (!f || !n.every(x => x > 0)) continue;
+    const sh = shapeOf(f.section), wide = sh ? Math.max(...sh.pts.map(q => q[1])) - Math.min(...sh.pts.map(q => q[1])) : 0, k = wide > 0 ? wide / n[3] : 1;
+    out.push({f, w: n[0] * k, d: n[1] * k, t: n[2] * k, bolts: String(v("Bolts") || "").split(";").map(b => b.trim().split(" ").map(x => +x * k)).filter(b => b.length === 4 && b.every(isFinite))});
+  }
+  return out;
+}
+// As ETABS 23.2 draws one under an extruded column (views-last 10a, 10b, 2027-01-01): the plate blue-grey and half clear, a line where each flange is welded, the bolts going down from it.
+function basePlateDraw(p, g, to, b) {
+  const f = b.f, foot = f.a[2] <= f.b[2] ? f.a : f.b, ax = memberAxes(f), sh = shapeOf(f.section), at = (x, y, z) => add(foot, [ax.e3[0] * x + ax.e2[0] * y, ax.e3[1] * x + ax.e2[1] * y, z]);
+  const ring = z => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => to(at(x * b.w / 2, y * b.d / 2, z))), up = ring(0), down = ring(-b.t); if (up.concat(down).some(q => !q[3])) return;
+  const face = q => { g.beginPath(); q.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); g.closePath(); g.fill(); };
+  g.lineCap = "round"; g.strokeStyle = g.fillStyle = "#7ba396"; const px = Math.hypot(up[1][0] - up[0][0], up[1][1] - up[0][1]) / b.w;
+  for (const [x, y, z0, z1] of b.bolts) { const u = to(at(x, y, z1)), v = to(at(x, y, z0)); if (!u[3] || !v[3]) continue; g.lineWidth = Math.max(1, px * b.w * .035); g.beginPath(); g.moveTo(u[0], u[1]); g.lineTo(v[0], v[1]); g.stroke(); for (const q of [u, v]) { g.beginPath(); g.arc(q[0], q[1], g.lineWidth * .8, 0, 7); g.fill(); } }
+  g.fillStyle = "#3f6288"; g.globalAlpha = .7; for (let i = 0; i < 4; i++) face([up[i], up[(i + 1) % 4], down[(i + 1) % 4], down[i]]); face(up); g.globalAlpha = 1;
+  if (sh) { const ys = sh.pts.map(q => q[0]), xs = sh.pts.map(q => q[1]); g.strokeStyle = "#d0603a"; g.lineWidth = 1.5; for (const y of [Math.min(...ys), Math.max(...ys)]) { const u = to(at(Math.min(...xs), y, 0)), v = to(at(Math.max(...xs), y, 0)); if (u[3] && v[3]) { g.beginPath(); g.moveTo(u[0], u[1]); g.lineTo(v[0], v[1]); g.stroke(); } } }
+}
 function connDraw(p, g, to, T) {
   if (!opt.conn || program !== "etabs") return;
   const zPlan = p.mode === "plan" ? elevationOf(p.story) : null;
   g.save(); g.fillStyle = T.link || "#7a3b9a"; g.strokeStyle = css(T.canvas); g.lineWidth = 1; g.setLineDash([]);
+  if (p.mode === "3d" && opt.extrude) for (const b of basePlates()) if (!p.vis || p.vis[b.f.id]) { g.save(); basePlateDraw(p, g, to, b); g.restore(); }
   for (const [f, i, j] of connEnds()) for (const [on, a, b] of [[i, f.a, f.b], [j, f.b, f.a]]) {
     if (on === false || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
     const u = to(a), v = to(b); if (!u[3] || !v[3]) continue;
     const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l < 12) continue;
     // One that is only assigned has no mark (ETABS 23.2, an RBS at one end, views-last 2a, 2027-01-01). A designed one is a disc in a ring, in the colour of its D/C ratio, at 0.15 of the beam from its end (ETABS 23.2, 2027-01-01: 0.26 cyan, 0.53 green, 20 red).
     if (typeof on === "number") {
+      // In 3D the ring lies level, about 0.25 m in radius, with the ratio written beside the member and along it; a column's base plate has it above its foot (views-last 10b and 10e, 2027-01-01).
+      if (p.mode === "3d") {
+        const c = add(a, mul(sub(b, a), 0.15)), R = 0.25 / (lenM(modelU().length) || 1), q = Array.from({length: 25}, (_, k) => to(add(c, [R * Math.cos(k * Math.PI / 12), R * Math.sin(k * Math.PI / 12), 0]))), m = to(c); if (!m[3] || q.some(x => !x[3])) continue;
+        g.save(); g.strokeStyle = ratioColour(on); g.lineWidth = 1.5; g.beginPath(); q.forEach((x, k) => k ? g.lineTo(x[0], x[1]) : g.moveTo(x[0], x[1])); g.stroke();
+        let turn = Math.atan2(v[1] - u[1], v[0] - u[0]); if (turn > Math.PI / 2 - 1e-6) turn -= Math.PI; if (turn <= -Math.PI / 2 - 1e-6) turn += Math.PI;
+        g.translate(m[0], m[1]); g.rotate(turn); g.font = lookFont(9); g.textAlign = "center"; g.textBaseline = "bottom"; g.lineWidth = 2.5; g.strokeStyle = css(T.canvas); g.strokeText(on.toFixed(3), 0, -2); g.fillStyle = T.dark ? "#fff" : "#000"; g.fillText(on.toFixed(3), 0, -2); g.restore(); continue;
+      }
       const c = to([0, 1, 2].map(k => a[k] + 0.15 * (b[k] - a[k]))), r = Math.min(9, l * 0.1); if (!c[3]) continue;
       g.save(); g.strokeStyle = g.fillStyle = ratioColour(on); g.lineWidth = 1.5; g.beginPath(); g.arc(c[0], c[1], r, 0, 7); g.stroke(); g.globalAlpha = .6; g.beginPath(); g.arc(c[0], c[1], r * .67, 0, 7); g.fill(); g.restore(); continue;
     }
