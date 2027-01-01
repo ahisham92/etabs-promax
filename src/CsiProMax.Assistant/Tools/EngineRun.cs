@@ -1418,9 +1418,9 @@ public static class EngineRun
         // What a results folder has of the tables asked; null when it has them not.
         JsonObject? Kept(string from, string stamp, List<string> every)
         {
-            // never shown: an older version read them after a design, when the program's numbers were a thousand times too small (2027-01-01)
+            // never shown: an older version read them while the program's numbers were a thousand times too small or too large (2027-01-01)
             if (!live && NumericResults.Thousandth(from, model.Frames().Select(f => Math.Sqrt((f.X2 - f.X1) * (f.X2 - f.X1) + (f.Y2 - f.Y1) * (f.Y2 - f.Y1) + (f.Z2 - f.Z1) * (f.Z2 - f.Z1))).DefaultIfEmpty(0).Max()))
-                return No($"These results were read by an earlier version of CSI ProMax after a design, and {program.Name} had given them a thousand times too small, so they are not shown. Run the model again (Analyze > Run): the finished analysis is kept, only the results are read again.");
+                return No($"These results were read by an earlier version of CSI ProMax while {program.Name} gave them in the wrong units, a thousand times too small or too large, so they are not shown. Run the model again (Analyze > Run): the finished analysis is kept, only the results are read again.");
             // The combinations are built from the load cases (Ahmed 2026-11-29), as the model defines them, or as the program had them after its designs.
             var defs = Combos.Kept(folder, copyName, stamp) ?? Combos.Of(model.Model.Combos);
             var watch = System.Diagnostics.Stopwatch.StartNew();

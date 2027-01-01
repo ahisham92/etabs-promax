@@ -159,7 +159,7 @@ internal static class NumericResults
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
         // (2026-11-29 18:54): looked up on the wrapper, every call was "not there" and the run fell back to tables.
-        EditableTables.SetUnitsAgain(m); // a design before this leaves ETABS's numbers a thousand times too small (2027-01-01)
+        EditableTables.SetUnitsAgain(m); // or the numbers may be a thousand times too small or too large (2027-01-01)
         object results = m.Results;
         var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
@@ -1014,10 +1014,10 @@ internal static class NumericResults
             if (File.Exists(reading))
             {
                 var j = JsonNode.Parse(File.ReadAllText(reading))!;
-                // one written before 2027-01-01 may hold numbers a thousand times too small, read after a design: read again (EditableTables.SetUnitsAgain)
+                // one written before 2027-01-01 may hold numbers a thousand times too small or too large: read again (EditableTables.SetUnitsAgain)
                 return j["units"] is not null && j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
             }
-            return false; // 0.4.91 and 0.4.92 wrote no reading file, and their numbers may be a thousand times too small as well
+            return false; // 0.4.91 and 0.4.92 wrote no reading file, and their numbers may be wrong the same way
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
     }
@@ -1025,9 +1025,9 @@ internal static class NumericResults
     private static (string Folder, DateTime At, bool Wrong)? _thousandth;
 
     /// <summary>
-    /// Whether the folder holds numbers a thousand times too small: an older version read them after a design
+    /// Whether the folder holds numbers a thousand times too small or too large, read by an older version
     /// (<see cref="EditableTables.SetUnitsAgain"/>). The frames' own stations tell: the furthest is the longest frame's
-    /// length, and here a thousandth of it. Nothing is said of a folder this version read, or one without frame forces.
+    /// length, and here a thousandth or a thousand times it. Nothing is said of a folder this version read, or one without frame forces.
     /// </summary>
     internal static bool Thousandth(string folder, double longest)
     {
@@ -1041,7 +1041,7 @@ internal static class NumericResults
             if (JsonNode.Parse(File.ReadAllText(reading))?["units"] is not null) return false;
             if (Index(folder) is not { } index || Enumerable.Range(0, index.Cases.Count).Where(i => InFolder(folder, "FrameForce", i)).Cast<int?>().FirstOrDefault() is not { } first) return false;
             var stations = Load(folder, "FrameForce", first).Numbers.FirstOrDefault(n => n.Name == "ObjSta").Values;
-            var wrong = stations is { Length: > 0 } && stations.Max() / longest is > 0.0005 and < 0.0011;
+            var wrong = stations is { Length: > 0 } && stations.Max() / longest is > 0.0005 and < 0.0011 or > 500 and < 1100;
             _thousandth = (folder, at, wrong);
             return wrong;
         }
