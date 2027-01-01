@@ -198,14 +198,15 @@ public sealed class SolvedSolids(SolvedMembers members)
     /// <summary>
     /// Adds to a solid's joint forces what its stresses pull it sideways with under P-delta: the stress times the slope of all that it moved, less what warmth
     /// alone makes it grow. Unlike a frame's and a shell's it is whole also where P-delta begins after a case without it: RS14, SAP2000 26.3, 2027-01-01, every force to the
-    /// last digit its API gives.
+    /// last digit its API gives. In a linear case or modes that start from a P-delta case it is the stress at that case's end, which the joints had moved
+    /// <paramref name="from"/> to under <paramref name="held"/> of the load patterns, times the whole slope of what they move now, warmth's too: RS17, 26.3, 2027-01-01.
     /// </summary>
-    public bool Pull(int at, double[][] u, double[] factors, Span<double> values)
+    public bool Pull(int at, double[][] u, double[] factors, Span<double> values, double[][]? from = null, double[]? held = null)
     {
         var solid = members.Solids[at];
         Span<double> own = stackalloc double[Values], points = stackalloc double[48], slope = stackalloc double[24], g = stackalloc double[9];
-        if (!Work(at, u, factors, own, points)) return false;
-        var warm = Warm(solid, factors);
+        if (!Work(at, from ?? u, held ?? factors, own, points)) return false;
+        var warm = from is null ? Warm(solid, factors) : 0;
         var x = Places(solid);
         var place = 1 / Math.Sqrt(3);
         for (var n = 0; n < 8; n++)

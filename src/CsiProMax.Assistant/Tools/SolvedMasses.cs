@@ -36,7 +36,7 @@ internal sealed partial class SolvedResults
             for (var k = 0; k < plates.Length; k++)
             {
                 if (shells.Shares(k) is not { } share) return null;
-                plates[k] = [.. share.Select(a => a * _m.ShellSections[_m.Shells[k].Section].MassPerArea)];
+                plates[k] = [.. share.Select(a => a * _m.ShellSections[_m.Shells[k].Section].MassPerArea * _m.Shells[k].Mass)];
                 for (var i = 0; i < share.Length; i++) at[_m.Shells[k].Joints[i]] += plates[k][i];
             }
             var others = _m.Planes.SelectMany(p => p.Joints).Concat(_m.Solids.SelectMany(s => s.Joints)).Concat((_y.Links ?? []).SelectMany(l => new[] { l.I, l.J })).ToHashSet();
