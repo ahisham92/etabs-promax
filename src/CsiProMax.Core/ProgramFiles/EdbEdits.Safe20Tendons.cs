@@ -142,7 +142,8 @@ public sealed partial class EdbEdits
             var one = Fresh(spanSeed);
             one.Items![0].Number = Array.IndexOf(EdbModel.TendonSpanTypes, span.Type) is var type and >= 0 ? type : throw Refused($"tendon {t.Name} with a {span.Type} span");
             foreach (var (field, v) in new[] { ("L", span.Length), ("A", span.A), ("B", span.B), ("C", span.C), ("ZL", span.ZL), ("ZC", span.ZC), ("ZR", span.ZR) }) SetDouble(one.Field(field)!, v);
-            SetDouble(one.Items![8], middle);
+            SetDouble(one.Items![8], span.ZD ?? middle);
+            if (span.Type == "Harped Two Points") SetDouble(one.Items[5], span.D);
             spans.Add(one);
             Support(start / t.Length);
             var steps = new List<double>();

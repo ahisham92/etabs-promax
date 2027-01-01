@@ -1457,6 +1457,7 @@ foreach (var (name, body) in EdbFcmdTests.All()) Test(name, body);
 foreach (var (name, body) in EdbFautoTests.All()) Test(name, body);
 foreach (var (name, body) in EdbGeomEditsTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTendonTests.All()) Test(name, body);
+foreach (var (name, body) in TendonSpanTypeTests.All()) Test(name, body);
 foreach (var (name, body) in EdbSaveTablesProbe.All()) Test(name, body);
 foreach (var (name, body) in SdbSaveTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20FdbTests.All()) Test(name, body);

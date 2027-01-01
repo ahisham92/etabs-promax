@@ -70,7 +70,7 @@ public static class TrimExtend
             var (start, end) = InPlan(t.Plan, t.Datum);
             if (start is null && end is null) continue;
             var plan = Moved(t.Plan, start, end);
-            SlabDefs.SetTendon(m, t.Name, t.Story, plan, Shifted(t, start, end), t.Section, t.Strands, t.Bonded, t.Jack, t.Loss, t.Layer);
+            SlabDefs.SetTendon(m, t.Name, t.Story, plan, Shifted(t, start, end), t.Section, t.Strands, t.Bonded, t.Jack, t.Loss, t.Layer, t.MinRadius, steps: true);
             nTendons++;
         }
 
@@ -126,6 +126,17 @@ public static class TrimExtend
             if (b - a <= ModelEdit.Tolerance * 10) continue;
             double Depth(double s) => t.Datum - SlabDefs.SpanZ(sp, Math.Clamp(s - from, 0, sp.Length));
             var low = from + sp.C * sp.Length;
+            if (sp.Type is not ("Linear" or "Parabola" or "Reverse Parabola"))
+            {
+                // The other types keep their own level ends and the points that are inside what is left; a span that loses one of its points is straight from there on.
+                double L = b - a, left = Math.Max(0, sp.A * sp.Length - (a - from)) / L, right = Math.Max(0, sp.B * sp.Length - (from + sp.Length - b)) / L, second = from + sp.D * sp.Length;
+                bool Inside(double s) => s > a + 1e-9 && s < b - 1e-9;
+                var (one, two) = (sp.Type.StartsWith("Harped", StringComparison.Ordinal) && Inside(low), sp.Type == "Harped Two Points" && Inside(second));
+                var type = !sp.Type.StartsWith("Harped", StringComparison.Ordinal) ? sp.Type : one && two ? sp.Type : one || two ? "Harped One Point" : "Linear";
+                var at1 = one ? low : two ? second : (a + b) / 2;
+                made.Add(new(L, Depth(a), Depth(at1), Depth(b), Math.Min(1, left), Math.Min(1, right), (at1 - a) / L, type, one && two ? (second - a) / L : 0.7, one && two ? Depth(second) : null));
+                continue;
+            }
             // The low point stays where it is while it is inside what is left; else the span has it in its middle, at the tendon's height there.
             if (low > a + 1e-9 && low < b - 1e-9)
             {

@@ -445,8 +445,8 @@ public static class SlabLayout
             var t = Of(n); if (t == source) continue;
             var spans = source is null
                 ? DefaultSpans(m, n, top, bottom)
-                : [.. source.Spans.Select(s => new SlabDefs.SpanInput(s.Length * t.Length / source.Length, source.Datum - s.ZL, source.Datum - s.ZC, source.Datum - s.ZR, s.A, s.B, s.C, s.Type))];
-            SlabDefs.SetTendon(m, t.Name, t.Story, t.Plan, spans, t.Section, t.Strands, t.Bonded, t.Jack, t.Loss, t.Layer);
+                : [.. source.Spans.Select(s => new SlabDefs.SpanInput(s.Length * t.Length / source.Length, source.Datum - s.ZL, source.Datum - s.ZC, source.Datum - s.ZR, s.A, s.B, s.C, s.Type, s.D, s.ZD is { } zd ? source.Datum - zd : null))];
+            SlabDefs.SetTendon(m, t.Name, t.Story, t.Plan, spans, t.Section, t.Strands, t.Bonded, t.Jack, t.Loss, t.Layer, t.MinRadius, steps: true);
         }
         return names.Distinct().Count();
     }

@@ -361,7 +361,7 @@ public static partial class ModelUnits
     }
 
     // The tendon lines' lengths, as ETABS 23 writes them (samples/etabs-PT-SL-v23-edited.e2k).
-    private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZR", "DATUMOFFSET", "MINCRADIUS" };
+    private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZD", "ZR", "DATUMOFFSET", "MINCRADIUS" };
 
     // A Section Designer line's lengths: a polygon's corners, an arc's radius, a line's ends and the bars' covers and spacings stayed as they were
     // when the model was shown in other units (2026-12-30).
