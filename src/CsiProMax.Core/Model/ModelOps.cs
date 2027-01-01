@@ -165,7 +165,10 @@ public static partial class ModelOps
         // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).
         var alone = o.Line ? m.LineAssigns.Count(a => a.Label == o.Label) == 1 : m.AreaAssigns.Count(a => a.Label == o.Label) == 1;
         var curved = (m.Curves ?? []).Any(c => c.Label == o.Label && c.Story == o.Story) || (!o.Line && (m.UserMeshes ?? []).Any(u => u.Label == o.Label && u.Story == o.Story));
-        if (alone && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
+        // ETABS draws a floor or wall whose corner moved again under the next label, and the joint left behind takes its support along
+        // (23.2's own C01b: F2 became F3 on a joint that was there; C02b: W1 became W2 and the base support moved, 2027-01-01).
+        var again = Etabs(m) && !o.Line;
+        if (alone && !again && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
         {
             // A column's foot is on the story below: only its top, on this story, moves (the column leans).
             var foot = o.Line && (m.Line(o.Label)!.StoriesBelowI > 0 || m.Line(o.Label)!.Kind == LineKind.Column && m.Point(names[0])!.Below > m.Point(names[1])!.Below + ModelEdit.Tolerance);
@@ -217,7 +220,9 @@ public static partial class ModelOps
         });
         if (made.Line) { var l = m.Line(made.Label)!; if (l.Kind != LineKind.Column && l.PointI == l.PointJ && l.StoriesBelowI == 0) { Remove(m, made); throw new ArgumentException($"{o} would have both its ends at one point."); } }
         else { var a = m.Area(made.Label)!; if (a.PointNames.Zip(a.StoriesBelow).Distinct().Count() < 3) { Remove(m, made); throw new ArgumentException($"{o} would have fewer than three corners."); } }
+        var left = again ? JointsOf(m, o).Where(j => At(m.Point(j.Point)!)).Distinct().ToList() : [];
         RemoveMoved(m, o);
+        if (left.Count > 0) JointsGoAlong(m, left, toX - fromX, toY - fromY, 0);
         return made;
     }
 

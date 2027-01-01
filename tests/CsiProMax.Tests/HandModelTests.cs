@@ -157,7 +157,7 @@ static class HandModelTests
             Check(Math.Abs(ft.WorkPlanes!.Single(w => w.Name == "Level L1").Points[0][2] - 3 / 0.3048) < 1e-6, "a units change turns the planes' points too");
         });
 
-        yield return ("drawing by points at story levels: frames and areas take their type from their inclination (Options > Tolerances), one object across stories; ends off the levels refused", () =>
+        yield return ("drawing by points at story levels: frames and areas take their type from their inclination (Options > Tolerances), one object across stories; ends off the levels refused in SAFE", () =>
         {
             var m = Grid(); // Base 0, L1 3, L2 6
             List<string> Names(JsonNode r, string key) => r["result"]![key]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
@@ -176,7 +176,11 @@ static class HandModelTests
             Check(m.Model.Line(again[0].Split('@')[0])!.Kind == LineKind.Brace && m.Model.Line(again[1].Split('@')[0])!.Kind == LineKind.Brace, "with 10 and 0.5 degrees the sloped beam and the leaning column are braces");
             Ok(m, "set_program_form", """{"table":"Preferences - Tolerance","values":{"MaxInclHorzBmFlr":"","MaxInclVertCol":""}}""");
             Check(m.Model.Inclinations() == (1, 20), "blank is ETABS's default, 1 and 20");
-            Check(Error(m, "add_frames_by_points", """{"frames":[[0,0,1.5,6,0,3]],"section":"ConcCol"}""").Contains("not a story level"), "an end between levels is refused");
+            // ETABS draws it there (F12, A20 of its own saves, 2027-01-01); SAFE's is not seen.
+            Ok(Grid(), "add_frames_by_points", """{"frames":[[0,0,1.5,6,0,3]],"section":"ConcCol"}""");
+            m.Model.Target = ProgramOptions.Safe;
+            Check(Error(m, "add_frames_by_points", """{"frames":[[0,0,1.5,6,0,3]],"section":"ConcCol"}""").Contains("not a story level"), "an end between levels is refused in SAFE");
+            m.Model.Target = ProgramOptions.Etabs;
             Check(Error(m, "add_frames_by_points", """{"frames":[[6,5,3,6,5,3]],"section":"ConcCol"}""").Contains("two different ends"), "a frame needs two ends");
             Check(Error(m, "add_frames_by_points", """{"frames":[[0,0,3,6,0]],"section":"ConcCol"}""").Contains("6 numbers"), "each frame is six numbers");
 
@@ -192,7 +196,11 @@ static class HandModelTests
             var ramp = Physical.Areas(m.Model).Single(x => x.Label + "@" + x.Story == a[2]);
             Check(ramp.Corners.SequenceEqual([new Xyz(0, 0, 0), new Xyz(6, 0, 0), new Xyz(6, 5, 3), new Xyz(0, 5, 3)]), "the ramp's corners are where they were drawn");
             Check(Error(m, "add_areas_by_points", """{"areas":[[[0,0,0],[6,0,0],[6,5,3],[0,5,0]]],"section":"Slab1"}""").Contains("not flat"), "corners not in one plane are refused");
-            Check(Error(m, "add_areas_by_points", """{"areas":[[[0,0,0],[6,0,0],[6,5,1]]],"section":"Slab1"}""").Contains("not a story level"), "a corner between levels is refused");
+            // ETABS draws it there (F12, A20 of its own saves, 2027-01-01); SAFE's is not seen.
+            Ok(Grid(), "add_areas_by_points", """{"areas":[[[0,0,0],[6,0,0],[6,5,1]]],"section":"Slab1"}""");
+            m.Model.Target = ProgramOptions.Safe;
+            Check(Error(m, "add_areas_by_points", """{"areas":[[[0,0,0],[6,0,0],[6,5,1]]],"section":"Slab1"}""").Contains("not a story level"), "a corner between levels is refused in SAFE");
+            m.Model.Target = ProgramOptions.Etabs;
             Check(Error(m, "add_areas_by_points", """{"areas":[[[0,0,3],[6,0,3],[6,5,3],[6,0,3]]],"section":"Slab1"}""").Contains("at one place"), "two corners at one place are refused");
             Check(Error(m, "add_areas_by_points", """{"areas":[[[0,0,3],[6,0,3],[6,5,3]]],"section":"Nope"}""").Contains("no slab or wall section"), "the section must be there");
 
