@@ -988,9 +988,18 @@ internal sealed partial class SolvedResults
             var loadCase = c.Name;
             var (framed, plates) = state ?? WorkOf(c);
             double force = _force, moment = _force * _length;
+            var tied = frames.Any(f => f >= _m.Frames.Count + _m.JointNames.Count) ? TiedFor(c) : [];
             Parallel.For(0, made.Length, i =>
             {
                 var isFrame = i < frames.Count;
+                if (isFrame && frames[i] - _m.Frames.Count - _m.JointNames.Count is >= 0 and var tie)
+                {
+                    // a tie's beam: its forces on its first end, the joint it holds and its last end
+                    var (js, pulls) = tied[tie]; var on = new double[18];
+                    for (var r = 0; r < 18; r++) { for (var k = 0; k < 18; k++) on[r] += pulls[r, k] * u[js[k / 6]][k % 6]; on[r] *= r % 6 < 3 ? force : moment; }
+                    made[i] = on;
+                    return;
+                }
                 if (isFrame && frames[i] >= _m.Frames.Count)
                 {
                     // a joint's own mass: what moving it takes, as an end that pulls back; at rest nothing, and not known in a case that moves with time
@@ -1005,6 +1014,30 @@ internal sealed partial class SolvedResults
             });
         }
         return made;
+    }
+
+    private readonly List<(int[] Joints, Func<double[][]?, double[,]> Pulls)> _tied = [];
+    private readonly Dictionary<string, List<(int[] Joints, double[,] Pulls)>> _tiedFrom = new(StringComparer.Ordinal);
+
+    /// <summary>Keeps the beam that ties a joint to an edge's two ends (<see cref="Ties"/>), and gives the number its forces are asked by among the frames: past the last frame and a number for each joint.</summary>
+    /// <param name="joints">The edge's first end, the joint and the edge's last end.</param>
+    /// <param name="pulls">Its forces on the three from how the three are moved, in the file's units, by where the P-delta case a load case starts from moved the joints (null for none).</param>
+    internal int TieBeam(int[] joints, Func<double[][]?, double[,]> pulls)
+    {
+        lock (_tied) { _tied.Add((joints, pulls)); return _m.Frames.Count + _m.JointNames.Count + _tied.Count - 1; }
+    }
+
+    /// <summary>The ties' beams as they pull in one load case, worked out once for all that start from the same P-delta case.</summary>
+    private List<(int[] Joints, double[,] Pulls)> TiedFor(RunCase c)
+    {
+        var start = c.Kind == RunCaseKind.NonlinearStatic ? null : StartOf(c)?.Start;
+        lock (_tied)
+        {
+            var from = start is null ? "" : c.From;
+            if (!_tiedFrom.TryGetValue(from, out var had)) _tiedFrom[from] = had = [];
+            for (var i = had.Count; i < _tied.Count; i++) had.Add((_tied[i].Joints, _tied[i].Pulls(start)));
+            return [.. had]; // another thread can be keeping more meanwhile
+        }
     }
 
     /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>
@@ -1030,7 +1063,7 @@ internal sealed partial class SolvedResults
         if (modes is null) return null; // Ritz modes keep no eigenvalues where the others do
         of ??= [.. Enumerable.Range(0, only + 1).Select(m => m == only ? 1.0 : 0)];
         var moved = Shape("JointDispl", modal, [.. of.Select((f, m) => f * modes[m].Eigenvalue)]);
-        return [.. frames.Select(f => f < _m.Frames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
+        return [.. frames.Select(f => f < _m.Frames.Count || f >= _m.Frames.Count + _m.JointNames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
     }
 
     private double[]?[] ShellForces(double[][] u, double[] factors, IReadOnlyList<int> shells)
