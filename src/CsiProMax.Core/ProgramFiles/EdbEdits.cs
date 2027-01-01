@@ -131,6 +131,7 @@ public sealed partial class EdbEdits
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z - dz), (JX2, x), (JY2, y), (JZ2, z - dz) }) SetDouble(f[i], v);
         f[JConnected].Number = 0;
         f[JUserJoint].Number = 1;
+        if (atBase && dz != 0 && f[5].Number == 12) f[5].Number = 7; // off the base level it is no base joint (F15 of refused-5, 2027-01-01)
         // Every joint SAFE 20.1 drew itself holds 7 in its flags field, where the model's own joints hold 0 (its saves 01
         // to 03 and 18, Ehab 2026-12-06).
         if (IsSafe20 && joint.Field("Flags") is { } jointFlags) jointFlags.Number = 7;
@@ -564,6 +565,9 @@ public sealed partial class EdbEdits
     /// (2026-12-31). It is drawn with a section the file's beams have, and given None after it.</summary>
     internal string DrawBeam(string jointI, string jointJ, string section)
     {
+        var ends = new[] { jointI, jointJ }.Select(n => Find(List(ObjectsSection, JointList, "joints"), JName, n, "joint", "Joint", 8).Items!).ToList();
+        // One whose ends are at two heights (F12 and F17 of refused-5, ETABS 23.2's own, 2027-01-01).
+        if (IsEtabsFile && (ends[0][JStory].Number != ends[1][JStory].Number || ends[0][JZ].Double != ends[1][JZ].Double)) return AddBrace(jointI, jointJ, section, beam: true);
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
         if (!IsNoSection(section) || sections.Exists(s => s.Field("Name")?.Text == section)) return AddFrame(jointI, jointJ, section);
         var beam = List(ObjectsSection, FrameList, "frames").Where(f => f.Items![FKind].Number == BeamKind && f.Items[FSection].Number > 0).Select(f => (int)f.Items![FSection].Number).FirstOrDefault(1);
@@ -830,9 +834,13 @@ public sealed partial class EdbEdits
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
         if (corners.Distinct().Count() != jointNames.Count) throw Refused("an area with a joint twice");
-        var story = corners[0].Items![JStory].Number;
-        var z = corners[0].Items![JZ].Double;
-        if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != z)) throw Refused("an area not flat on one level");
+        // A floor on a slope (A15, A19 and A20 of refused-5, ETABS 23.2's own, 2027-01-01): on its highest corner's story, each corner's
+        // story counted down from it on its bay, and measured in its own plane.
+        var story = corners.Min(c => c.Items![JStory].Number);
+        (double Cx, double Cy, double[] Up)? slope = null;
+        if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != corners[0].Items![JZ].Double))
+            slope = (IsEtabsFile ? FreeArea(corners.Select(c => (c.Items![JNumber].Number, c.Items[JStory].Number, c.Items[JX].Double, c.Items[JY].Double, c.Items[JZ].Double)).ToArray()) : null)
+                ?? throw Refused(IsEtabsFile ? "an area whose joints are not in one plane" : "an area not flat on one level");
         // A corner with nothing connected yet (just added for this floor: replace floors, a slab on new corners) gets
         // its lists of connected objects, as a new beam's ends do (AddFrame).
         foreach (var c in corners)
@@ -849,9 +857,14 @@ public sealed partial class EdbEdits
         // Worked from the first corner, as far out as a real model's plan can be (R24: a 5 m square at x = 990 m gives
         // ETABS's 6.25 and 104.1666666666667 only so), and moved back for the centroid.
         var (ox, oy) = pts[0];
-        var local = pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray();
+        var local = slope is not { } on ? pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray()
+            : corners.Select(c => (X: c.Items![JX].Double - ox, Y: c.Items[JY].Double - oy, Z: c.Items[JZ].Double - corners[0].Items![JZ].Double))
+                .Select(p => (X: p.X * on.Cx + p.Y * on.Cy, Y: p.X * on.Up[0] + p.Y * on.Up[1] + p.Z * on.Up[2])).ToArray();
+        // A ramp of five corners or more has its area in plan and level axes (A20 of refused-5, 45 degrees, 2027-01-01).
+        var ramp = slope is not null;
+        if (many && ramp) (slope, local) = (null, pts.Select(p => (X: p.X - ox, Y: p.Y - oy)).ToArray());
         var shape = Polygon(local);
-        shape = (shape.Area, shape.Perimeter, shape.X + ox, shape.Y + oy, shape.Polar);
+        shape = (shape.Area, shape.Perimeter, slope is { } sx ? ox + shape.X * sx.Cx + shape.Y * sx.Up[0] : shape.X + ox, slope is { } sy ? oy + shape.X * sy.Cy + shape.Y * sy.Up[1] : shape.Y + oy, shape.Polar);
         // Four corners clockwise in plan are kept in their order, as three are (tonight's E5, Ahmed 2026-12-14: CPM-FCW by
         // AddByCoord from (-5, 0) up to (-5, 3), (-2, 3) and (-2, 0) m): axes 1 and 3 turned over, and the area, polar
         // moment and the area each corner carries positive.
@@ -871,17 +884,18 @@ public sealed partial class EdbEdits
 
         var bays = noSection ? NullAreaBays() : FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
+        var offsets = corners.Select(c => c.Items![JStory].Number - story).ToArray();
         var restoredBay = noSection ? null : RestoreDroppedFloorBay(bays, shells, planPoints);
         // The same panel a story up or down (add_slabs on two stories, a .dxf's floor at the base under one above it) stands
         // on the bay the file has and keeps its label, as ETABS's own floors of one label on several stories share theirs
         // in Ahmed's run copy (every-option rerun 2026-12-22: add_dxf_model 3d was refused on the run copy). One
         // that starts at another corner gets a bay and label of its own (the run copy's F170 and F301, and five more such
         // pairs); one whose corners go the other way round is not known.
-        if (restoredBay is null && bays.FindIndex(b => b.Items![5].Items!.Select(v => v.Number).SequenceEqual(planPoints)) is var same and >= 0)
+        if (restoredBay is null && bays.FindIndex(b => b.Items![5].Items!.Select(v => v.Number).SequenceEqual(planPoints) && b.Items[6].Items!.Select(v => v.Number).SequenceEqual(offsets)) is var same and >= 0)
         {
             var label = bays[same].Items![1].Text;
             if (NewLabel is { Length: > 0 } asked && asked != label) throw Refused($"label {asked} on floor bay {label}");
-            if (shells.Any(s => s.Items![SOpening].Number == 0 && s.Items[SKind].Number == FloorKind && s.Items[SBay].Number == same + 1 && s.Items[SStory].Number == story))
+            if (shells.Any(s => s.Items![SOpening].Number == 0 && (s.Items[SKind].Number == FloorKind || slope is not null && s.Items[SBayList].Number == FloorBayKind) && s.Items[SBay].Number == same + 1 && s.Items[SStory].Number == story))
                 throw Refused($"a second area on floor bay {label} on one story");
             NewLabel = null;
             restoredBay = same + 1;
@@ -900,7 +914,7 @@ public sealed partial class EdbEdits
             bay.Items[4].Number = jointNames.Count;
             foreach (var k in new[] { 5, 6 }) PerCorner(bay.Items[k], jointNames.Count);
             SetInts(bay.Items[5], planPoints);
-            foreach (var v in bay.Items[6].Items!) v.Number = 0;
+            for (var k = 0; k < offsets.Length; k++) bay.Items[6].Items![k].Number = offsets[k];
             bays.Add(bay);
         }
 
@@ -922,7 +936,7 @@ public sealed partial class EdbEdits
                 else if (f[k].Items is not null) throw NoTemplate($"a floor's per-corner field {k}");
         }
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
-        for (var e = 0; e < Math.Max(4, n); e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, z, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, z);
+        for (var e = 0; e < Math.Max(4, n); e++) StraightCurve(edges[e], pts[e % n].X, pts[e % n].Y, corners[e % n].Items![JZ].Double, pts[(e + 1) % n].X, pts[(e + 1) % n].Y, corners[(e + 1) % n].Items![JZ].Double);
         var tributary = three ? [Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, Math.Abs(shape.Area) / 3, 0] : many ? new double[4] : Tributary(local).Select(Math.Abs).ToArray();
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         if (three)
@@ -941,10 +955,12 @@ public sealed partial class EdbEdits
             NoFourthRelease(shell);
         }
         SetDouble(f[SArea], Math.Abs(shape.Area));
-        SetDouble(f[SPerimeter], shape.Perimeter);
+        // The length round a ramp is the real one, also where its area is taken in plan (A20 of refused-5).
+        SetDouble(f[SPerimeter], !ramp ? shape.Perimeter : corners.Select((c, k) => (A: c.Items!, B: corners[(k + 1) % corners.Count].Items!))
+            .Sum(s => Math.Sqrt(Math.Pow(s.A[JX].Double - s.B[JX].Double, 2) + Math.Pow(s.A[JY].Double - s.B[JY].Double, 2) + Math.Pow(s.A[JZ].Double - s.B[JZ].Double, 2))));
         SetDouble(f[SCentreX], shape.X);
         SetDouble(f[SCentreY], shape.Y);
-        SetDouble(f[SPolar], Math.Abs(many ? FanPolar(pts) : shape.Polar));
+        SetDouble(f[SPolar], Math.Abs(many ? FanPolar(slope is null ? pts : local) : shape.Polar));
         var wasSelected = bay.Field("Selected")!.Number;
         // ETABS's own first floor has the values of one already; only its axes follow the way its corners go.
         if (first is null) NewFloorDefaults(shell, bay, clockwise);
@@ -953,6 +969,13 @@ public sealed partial class EdbEdits
             bay.Field("Selected")!.Number = 1;
             FloorAxes(f, clockwise);
         }
+        if (slope is { } own && f[SAxes].Items is { Count: 9 } tilted)
+        {
+            double[] a = [own.Cx, own.Up[0], own.Cy * own.Up[2], own.Cy, own.Up[1], -own.Cx * own.Up[2], 0, own.Up[2], own.Cx * own.Up[1] - own.Cy * own.Up[0]];
+            for (var k = 0; k < 9; k++) SetDouble(tilted[k], a[k] + 0.0);
+        }
+        // A ramp is of the kind of a sloping wall, in the floors' bays (A15, A19 and A20 of refused-5, 2027-01-01).
+        if (ramp) f[SKind].Number = 2;
         if (noSection) NoSectionFloor(shell, template);
         // A bay taken back or shared keeps its own selection (R38: 0).
         if (restoredBay is not null) bay.Field("Selected")!.Number = wasSelected;
@@ -1012,6 +1035,28 @@ public sealed partial class EdbEdits
         return turns.All(t => t < 0) ? (-dx, -dy) : null;
     }
 
+    /// <summary>The axes of an area of any corners in one plane that is not level: which way axis 1 runs in plan, always level, and axis 2 up
+    /// the slope, its corners counter-clockwise from the front (the rule of R41's sloping wall and W0's seven odd ones). Null when they are not in one plane.</summary>
+    static (double Cx, double Cy, double[] Up)? FreeArea((long Point, long Story, double X, double Y, double Z)[] c)
+    {
+        double nx = 0, ny = 0, nz = 0;
+        for (var k = 0; k < c.Length; k++)
+        {
+            var (a, b) = (c[k], c[(k + 1) % c.Length]);
+            double ax = a.X - c[0].X, ay = a.Y - c[0].Y, az = a.Z - c[0].Z, bx = b.X - c[0].X, by = b.Y - c[0].Y, bz = b.Z - c[0].Z;
+            nx += ay * bz - az * by; ny += az * bx - ax * bz; nz += ax * by - ay * bx;
+        }
+        var n = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+        if (!(n > 0)) return null;
+        (nx, ny, nz) = (nx / n, ny / n, nz / n);
+        var size = c.Max(p => Math.Abs(p.X - c[0].X) + Math.Abs(p.Y - c[0].Y) + Math.Abs(p.Z - c[0].Z));
+        if (c.Any(p => Math.Abs((p.X - c[0].X) * nx + (p.Y - c[0].Y) * ny + (p.Z - c[0].Z) * nz) > 1e-6 * size)) return null;
+        var flat = Math.Sqrt(nx * nx + ny * ny);
+        if (flat < 1e-9) return null;
+        double cx = -ny / flat, cy = nx / flat;
+        return Math.Abs(nz) < 1e-9 ? (cx, cy, [0, 0, 1]) : (cx, cy, [-nz * cy, nz * cx, nx * cy - ny * cx]);
+    }
+
     /// <summary>Adds a straight wall panel over four joints, two on one level and the two above them on the next level,
     /// in the order base, base, top, top, with a wall property by name, as ETABS 23.2 did for a wall added by coordinates
     /// (119 of series 3: wall 2 on grid A from (0, 0) to (0, 6) m, z = 0 to 3 m, WALL200, bay W1). Copied from a floor of
@@ -1030,7 +1075,7 @@ public sealed partial class EdbEdits
 
     string AddWall(IReadOnlyList<string> jointNames, string property, string? name, bool opening)
     {
-        if (jointNames.Count != 4 && (opening || jointNames.Count != 3)) throw Refused($"a wall of {jointNames.Count} joints; ETABS's have three or four");
+        if (jointNames.Count != 4 && (opening || jointNames.Count < 3)) throw Refused($"a wall of {jointNames.Count} joints");
         var joints = List(ObjectsSection, JointList, "joints");
         var shells = List(ObjectsSection, ShellList, "areas");
         var corners = jointNames.Select(n => Find(joints, JName, n, "joint", "Joint", 8)).ToList();
@@ -1049,6 +1094,7 @@ public sealed partial class EdbEdits
             }
         var c = corners.Select(j => (Point: j.Items![JNumber].Number, Story: j.Items[JStory].Number, X: j.Items[JX].Double, Y: j.Items[JY].Double, Z: j.Items[JZ].Double)).ToArray();
         var piece = false;
+        (double Cx, double Cy, double[] Up)? free = null;
         // An upright wall that is no rectangle: three corners, or a top, bottom or side that slopes (W0 of 2026-12-31).
         var odd = opening ? null : OddWall(c);
         // A wall on a sloping plane (an area drawn by points up one story at 45 degrees: ETABS 23.2 has no ramp object and
@@ -1071,7 +1117,7 @@ public sealed partial class EdbEdits
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
         else if (sloped || odd is not null) { }
-        else if (c.Length != 4) throw Refused("a wall of three joints that do not stand upright within a story");
+        else if (c.Length != 4) free = FreeArea(c) ?? throw Refused("an area whose joints are not in one plane");
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
             || c[2].Story >= c[0].Story || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
         {
@@ -1083,16 +1129,26 @@ public sealed partial class EdbEdits
             bool Level(int a, int b) => Math.Abs(c[a].Z - c[b].Z) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Z));
             if (!Level(0, 1) || !Level(2, 3) || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1)
                 || c[0].Story != c[1].Story || c[2].Story != c[3].Story || c[0].Story - c[2].Story is not (0 or 1))
-                throw Refused("a wall whose joints are not bottom, bottom, top, top in one upright rectangle within a story");
-            piece = true;
+                free = FreeArea(c) ?? throw Refused("an area whose joints are not in one plane");
+            else piece = true;
+        }
+        // Any other shape in one plane (five corners, a three-cornered ramp, corners in another order): a wall of more or fewer corners
+        // upright, a sloping wall otherwise, each by its own plane (the release after 0.5.2, Ahmed 2027-01-01: everything ETABS draws).
+        if (free is { } own)
+        {
+            NotProvenInEtabs($"a wall or ramp of {c.Length} corners that is no upright rectangle");
+            if (own.Up[2] == 1) odd = (own.Cx, own.Cy); else sloped = true;
         }
         var length = Math.Sqrt((c[1].X - c[0].X) * (c[1].X - c[0].X) + (c[1].Y - c[0].Y) * (c[1].Y - c[0].Y));
         double cx = (c[1].X - c[0].X) / length, cy = (c[1].Y - c[0].Y) / length;
         if (odd is { } run) (cx, cy) = run;
+        if (free is { } plan) (cx, cy) = (plan.Cx, plan.Cy);
         // Draw Wall with Property None (N2 of refused-4, 2027-01-01): a wall's record but for its bay, which is a null area's, no property
         // and no slab design record.
         var noSection = !opening && IsNoSectionFloor(property);
-        if (noSection && (!IsEtabsFile || sloped || piece || odd is not null)) throw Refused("an area with no section that is not an upright rectangle from one story to the next");
+        if (noSection && !IsEtabsFile) throw Refused("an upright area with no section");
+        // Another shape is the wall of that shape with the same differences (the release after 0.5.2, Ahmed 2027-01-01).
+        if (noSection && (sloped || piece || odd is not null)) NotProvenInEtabs("an area with no section that is not an upright rectangle from one story to the next");
         var propertyIndex = noSection ? 0 : ShellPropertyIndex(property);
         name ??= FirstFreeNumber(shells, SName);
         Unique(shells, SName, name, "area");
@@ -1115,6 +1171,7 @@ public sealed partial class EdbEdits
         // pieces below and above the opening of tonight's wall stack CPM-WS11..14 and CPM-WS21..24 share bays W7 and W8
         // (E1, Ahmed 2026-12-14), the same plan points and story offsets in the same order.
         var topStory = c.Min(x => x.Story);
+        var many = c.Length > 4;
         var shared = opening || sloped ? -1 : odd is not null ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { } op && b.Items[6].Items is { } od
             && op.Select(v => v.Number).SequenceEqual(c.Select(x => x.Point)) && od.Select(v => v.Number).SequenceEqual(c.Select(x => x.Story - topStory))) : piece ? bays.Items.FindIndex(b => Is(b, "AreaBay", 1) && b.Items![5].Items is { Count: 4 } bp && b.Items[6].Items is { Count: 4 } bd
             && Enumerable.Range(0, 4).All(k => bp[k].Number == c[k].Point && bd[k].Number == c[k].Story - c[2].Story))
@@ -1122,7 +1179,7 @@ public sealed partial class EdbEdits
             && bp[0].Number == c[0].Point && bp[1].Number == c[1].Point && bp[2].Number == c[1].Point && bp[3].Number == c[0].Point
             && bd[0].Number == c[0].Story - c[2].Story && bd[1].Number == bd[0].Number && bd[2].Number == 0 && bd[3].Number == 0);
         if (shared < 0 && !opening && !piece && odd is null && bays.Items.Any(b => Is(b, "AreaBay", 1) && b.Items![5].Items!.Select(v => v.Number).ToHashSet().SetEquals([c[0].Point, c[1].Point])))
-            throw Refused("a wall drawn the other way over a wall bay that exists already");
+            NotProvenInEtabs("a wall drawn the other way over another story's wall"); // a bay and label of its own, as a floor that starts at another corner has
         if (shared >= 0)
         {
             var label = bays.Items[shared].Items![1].Text;
@@ -1140,7 +1197,7 @@ public sealed partial class EdbEdits
             bay.Field("Selected")!.Number = 1;
             bay.Field("NumPoints")!.Number = c.Length;
             b[5].Items = (opening || piece || sloped || odd is not null ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : odd is not null ? c.Select(x => x.Story - topStory).ToArray() : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { c[0].Story - c[2].Story, c[1].Story - c[2].Story, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
+            b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : odd is not null || sloped ? c.Select(x => x.Story - topStory).ToArray() : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { c[0].Story - c[2].Story, c[1].Story - c[2].Story, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
             bay.Field("PanelPointI")!.Number = opening || noSection ? 0 : c[0].Point;
             bay.Field("PanelPointJ")!.Number = opening || noSection ? 0 : c[1].Point;
             bays.Items.Add(bay);
@@ -1159,8 +1216,15 @@ public sealed partial class EdbEdits
         f[SNewAreaFlag].Number = safe20 ? 0 : 7;
         var three = c.Length == 3;
         SetInts(f[SJoints], (three ? [.. corners, corners[2]] : corners).Select(j => (long)(joints.IndexOf(j) + 1)).ToArray());
+        if (many)
+        {
+            f[SNumPoints].Number = c.Length;
+            foreach (var k in shell.Format == Safe20Shell ? Safe20ManyCornerFields : ManyCornerFields)
+                if (f[k].Items is { Count: 4 }) PerCorner(f[k], c.Length);
+                else if (f[k].Items is not null) throw NoTemplate($"a floor's per-corner field {k}");
+        }
         var edges = f[SCurves].Items ?? throw NoTemplate("the edges of a floor");
-        for (var e = 0; e < 4; e++) { var (from, to) = (c[e % c.Length], c[(e + 1) % c.Length]); StraightCurve(edges[e], from.X, from.Y, from.Z, to.X, to.Y, to.Z); }
+        for (var e = 0; e < Math.Max(4, c.Length); e++) { var (from, to) = (c[e % c.Length], c[(e + 1) % c.Length]); StraightCurve(edges[e], from.X, from.Y, from.Z, to.X, to.Y, to.Z); }
         if (three)
         {
             f[SNumPoints].Number = 3;
@@ -1168,7 +1232,8 @@ public sealed partial class EdbEdits
         }
         // The wall in its own plane: along it from the first joint, and up (up the slope on a sloping wall: axis 2).
         double[] up = [0, 0, 1];
-        if (sloped)
+        if (free is not null) up = free.Value.Up;
+        else if (sloped)
         {
             double ux = c[3].X - c[0].X, uy = c[3].Y - c[0].Y, uz = c[3].Z - c[0].Z;
             var along = ux * cx + uy * cy;
@@ -1178,14 +1243,14 @@ public sealed partial class EdbEdits
         }
         var plane = c.Select(p => (X: (p.X - c[0].X) * cx + (p.Y - c[0].Y) * cy, Y: (p.X - c[0].X) * up[0] + (p.Y - c[0].Y) * up[1] + (p.Z - c[0].Z) * up[2])).ToArray();
         var shape = Polygon(plane);
-        var tributary = three ? [shape.Area / 3, shape.Area / 3, shape.Area / 3, 0] : Tributary(plane);
+        var tributary = three ? [shape.Area / 3, shape.Area / 3, shape.Area / 3, 0] : many ? new double[4] : Tributary(plane); // none of more than four corners, as a floor's
         for (var e = 0; e < 4; e++) SetDouble(f[STributary].Items![e], tributary[e]);
         SetDouble(f[SArea], shape.Area);
         SetDouble(f[SPerimeter], shape.Perimeter);
         // A sloping wall's centre is its area's centroid in plan (R41); an upright wall's, its bottom edge's middle.
         SetDouble(f[SCentreX], sloped || odd is not null ? c[0].X + shape.X * cx + shape.Y * up[0] : (c[0].X + c[1].X) / 2);
         SetDouble(f[SCentreY], sloped || odd is not null ? c[0].Y + shape.X * cy + shape.Y * up[1] : (c[0].Y + c[1].Y) / 2);
-        SetDouble(f[SPolar], shape.Polar);
+        SetDouble(f[SPolar], many ? FanPolar(plane) : shape.Polar);
         // Local axes as a 3 x 3 table whose columns are axes 1, 2, 3: 1 along the wall, 2 up, 3 = 1 x 2.
         if (f[SAxes].Kind != Kind.Table || f[SAxes].Items?.Count != 9) throw NoTemplate("an area's local axes");
         double[] axes = [cx, up[0], cy * up[2] - 0 * up[1], cy, up[1], 0 * up[0] - cx * up[2], 0, up[2], cx * up[1] - cy * up[0]];
@@ -1202,7 +1267,7 @@ public sealed partial class EdbEdits
         shell.Field("Diaphragm")!.Number = 0;
         shell.Field("LoadSet")!.Number = 0;
         // Field 57 empty, and the wall's hinge reinforcement and legs at 1 and 5 where a floor holds 3 and 3 (R14).
-        if (f[57].Items is { Count: 4 }) f[57].Items = null;
+        if (f[57].Items is { Count: 4 } || many) f[57].Items = null;
         foreach (var (field, index) in new[] { ("WallReinforcement", 3), ("Legs", 2) })
             if (first is null && shell.Field(field)?.Items is { } w && w.Count > index + 1 && w[index].Number == 3 && w[index + 1].Number == 3) { w[index].Number = 1; w[index + 1].Number = 5; }
         var modifiers = shell.Field("Modifiers")!;
@@ -4521,6 +4586,9 @@ public sealed partial class EdbEdits
             ?? (IsSafe20 ? Safe20BeamFromColumn(frames) ?? Safe20BareBeam(frames) : null)
             ?? (IsSafe227 ? BareBeam(frames) : null)
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(Plain)
+            // A new SAFE model's first beam: the file has no frame yet, so the start file's own column or beam is the pattern (Ahmed 2027-01-01).
+            ?? (IsSafe20 ? Safe20BeamFromColumn(ShapesList(ObjectsSection, FrameList)) ?? Safe20BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
+            ?? (IsSafe227 ? BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
     }
 
@@ -4551,7 +4619,7 @@ public sealed partial class EdbEdits
     Value? Safe20BeamBay()
     {
         if (!IsSafe20) return null;
-        var column = List(BaysSection, ColumnBayList, "column bays").LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1);
+        var column = List(BaysSection, ColumnBayList, "column bays").Concat(ShapesList(BaysSection, ColumnBayList)).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1);
         if (column is null) return null;
         var bay = column.Clone();
         bay.Items![6].Number = 0;

@@ -135,6 +135,13 @@ public static partial class EdbSave
         {
             if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;
             if (LevelMoved(was, c)) continue;
+            // A curved beam reversed: the same curve from its other end, which the reverse writes (B24 of REV1, ETABS 23.2, 2027-01-01).
+            if (c.Kind == "line" && old is not null && was.Line(c.Label) is { } o && now.Line(c.Label) is { } n && o.PointI == n.PointJ && o.PointJ == n.PointI)
+            {
+                var turned = new CurveData { Type = old.Type, Points = [.. old.Points], Extra = [.. old.Extra] };
+                EtabsObjects.Turn(turned);
+                if (Text(turned) == Text(c)) continue;
+            }
             if (!a.ContainsKey(key) && (WritableCurve(now, c) || WritableAreaCurve(now, c))) continue; // CurvePlan / AreaCurvePlan write it
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
