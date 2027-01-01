@@ -693,6 +693,16 @@ check once"):
 | SAFE's five load tables of a larger Run (joint force, area uniform, area and frame temperature, frame distributed) | The same as SAFE 20.1's own rows on the three models, value by value. The names SAFE's API gives their columns are known for the joint force only (SAFE 23.1) | Made only when the model's units are the ones shown; the others are read from SAFE |
 | A large model | Forces of 60,000 thick shells in 0.2 s a load case, 60,000 frames in under 0.1 s, on made-up elements; how long SAFE itself takes to give them is not known | |
 
+**Assumed, to be checked later** (Ahmed 2027-01-01: "for safe assume and we will check later"). These go out as they are built. None of them was seen right
+in SAFE, and assuming them switches no check off:
+
+| Assumed | Built from | What would prove it |
+| --- | --- | --- |
+| Joints, frames and slabs of SAFE 21, 22 and 23 | SAFE 20.1's proven reading, and the index of one SAFE 23.1 run | The results check below on one of those versions. Every load case is held against SAFE's own numbers in the Run until then |
+| Strip forces, punching, slab and beam design | SAFE's own design tables, taken to have ETABS 23.2's columns | One designed SAFE model |
+| Ribbed, waffle and layered slabs, prestress | Ribbed, waffle and layered are read from SAFE, and the Run names them; a prestress case is checked as the others are | One slab of each kind, and one with tendons |
+| Uplift, cracking and long term cases | Read from SAFE, which works them out in steps | One case of each |
+
 **What would prove all of it, in one visit:** Help > Run the results check for SAFE, on any PC with SAFE 20 to 23 (`scripts/check-safe-results.ps1`), with the design results in the
 same run. What it builds, keeps and sends back, and how each part is checked here, is in [SAFE-ONE-CHECK.md](SAFE-ONE-CHECK.md).
 
@@ -731,7 +741,7 @@ masses, story drifts and their averages) had no row apart from ETABS's. What is 
 
 | What | What is known | What would prove it |
 | --- | --- | --- |
-| `Joint Design Reactions` of a model with area springs | It holds the supports on the area springs, which the joint results do not, so it is read from ETABS: in the 3 minutes it may take, 100 of the large model's 109 load cases; the Run names the others | Nothing to prove: open those in ETABS |
+| `Joint Design Reactions` of a model with area springs | Made from the joint results since 2027-01-01: what the soil gives is the reaction of the joint ETABS makes under the mesh's joint. Every value of a small raft is ETABS's own (7,752, with modes and nonlinear steps) | The large model's own table, in its next Run |
 | The first results shown before the program's own (`EarlyResults.cs`): once the program has answered its analysis, while it designs. Not sooner: on one Run of the large model, read from the moment the .LOG said complete, ETABS was still writing its `.Y` files, answered 1 and held no results (whether our reading was the cause is not proven) | Every table of them is the same as ETABS's on ten small models (one saved by ETABS 20.1, one by 22) and as SAP2000's on six. The Run after that one, with the early reading, had no such error | A few more Runs of large models |
 | A copy with a finished analysis opened a second time when ETABS ends while opening it (2026-12-31) | ETABS ended once so, and the analysis of 35 minutes was removed with the copy | It happening again: the run window says "tried once more" |
 | SAP2000 that answers no table any more is said at the end of the Run (2026-12-31) | Three Runs in a SAP2000 window that had failed a text import: every table was listed as empty, and the Run said that everything came back | The same line shown by such a Run |
