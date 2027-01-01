@@ -651,6 +651,47 @@ static class SapRunTests
                 {
                     var call = Path.GetFileNameWithoutExtension(file);
                     if (!call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
+                    if (call == "AreaJointForcePlane")
+                    {
+                        var (pf, theirs) = Table(Path.Combine(ran, "numbers"), call);
+                        foreach (var g in theirs.GroupBy(r => r[Array.IndexOf(pf, "LoadCase")]))
+                        {
+                            if (solved.PlaneForces(g.Key) is not { } mine) { Console.WriteLine($"      {call} {g.Key}: not worked out"); continue; }
+                            var own = Enumerable.Range(0, mine.Rows).ToLookup(i => mine.Texts.First(t => t.Item1 == "Elm").Item2[i] + "|" + mine.Texts.First(t => t.Item1 == "PointElm").Item2[i]);
+                            double most = g.Max(r => new[] { "F1", "F2", "F3" }.Max(q => Math.Abs(Num(r[Array.IndexOf(pf, q)])))), far = 0;
+                            foreach (var r in g)
+                                foreach (var q in new[] { "F1", "F2", "F3" })
+                                    far = Math.Max(far, Math.Abs(Num(r[Array.IndexOf(pf, q)]) - mine.Numbers.First(t => t.Item1 == q).Item2[own[r[Array.IndexOf(pf, "Elm")] + "|" + r[Array.IndexOf(pf, "PointElm")]].Single()]));
+                            if (far > 2e-6 * most + 1e-9) { all.Add(g.Key); Console.WriteLine($"      {call} {g.Key}: {far:G4} away (the largest {most:G4})"); } else Console.WriteLine($"      {call} {g.Key}: the same");
+                        }
+                        continue;
+                    }
+                    if (call is "SolidJointForce" or "SolidStress" or "SolidStrain" or "AreaStressPlane")
+                    {
+                        var fields = call == "SolidJointForce" ? new[] { "F1", "F2", "F3" } : call == "SolidStrain" ? ["E11", "E22", "E33", "G12", "G13", "G23"] : call == "SolidStress" ? ["S11", "S22", "S33", "S12", "S13", "S23"] : ["S11", "S22", "S33", "S12"];
+                        var name = call switch { "SolidJointForce" => EarlySolids.Forces, "SolidStress" => EarlySolids.Stresses, "SolidStrain" => EarlySolids.Strains, _ => EarlyPlanes.Stresses };
+                        var made = call == "AreaStressPlane" ? EarlyPlanes.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()) : EarlySolids.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()).FirstOrDefault(x => x.Name == name).Data;
+                        if (made is null) { Console.WriteLine($"      {call}: {new SolvedSolids(solved.Members).Why ?? new SolvedPlanes(solved.Members).Why ?? "nothing made"}"); continue; }
+                        var (tf, theirs) = Table(Path.Combine(ran, "numbers"), call);
+                        int el = Array.IndexOf(tf, "Elm"), jt = Array.IndexOf(tf, "PointElm"), lc = Array.IndexOf(tf, "LoadCase"), st = Array.IndexOf(tf, "StepType"), sn = Array.IndexOf(tf, "StepNum");
+                        var ours = made.Rows.ToLookup(r => $"{r[1]}|{r[2]}|{r[3]}|{r[5]}|{(r[5] == "Mode" ? r[6] : "")}");
+                        foreach (var g in theirs.GroupBy(r => r[lc]))
+                        {
+                            double most = g.Max(r => fields.Max(q => Math.Abs(Num(r[Array.IndexOf(tf, q)])))), far = 0; string worst = ""; var none = 0;
+                            foreach (var r in g)
+                            {
+                                if (ours[$"{r[el]}|{r[jt]}|{g.Key}|{r[st]}|{(r[st] == "Mode" ? r[sn] : "")}"].FirstOrDefault() is not { } own) { none++; continue; }
+                                foreach (var q in fields)
+                                {
+                                    var away = Math.Abs(Num(r[Array.IndexOf(tf, q)]) - Num(own[made.Fields.ToList().IndexOf(q)]));
+                                    if (away > far) (far, worst) = (away, $"{r[el]} {r[jt]} {q}: {own[made.Fields.ToList().IndexOf(q)]}, SAP2000 gave {r[Array.IndexOf(tf, q)]}");
+                                }
+                            }
+                            if (none > 0) Console.WriteLine($"      {call} {g.Key}: {none} rows not worked out");
+                            else if (far > 2e-6 * most + 1e-9) { all.Add(g.Key); Console.WriteLine($"      {call} {g.Key}: {worst} (the largest {most:G4})"); }
+                        }
+                        continue;
+                    }
                     if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
                     var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
                     var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows

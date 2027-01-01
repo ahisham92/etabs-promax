@@ -59,7 +59,7 @@ public sealed class SolvedMembers
         public bool Layered => Layers is not null;
     }
 
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target }
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target, Pore }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -232,7 +232,7 @@ public sealed class SolvedMembers
     }
 
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B, TagJointPattern = 0x1389;
-    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011;
+    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011, LoadPore = 6009;
 
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
@@ -956,15 +956,34 @@ public sealed class SolvedMembers
         {
             var pattern = n >= 12 ? I32(b, t + 8) - 1 : -1;
             if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
-            list.Add(OnBody(b, tag, t, n, pattern) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
+            list.Add(OnBody(b, tag, t, n, pattern, joints) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
         }
         return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], Materials[material].Why);
     }
 
-    /// <summary>A solid's or a plane's own weight, or its warmth; null for another load.</summary>
-    private static Load? OnBody(byte[] b, int tag, int t, int n, int pattern) =>
-        tag == LoadSelfWeight && n == 28 && I32(b, t) == 1 && I32(b, t + 12) is >= 21 and <= 23 and var dir ? new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])
-        : tag == LoadTemperature && n == 28 && I32(b, t) == 4 && Zero(b, t + 12, 8) ? new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], []) : null;
+    /// <summary>
+    /// A load on a solid or a plane, null for one not known: its own weight, its warmth, a strain it is given along its own axes, the pressure on a face and
+    /// the pressure in its pores. One that goes by a joint pattern has a value for each of its joints, any other one value (RSK2, SAP2000 26.3, Ahmed 2027-01-01).
+    /// </summary>
+    private Load? OnBody(byte[] b, int tag, int t, int n, int pattern, int[] joints)
+    {
+        int kind = I32(b, t), dir = n >= 16 ? I32(b, t + 12) : 0;
+        if (tag == LoadSelfWeight) return n == 28 && kind == 1 && dir is >= 21 and <= 23 ? new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], []) : null;
+        if (n < 28 || I32(b, t + 16) is var by && ByJoints(by, joints) is not { } share) return null;
+        // warmth and strains that go by a joint pattern are left to the program: its joint forces are up to 0.7% from a field laid out between the joints (RSK2, RSK3)
+        if (by != 0 && (tag is LoadTemperature or LoadStrain)) return null;
+        var solid = joints.Length == 8;
+        double[] Of(int at) => by == 0 ? [F64(b, t + at)] : [.. share.Select(s => s * F64(b, t + at))];
+        return tag switch
+        {
+            LoadTemperature when n == 28 && kind == 4 && dir == 0 => new(LoadKind.Temperature, pattern, false, 0, Of(20), []),
+            LoadStrain when n == 28 && kind == 1 && (solid ? dir is >= 61 and <= 66 : dir is 61 or 62 or 64) => new(LoadKind.Strain, pattern, false, dir - 61, Of(20), []),
+            LoadPressure when n == 32 && kind == 1 && dir == 0 && I32(b, t + 20) is var face && (face >= 1 && face <= (solid ? 6 : joints.Length == 4 ? 4 : 0) || face is -1 or -2) =>
+                new(LoadKind.Force, pattern, false, solid && face < 0 ? 4 - face : face, Of(24), []), // a solid's bottom and top are its faces 5 and 6,
+            LoadPore when n == 28 && kind == 1 && dir == 0 => new(LoadKind.Pore, pattern, false, 0, Of(20), []),
+            _ => null,
+        };
+    }
 
     /// <summary>A solid's property: its material's place, or why it is not worked out. Learnt from SAP2000 26.3's own runs (RS4, 2027-01-01).</summary>
     private (int Material, bool Bends, string? Why) ReadSolidSection(byte[] b, int at, int size)
@@ -1006,8 +1025,7 @@ public sealed class SolvedMembers
             var pattern = n >= 12 ? I32(b, t + 8) - 1 : -1;
             if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             // its own weight is in the displacements already; only the forces at its joints need it
-            list.Add(OnBody(b, tag, t, n, pattern) ?? (tag == LoadPressure && n == 32 && I32(b, t) == 1 && Zero(b, t + 12, 8) && I32(b, t + 20) is >= 1 and <= 6 and var face ? new(LoadKind.Force, pattern, false, face, [F64(b, t + 24)], [])
-                : new(LoadKind.Unknown, pattern, true, 2, [], [])));
+            list.Add(OnBody(b, tag, t, n, pattern, joints) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
         }
         return new(name, joints, material, [.. list], why, bends) { Axes = axes };
     }
