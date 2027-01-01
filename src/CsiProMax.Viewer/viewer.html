@@ -29529,8 +29529,8 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     if (nz && at2 < 2) { const b = grown(mc[0]), fm = fc + n("DeltaF"); return at2 ? on(t => rt(b(t)) * E) : on(t => b(t) * fm); }
     const g = t => t / (n("CompFactA") + n("CompFactB") * t), late = code === "AS 3600-2018";
     if (at2 === 0) return on(t => g(t) * fc, 0.001); if (at2 === 1) return on(t => rt(g(t)) * E, 0.001);
-    // NZS 3101's factor of the humidity was seen at 50% only
-    const k4 = nz ? (rh === 50 ? 0.68 : NaN) : {"Arid": 0.7, "Interior": 0.65, "Temperate Inland": 0.6, "Tropical/Near-coastal": 0.5}[v.Environment], a = d => P(d, 0.8) / (P(d, 0.8) + 0.15 * h);
+    // NZS 3101's factor of the humidity, from ETABS's own largest creep at five humidities (clicks-1645, 2027-01-01): each comes out a whole hundredth. Straight between them
+    const k4 = nz ? (rh >= 40 && rh <= 80 ? (i => [0.74, 0.68, 0.61, 0.5, 0.39, 0.39].slice(i, i + 2).reduce((p, q) => p + (q - p) * (rh / 10 - 4 - i)))(Math.floor(rh / 10 - 4)) : NaN) : {"Arid": 0.7, "Interior": 0.65, "Temperate Inland": 0.6, "Tropical/Near-coastal": 0.5}[v.Environment], a = d => P(d, 0.8) / (P(d, 0.8) + 0.15 * h);
     if (!(k4 > 0) || fc > 100) return null;
     if (at2 === 2) {
       const a2 = 1 + 1.12 * exp(-0.008 * h), a3 = 0.7 / (k4 * a2), k5 = fc <= 50 ? 1 : 2 - a3 - 0.02 * (1 - a3) * fc; if (nz && fc > 50) return null;
