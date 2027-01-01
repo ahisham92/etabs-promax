@@ -1419,7 +1419,9 @@ internal sealed partial class SolvedResults
         var h = tb / 2;
         o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
-        o[6] *= 1.2 / (mat.G * tb * sec.Shear13); o[7] *= 1.2 / (mat.G * tb * sec.Shear23);
+        if (mat.Across(sec.Shear13, sec.Shear23) is var (g13, g23, both) && both == 0) { o[6] *= 1.2 / (g13 * tb); o[7] *= 1.2 / (g23 * tb); return; }
+        double v13 = o[6] * 1.2 / tb, v23 = o[7] * 1.2 / tb, held = g13 * g23 - both * both;
+        o[6] = (g23 * v13 - both * v23) / held; o[7] = (g13 * v23 - both * v13) / held;
     }
 
     /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains.</summary>
@@ -1433,7 +1435,7 @@ internal sealed partial class SolvedResults
     /// </summary>
     private void ThickStrain(int at, Span<double> o, int corners)
     {
-        if (corners != 4 || !_m.ShellSections[_m.Shells[at].Section].Thick) return;
+        if (corners != 4 || _m.ShellSections[_m.Shells[at].Section] is { Thick: false, Membrane: false }) return; // a membrane's too (SA5 of RS23, 2027-01-01)
         var near = Math.Sqrt(3.0 / 7);
         for (var a = 0; a < 3; a++)
         {
@@ -1445,6 +1447,7 @@ internal sealed partial class SolvedResults
 
     private static (double, double, double) Strain(SolvedMembers.Material mat, double[] mods, int from, double size, double a, double b, double c)
     {
+        if (mat.Strained(mods, from, size, a, b, c) is { } other) return other;
         double e = mat.E / (1 - mat.Nu * mat.Nu) * size, d1 = e * mods[from], d2 = e * mods[from + 1], d12 = e * mat.Nu * Math.Sqrt(mods[from] * mods[from + 1]), det = d1 * d2 - d12 * d12;
         return ((d2 * a - d12 * b) / det, (d1 * b - d12 * a) / det, c / (mat.G * size * mods[from + 2]));
     }

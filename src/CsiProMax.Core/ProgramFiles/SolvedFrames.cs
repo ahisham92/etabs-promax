@@ -191,7 +191,7 @@ public sealed class SolvedFrames
             }
         double l2 = l - stiff[0] - stiff[1], l3 = l - stiff[2] - stiff[3];
         if (!(l2 > 0 && l3 > 0)) return false;
-        double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G13 * s.As3 * l3 * l3);
+        double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G * s.As3 * l3 * l3);
         // one that is not alike all along, or whose two bendings go together, has its own stiffness and shapes
         var varied = el.Varies is null && s.I23 == 0 ? null : Varied(at, el, s, mat, l, stiff, l2, l3);
         var flex = new Flex(varied?.Axial ?? mat.E * s.A / l, varied?.Twist ?? mat.G * s.J / l, mat.E * s.I33, mat.E * s.I22, phi2, phi3, l2, l3, n, varied);
@@ -220,7 +220,7 @@ public sealed class SolvedFrames
             switch (load.Kind)
             {
                 case SolvedMembers.LoadKind.Temperature:
-                    var held = (varied is null ? mat.E * s.A : varied.Axial * l) * (el.Warms ?? mat.Alpha) * load.Values[0] * z;
+                    var held = (varied is null ? mat.E * s.A : varied.Axial * l) * (el.Varies?.Warms ?? mat.Alpha) * load.Values[0] * z;
                     p0 += held; p1 -= held;
                     break;
                 case SolvedMembers.LoadKind.Strain:
@@ -332,7 +332,6 @@ public sealed class SolvedFrames
         // a piece cut at a hinge is listed to its very end, though the files have an end length there (RS1P of 2026-12-31)
         var listed = stations.Length > 0 ? stations[^1] >= l * (1 - 1e-6) ? stations[^1] : stations[^1] + el.OffsetJ : 0;
         var stretch = listed > 0 ? l / listed : 1;
-        Span<double> all = stackalloc double[varied is null ? 0 : 32];
         for (var k = 0; k < stations.Length; k++)
         {
             var x = stations[k] * stretch;
@@ -341,11 +340,12 @@ public sealed class SolvedFrames
             double p = -p0, v2 = -fv[0], v3 = -fw[0], t = -t0, m2 = -fw[1] + fw[0] * x3, m3 = -fv[1] + fv[0] * x2;
             if (n != 0 && varied is not null)
             {
-                varied.Shapes(x2 / l2, all);
-                for (var i = 0; i < 8; i++) m3 += n * all[i] * d[4 + i];
-                if (x3 / l3 != x2 / l2) varied.Shapes(x3 / l3, all);
-                for (var i = 0; i < 8; i++) m2 += n * all[16 + i] * d[4 + i];
-                m3 -= n * v[0]; m2 -= n * w[0];
+                // the pull bends it along the shape of an element alike all along whose share of shear is this one's (<see cref="SolvedVaried.Phi2"/>), as its stiffness under the
+                // pull says too, not along the shape it takes (FN and F2O to FW5 of RS23, SAP2000 26.3, at mid-length, 2027-01-01)
+                Shapes(x3 / l3, l3, varied.Phi3, h);
+                m2 += n * (h[0] * w[0] + h[1] * w[1] + h[2] * w[2] + h[3] * w[3] - w[0]);
+                Shapes(x2 / l2, l2, varied.Phi2, h);
+                m3 += n * (h[0] * v[0] + h[1] * v[1] + h[2] * v[2] + h[3] * v[3] - v[0]);
             }
             else if (n != 0)
             {

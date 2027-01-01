@@ -170,12 +170,12 @@ public static class ThickPlate
     private static void Stresses(int points, ReadOnlySpan<double> e, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> o)
     {
         double t = sec.BendingThickness, bend = mat.Flat * t * t * t / 12, shear = 5.0 / 6 * t;
-        var (one, two) = mat.Sheet is { } own ? (own.C11, own.C22) : (1, 1); var (g13, g23) = mat.Sheet is { } sheet ? (sheet.G13, sheet.G23) : (mat.G, mat.G);
+        var (one, two) = mat.Sheet is { } own ? (own.C11, own.C22) : (1, 1); var (g13, g23, both) = mat.Sheet is { } sheet ? (sheet.G13, sheet.G23, sheet.Both * Math.Sqrt(sec.Shear13 * sec.Shear23)) : (mat.G, mat.G, 0);
         var spin = Spin * bend * (one * sec.Modifiers[3] + two * sec.Modifiers[4] + mat.Skew * sec.Modifiers[5]);
         for (var g = 0; g < points; g++)
         {
             SolvedShells.Stiff(bend, mat, sec.Modifiers, 3, e[Parts * g], e[Parts * g + 1], e[Parts * g + 2], o.Slice(Parts * g, 3));
-            o[Parts * g + 3] = shear * g13 * sec.Shear13 * e[Parts * g + 3]; o[Parts * g + 4] = shear * g23 * sec.Shear23 * e[Parts * g + 4];
+            o[Parts * g + 3] = shear * (g13 * sec.Shear13 * e[Parts * g + 3] + both * e[Parts * g + 4]); o[Parts * g + 4] = shear * (g23 * sec.Shear23 * e[Parts * g + 4] + both * e[Parts * g + 3]);
             o[Parts * g + 5] = spin * e[Parts * g + 5];
         }
     }

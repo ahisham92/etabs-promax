@@ -354,6 +354,10 @@ static class SapRunTests
         // bars at every angle, layers along a curve or idle, modifiers of a layered section and of plain shells themselves, layered triangles, frames of two materials (Ahmed 2027-01-01)
         yield return ("sap2000's own run: bars at any angle, curved and idle layers, shells' own modifiers and frames of two materials are SAP2000's own (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS19", folder, solved,
             ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2D-1", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2", "F2O-1", "F2O-2", "F2O-3"], null), "solved-sap-angles"));
+        // materials that are not the same all ways, orthotropic and anisotropic: thin, thick, membrane and layered walls, turned 0, 20 and 30 degrees, and frames; frames of two materials
+        // whose ends are rigid over a short and a long way, turned round, at factors 0, 0.5 and 1, warmed; frames that change along their length, rigid at both ends (Ahmed 2027-01-01)
+        yield return ("sap2000's own run: orthotropic and anisotropic materials and frames of two materials with rigid ends are SAP2000's own (RS23, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS23", folder, solved,
+            ["WA1", "WA13", "WA2", "WA23", "WA5", "WLA", "WO2", "FA", "FO", "FNO", "F2O-1", "F2O-2", "F2O-3", "F2R-3", "F2S-1", "F2T-2", "F25-3", "F20-2", "FW0-3", "FW1-1", "FW3-3", "FW4-1", "FW5-3"], null, 2), "solved-sap-ways"));
         // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
         yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
             Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
@@ -361,18 +365,19 @@ static class SapRunTests
     }
 
     /// <summary>A run's frames and shells against the program's own rows of every case: all equal but those left to it, which are named.</summary>
-    static void Rarer(string run, string folder, SolvedResults solved, string[] wanted, string[]? left)
+    /// <param name="rows">Which rows its nonlinear cases have: 1 the largest and smallest, 2 every step.</param>
+    static void Rarer(string run, string folder, SolvedResults solved, string[] wanted, string[]? left, int rows = 1)
     {
-        var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
+        var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(rows, rows);
         foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell", "JointReact" })
         {
             if (call == "JointReact" && left is null) continue; // a history's need every frame at a support
             if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
-            var (f, rows) = Table(folder, call); var away = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
+            var (f, given) = Table(folder, call); var away = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
             var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
             static string Plain(string s) => s.Trim() is var t && t == "Single Value" ? "" : t;
             static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
-            foreach (var g in rows.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+            foreach (var g in given.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
             {
                 if (g.Key[0] == 'S' && g.Key != "SDL") continue; // the models' combinations, which are added up from these elsewhere
                 if (g.Key == "NZ" && (call == "JointReact" || solved.KindOf(call, g.Key) is null)) continue; // the last case's last bytes are not in the samples

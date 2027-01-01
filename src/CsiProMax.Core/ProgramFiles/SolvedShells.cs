@@ -335,7 +335,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var ends = new double[start is null ? 0 : n][]; Span<double> pulls = stackalloc double[6], to = stackalloc double[3], pulled = stackalloc double[12];
         for (var k = 0; k < ends.Length; k++) { for (var a = 0; a < 3; a++) to[a] = -off[k] * r[6 + a]; ends[k] = SolvedMembers.Carried(Corner(el, u, k), to); }
         Span<double> pushed = stackalloc double[32];
-        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed)) return false;
+        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed, still: true)) return false;
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
@@ -529,13 +529,16 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 // stretches knows nothing of the bending, one that only bends nothing of the plane (RS18, SAP2000 26.3, 2027-01-01)
                 Span<double> free = stackalloc double[6], d3 = stackalloc double[9], hot3 = stackalloc double[3];
                 if (!SolvedLayers.Freely(members, layers, free)) return false;
-                var l = layers[face]; var across = SolvedLayers.Plane(members.Materials[l.Material], l.Angle, d3, hot3);
+                var l = layers[face]; var across = SolvedLayers.Plane(members.Materials[l.Material], l.Angle, d3, hot3); var (one3, two3, both) = SolvedLayers.Across(members.Materials[l.Material], across);
                 f.Clear();
                 for (var g = 0; g < n; g++)
                 {
                     for (var k = 0; k < 3; k++) one[k] = (l.Kind == 2 ? 0 : e[8 * g + k] - degrees * free[k]) - (l.Kind == 1 ? 0 : z * (e[8 * g + 3 + k] - degrees * free[3 + k]));
                     for (var k = 0; k < 3; k++) f[8 * g + k] = strains ? one[k] : d3[3 * k] * one[0] + d3[3 * k + 1] * one[1] + d3[3 * k + 2] * one[2];
-                    for (var k = 6; k < 8; k++) f[8 * g + k] = l.Kind == 1 ? 0 : strains ? e[8 * g + k] : across * e[8 * g + k] * 5 / 6;
+                    // what an anisotropic material's ties add: the plane's stress has the shears' in full, the shears' has 5/6 of the plane's (WLA of RS23, SAP2000 26.3, 2027-01-01)
+                    if (!strains && l.Kind != 1 && members.Materials[l.Material].Sheet?.Ties is { } ties)
+                        for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) { f[8 * g + k] += ties[2 * k + j] * e[8 * g + 6 + j]; f[8 * g + 6 + j] += ties[2 * k + j] * one[k] * 5 / 6; }
+                    for (var k = 6; k < 8; k++) f[8 * g + k] = l.Kind == 1 ? 0 : strains ? e[8 * g + k] : ((k == 6 ? one3 : two3) * e[8 * g + k] + both * e[8 * g + 13 - k]) * 5 / 6 + f[8 * g + k];
                 }
             }
         }
