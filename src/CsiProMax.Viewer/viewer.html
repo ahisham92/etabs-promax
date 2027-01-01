@@ -2106,9 +2106,11 @@ async function readPack(file) {
     throw new Error("This file has comments only. Open the pack first, then this file.");
   }
   const files = await unzip(buffer), text = n => files[n] ? JSON.parse(new TextDecoder().decode(files[n])) : null;
-  const pack = {manifest: text("manifest.json") || {}, model: text("model.json"), checks: text("checks.json"), comments: text("comments.json") || [], tables: {}, instabilities: text("instabilities.json")};
+  const pack = {manifest: text("manifest.json") || {}, model: text("model.json"), checks: text("checks.json"), comments: text("comments.json") || [], tables: {}, instabilities: text("instabilities.json")}, parts = [];
   if (!pack.model) throw new Error("This is not a CSI ProMax pack (it has no model).");
-  for (const name of Object.keys(files)) if (name.startsWith("tables/")) { const t = text(name); if (t && t.name) pack.tables[t.name] = t; }
+  for (const name of Object.keys(files)) if (name.startsWith("tables/")) { const t = text(name); if (t && t.name) { if (t.part) parts.push(t); else pack.tables[t.name] = t; } }
+  // A long table is in the pack in parts (Pack.AddTable): the rest of its rows are joined to the first. Until 2027-01-01 the last part stood for the whole table.
+  for (const t of parts.sort((a, b) => a.part - b.part)) { const whole = pack.tables[t.name]; if (whole && whole.rows) { for (const r of t.rows) whole.rows.push(r); delete whole.parts; } }
   return pack;
 }
 function mergeComments(list) {
@@ -8512,7 +8514,7 @@ function etrDrawReactions(p, g, to, T) {
   const colourOf = (i, v) => { if (!R.contours) return i < 3 ? (i === 2 ? T.posEdge : T.negEdge) : T.brace || T.negEdge; const [a, b] = i < 3 ? fr : mr; const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))]; };
   g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
-    const q0 = r.at || pointXyz.get(String(name)); if (!q0) return;
+    const q0 = Array.isArray(r.at) ? r.at : pointXyz.get(String(name)); if (!q0) return; // every list has an "at" of its own in newer browsers: nothing was drawn from v0.4.127 to 0.5.1
     if (p.mode === "elev" && p.line && !onLine(q0, p.line)) return;
     if (p.mode === "plan") { const z = elevationOf(p.story); if (z === null || Math.abs(q0[2] - z) > tol() * 10) return; }
     if (R.plot === "table") {
@@ -8563,7 +8565,8 @@ function etrApplyForces(d) {
   const c = q(d, "[name=comp]:checked").value;
   res.etrComp = c; res.fInc = {frames: q(d, "#iF").checked, piers: q(d, "#iP").checked, spandrels: q(d, "#iS").checked, links: q(d, "#iL").checked};
   res.userScale = q(d, "[name=sc]:checked").value === "user" ? Math.abs(etrNum(d, "#dScale")) : 0;
-  res.fill = q(d, "#dFill").checked; res.values = res.fValues = q(d, "#dVals").checked; // unticked the first time, as ETABS opens it (Frame Forces 1-2) res.fContour = q(d, "#fCont").checked; res.fExtrude = q(d, "#fExt").checked;
+  res.fill = q(d, "#dFill").checked; res.values = res.fValues = q(d, "#dVals").checked; // unticked the first time, as ETABS opens it (Frame Forces 1-2)
+  res.fContour = q(d, "#fCont").checked; res.fExtrude = q(d, "#fExt").checked;
   res.fRange = [etrNum(d, "#fMin"), etrNum(d, "#fMax")];
   if (res.fExtrude && !opt.extrude) { opt.extrude = true; geometryDirty = true; geometryStamp++; }
   if ($("colour").value === "ratio") $("colour").value = "kind";
@@ -8734,7 +8737,7 @@ function etrStripForcesView() {
   const t = etrStripTable(), S = res.etrSt; if (!t || !S) return;
   const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), of = etrStripLayers(), [ni, si, vi, x, y, z] = [["StripObject", "Strip"], ["Story"], [S.comp], ["GlobalX", "X"], ["GlobalY", "Y"], ["GlobalZ", "Z"]].map(a => col(f, ...a)), by = new Map(), labels = [], strips = []; let hi = 0;
   if (c < 0 || vi < 0 || x < 0 || y < 0) return;
-  for (const r of t.rows) { if (caseKey(t, r, c, st, sn) !== res.case || S.layers[of(String(r[ni]))] === false) continue; const k = (si < 0 ? "" : r[si]) + "|" + r[ni]; if (!by.has(k)) by.set(k, []); by.get(k).push([[+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : elevOf(String(r[si])) ?? slabLevel()], parseFloat(r[vi]) || 0]); }
+  for (const r of t.rows) { if (caseKey(t, r, c, st, sn) !== res.case || S.layers[of(String(r[ni]))] === false) continue; const k = (si < 0 ? "" : r[si]) + "|" + r[ni]; if (!by.has(k)) by.set(k, []); by.get(k).push([[+r[x], +r[y], z >= 0 && isNum(r[z]) ? +r[z] : elevationOf(String(r[si])) ?? slabLevel()], parseFloat(r[vi]) || 0]); }
   for (const rows of by.values()) { const v = rows.map(r => r[1]); hi = Math.max(hi, ...v.map(Math.abs)); if (rows.length > 1) strips.push({at: rows.map(r => r[0]), v});
     if (S.vals) for (const i of new Set([v.indexOf(Math.max(...v)), v.indexOf(Math.min(...v))])) if (v[i]) labels.push({at: rows[i][0], pt: true, text: fmt(v[i]), dy: v[i] > 0 ? -1 : 1, objs: []}); }
   const U = etrUnits(), name = (etrStripComps.find(k => k[0] === S.comp) || ["", ""])[1];
@@ -12442,9 +12445,11 @@ function buildTree() {
   // tree (File > Create Report, its block below), the Engine's own summaries under Engine Extras; the summaries alone in
   // SAP2000 and SAFE.
   const flat = list => list.flatMap(i => !i ? [] : Array.isArray(i[1]) ? flat(i[1]) : [i]);
-  const display = flat(viewerMenus().Display).filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
+  // The items this program has (forProgram): an item of other programs has no name of its own, and a SAP2000 pack did not open for it from v0.4.127 to 0.5.1.
+  const items = flat(forProgram(viewerMenus()).Display);
+  const display = items.filter(i => i[1] && !i[3]).map(i => `<div class="leaf go" data-act="${esc(i[1])}">${esc(i[0].replace(/\.\.\.$/, ""))}</div>`).join("");
   // SAP2000's Display tab (picture of 2026-12-23): its windows, then six of the Display menu's own commands.
-  const menuOf = t => flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, "").replace("Curves", "Curve")) || flat(viewerMenus().Display).find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, ""));
+  const menuOf = t => items.find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, "").replace("Curves", "Curve")) || items.find(i => i[0].replace(/\.*$/, "") === t.replace(/\.*$/, ""));
   const sapDisplay = () => node("wins", "Model Windows", null, "") + `<details data-k="plots" open><summary>Plots and Tables</summary>${["Show Load Case Tree...", "Show Response Spectrum Curves...", "Show Plot Functions...", "Show Static Pushover Curves...", "Show Hinge Results...", "Show Tables..."].map(t => { const i = menuOf(t); return `<div class="leaf ${i && !i[3] ? `go" data-act="${esc(i[1])}` : "off"}">${t}</div>`; }).join("")}</details>`;
   const kindOf = name => { const t = P.tables[name]; return famOf(name) !== null || /design|punch/.test(norm(name)) ? "design" : t.from === "input" || /definition|assign|propert|load(pattern|case|combo)|grid|story|material|section|^model|quantit|loads-/.test(norm(name)) ? "model" : "results"; };
   const all = Object.keys(P.tables).sort(), leaf = t => `<div class="leaf go" data-table="${esc(t)}">${esc(t)}</div>`;

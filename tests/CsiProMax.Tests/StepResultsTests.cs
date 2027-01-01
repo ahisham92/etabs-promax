@@ -177,6 +177,75 @@ static class StepResultsTests
               go("aThick", S, {w: {"~thick": "1 0.25"}}), go("aRel", S, {w: {"~edges": "1 Bending"}}), go("aRel", S, {})].join("|"));
             """, "500 350,-7|(7) 350,-7|500 -7,-300 -90|0,0-60,0 700,0-650,0|o0,0 B9H1(Auto M3) -7,-44 -90 o0,-600 B9H2(Auto M3) 7,-555 -90|-6,-115-6,-125|Default 350,-7||At 1 point 350,-300 250 20,-30|At 1 edge 350,-300 M 350,-8|"));
 
+        // The large building's pack (57 MB, 2027-01-01): opened in the page, the reactions, pier forces and mesh had no columns and the Display menu did not open.
+        yield return ("views: a long table that stands in a pack in parts is whole again when the page opens the pack", () => Same("""
+            const P = null, j = x => new TextEncoder().encode(JSON.stringify(x)), unzip = async () => ({"model.json": j({}), "tables/001-p2.json": j({name: "A", part: 2, rows: [[3], [4]]}), "tables/001-p10.json": j({name: "A", part: 10, rows: [[9]]}), "tables/001.json": j({name: "A", fields: ["x"], parts: 3, rows: [[1], [2]]}), "tables/001-p3.json": j({name: "A", part: 3, rows: [[5]]}), "tables/002.json": j({name: "B", fields: ["y"], rows: [[7]]})});
+            """ + Cut(html, "async function readPack(", "function mergeComments(") + """
+            readPack({arrayBuffer: async () => new ArrayBuffer(4)}).then(p => console.log(JSON.stringify(p.tables)));
+            """, """{"A":{"name":"A","fields":["x"],"rows":[[1],[2],[3],[4],[5],[9]]},"B":{"name":"B","fields":["y"],"rows":[[7]]}}"""));
+
+        // The page opens a .cpmx file of each program as a reviewer does (Ahmed's coordinator, 2027-01-01, after SAP2000's did not open): its results are read,
+        // a long table is whole and its Display menu opens. Without a browser on the PC it is not checked.
+        yield return ("views: the Viewer page opens a pack file of ETABS, SAP2000 and SAFE", () =>
+        {
+            if (CsiProMax.Assistant.ViewerCheck.FindBrowser() is not { } browser) return;
+            foreach (var program in new[] { "ETABS", "SAP2000", "SAFE" })
+            {
+                using var bytes = new MemoryStream();
+                using (var zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, true))
+                    foreach (var (name, text) in new[] {
+                        ("manifest.json", $$"""{"format":"cpmx","version":1,"model":"m","program":"{{program}}","units":{"force":"kN","length":"m"},"analysis_run":true}"""),
+                        ("model.json", """{"stories":[{"name":"Base","elevation":0,"height":0},{"name":"S1","elevation":3,"height":3}],"frames":[["C1","column","C500","S1",0,0,0,0,0,3]],"areas":[],"points":[["1",0,0,0],["2",0,0,3]],"supports":[[0,0,0,"fixed"]]}"""),
+                        ("comments.json", "[]"),
+                        ("tables/001.json", """{"name":"Joint Displacements","fields":["Joint","OutputCase","CaseType","StepType","StepNum","U1","U2","U3"],"parts":2,"rows":[["1","Dead","LinStatic","","","0","0","0"]]}"""),
+                        ("tables/001-p2.json", """{"name":"Joint Displacements","part":2,"rows":[["2","Dead","LinStatic","","","0.01","0","0"]]}""") })
+                        using (var w = new StreamWriter(zip.CreateEntry(name).Open())) w.Write(text);
+                var folder = Path.Combine(Path.GetTempPath(), "cpm-pack-open-" + Guid.NewGuid().ToString("N")[..6]); Directory.CreateDirectory(folder);
+                try
+                {
+                    var page = Path.Combine(folder, "page.html");
+                    File.WriteAllText(page, html.Insert(html.LastIndexOf("</body>", StringComparison.Ordinal), $$"""
+                        <script>(async () => { await openFile(new File([Uint8Array.from(atob("{{Convert.ToBase64String(bytes.ToArray())}}"), c => c.charCodeAt(0))], "m.cpmx"));
+                        let said; try { said = [program, getComputedStyle($("drop")).display === "none" ? "open" : $("drop").textContent, disp.size && disp.get("Dead").size, menus().Display.length > 5 ? "menu" : "no menu"].join(" "); } catch (x) { said = x.message; }
+                        const b = document.createElement("i"); b.id = "packOpened"; b.textContent = said; document.body.appendChild(b); })();</script>
+                        """));
+                    var (dom, error) = CsiProMax.Assistant.ViewerCheck.Browse(browser, Path.Combine(folder, "profile"), 120, "--dump-dom", "--virtual-time-budget=10000", new Uri(page).AbsoluteUri);
+                    Check(dom is not null, "the browser ran: " + error);
+                    var said = System.Text.RegularExpressions.Regex.Match(dom!, "id=\"packOpened\">([^<]*)<").Groups[1].Value;
+                    Check(said == program.ToLowerInvariant() + " open 2 menu", program + ": " + said);
+                }
+                finally { try { Directory.Delete(folder, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+            }
+        });
+
+        // No SAP2000 pack opened in the page from v0.4.127 to 0.5.1 ("That file could not be opened"): the Display tab looked through the menu before the items of other
+        // programs were taken out. And a strip force without a level of its own (no GlobalZ) stopped the drawing of the view.
+        yield return ("views: the Display tab reads the menu of its own program, and every name a strip's drawing uses is there", () =>
+        {
+            Same(Cut(html, "function forProgram(", "\n}\n") + "\n}\n" + Line(html, "const only = (programs, item)") + """
+                let program = "sap2000"; const viewerMenus = () => ({Display: [["Undeformed Shape", "r:model"], only(["etabs"], ["Story Response Plots...", "dlg:storyPlot"]), 0, ["More", [only(["sap2000"], ["Mode Shapes...", "dlg:modes"])]]]});
+                """ + Line(html, "  const flat = list => list.flatMap(") + Line(html, "  const items = flat(") + """
+                console.log(items.map(i => i[0]).join("|"));
+                """, "Undeformed Shape|Mode Shapes...");
+            var tree = Cut(html, "  const items = flat(", "// SAP2000's Display tab"); Check(!tree.Contains("viewerMenus().Display)", StringComparison.Ordinal) || tree.Contains("forProgram(viewerMenus()).Display", StringComparison.Ordinal) && tree.Split("viewerMenus()").Length == 2, "the tab reads the menu of all programs");
+            var strip = Cut(html, "function etrStripForcesView() {", "\n}\n"); Check(!strip.Contains("elevOf(", StringComparison.Ordinal) && strip.Contains("elevationOf(", StringComparison.Ordinal), "a strip's level");
+        });
+
+        // The Reactions form drew nothing from v0.4.127 on: a list of six values has an "at" of its own in newer browsers, which was taken for the joint's
+        // place. And Show Contours and Extrude of Member Force stood behind a comment, so the ticks did nothing. Both found 2027-01-01.
+        yield return ("views: ETABS's reactions are drawn at their joints and walls, and a frame's contours and extrusion follow their ticks", () =>
+        {
+            Same("""
+            const size = 10, T = {posEdge: "b", negEdge: "r"}, res = {case: "Dead", etrR: {type: "point", plot: "arrows", comps: [2], f: [0, 0], m: [0, 0]}}, bandSet = () => ["x"], css = x => x, fmt = v => v.toFixed(2), lookFont = () => "", etrRange = () => null, sub = (a, b) => a.map((x, i) => x - b[i]), mul = (a, k) => a.map(x => x * k);
+            const wall = [0, 0, 7, 0, 0, 0]; wall.at = [5, 0, 1]; const pointXyz = new Map([["1", [0, 0, 0]], ["2", [3, 0, 0]]]), reacts = new Map([["Dead", new Map([["1", [0, 0, 30, 0, 0, 0]], ["2", [0, 0, -3, 0, 0, 0]]])]]), wallReacts = new Map([["Dead", new Map([["W1", wall]])]]);
+            const out = [], arrow = (g, a, b) => out.push(Math.round(a[0]) + (b[1] < a[1] ? " up" : " down")), g = {save() {}, restore() {}, translate() {}, rotate() {}, strokeText() {}, fillText(t) { out.push(t); }};
+            """ + Cut(html, "function etrDrawReactions(", "// Display > Force/Stress Diagrams > Frame/Pier") + """
+            const to = q => [q[0] * 100, -q[2] * 100, 0, true]; etrDrawReactions({mode: "3d"}, g, to, T); res.etrR.type = "wall"; etrDrawReactions({mode: "3d"}, g, to, T); console.log(out.join(" | "));
+            """, "0 up | 30.00 | 300 down | -3.00 | 500 up | 7.00");
+            var apply = Cut(html, "function etrApplyForces(d) {", "\n}\n").Split('\n');
+            foreach (var set in new[] { "res.fContour = q(d, \"#fCont\").checked", "res.fExtrude = q(d, \"#fExt\").checked" }) Check(apply.Any(l => l.IndexOf(set, StringComparison.Ordinal) is >= 0 and var at && (l.IndexOf("//", StringComparison.Ordinal) is var c && (c < 0 || c > at))), "the form no longer keeps " + set);
+        });
+
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {
             foreach (var words in new[] { "[\"Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "[\"Links...\", \"fn:links\", \"\", !fnLinkTables()]", "[\"Show Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "name === \"xy:history\" && fnTables().length", "return fnWindow(name.slice(3))" })
