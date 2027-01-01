@@ -597,6 +597,40 @@ public static class EtabsObjects
         return new CurveData { Kind = c.Kind, Label = label, Story = c.Story, Edge = c.Edge, Type = c.Type, Points = pts, Extra = [.. c.Extra] };
     }
 
+    /// <summary>
+    /// A spline or Bezier curve as the multilinear curve ETABS 23.2 makes of it when its frame is divided: the curve taken at every 32nd of each
+    /// span, and of those the ones <paramref name="foot"/> (1 ft) or more from the one before, with the curve's own points (B17 of DIV1, all of
+    /// its 15 points, 2027-01-01). A Bezier curve is taken the same way, as one span; no save of ETABS has one divided.
+    /// </summary>
+    public static CurveData Flat(CurveData c, double foot)
+    {
+        if (c.Type is not ("Spline Curve" or "Bezier Curve") || c.Points.Count < 2) return c;
+        static double Far(double[] a, double[] b) => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => (a[d] - b[d]) * (a[d] - b[d])));
+        var made = new List<double[]> { c.Points[0] };
+        var spans = c.Type == "Bezier Curve" ? 1 : c.Points.Count - 1;
+        for (var s = 0; s < spans; s++)
+        {
+            for (var k = 1; k < 32; k++) if (On(c, s, k / 32.0) is var q && Far(q, made[^1]) >= foot) made.Add(q);
+            made.Add(c.Type == "Bezier Curve" ? c.Points[^1] : c.Points[s + 1]);
+        }
+        return new CurveData { Kind = c.Kind, Label = c.Label, Story = c.Story, Edge = c.Edge, Type = "Multilinear Curve", Points = made };
+    }
+
+    /// <summary>The place <paramref name="u"/> (0 to 1) of the way along a span of a spline curve, or along a Bezier curve.</summary>
+    private static double[] On(CurveData c, int s, double u)
+    {
+        var pts = c.Points;
+        if (c.Type == "Bezier Curve")
+        {
+            var q = pts.Select(p => (double[])p.Clone()).ToList();
+            for (var r = q.Count - 1; r > 0; r--)
+                for (var a = 0; a < r; a++) q[a] = [.. Enumerable.Range(0, 3).Select(d => q[a][d] + u * (q[a + 1][d] - q[a][d]))];
+            return q[0];
+        }
+        var (p0, p1, p2, p3) = (pts[Math.Max(0, s - 1)], pts[s], pts[s + 1], pts[Math.Min(pts.Count - 1, s + 2)]);
+        return [.. Enumerable.Range(0, 3).Select(d => 0.5 * (2 * p1[d] + (-p0[d] + p2[d]) * u + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * u * u + (-p0[d] + 3 * p1[d] - 3 * p2[d] + p3[d]) * u * u * u))];
+    }
+
     /// <summary>The curve's length, along its drawn polyline.</summary>
     public static double Length(CurveData c)
     {

@@ -604,6 +604,15 @@ static class SapOtherObjectsTests
             var two = areas.Skip(1).Take(2).Select(a => a.Label + "@" + a.Story).ToArray();
             Check(Run(link, "add_solids_between_areas", new { areas = two })["solids"]!.AsArray().Count == 8, "the tool makes 8 by default");
 
+            // Make Best Shape: the second area drawn from another corner and the other way round gives the straight block again; Regular Shape
+            // (Block): the upright block that holds both (built from the names, Ahmed 2027-01-01; not proven against SAP2000 yet).
+            double[][] turned = [B[2], B[1], B[0], B[3]];
+            var straight = SapOtherObjects.BetweenAreas(A, SapOtherObjects.BestPairing(A, turned), 2, 2, 2);
+            Check(straight.SelectMany(x => x).SelectMany(x => x).SequenceEqual(block.SelectMany(x => x).SelectMany(x => x)) && SapOtherObjects.BestPairing(A, B).SequenceEqual(B), "the corners paired across");
+            double[][] pulled = [[0, 0, 4], [5, 0.5, 4], [4, 4, 4], [0, 4, 4]];
+            var (low, high) = SapOtherObjects.Block(A, pulled, 2);
+            Check(At(low[0], 0, 0, 3) && At(low[2], 5, 4, 3) && At(high[1], 5, 0, 4) && At(SapOtherObjects.Block(A, pulled, 0).Second[2], 5, 4, 4), "the block round both areas");
+
             // Add Areas between Lines: two beams of one story side by side.
             var beams = Physical.Frames(link.Model).Where(f => f.Kind == LineKind.Beam).ToList();
             var pair = beams.SelectMany(f => beams.Where(g => g != f && g.Story == f.Story && Math.Abs(f.I.X - g.I.X) < 1e-9 && Math.Abs(f.J.X - g.J.X) < 1e-9 && Math.Abs(f.I.Y - f.J.Y) < 1e-9 && Math.Abs(f.I.Y - g.I.Y) > 1e-9).Select(g => (f, g))).First();
