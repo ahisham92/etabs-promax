@@ -107,9 +107,11 @@ jobs:
       # that the release is made with the commit titles since the last release as its notes, so a version is never held up.
       - run: |
           files=("CsiProMax-$NAME.zip" "changed-$NAME.zip" files.json install.ps1 install-no-ai.ps1 check.ps1 keep-plugins.ps1 uninstall.ps1)
+          # The release before this one, so that the notes name this release's pull requests only: left to itself GitHub counted from 0.4.115 each time (2027-01-01).
+          before=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           for wait in 0 20 60; do
             sleep "$wait"
-            if gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "CSI ProMax $NAME" --generate-notes $PRERELEASE; then exit 0; fi
+            if gh release create "$TAG" "${files[@]}" --target "$GITHUB_SHA" --title "CSI ProMax $NAME" --generate-notes ${before:+--notes-start-tag "$before"} $PRERELEASE; then exit 0; fi
             gh release view "$TAG" >/dev/null 2>&1 && gh release delete "$TAG" --yes
           done
           last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)

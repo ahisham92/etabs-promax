@@ -56,8 +56,11 @@ public static class ConnectionResults
     /// file holds every connection. So the file is read again until two readings in a row give the same connections (a file half written can hold some of them); when it was written after <paramref name="before"/>, reads whole and
     /// still holds none for <paramref name="settle"/>, it has none. Throws what the last try said when it can't be read by the end of <paramref name="most"/>.
     /// </summary>
-    public static List<ConnectionResult> ReadSaved(string path, DateTime before, TimeSpan settle, TimeSpan most, Func<bool>? cancelled = null, Func<string, List<ConnectionResult>>? read = null)
+    /// <param name="unwritten">How long a file that is not written again is waited for; by its size when not given. ETABS does not write a model in
+    /// which nothing changed since the last save, and a small one with no connection was waited for 3 minutes (the PC's test of 0.5.2, 2027-01-01).</param>
+    public static List<ConnectionResult> ReadSaved(string path, DateTime before, TimeSpan settle, TimeSpan most, Func<bool>? cancelled = null, Func<string, List<ConnectionResult>>? read = null, TimeSpan? unwritten = null)
     {
+        var still = unwritten ?? TimeSpan.FromSeconds(15 + (File.Exists(path) ? new FileInfo(path).Length : 0) / 200_000d); // 80 KB: 15 s; 30 MB and more: as long as before
         var clock = System.Diagnostics.Stopwatch.StartNew();
         TimeSpan? empty = null;
         List<ConnectionResult>? last = null;
@@ -78,6 +81,8 @@ public static class ConnectionResults
                     if (found.Count > 0) empty = null;
                     else if (clock.Elapsed - (empty ??= clock.Elapsed) >= settle) return [];
                 }
+                // Not written again, and no connection in it: there is none. One that holds some may hold an older design's, so that is waited for.
+                else if (clock.Elapsed >= still && (read ?? Read)(path).Count == 0) return [];
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { wrong = ex; empty = null; last = null; }
             if (cancelled?.Invoke() == true) return [];

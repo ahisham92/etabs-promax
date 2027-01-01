@@ -93,7 +93,8 @@ internal sealed class MainWindow : Window
         if (CsiProMax.App.Etabs?.Link is CsiProMax.Assistant.Etabs.OfflineEtabs offline)
         {
             AutoSave.Start(offline);
-            var offered = false;
+            // In place of a window that had changes not saved (an update): they are back before the page asks for the model.
+            var offered = CsiProMax.App.Reopened && Crashed is null && AutoSave.TakeBack(offline);
             ContentRendered += (_, _) => { if (offered) return; offered = true; AutoSave.Offer(offline, Crashed); };
             Closed += (_, _) => AutoSave.Stop(offline);
         }
