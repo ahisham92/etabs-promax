@@ -38,6 +38,11 @@ public sealed class SolvedMembers
         public bool Tendon { get; init; }
         /// <summary>Its mass per length, with its modifier.</summary>
         public double MassPerLength { get; init; }
+        /// <summary>Its product of inertia, for the moment about each of axes 2 and 3 that the other's bending gives (an angle on its legs); 0 for a section alike on both sides of an axis.</summary>
+        public double I23 { get; init; }
+        /// <summary>The segments of a nonprismatic one: its section at each end (a place in <see cref="Sections"/>), its length, whether that is a share of what the fixed
+        /// lengths leave, and by which root (1 to 3) its stiffness about axes 3 and 2 goes from one end to the other; null for a prismatic one.</summary>
+        public (int From, int To, bool Shared, double Length, int Root33, int Root22)[]? Segments { get; init; }
     }
 
     /// <summary>
@@ -48,6 +53,10 @@ public sealed class SolvedMembers
     {
         /// <summary>Its mass per area, with its modifier.</summary>
         public double MassPerArea { get; init; }
+        /// <summary>The layers of a layered one, from axis 3's start up, which is another element than a plain shell (<see cref="SolvedLayers"/>); null for a plain one.</summary>
+        internal SolvedLayers.Layer[]? Layers { get; init; }
+        /// <summary>Null for a plain one; for a layered one whether its two outer layers are of one material.</summary>
+        public bool? Layered => Layers is not { } l ? null : l.MaxBy(x => x.At + x.Thickness / 2).Material == l.MinBy(x => x.At - x.Thickness / 2).Material;
     }
 
     public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
@@ -74,6 +83,10 @@ public sealed class SolvedMembers
         public bool Hinged { get; init; }
         /// <summary>How far its ends are from its joints, along X, Y and Z, I and then J, where the program moves its stiffness there (an insertion point with "transform frame stiffness"); null for none.</summary>
         public double[]? Away { get; init; }
+        /// <summary>The values of a nonprismatic section at the element's two ends, and by which root its bending stiffness about axes 3 and 2 goes from one to the other; null for an even one.</summary>
+        internal SolvedVaried.Ends? Varies { get; init; }
+        /// <summary>How its mass at each end stands to half of an even member's with the section at its start.</summary>
+        public double MassShare(Section s, int end) => Varies is not { } v ? 1 : (end == 0 ? 3 * v.I.MassPerLength + v.J.MassPerLength : v.I.MassPerLength + 3 * v.J.MassPerLength) / 4 / s.MassPerLength;
     }
 
     /// <summary>A shell element: 3 or 4 joints round its edge, section, local axes (9 values; null for the global ones) and loads.</summary>
@@ -447,6 +460,7 @@ public sealed class SolvedMembers
         Section No(string why) => new(name, 0, 0, 0, 0, 0, 0, 0, 0, why);
         // int32 21 and the upper triangle of the section's 6 x 6 stiffness (axial, shears, torsion, bending) before E and
         // G, then int32 8 and the modifiers (area, As2, As3, J, I22, I33, mass, weight)
+        if (I32(b, at - 8) == TagSection + 1) return ReadSegments(b, q, at + size, name);
         if (I32(b, at - 8) != TagSection || q + 265 > at + size || I32(b, q + 25) != 21 || I32(b, q + 197) != 8) return No($"section {name} is not a prismatic one");
         var mat = I32(b, q + 5) - 1;
         if (mat < 0 || mat >= Materials.Count) return No($"section {name} has no material");
@@ -456,9 +470,65 @@ public sealed class SolvedMembers
         if (!(a > 0 && a2 > 0 && a3 > 0 && j > 0 && i22 > 0 && i33 > 0)) return No($"section {name} has no shear, torsion or bending stiffness");
         for (int col = 0, k = 0; col < 6; col++)
             for (var row = 0; row <= col; row++, k++)
-                if (row != col && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
+                if (row != col && (row, col) != (4, 5) && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
+        // the two bendings of an angle on its legs, or of any section alike on neither side of an axis, go together (RS17's angle, 2027-01-01)
+        var i23 = Math.Abs(At(19)) > 1e-9 * Math.Sqrt(i22 * i33) ? At(19) : 0;
+        var turned = i23 != 0 && (Mod(4) != 1 || Mod(5) != 1) ? $"section {name} couples its axes and has modifiers" : null;
         for (var k = 0; k < 6; k++) if (!(Mod(k) > 0) && !(k is 1 or 2 && Mod(k) == 0)) return No($"section {name} has a modifier of 0");
-        return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
+        return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why ?? turned) { I23 = i23, Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
+    }
+
+    /// <summary>
+    /// A nonprismatic section: how many segments, each a record of its own (its number of sections at its start and end, how its length is meant, the length, and how
+    /// its stiffness about axes 3 and 2 goes: 1 along a line, 2 and 3 its square and cube root). RS17, SAP2000 26.3, 2027-01-01.
+    /// </summary>
+    private Section ReadSegments(byte[] b, int q, int end, string name)
+    {
+        Section No(string why) => new(name, 0, 0, 0, 0, 0, 0, 0, 0, why);
+        var odd = $"section {name} is not laid out as expected";
+        if (q + 22 > end || I32(b, q + 5) != 2007 || I32(b, q + 9) != 1 || I32(b, q + 13) != 2) return No(odd);
+        var count = I32(b, q + 18);
+        if (count is < 1 or > 1000) return No(odd);
+        var list = new (int, int, bool, double, int, int)[count];
+        var p = q + 22;
+        for (var k = 0; k < count; k++, p += 40)
+        {
+            if (p + 40 > end || I32(b, p) != 10001 || I32(b, p + 4) != 32 || I32(b, p + 8) != 1) return No(odd);
+            int from = I32(b, p + 12), to = I32(b, p + 16), kind = I32(b, p + 20), r33 = I32(b, p + 32), r22 = I32(b, p + 36);
+            var length = F64(b, p + 24);
+            if (from < 1 || to < 1 || kind is not (1 or 2) || r33 is < 1 or > 3 || r22 is < 1 or > 3 || !(length > 0)) return No(odd);
+            list[k] = (from - 1, to - 1, kind == 1, length, r33, r22);
+        }
+        return No($"section {name} is not a prismatic one") with { Segments = list };
+    }
+
+    /// <summary>Where on a nonprismatic section an element lies, which SAP2000 cuts a frame at the ends of its segments for; why not, when it is not known.</summary>
+    private (int Section, SolvedVaried.Ends Ends, string? Why) Along(Section s, double start, double length, double whole)
+    {
+        double fixedOnes = s.Segments!.Where(g => !g.Shared).Sum(g => g.Length), shares = s.Segments!.Where(g => g.Shared).Sum(g => g.Length);
+        (int, SolvedVaried.Ends, string?) No(string why) => (0, default, why);
+        if (shares == 0 ? Math.Abs(fixedOnes - whole) > 1e-6 * whole : fixedOnes >= whole) return No($"the segments of section {s.Name} are not its length");
+        var from = 0.0;
+        foreach (var g in s.Segments!)
+        {
+            var l = g.Shared ? (whole - fixedOnes) * g.Length / shares : g.Length;
+            double a = (start - from) / l, b = (start + length - from) / l;
+            from += l;
+            if (a > 1 - 1e-6) continue;
+            if (a < -1e-6 || b > 1 + 1e-6) return No("it is on two segments of its section");
+            if (g.From >= Sections.Count || g.To >= Sections.Count || Sections[g.From] is not { Why: null, Tendon: false, I23: 0 } i || Sections[g.To] is not { Why: null, Tendon: false, I23: 0 } j) return No($"a part of section {s.Name} is not a plain one");
+            if (i.Material != j.Material) return No($"section {s.Name} is of two materials");
+            if (double.IsInfinity(i.As2 + i.As3 + j.As2 + j.As3)) return No($"a part of section {s.Name} does not shear");
+            a = Math.Max(a, 0); b = Math.Min(b, 1);
+            Section Here(double t) => t == 0 ? i : t == 1 ? j : i with
+            {
+                A = SolvedVaried.Ends.Between(i.A, j.A, t), As2 = SolvedVaried.Ends.Between(i.As2, j.As2, t), As3 = SolvedVaried.Ends.Between(i.As3, j.As3, t), J = SolvedVaried.Ends.Between(i.J, j.J, t),
+                I22 = SolvedVaried.Ends.Between(i.I22, j.I22, t, g.Root22), I33 = SolvedVaried.Ends.Between(i.I33, j.I33, t, g.Root33),
+                WeightPerLength = SolvedVaried.Ends.Between(i.WeightPerLength, j.WeightPerLength, t), MassPerLength = SolvedVaried.Ends.Between(i.MassPerLength, j.MassPerLength, t),
+            };
+            return (g.From, new(Here(a), Here(b), g.Root33, g.Root22), null);
+        }
+        return No("its place on its section is not known");
     }
 
     private static int Diagonal(int k) => k * (k + 3) / 2;
@@ -468,6 +538,7 @@ public sealed class SolvedMembers
         var (name, q) = Str(b, at + 20);
         name = name.Trim();
         ShellSection No(string why) => new(name, 0, 0, 0, [], 0, why);
+        if (I32(b, at - 8) == TagShellSection + 1) return ReadLayers(b, q, at + size, name);
         // int32 50002, 1, 1, then one layer: its share (1), material, 0, type (1 thin, 2 thick), thickness, bending
         // thickness, two zeros, the count of modifiers (10, or 0 when all are 1) and the modifiers
         var i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x52, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
@@ -485,6 +556,48 @@ public sealed class SolvedMembers
         if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
         return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why,
             type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1) { MassPerArea = t * Materials[mat].Mass * (n == 10 ? F64(b, p + 48 + 64) : 1) };
+    }
+
+    /// <summary>
+    /// A layered section: 50001, its ten modifiers, then a record for each layer: its material, thickness, place, angle and how each stress goes with its strain. RS17,
+    /// SAP2000 26.3, 2027-01-01. Only layers that bend and stretch in a straight line, of materials alike in every direction, without modifiers are worked out.
+    /// </summary>
+    private ShellSection ReadLayers(byte[] b, int q, int end, string name)
+    {
+        ShellSection No(string why) => new(name, 0, 0, 0, [], 0, why);
+        var odd = $"shell section {name} is not laid out as expected";
+        if (q + 119 > end || I32(b, q + 6) != 50001 || I32(b, q + 18) != 10 || I32(b, q + 102) != 2007 || I32(b, q + 106) != 1 || I32(b, q + 110) != 2) return No(odd);
+        for (var k = 0; k < 10; k++) if (F64(b, q + 22 + 8 * k) != 1) return No($"shell section {name} is layered and has modifiers");
+        var count = I32(b, q + 115);
+        if (count is < 1 or > 1000) return No(odd);
+        var list = new SolvedLayers.Layer[count];
+        double thick = 0, weight = 0, mass = 0;
+        ReadOnlySpan<byte> plain = [1, 0, 0, 0, 2, 0, 0, 0, 0, 1, 1, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for (var k = 0; k < count; k++)
+        {
+            var p = q + 119 + 95 * k;
+            if (p + 95 > end || I32(b, p) != 13002 || I32(b, p + 4) != 87 || I32(b, p + 8) != 1 || I32(b, p + 12) != 2) return No(odd);
+            int kind = I32(b, p + 16), mat = I32(b, p + 20) - 1;
+            double t = F64(b, p + 24), z = F64(b, p + 32);
+            if (mat < 0 || mat >= Materials.Count || !(t > 0) || I32(b, p + 91) is < 2 or > 100) return No(odd);
+            if (kind != 1 || F64(b, p + 40) != 0 || !b.AsSpan(p + 48, plain.Length).SequenceEqual(plain)) return No($"shell section {name} has a layer that is turned, only stretches or only bends, or is not linear");
+            if (Materials[mat].Why is { } why) return No($"shell section {name} has a layer whose {why}");
+            list[k] = new(mat, t, z);
+            thick += t; weight += t * Materials[mat].Weight; mass += t * Materials[mat].Mass;
+        }
+        return new(name, list[0].Material, thick, thick, [1, 1, 1, 1, 1, 1], weight, null, true) { MassPerArea = mass, Layers = list };
+    }
+
+    /// <summary>Why a layered shell is not worked out for where its corners are: only flat ones of four corners, at their joints, are known (RS17).</summary>
+    private string? Uneven(int[] joints, double[]? away)
+    {
+        if (joints.Length != 4) return "it is layered and has three corners";
+        if (away is not null) return "it is layered and offset from its joints";
+        double[] P(int k) => [Xyz[3 * joints[k]], Xyz[3 * joints[k] + 1], Xyz[3 * joints[k] + 2]];
+        double[] a = P(0), b = P(1), c = P(2), d = P(3), one = [.. c.Zip(a, (x, y) => x - y)], two = [.. d.Zip(b, (x, y) => x - y)];
+        double[] up = [one[1] * two[2] - one[2] * two[1], one[2] * two[0] - one[0] * two[2], one[0] * two[1] - one[1] * two[0]];
+        var size = Math.Sqrt(up.Sum(x => x * x));
+        return size > 0 && Math.Abs(up.Zip(b.Zip(a, (x, y) => x - y), (x, y) => x * y).Sum()) / size <= 1e-6 * Math.Sqrt(size) ? null : "it is layered and not flat";
     }
 
     /// <summary>A list inside an element's record: int32 2006 or 2007, 1, 2, a byte 1, a count and the records.</summary>
@@ -510,6 +623,10 @@ public sealed class SolvedMembers
     /// </summary>
     public void LeaveAway()
     {
+        // nor the sections and elements that only SAP2000's own numbers have shown yet
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || Sections[g.Section].I23 != 0)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
+        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section].Layers is not null) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
+        for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
         for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Away: not null } f) Frames[k] = (Frames[k].Index, f with { Why = f.Why ?? "its stiffness is offset from its joints", Hinged = false });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Away: not null } s) Shells[k] = s with { Why = s.Why ?? "it is offset from its joints" };
     }
@@ -535,7 +652,8 @@ public sealed class SolvedMembers
         var angle = F64(b, q + 29);
         Frame No(string why) => new(name, i, j, sec, angle, 1, false, 0, 0, [], why);
         if (I32(b, q + 9) != 2 || i < 0 || j < 0 || i >= JointNames.Count || j >= JointNames.Count || sec < 0 || sec >= Sections.Count) { i = j = 0; return No("its record is not laid out as expected"); }
-        if (Sections[sec].Why is { } s) return No(s);
+        var pieces = Sections[sec].Segments is not null;
+        if (Sections[sec].Why is { } s && !pieces) return No(s);
         if (!Zero(b, q + 25, 4)) return No("it has a joint offset");
         var a = b.AsSpan(q, size - (q - at)).IndexOf(Body);
         // SAFE 20.1 has a byte 0 where ETABS 23.2 has a byte 1, int32 44001 and 1 and the six fixities: the rest is the
@@ -569,8 +687,19 @@ public sealed class SolvedMembers
         // The rigid zone factor comes after the two offsets, as in the program's own form and its API (0 in every file seen
         // so far); anything else there is not known.
         var rigid = F64(b, r + 81);
-        if (!(rigid >= 0 && rigid <= 1) || !Zero(b, r + 89, 40) || F64(b, r + 129) != -1 || F64(b, r + 137) != 1 || !Zero(b, r + 145, 8)) return let ? No(Released) : No("it has rigid end zones, or its stiffness is offset from its joints");
+        if (!(rigid >= 0 && rigid <= 1) || !Zero(b, r + 89, pieces ? 16 : 40) || pieces && !Zero(b, r + 121, 8) || F64(b, r + 129) != -1 || F64(b, r + 137) != 1 || !Zero(b, r + 145, 8)) return let ? No(Released) : No("it has rigid end zones, or its stiffness is offset from its joints");
         if (segments is < 1 or > 10_000 || !(oi >= 0 && oj >= 0)) return No("its record is not laid out as expected");
+        // a nonprismatic one says where on its frame it begins (a share of the whole) and how long that is
+        SolvedVaried.Ends? varies = null;
+        if (pieces)
+        {
+            if (oi != 0 || oj != 0) return No($"section {Sections[sec].Name} is not a prismatic one and the frame has end offsets");
+            double Side(int k) => Xyz[3 * j + k] - Xyz[3 * i + k];
+            double whole = F64(b, r + 113), share = F64(b, r + 105);
+            var (on, ends, why) = Along(Sections[sec], share * whole, Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)), whole);
+            if (why is not null) return No(why);
+            (sec, varies) = (on, ends);
+        }
         // Then what the section's rebar takes on a concrete column (E, half of it, fy), or nothing: neither is stiffness.
         var p = r + 153;
         var lists = b.AsSpan(p, end - p).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
@@ -607,6 +736,10 @@ public sealed class SolvedMembers
             break;
         }
         if (!laid) return No("its record is not laid out as expected");
+        if (varies is not null && (own is not null || away is not null)) return No($"section {Sections[sec].Name} is not a prismatic one and the frame has modifiers or is offset");
+        if (Sections[sec].I23 != 0 && own is not null) return No($"section {Sections[sec].Name} couples its axes and the frame has modifiers");
+        // where a release makes one plane's rigid end longer than the other's, the two bendings no longer go together alike
+        if (Sections[sec].I23 != 0 && springs is not null && oi + oj > 0) return No($"section {Sections[sec].Name} couples its axes and the frame has releases and end offsets");
         if (let) springs = null;
         if (Sections[sec].Tendon && !let) springs = [double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, 0, 0, 0, double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity, 0, 0, 0];
         p += lists;
@@ -647,7 +780,7 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)
@@ -716,7 +849,8 @@ public sealed class SolvedMembers
         var joints = new int[8];
         for (var k = 0; k < 8; k++) joints[k] = I32(b, q + 17 + 4 * k) - 1;
         if (joints.Any(j => j < 0 || j >= JointNames.Count)) return No(odd);
-        if (joints.Distinct().Count() != 8) return No("two of its corners are one joint");
+        // a wedge, a pyramid or a solid of four faces has corners that are one joint: worked out like any other (RS17, SAP2000 26.3, Ahmed 2027-01-01)
+        if (joints.Distinct().Count() < 4) return No("it has fewer than four joints");
         var p = q + 49;
         List<(int Tag, int At, int Size)> loads = [];
         if (!Nested(b, ref p, end, loads) || p + 71 > end) return No(odd);
@@ -783,6 +917,6 @@ public sealed class SolvedMembers
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
         }
-        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], null) { Away = away };
+        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], ShellSections[sec].Layers is null ? null : Uneven(joints, away)) { Away = away };
     }
 }

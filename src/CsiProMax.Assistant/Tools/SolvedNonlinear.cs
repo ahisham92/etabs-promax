@@ -158,8 +158,8 @@ internal sealed partial class SolvedResults
         if (!Shows(call)) return 0;
         if (StepsOfCase(loadCase) is > 0 and var n) return Has(call, loadCase) ? n : 0;
         if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c) return 0;
-        // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which they do not have (RS2U, 0.04 of 170 kN)
-        if (IsJoint(call)) return IsReaction(call) && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
+        // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which was found for SAP2000 (Joints) and has not been held against another program's own
+        if (IsJoint(call)) return IsReaction(call) && !_sap && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;
@@ -180,7 +180,7 @@ internal sealed partial class SolvedResults
     private bool HasEverySteps(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { } c || RowsOfNonlinear(c) is not (1 or 3)) return false;
-        if (IsJoint(call)) return IsReaction(call) is false || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
+        if (IsJoint(call)) return !IsReaction(call) || _sap || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
         if (NonlinearOf(loadCase) is not { } n || !MostAre(n)) return false;
         if (call != "FrameForce" || n.Differ.Count == 0) return true;
         // those that the kept ends don't give every station of are found in the last step, whose loads are all there

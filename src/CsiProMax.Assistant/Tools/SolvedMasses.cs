@@ -31,7 +31,7 @@ internal sealed partial class SolvedResults
                 double Side(int a) => _m.Xyz[3 * f.J + a] - _m.Xyz[3 * f.I + a];
                 var s = _m.Sections[f.Section];
                 var half = s.MassPerLength * (f.Modifiers?[6] ?? 1) * Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)) / 2;
-                frames[k] = [half, half]; at[f.I] += half; at[f.J] += half;
+                frames[k] = [half * f.MassShare(s, 0), half * f.MassShare(s, 1)]; at[f.I] += frames[k][0]; at[f.J] += frames[k][1];
             }
             for (var k = 0; k < plates.Length; k++)
             {
