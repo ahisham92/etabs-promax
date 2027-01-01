@@ -21,7 +21,7 @@ static class DesignShownTests
         return """
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), $ = () => ({querySelector: () => ({}), value: "kind"}), fmt = x => String(+x.toFixed(6));
             const sub = (a, b) => a.map((x, i) => x - b[i]), add = (a, b) => a.map((x, i) => x + b[i]), mul = (a, k) => a.map(x => x * k), len = a => Math.hypot(...a);
-            const unit = "m", res = {mode: "design", dvalues: true, dnames: false, dfam: "", dshow: ""}, sectionMat = new Map(), stories = [{name: "Story1", elevation: 3}], slabLevel = () => 0, pointXyz = new Map();
+            const program = "etabs", unit = "m", res = {mode: "design", dvalues: true, dnames: false, dfam: "", dshow: ""}, sectionMat = new Map(), stories = [{name: "Story1", elevation: 3}], slabLevel = () => 0, pointXyz = new Map();
             const frames = [{id: 1, type: "f", kind: "beam", name: "1", label: "B1", story: "Story1", a: [0, 0, 3], b: [6, 0, 3]}, {id: 2, type: "f", kind: "column", name: "2", label: "C1", story: "Story1", a: [0, 0, 0], b: [0, 0, 3]}];
             const areas = [{id: 3, type: "a", kind: "wall", name: "7", story: "Story1", pts: [[9, 0, 0], [12, 0, 0], [12, 0, 3], [9, 0, 3]]}];
             let ratio = new Map();

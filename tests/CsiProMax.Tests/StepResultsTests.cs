@@ -31,11 +31,26 @@ static class StepResultsTests
 
         yield return ("step buttons: cases go to cases, combinations to combinations, modes to modes, and round at the ends", () => Same("""
             const $ = () => ({}), syncTools = () => {}, panes = [], res = {case: ""}, syncResults = () => {}, draw = () => {};
-            const resCases = () => ["Dead", "Live", "Modal · Mode 1", "Modal · Mode 2", "Modal · Mode 12", "ADD", "ENV"], etrSplit = () => ({case: ["Dead", "Live"], combo: ["ADD", "ENV"], mode: ["Modal"]});
-            """ + "\n" + CasePart(html) + Cut(html, "const stepList = () =>", "$(\"envB\").addEventListener") + """
+            const resCases = () => ["Dead", "Live", "Modal · Mode 1", "Modal · Mode 2", "Modal · Mode 12", "ADD", "ENV", "SPX", "FNA", "FNA · Step 0", "FNA · Step 1", "FNA · Step 2", "PUSHX", "PUSHX · Step 0", "PUSHX · Step 1", "PUSHX · Step 2"], etrSplit = () => ({case: ["Dead", "Live", "SPX", "FNA", "PUSHX"], combo: ["ADD", "ENV"], mode: ["Modal"]});
+            const program = "etabs", envSep = " \u00B7 ", envHas = (m, k) => k === "ENV", sapCaseKind = k => ({SPX: "LinRespSpec", FNA: "NonModHist", PUSHX: "NonStatic"})[k] || "LinStatic";
+            """ + "\n" + CasePart(html) + Cut(html, "const stepList = () =>", "$(\"animB\").addEventListener") + """
             const go = (c, way) => { res.case = c; stepCase(way); return res.case; };
             console.log([go("Dead", 1), go("Live", 1), go("ENV", 1), go("Modal · Mode 2", 1), go("Modal · Mode 1", -1), go("Dead", -1)].join("|"));
-            """, "Live|Dead|ADD|Modal · Mode 12|Modal · Mode 12|Live"));
+            // ETABS 23.2 on RS1N and RS1P (2027-01-01): a spectrum and a history passed over, a pushover step by step without step 0, a history inside itself, an envelope as the first of its form's list
+            res.mode = "forces"; const e = go("ADD", 1); res.mode = "deformed";
+            console.log([go("PUSHX · Step 2", 1), go("PUSHX · Step 1", -1), go("PUSHX · Step 0", 1), go("PUSHX · Step 0", -1), go("FNA · Step 2", 1), go("FNA · Step 0", -1), go("ADD", 1), e, go("ENV · Absolute Max", 1)].join("|"));
+            """, "Live|PUSHX · Step 1|ADD|Modal · Mode 12|Modal · Mode 12|PUSHX · Step 2\nDead|Live|PUSHX · Step 1|Live|FNA · Step 0|FNA · Step 2|ENV · Absolute Max|ENV · Max and Min|ADD"));
+
+        yield return ("step buttons: the kind of a case comes from the model where the results name none, as after an Engine Run", () => Same(Cut(html, "const caseWord = ", "const sapStatic = ") + """
+            console.log(["Linear Static", "Nonlinear Static", "Response Spectrum", "Linear Modal History", "Nonlinear Modal History (FNA)", "Nonlinear Direct History", "Modal - Eigen", ""].map(caseWord).join());
+            """, "LinStatic,NonStatic,LinRespSpec,LinModHist,NonModHist,NonDirHist,LinModal,"));
+
+        yield return ("step buttons: SAP2000's history after an Engine Run, whose tables have no CaseType, has its times in Display Deformed Shape (RS2U's LMH, 2027-01-01)", () => Same("""
+            const program = "sap2000", caseCol = f => f.indexOf("OutputCase"), col = (f, n) => f.indexOf(n), dispSteps = new Map([["LMH", new Map([[0.1, 1], [0, 1], [0.05, 1]])], ["PUSHX", new Map([[0, 1], [1, 1]])]]);
+            const P = {tables: {"Joint Displacements": {fields: ["Joint", "OutputCase", "StepType", "StepNum", "U1"], rows: [["1", "LMH", "Time", "0", "0"]]}}, model: {combinations: ["ENV"], case_types: {LMH: "Linear Modal History", PUSHX: "Nonlinear Static"}}};
+            """ + Cut(html, "const sapKinds = ", "const sapStatic = ") + Cut(html, "const sapTimes = ", "function sapTimePut") + """
+            console.log([sapCaseKind("LMH"), sapCaseKind("PUSHX"), sapCaseKind("ENV"), sapTimes("LMH").map(x => x.n).join("/"), sapTimes("PUSHX").length].join());
+            """, "LinModHist,NonStatic,Combination,0/0.05/0.1,0"));
 
         // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
         yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
@@ -48,6 +63,16 @@ static class StepResultsTests
                 """, "-,1,2,3,4 0");
             Check(html.Contains("<fieldset${onPlan ? \"\" : \" hidden\"}><canvas id=\"scV\"") && html.Contains("onPlan && i === fixed)"), "an elevation's form has no diagram and lets all three coordinates be typed");
         });
+
+        yield return ("deformed shape: a member bends through its joints and the mesh joints on it, and an end released for a moment turns freely (Cubic Curve)", () => Same("""
+            const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], J = (u, turn) => Object.assign(u, {turn});
+            """ + "\n" + Cut(html, "function bentCurve(", "// The lines of every member in pieces") + """
+            const ax = {a: [1, 0, 0], e2: [0, 0, 1], e3: [0, -1, 0]}, z = l => l.map(([s, u]) => s + " " + +u[2].toFixed(6)).join("|");
+            console.log(z(bentCurve(ax, [[0, J([0, 0, 0], [0, .002, 0])], [6, J([0, 0, 0], [0, -.002, 0])]], ["", ""], 2)));
+            console.log(z(bentCurve(ax, [[0, J([0, 0, 0], [0, .002, 0])], [6, J([0, 0, 0], [0, -.002, 0])]], ["M3", "M2 M3"], 2)));
+            console.log(z(bentCurve(ax, [[0, J([0, 0, 0], [0, .002, 0])], [6, J([0, 0, 0], [0, 0, 0])]], ["", "M3"], 2)));
+            console.log(z(bentCurve(ax, [[0, J([0, 0, 0], [0, 0, 0])], [3, J([0, 0, -.01], [0, 0, 0])], [6, J([0, 0, 0], [0, 0, 0])]], ["", ""], 2)));
+            """, "0 0|3 -0.003|6 0\n0 0|3 0|6 0\n0 0|3 -0.00225|6 0\n0 0|1.5 -0.005|3 -0.01|4.5 -0.005|6 0"));
 
         // The Engine's names are label@story, a run's rows hold the program's own: known by place, also where the units differ (2026-12-31).
         yield return ("results of a run: its joints, frames and areas are found on the Engine's model by their place", () => Same("""
@@ -111,9 +136,11 @@ static class StepResultsTests
             const E = {Dead: 10, Live: 4, "EQ \u00B7 Step 1": 3, "EQ \u00B7 Step 2": -5}, etsCutElements = k => k === "SPX" ? {why: "no"} : k === "Wind" ? {ask: ["T"]} : {els: E[k]}, sumsOf = v => ({count: 1, along: false, Left: [v, 0, 0, 0, 0, 0], Right: [-v, 0, 0, 0, 0, 0]});
             """ + "\n" + Cut(html, "function etsCutRange(", "\n// The shell contour's values along") + """
             const C = new Map(Object.entries({U1: ["Linear Add", [["Dead", 1.2], ["EQ", -1]]], ENV: ["Envelope", [["U1", 1], ["Live", 1]]], ABS: ["Absolute Add", [["Live", 1], ["EQ", 1]]], SR: ["SRSS", [["Live", 1], ["Dead", 0.3]]], RA: ["Range Add", [["Dead", 1], ["EQ", 1]]], W: ["Linear Add", [["Dead", 1], ["Wind", 1]]], S: ["Envelope", [["SPX", 1]]], ME: ["Envelope", [["ME", 1]]]}).map(([k, [type, parts]]) => [k, {type, parts}]));
-            const say = k => { const r = etsCutRange(k, sumsOf, C, ["EQ \u00B7 Step 1", "EQ \u00B7 Step 2", "EQ2 \u00B7 Step 1"]); return r.why ? "why" : r.ask ? "ask " + r.key : r.Left[0].join("/") + " " + r.Right[0].join("/"); };
-            console.log(["EQ", "U1", "ENV", "ABS", "SR", "RA", "W", "S", "ME"].map(say).join());
-            """, "3/-5 5/-3,17/9 -9/-17,17/4 -4/-17,9/-9 9/-9,5/-5 5/-5,13/-5 5/-13,ask Wind,why,why"));
+            const say = k => { const r = etsCutRange(k, sumsOf, C, ["EQ \u00B7 Step 1", "EQ \u00B7 Step 2", "EQ2 \u00B7 Step 1"], [], own); return r.why ? "why" : r.ask ? "ask " + r.key : r.Left[0].join("/") + " " + r.Right[0].join("/"); };
+            let own; const first = ["EQ", "U1", "ENV", "ABS", "SR", "RA", "W", "S", "ME"].map(say).join();
+            // a spectrum's own forces at the cut, from the run's files (gaps.md, line 86)
+            own = k => k === "SPX" ? {Left: [2, 0, 0, 0, 0, 0], Right: [3, 0, 0, 0, 0, 0]} : null; console.log(first + "|" + ["SPX", "S", "EQ"].map(say).join());
+            """, "3/-5 5/-3,17/9 -9/-17,17/4 -4/-17,9/-9 9/-9,5/-5 5/-5,13/-5 5/-13,ask Wind,why,why|2/-2 3/-3,2/-2 3/-3,3/-5 5/-3"));
 
         yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -245,6 +272,46 @@ static class StepResultsTests
             var apply = Cut(html, "function etrApplyForces(d) {", "\n}\n").Split('\n');
             foreach (var set in new[] { "res.fContour = q(d, \"#fCont\").checked", "res.fExtrude = q(d, \"#fExt\").checked" }) Check(apply.Any(l => l.IndexOf(set, StringComparison.Ordinal) is >= 0 and var at && (l.IndexOf("//", StringComparison.Ordinal) is var c && (c < 0 || c > at))), "the form no longer keeps " + set);
         });
+        // ETABS's own words over a view and at the left of its status line (RS1N, RS1P, one-check/results, 2027-01-01).
+        yield return ("views: ETABS's results have its own titles and status line", () => Same(
+            """
+            let res = {}; const P = {tables: {m: {name: "Modal Periods And Frequencies", fields: ["Case", "Mode", "Period"], rows: [["Modal", "2", "0.43178681138747343"]]}}}, norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+            const etrOn = () => true, etrUnits = () => ({f: "kN", l: "m"}), displUnit = () => ({label: "mm", show: v => v * 1000}), envHas = (m, b) => b === "ENV", L = v => v, bandSet = () => Array(15), resCases = () => [0, 1, 20, 100].map(n => "FNA \u00B7 Step " + n), etrEnergy = {f: "Dead", u: "Dead"};
+            const pointXyz = new Map([["1", [20, 0, 10.5]], ["2", [0, 0, 0]]]), meshPts = new Map([["~3", [8.4, 2.5, 10.5]]]), disp = new Map([["Dead", new Map([["1", [0, 0.0023920, -0.001]], ["2", [0, 0, 0]], ["~3", [0, 0, -0.0021523]], ["gone", [9, 9, 9]]])]]);
+            """ + CasePart(html) + Columns(html) + Line(html, "const etrFComps = ") + Cut(html, "function etrTitle()", "// Display > Force/Stress Diagrams > Support/Spring") + """
+            const t = (mode, c, comp, more) => { res = {mode, case: c, comp, ...more}; return etrTitle(); };
+            console.log([t("deformed", "Dead"), t("deformed", "FNA \u00B7 Step 20"), t("deformed", "ENV \u00B7 Absolute Max"), t("deformed", "Modal \u00B7 Mode 2"), t("reactions", "Modal \u00B7 Mode 2"), t("forces", "Dead", "M3"), t("forces", "ENV", "P"), t("forces", "Dead", "V2", {etrComp: "IV"}),
+              t("shell", "FNA \u00B7 Step 0", "F11"), t("shell", "Dead", "M11"), t("reactions", "ENV \u00B7 Absolute Max"), t("energy", "Dead")].join("\n"));
+            const h = (mode, more) => { res = {mode, case: "Dead", ...more}; return etrHint(); }; console.log([h("deformed", {saidMax: "Dead"}), h("deformed"), h("reactions"), h("forces"), h("shell"), h("energy")].join("\n"));
+            """, """
+            - Displacements (Dead) [mm]
+            - Displacements (FNA) Step 20/100 [mm]
+            - Displacements (ENV) Abs Max [mm]
+            Mode Shape (Modal) - Mode 2 - Period 0.43178681138747343
+            Mode Shape (Modal) - Mode 2 - Period 0.43178681138747343
+            Moment 3-3 Diagram (Dead) [kN-m]
+            Axial Force Diagram (ENV) Max [kN]
+            Inplane Shear Diagram (Dead) [kN]
+            Resultant F11 Diagram (FNA) Step 0/100 [kN/m]
+            Resultant M11 Diagram (Dead) [kN-m/m]
+            Restraint Reactions (ENV) Abs Max [kN, kN-m]
+            Relative Virtual Work/Volume (Dead/Dead)
+            Max = 2.392 at [20, 0, 10.5]; Min = -2.152 at [8.4, 2.5, 10.5]
+            Right Click on any Point for displacement values
+            Right Click on any Point for reaction values
+            Right Click on any Line for detailed diagram
+            Right Click on any Shell Element for detailed diagram
+            """));
+
+        // The Reactions form drew nothing from v0.4.127 on: a list of six values has an "at" of its own in newer browsers, which was taken for the joint's place.
+        yield return ("views: ETABS's reactions are arrows of one length with the number along them, also of a wall's reaction at its own place", () => Same(
+            """
+            const size = 10, res = {case: "Dead", etrR: {type: "point", plot: "arrows", comps: [2], f: [0, 0], m: [0, 0]}}, bandSet = () => ["x"], css = x => x, fmt = v => v.toFixed(2), lookFont = () => "", etrRange = () => null, sub = (a, b) => a.map((x, i) => x - b[i]), mul = (a, k) => a.map(x => x * k);
+            const wall = [0, 0, 7, 0, 0, 0]; wall.at = [5, 0, 1]; const pointXyz = new Map([["1", [0, 0, 0]], ["2", [3, 0, 0]]]), reacts = new Map([["Dead", new Map([["1", [0, 0, 30, 0, 0, 0]], ["2", [0, 0, -3, 0, 0, 0]]])]]), wallReacts = new Map([["Dead", new Map([["W1", wall]])]]);
+            const out = [], f = v => Math.round(v), arrow = (g, a, b) => out.push([a[0], a[1], b[0], b[1]].map(f).join()), g = {save() {}, restore() {}, translate() {}, rotate(r) { out.push(f(r * 180 / Math.PI)); }, strokeText() {}, fillText(t) { out.push(t); }};
+            """ + Cut(html, "function etrDrawReactions(", "// Display > Force/Stress Diagrams > Frame/Pier") + """
+            const to = q => [q[0] * 100, -q[2] * 100, 0, true]; etrDrawReactions({mode: "3d"}, g, to, {}); res.etrR.type = "wall"; etrDrawReactions({mode: "3d"}, g, to, {}); console.log(out.join(" "));
+            """, "0,60,0,0 -90 30.00 300,-60,300,0 -90 -3.00 500,-40,500,-100 -90 7.00"));
 
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {
