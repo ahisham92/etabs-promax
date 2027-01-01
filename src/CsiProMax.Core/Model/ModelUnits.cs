@@ -187,6 +187,7 @@ public static partial class ModelUnits
         double K(Dim d) => Factor(d, from, to);
         double S(double v, Dim d) => d.IsNone ? v : double.Parse(Text(v * K(d)), Inv);
 
+        m.GeneratedHinges = m.GeneratedHinges?.Select(h => h with { Length = S(h.Length, Dim.Len), Thickness = S(h.Thickness, Dim.Len), Fibers = [.. h.Fibers.Select(f => f with { Area = S(f.Area, Dim.Area), Coord2 = S(f.Coord2, Dim.Len) })] }).ToList();
         foreach (var s in m.Stories)
         {
             s.Height = S(s.Height, Dim.Len); s.Elevation = S(s.Elevation, Dim.Len);
@@ -361,7 +362,7 @@ public static partial class ModelUnits
     }
 
     // The tendon lines' lengths, as ETABS 23 writes them (samples/etabs-PT-SL-v23-edited.e2k).
-    private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZR", "DATUMOFFSET", "MINCRADIUS" };
+    private static readonly HashSet<string> TendonLengths = new(StringComparer.Ordinal) { "GLOBALX", "GLOBALY", "GLOBALZ", "L", "ZL", "ZC", "ZD", "ZR", "DATUMOFFSET", "MINCRADIUS" };
 
     // A Section Designer line's lengths: a polygon's corners, an arc's radius, a line's ends and the bars' covers and spacings stayed as they were
     // when the model was shown in other units (2026-12-30).

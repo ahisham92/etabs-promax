@@ -75,6 +75,9 @@ static class SapDisplayMenuTests
                 var body = Fn(html, head);
                 foreach (var w in words) Check(body.Contains(w, StringComparison.Ordinal), head + " lacks " + w);
             }
+            // Pictured 2027-01-01: the named displays, which Show Named View gives the view of alone.
+            Form("function sapNamedDisplays(", "Named Displays and Views", "Named Displays", "Click to:", "Add New Named Display", "Change Named Display Name", "Delete Named Display", "NDSP", "Duplicate named Display name!");
+            Form("function sapSelectNamed(", "Select Named View", "Select Named Display", "<legend>Select</legend>", "namedShow(x, viewOnly)");
             Form("function sapGridAtPoints(", "Add Grid Lines at Selected Points", "Constant X", "Constant Y", "Constant Z");
             Form("function sapMergeJoints(", "Merge Selected Points", "Merge Tolerance");
             Form("function sapAlign(", "Align Selected Points", "Align Points to X-Ordinate", "Align Points to Nearest Line");

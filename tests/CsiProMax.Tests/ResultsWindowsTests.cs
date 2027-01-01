@@ -59,10 +59,30 @@ static class ResultsWindowsTests
                     Check(shear.Count == 41 && Math.Abs(shear[40] - 590 * 10.600582154029473) < 1e-6 && Math.Abs(shear[1] - 590 * 0.2658202426407475) < 1e-6, $"SAP2000: {shear[1]}, {shear[^1]}");
                     // Its own curve counts from the unloaded model: joint J32 had moved 0.0814 mm under gravity before the push.
                     Check(Math.Abs(push["starts"]!["J32"]![0]!.GetValue<double>() - 8.14072666448374E-05) < 1e-15 && Math.Abs(push["joints"]!["J32"]![40]![0]!.GetValue<double>() - 0.35) < 1e-9, $"J32: {push["starts"]!["J32"]}, {push["joints"]!["J32"]![40]}");
+                    // With the masses of its run its points come out as its own tables have them (RS2W, RS2X), whatever the table rounds away.
+                    var weights = File.ReadAllLines(Path.Combine(folder, "sap2000 masses.txt")).Where(l => l.Length > 0).Select(l => l.Split('\t')).ToList();
+                    var made = PushoverPack.From(run, "kN", "m", Bases(["EX", "-590", "0"], ["PUSHX", "-6254.177908980881", "0.1711"]), new TableData(weights[0], weights.Skip(1).ToList()))!;
+                    Check(made["cases"]!["PUSHX"]!["mass_whole"]!.GetValue<bool>() && Math.Abs(made["cases"]!["PUSHX"]!["mass"]![0]!.GetValue<double>() * 9.80665 - 875.5172) < 1e-4, "SAP2000's masses to the last digit: " + made["cases"]!["PUSHX"]!["mass"]);
+                    var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+                    int a = html.IndexOf("// ---- Results windows (Ahmed 2026-12-31", StringComparison.Ordinal), b = html.IndexOf("// ---- the results windows' numbers end here ----", StringComparison.Ordinal);
+                    var json = Path.Combine(folder, "sap steps.json"); File.WriteAllText(json, made.ToJsonString());
+                    var with = "const table = " + System.Text.Json.JsonSerializer.Serialize(Path.Combine(root, "tests/fixtures/pushover-sap2000-rs2w.txt")) + ";\n";
+                    if (SpectrumFormCurveTests.Node(html[a..b] + "\n" + with + File.ReadAllText(Path.Combine(root, "tests/fixtures/pushover-sap2000-points-check.js")), json) is { } told) Check(told == "ok", told);
                     Check(PushoverPack.From(run, "kN", "m", Bases(["PUSHX", "-9000", "0.1711"]), null) is null, "a shear nothing proves is not given");
                 }
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
+        yield return ("results windows: ETABS's plot axes, energy, spectrum table and hinge backbone as in its own pictures", () =>
+        {
+            var root = SourceText.Root(); var html = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Viewer/viewer.html"));
+            int a = html.IndexOf("// ---- Results windows (Ahmed 2026-12-31", StringComparison.Ordinal), b = html.IndexOf("// ---- the results windows' numbers end here ----", StringComparison.Ordinal);
+            if (SpectrumFormCurveTests.Node(html[a..b] + "\n" + File.ReadAllText(Path.Combine(root, "tests/fixtures/results-etabs-rs1n-check.js")), Path.Combine(root, "tests/fixtures/results-etabs-rs1n.json")) is { } told) Check(told == "ok", told);
+            Check(html.Contains("hd ? hd[l] : push"), "a generated hinge's scale factors follow the units shown, as its response does");
+            // The forms' own words (pictures of RS1N).
+            foreach (var t in new[] { "Nonlinear Viscous Damping", "Nonlinear Hysteretic Damping", "Maximum Energy in Plot", "Fill Plot", "Hinge Identification", "Hinge Response Curve", "Backbone Curve", "Current Step Data", "Link Object Hysteresis", "Response Recovery", "Shear 2-2 vs. U2 deformation" }) Check(html.Contains(t), "ETABS's results windows lost " + t);
+            foreach (var t in new[] { "Response Spectrum Generation", "Included Frequencies", "Spectrum Widening, %", "Show Grid Overlay", "Show Hinge Property Definition...", "Hinge Location and Behavior", "Scale for Full Backbone", "Plot Function Trace Display Definition", "Choose Plot Functions", "Display Plot Function Traces", "Joint Plot Function", "Nonlinear Energy by Group Plot Functions", "Print Tables to File..." }) Check(html.Contains(t), "SAP2000's results windows lost " + t);
         });
 
         yield return ("results windows: every menu item opens a window that is there, and hinges and energy come step by step", () =>

@@ -95,8 +95,8 @@ public static class S2kWriter
         // Grids: the plan grids, and a Z grid line at each story level so the levels can still be found in SAP2000.
         var grids = new List<IReadOnlyList<(string, string)>>();
         foreach (var g in m.Grids.Where(_ => !generalGlobal))
-            grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), ("GridID", g.Label), ("XRYZCoord", N(g.Coordinate)),
-                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))));
+            grids.Add(Row([("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), .. g.Label.Length > 0 ? new[] { ("GridID", g.Label) } : [], ("XRYZCoord", N(g.Coordinate)),
+                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))])); // a line with no label has no GridID in SAP2000's own text
         for (var i = 0; i < m.Stories.Count && !generalGlobal; i++)
             grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", "Z"), ("GridID", m.Stories[i].Name), ("XRYZCoord", N(m.Elevation(i))),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")));

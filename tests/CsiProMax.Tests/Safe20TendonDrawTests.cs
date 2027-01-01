@@ -21,7 +21,10 @@ static class Safe20TendonDrawTests
         return to < 0 ? text[from..] : text[from..to];
     }
 
-    static StructuralModel Copy(StructuralModel m) { var c = E2kReader.Read(E2kWriter.Write(m)); c.Target = ProgramOptions.Safe; return c; }
+    static StructuralModel Copy(StructuralModel m) { var c = E2kReader.Read(E2kWriter.Write(m)); c.Target = ProgramOptions.Safe; AreaTables(m, c); return c; }
+
+    /// <summary>The design settings of the slabs, which the text has no line for, as a model opened from the file has them.</summary>
+    internal static void AreaTables(StructuralModel from, StructuralModel to) { foreach (var a in to.AreaAssigns) a.Tables = from.AreaAssigns.Find(x => x.Label == a.Label && x.Story == a.Story)?.Tables ?? a.Tables; }
 
     /// <summary>The differences that are not a GUID, a new plan point left selected or a last rounded digit.</summary>
     static List<string> Differences(string ours, string theirs, HashSet<int> skip) => ProgramFileDiff.Of(ProgramModel.Open(ours), ProgramModel.Open(theirs), skip)
@@ -43,6 +46,7 @@ static class Safe20TendonDrawTests
                 // His model with the base's own comments and log: the log is SAFE's, not input.
                 var (his, own) = (E2kWriter.Write(EdbSave.Open(theirs)), E2kWriter.Write(EdbSave.Open(start)));
                 var model = E2kReader.Read(his.Replace(Log(his), Log(own)));
+                AreaTables(EdbSave.Open(theirs), model);
                 model.Target = ProgramOptions.Safe;
                 var r = EdbSave.Save(start, model, output);
                 Check(r.Written, "not written: " + string.Join(" | ", r.Refused));

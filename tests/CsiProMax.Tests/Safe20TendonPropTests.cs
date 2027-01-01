@@ -27,7 +27,9 @@ static class Safe20TendonPropTests
             var output = Path.Combine(Path.GetTempPath(), "cpm-safe20-tendon-prop.FDB");
             try
             {
-                var r = EdbSave.Save(start, E2kReader.Read(string.Join("\n", text)), output);
+                var model = E2kReader.Read(string.Join("\n", text));
+                Safe20TendonDrawTests.AreaTables(EdbSave.Open(start), model);
+                var r = EdbSave.Save(start, model, output);
                 Check(r.Written && r.Edits.Contains("add tendon section CPM-T1"), "not written: " + string.Join(" | ", r.Refused) + "; the steps: " + string.Join(" | ", r.Edits));
                 // SAFE's own save cleared the base's results and redrew its views (sections 1, 6, 8 to 11): the definitions are what count.
                 var diffs = ProgramFileDiff.Of(ProgramModel.Open(output), ProgramModel.Open(theirs), new HashSet<int> { 1, 6, 8, 9, 10, 11 });

@@ -69,7 +69,7 @@ static class ViewColoursTests
             var views = "const store = {}, localStorage = {getItem: k => store[k] ?? null, setItem: (k, v) => store[k] = v}; let P = null, active = 0; const hm = {state: {file: 'a'}}, colour = {value: 'section'}, $ = () => colour, opt = {names: true}, etv = {limits: null, zPlanes: {}}, stories = [{name: 'L1'}], topStory = () => 'L1', frames = [{id: 1, type: 'f', name: 'B1'}, {id: 2, type: 'f', name: 'B2'}], areas = [], objOf = id => frames.find(f => f.id === id), hidden = {kind: new Set(['wall']), section: new Set(), objs: new Set([2])}, syncTools = () => {}, draw = () => {}, hmSay = () => {}; const activeView = () => {}, saveView = () => {}; let hiddenVersion = 0, geometryDirty, colourDirty; const panes = [{mode: '3d', story: 'L1', cam: {hh: 5}}];\n" +
                 Taken("const nvKey", "function nvForm()") + "nvSave([nvTake('A')]); panes[0].mode = 'plan'; panes[0].cam.hh = 9; opt.names = false; colour.value = 'kind'; hidden.kind.clear(); hidden.objs.clear(); frames[1].id = 7; nvShow(nvList()[0]); console.log([panes[0].mode, panes[0].cam.hh, opt.names, colour.value, [...hidden.kind], [...hidden.objs]].join());";
             if (SpectrumFormCurveTests.Node(views) is { } back) Check(back.Trim() == "3d,5,true,section,wall,7", "the view kept: " + back);
-            foreach (var part in new[] { "etnStash(\"View\", [[\"Named Views...\", \"m:etv:named\"]", "\"Model\", \"View\", \"File\"", "etvMeasureDraw(p, g, to, T, w)" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "etnStash(\"View\", [[\"Named Views...\", \"m:etv:named\"]", "\"Model\", \"View\", \"File\"", "etvMeasureDraw(p, g, to, T, w)", "`Length is ${of(L(len(dv)))}${un()}`", "`Angle is ${+deg.toFixed(3)}`", " and Perimeter is ${of(L(per))}${un()}`" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: N takes the next snap near the pointer, parallels and intelligent snaps give their guides, and Drawing Scale reads its scales", () =>
@@ -123,10 +123,10 @@ static class ViewColoursTests
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
             var js = "const program = 'safe', num = String, isNum = x => x !== '' && isFinite(x), slabLevel = () => 7, opt = {}, look = {minLine: 1, printLine: 4};\n" + Taken("const norm = s =>", "\n") + "\n" + Taken("function col(fields", "\n") + "\n" +
                 "const P = {tables: {a: {name: 'Tendon - Total Elongation', fields: ['Name', 'Jacking Location', 'Force - End J', 'Elongation - End J'], units: ['', '', 'kN', 'mm'], rows: [['T1', 'J End', 100, 42.5]]}, b: {name: 'Strip Forces', fields: ['Strip', 'Station', 'GlobalX', 'GlobalY'], rows: [['CSA1', 0, 0, 1], ['CSA1', 2, 2, 1], ['CSA1', 2, 2, 1]]}}};\n" +
-                "const frames = [{id: 1, name: 'B1'}, {id: 2, name: 'B2'}, {id: 3, name: 'B3'}], assign = {f: {B2: {w: {fConn: 'Type SidePlate, Connection Location I-End'}}}}, design = [{key: 'connection', items: new Map([['x', {objs: [1]}]])}];\n" +
+                "const frames = [{id: 1, name: 'B1'}, {id: 2, name: 'B2'}, {id: 3, name: 'B3'}], assign = {f: {B2: {w: {fConn: 'Type SidePlate, Connection Location I-End'}}}}, design = [{key: 'connection', items: new Map([['x', {objs: [1]}], ['y', {objs: [3], rows: [{fields: ['End', 'D/C Ratio'], raw: ['J', 0.53]}]}]])}];\n" +
                 Taken("const rowsOfResult =", "function connDraw(") + Taken("let printing = null;", "function printed(") +
                 "console.log([tendonElong('T1'), tendonElong('T9'), JSON.stringify(stripStations('CSA1')), stripStations('no').length, JSON.stringify(connEnds().map(e => [e[0].name, e[1], e[2]])), printerMin(1).toFixed(2), printerMin(0.5).toFixed(2), screenMin()].join(';'));";
-            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B3\",false,0.53],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
             foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
@@ -178,9 +178,45 @@ static class ViewColoursTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
-            var js = "let program = 'sap2000';\n" + Taken("const beamDrop =", "function earclip(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
+            var js = "let program = 'sap2000', sizes = {}, frames = []; const mul = (a, k) => a.map(x => x * k);\n" + Taken("const shapeCache =", "function memberAxes(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;0;2", "the plates: " + said);
-            foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
+            // Its pipe has twelve sides and it and the tube are hollow; two angles or channels stand on either side of their gap (a model of the six shapes, SAP2000 26.3, 2026-12-31).
+            var shapes = "let program = 'sap2000', sizes = {P: ['Steel Pipe', 4, 0, 0, 0.5], T: ['Steel Tube', 4, 2, 0.2, 0.1], A: ['Steel Double Angle', 4, 6, 0.5, 0.5, 1], C: ['Steel Double Channel', 4, 6, 0.5, 0.5, 1], L: ['Steel Angle', 4, 2, 0.5, 0.25], R: ['Concrete Rectangular', 4, 2]}, frames = []; const mul = (a, k) => a.map(x => x * k);\n"
+                + Taken("const shapeCache =", "function memberAxes(") + """
+                const area = t => Math.abs((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])) / 2;
+                const all = () => Object.keys(sizes).map(n => { const s = shapeOf(n), p = platesOf(s); return [n, s.kind, s.pts.length, s.next.filter((x, i) => x !== i + 1).length, s.tris.reduce((a, t) => a + area(t.map(k => s.pts[k])), 0).toFixed(3), s.long.length, p ? p.length : 0].join(' '); }).join(';');
+                const sap = all(); console.log(sap); shapeCache.clear(); program = 'etabs'; console.log(all()); console.log(JSON.stringify(platesOf(shapeOf('A'))));
+                """;
+            if (SpectrumFormCurveTests.Node(shapes) is { } drawn) Check(drawn.Replace("\r", "").Trim() == "P pipe 24 2 5.250 0 12;T tube 8 2 1.520 8 4;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 6 2;R rect 4 1 8.000 4 0\n"
+                + "P round 20 1 12.361 0 0;T rect 4 1 8.000 4 0;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 4 2;R rect 4 1 8.000 4 0\n[[[2,0.5],[2,3]],[[2,0.5],[-2,0.5]],[[2,-0.5],[2,-3]],[[2,-0.5],[-2,-0.5]]]", "the shapes: " + drawn);
+            foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "drop = sh ? beamDrop(f, sh) : 0", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
+
+        yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
+        {
+            var m = Templates.ConcreteFrame("Shapes", [6], [4], 1, 3);
+            m.FrameSections.Add(new() { Name = "2L", Lines = [["SHAPE", "\"Steel Double Angle\"", "D", "4", "B", "2.5", "TF", "0.5", "TW", "0.25", "DIS", "0.5"]] });
+            var sent = new CsiProMax.Assistant.Etabs.OfflineEtabs(m).FrameSizes().Single(s => s.Name == "2L");
+            Check((sent.Depth, sent.Width, sent.Flange, sent.Web, sent.Gap) == (4, 2.5, 0.5, 0.25, 0.5), "sent: " + sent);
+        });
+
+        // CPM_SAP_SHAPES: SAP2000 26.3's own save of a channel, a tee, an angle, a double angle, a pipe and a box (c-sap-shapes.sdb, 2026-12-31). No .sdb is in the repo.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SHAPES") is { Length: > 0 } saved)
+            yield return ("views: a SAP2000 double angle is read from the .SDB with its gap, and the file can be saved with an edit", () =>
+            {
+                var m = CsiProMax.ProgramFiles.SdbSave.Open(saved);
+                var s = m.FrameSections.Single(x => x.Name == "DBLANGLE");
+                Check(s.Shape == "Steel Double Angle" && s.Number("DIS") == 0.0127 && s.Number("B") == 0.2159 && s.Number("TW") == 0.00635, $"{s.Shape} {s.Number("DIS")}");
+                m.LoadPatterns[0].SelfWeight = 0.25;
+                var to = Path.Combine(Path.GetTempPath(), $"cpm-shapes-{Guid.NewGuid():N}.sdb");
+                try
+                {
+                    var r = CsiProMax.ProgramFiles.SdbSave.Save(saved, m, to);
+                    Check(r.Written, "not saved: " + string.Join("; ", r.Refused));
+                    var back = CsiProMax.ProgramFiles.SdbSave.Open(to);
+                    Check(back.LoadPatterns[0].SelfWeight == 0.25 && back.FrameSections.Single(x => x.Name == "DBLANGLE").Number("DIS") == 0.0127, "the save lost something");
+                }
+                finally { File.Delete(to); }
+            });
     }
 }

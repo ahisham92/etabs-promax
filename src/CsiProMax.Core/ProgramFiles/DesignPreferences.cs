@@ -416,6 +416,7 @@ public static partial class EdbSave
                 if (!(target.Kept ??= new(StringComparer.OrdinalIgnoreCase)).TryGetValue(EdbModel.PreferencesKept, out var rows)) target.Kept[EdbModel.PreferencesKept] = rows = [];
                 rows.Add(new(row, StringComparer.OrdinalIgnoreCase));
             }
+        DrivingForces(target);
         foreach (var kind in EdbModel.Preferences.Keys)
             foreach (var (label, value) in ProgramForms.PreferenceExtras(target, kind))
                 if (EdbModel.Preferences[kind].FirstOrDefault(p => p.Label == label && p.Of(EdbModel.WordsOf(target, kind).GetValueOrDefault("CODE") ?? "")) is { } p && EdbModel.WordText(p, value) is { } word)
@@ -442,7 +443,38 @@ public static partial class EdbSave
         foreach (var d in ProgramForms.Designs(ProgramOptions.Etabs).Where(d => d.E2kHeading is not null))
             if (ProgramForms.E2kPreferences(target, d.Kind) is { Count: > 0 } now && ProgramForms.E2kPreferences(before, d.Kind) is { Count: > 0 } was && !(now.Count == was.Count && now.All(w => was.GetValueOrDefault(w.Key) == w.Value)))
                 PutWords(target, d.Kind, EdbModel.WordsOf(target, d.Kind));
+            // The same values on lines broken elsewhere (the Engine's new model, from ETABS's text) are the file's own lines.
+            else if (target.Passthrough.Find(x => x.Heading == d.E2kHeading) is { } mine && before.Passthrough.Find(x => x.Heading == d.E2kHeading) is { } held && mine.Lines.Count > 0 && ProgramForms.E2kPreferences(target, d.Kind).Count == ProgramForms.E2kPreferences(before, d.Kind).Count)
+                mine.Lines = [.. held.Lines];
+        BarSizes(before, target);
         return said;
+    }
+
+    /// <summary>The file keeps a bar's area in single precision, whose last digits a text and a change of units do not give back: a size equal
+    /// to a millionth is the file's own (bar 36 of a new ETABS model in kN, m, 2027-01-01).</summary>
+    static void BarSizes(StructuralModel before, StructuralModel target)
+    {
+        List<string>? held = before.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines, mine = target.Passthrough.Find(x => x.Heading == "REBAR DEFINITIONS")?.Lines;
+        if (held is null || mine is null) return;
+        for (var i = 0; i < mine.Count; i++)
+            if (held.Find(l => l != mine[i] && SameBar(l, mine[i])) is { } own) mine[i] = own;
+    }
+
+    static bool SameBar(string a, string b)
+    {
+        var (x, y) = (E2kText.Tokenize(a), E2kText.Tokenize(b));
+        return x.Count > 1 && y.Count > 1 && x[1] == y[1] && new[] { "AREA", "DIA" }.All(k => Number(x, k) is { } u && Number(y, k) is { } v && Math.Abs(u - v) <= 1e-6 * Math.Abs(v));
+    }
+
+    /// <summary>ETABS's text runs the composite beams' driving forces into their numbers ("P065  Q168"): they are the words P0 and Q the
+    /// file holds, in a model made from that text (the Engine's own new one, 2027-01-01).</summary>
+    static void DrivingForces(StructuralModel m)
+    {
+        var words = new Dictionary<string, string>(EdbModel.WordsOf(m, "composite"), StringComparer.OrdinalIgnoreCase);
+        if (words.Keys.FirstOrDefault(k => k.Length > 2 && k.StartsWith("P0", StringComparison.Ordinal) && E2kText.TryNumber(k[2..], out _)) is not { } run || words[run] is not ['Q', .. var q] || !E2kText.TryNumber(q, out _)) return;
+        words.Remove(run);
+        (words["P0"], words["Q"]) = (run[2..], q);
+        PutWords(m, "composite", words);
     }
 
     static void PutWords(StructuralModel m, string kind, Dictionary<string, string> words)

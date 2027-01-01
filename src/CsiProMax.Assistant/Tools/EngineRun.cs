@@ -50,6 +50,10 @@ public static class EngineRun
     private static JsonObject? _first;
     /// <summary>Where the results shown before the program answers are (<see cref="EarlyResults"/>), with the stamp of their model; null once the Run's own are shown.</summary>
     private static (string Folder, string Stamp)? _early;
+    /// <summary>The tables made from the result files, carried from one shown pack to the next until the program's own come (<see cref="MadeTables"/>).</summary>
+    private static MadeTables _made = new();
+    /// <summary>Made tables the pack already on the model lacks: the page puts them with it.</summary>
+    private static JsonObject? _more;
     // What the last run's results lost against the program (only when CheckLoss); null when not checked.
     private static List<string>? _lost;
 
@@ -167,7 +171,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _early = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _more = null; _made = new(); _early = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.Path };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -708,14 +712,12 @@ public static class EngineRun
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
-                    var analysedFile = AnalysedStampFile(folder, copyName);
-                    DateTime? analysedAt = File.Exists(analysedFile) ? File.GetLastWriteTimeUtc(analysedFile) : null;
-                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), analysedAt, Path.Combine(folder, "results read trace.txt"));
+                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, caseNames, what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt"));
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
-                    if (YFromFiles()) numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (numeric.Spectra, numeric.Histories) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed)); }
                     try
                     {
                         var served = numeric.Fast(window.Link, wantedCalls);
@@ -727,10 +729,11 @@ public static class EngineRun
                                 later: t => Pack.Later(t) && NumericResults.CallFor(t.Name) is { } c && served.Contains(c));
                             lock (Gate)
                             {
-                                _first = opened.Content; shown = true; _early = null; back = opened;
+                                _first = _made.Into(opened.Content); _more = null; shown = true; _early = null; back = opened;
                                 Lines.Add($"The joint and member results are shown on the model {sinceResults.Elapsed.TotalSeconds:0} s after the results step began; they say so until they are proven against {program.Name}. The story, modal and design results follow.");
                             }
                             Say($"The joint and member results are shown; proving them against {program.Name}");
+                            Cuts(numeric.YModel, program, kinds.Count > 0, folder);
                             numeric.Prove(window.Link, first: true);
                         }
                     }
@@ -754,7 +757,7 @@ public static class EngineRun
                     back = first;
                     lock (Gate)
                     {
-                        _first = first.Content; _early = null;
+                        _first = _made.Into(first.Content); _more = null; _early = null;
                         Lines.Add($"The first results are shown on the model ({first.Tables.Count} tables in {watchFirst.Elapsed.TotalSeconds:0} s: stories, modes, base reactions{(first.Tables.Any(DesignResults.IsDesignTable) ? ", design" : "")}).{(shown ? "" : " The joint and member tables follow.")}");
                     }
                 }
@@ -903,6 +906,19 @@ public static class EngineRun
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
             catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.AddRange(comboLines); Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
+            // Every step of a wind or seismic load of several, worked out from the result files (Ahmed 2026-12-31): after the check, as the program was asked for the largest and smallest only.
+            if (numeric is not null && copyName is not null && !_cancel)
+                try
+                {
+                    if (SolvedResults.Of(NumericResults.Folder(folder, copyName)) is { } worked && built.Content["tables"] is JsonObject read)
+                    {
+                        var said = StepRows.Add(_model!, program, worked, read, () => _cancel);
+                        lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" are not shown in ", StringComparison.Ordinal))); }
+                        var put = read.Select(t => t.Key).Where(n => n.EndsWith(PackTables.StepSuffix, StringComparison.Ordinal) && !built.Tables.Contains(n)).ToList();
+                        if (put.Count > 0) built = built with { Tables = [.. built.Tables, .. put] };
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The steps of the load cases of several could not be worked out: " + ex.Message); }
             // The steel connections are in the model the program saves and nowhere else: saved once all else is read, so nothing read above depends on it.
             if (connections && !_cancel)
                 try
@@ -933,6 +949,8 @@ public static class EngineRun
                 lock (Gate) Lines.Add(numericCalls.Count > 0
                     ? $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are shown a load case at a time from the results kept beside the run copy, with no program open: {program.Name} is closed now and its licence freed."
                     : $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are read when you show them, a load case at a time, from the analysed copy: {program.Name} is closed now and its licence freed.");
+            // Every value made from the files against the program's own, now that both are here.
+            if (built.Content["tables"] is JsonObject owned) foreach (var line in _made.Against(owned, program)) { lock (Gate) Lines.Add(line + "."); Trace(folder, line); }
             var design = RunLog.DesignTrouble(built.Content["tables"] as JsonObject);
             mon.End("results", design.Count > 0 ? "warning" : "done", $"{built.Tables.Count} tables" + (design.Count > 0 ? "; the design has members to look at" : ""));
             // Ahmed 2026-11-27: the results come back complete. The field test checks it against the program, still open,
@@ -968,7 +986,8 @@ public static class EngineRun
         finally
         {
             early?.Dispose();
-            lock (Gate) _early = null;
+            _made.Stop();
+            lock (Gate) { _early = null; _more = null; }
             early?.Remove();
             // Helper windows a stopped run left are closed first.
             if (helpers is not null) try { helpers.Dispose(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
@@ -1067,10 +1086,41 @@ public static class EngineRun
             lock (Gate)
             {
                 _early = (EarlyResults.Folder(folder, copyName), stamp);
-                _first = pack;
+                _made.Keep(pack);
+                _first = pack; _more = null;
                 Lines.Add($"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
             }
+            Cuts(Path.Combine(EarlyResults.Folder(folder, copyName), copyName + ScratchProgram.ModelExtension(program)), program, designing, folder);
         }, why => { lock (Gate) Lines.Add(why); }, designing);
+    }
+
+    /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>
+    private static void Cuts(string? files, CsiProgram program, bool designing, string folder)
+    {
+        if (files is null || CheckLoss) return;
+        var made = _made;
+        made.Cuts(files, _model!, program, designing, (tables, took) =>
+        {
+            var rows = tables.Sum(t => t.Data.Rows.Count);
+            lock (Gate)
+            {
+                if (made != _made) return; // another run has begun
+                if (made.Add(tables, MadeTables.Said(program)) is { } more)
+                {
+                    if (_first?["tables"] is JsonObject waiting) foreach (var (name, t) in more.ToList()) { more.Remove(name); waiting[name] = t; } // that pack has not been taken yet
+                    else _more = more;
+                }
+                Lines.Add($"{string.Join(", ", tables.Select(t => t.Name))} are shown, made from the result files in {took.TotalSeconds:0} s ({rows:N0} rows); {program.Name}'s own tables take their place when they are read.");
+            }
+            Trace(folder, $"made from the files: {string.Join(", ", tables.Select(t => $"{t.Name} {t.Data.Rows.Count} rows"))} in {took.TotalMilliseconds:0} ms");
+        }, why => { lock (Gate) Lines.Add(why); });
+    }
+
+    /// <summary>A line in the run's "results read trace.txt".</summary>
+    private static void Trace(string folder, string line)
+    {
+        try { File.AppendAllText(Path.Combine(folder, "results read trace.txt"), line + Environment.NewLine); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>The program has answered the analysis: its result files may be read beside it (<see cref="Early"/>).</summary>
@@ -1368,6 +1418,9 @@ public static class EngineRun
         // What a results folder has of the tables asked; null when it has them not.
         JsonObject? Kept(string from, string stamp, List<string> every)
         {
+            // never shown: an older version read them while the program's numbers were a thousand times too small or too large (2027-01-01)
+            if (!live && NumericResults.Thousandth(from, model.Frames().Select(f => Math.Sqrt((f.X2 - f.X1) * (f.X2 - f.X1) + (f.Y2 - f.Y1) * (f.Y2 - f.Y1) + (f.Z2 - f.Z1) * (f.Z2 - f.Z1))).DefaultIfEmpty(0).Max()))
+                return No($"These results were read by an earlier version of CSI ProMax while {program.Name} gave them in the wrong units, a thousand times too small or too large, so they are not shown. Run the model again (Analyze > Run): the finished analysis is kept, only the results are read again.");
             // The combinations are built from the load cases (Ahmed 2026-11-29), as the model defines them, or as the program had them after its designs.
             var defs = Combos.Kept(folder, copyName, stamp) ?? Combos.Of(model.Model.Combos);
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -1385,6 +1438,8 @@ public static class EngineRun
                     ["ok"] = true, ["tables"] = tables, ["cases"] = new JsonArray(served.Select(c => (JsonNode)c).ToArray()),
                     // how many modes a modal case has: a large model's shells come for the first ones, and the others when picked
                     ["modes"] = NumericResults.ModesIn(from, served),
+                    // and how many steps a wind of several directions has: each is read when it is picked
+                    ["steps"] = NumericResults.StepsIn(from, served, names),
                     ["notes"] = new JsonArray(notes.Select(n => (JsonNode)n).ToArray()), ["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1),
                 };
             return null;
@@ -2000,6 +2055,7 @@ public static class EngineRun
             };
             if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
             else if (take && !_done && _first is not null) { o["first_pack"] = Pack.ForWindow(_first); _first = null; }
+            else if (take && !_done && _more is not null) { o["more_tables"] = _more; _more = null; }
             return o;
         }
     }

@@ -429,6 +429,49 @@ static class RunMonitorTests
             var com = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
             Check(com.Contains("UnitsAgain(m); done.SetResult(body(m))") && com.Contains("IsLong(what) ||"), "and every other call to the program, the first after an opening too");
         });
+        yield return ("numeric results: results an older version kept a thousand times too small are known by the frames' stations and not shown (2027-01-01)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-small-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                void Of(string name, double length, string units)
+                {
+                    var at = Path.Combine(folder, name);
+                    Directory.CreateDirectory(at);
+                    var read = new NumericResults.Read { Rows = 2 };
+                    read.Texts.Add(("Obj", ["1", "1"])); read.Texts.Add(("Elm", ["1", "1"])); read.Texts.Add(("StepType", ["", ""]));
+                    foreach (var n in new[] { "ObjSta", "ElmSta", "StepNum", "P", "V2", "V3", "T", "M2", "M3" }) read.Numbers.Add((n, n.EndsWith("Sta") ? [0, length] : [1, 2]));
+                    NumericResults.Keep(at, "FrameForce", 0, read);
+                    File.WriteAllText(Path.Combine(at, NumericResults.ReadingFile), "{\"stamp\":\"S\"," + units + "\"cases\":[\"DEAD\"]}");
+                    File.WriteAllText(Path.Combine(at, "index.json"), "{\"stamp\":\"S\",\"cases\":[\"DEAD\"],\"calls\":[\"FrameForce\"],\"complete\":true}");
+                }
+                Of("wrong", 0.0058, ""); Of("large", 5800, ""); Of("right", 5.8, ""); Of("new", 0.0058, "\"units\":\"set again\",");
+                Check(NumericResults.Thousandth(Path.Combine(folder, "wrong"), 6), "a 6 m frame whose furthest station is 0.0058");
+                Check(NumericResults.Thousandth(Path.Combine(folder, "large"), 6), "and one at 5,800");
+                Check(!NumericResults.Thousandth(Path.Combine(folder, "right"), 6), "the right ones are shown");
+                Check(!NumericResults.Thousandth(Path.Combine(folder, "new"), 6), "what this version reads is not doubted");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+        yield return ("numeric results: a call the program is too slow for is left, and the others wait until it answers again (the large Run of 2027-01-01 lost 432 reads to one)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-numeric-slow-" + Guid.NewGuid().ToString("N")[..6]);
+            var had = NumericResults.Writer.AskAgain;
+            try
+            {
+                NumericResults.Writer.AskAgain = TimeSpan.FromMilliseconds(1);
+                var link = new SlowOnce(new MemoryEtabs(), new CsiProMax.Assistant.Etabs.EtabsApi(new ETABSv1.NumFakeModel(), typeof(ETABSv1.cNumSapModel)), "JointDispl", "LIVE");
+                string[] cases = ["DEAD", "LIVE", "WX", "WY"];
+                var w = new NumericResults.Writer(folder, "S", cases, _ => { });
+                w.Probe(link, ["JointDispl", "AreaForceShell"]);
+                var said = new List<string>();
+                w.Finish(link, said);
+                Check(link.Asked == 1, "the slow call is asked once: " + link.Asked);
+                Check(Enumerable.Range(0, cases.Length).All(i => File.Exists(Path.Combine(folder, "AreaForceShell", i + ".bin"))), "the other call is read for every load case: " + string.Join(" / ", said));
+                Check(said.Any(s => s.Contains("JointDispl was not asked again")), "the report says so: " + string.Join(" / ", said));
+            }
+            finally { NumericResults.Writer.AskAgain = had; try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("run results: a large model's story, modal and design tables come first and are shown while its joint and member tables are read (Ahmed 2026-11-28)", () =>
         {
             Check(Pack.Quick("Story Drifts") && Pack.Quick("Modal Participating Mass Ratios") && Pack.Quick("Base Reactions"), "a row a story, mode or case: first");
@@ -661,11 +704,15 @@ static class RunMonitorTests
                 other.Probe(link, ["JointDispl"]);
                 other.Finish(link, []);
                 Check(model.Results.Calls == 7, "another analysis reads everything afresh: " + model.Results.Calls);
-                // A folder 0.4.92 wrote, with no reading file: kept when every file is newer than the analysis.
+                // A folder of a version that did not set the units again is read again (2027-01-01).
+                var said = Path.Combine(folder, NumericResults.ReadingFile);
+                Check(NumericResults.KeepsFor(folder, "OTHER", cases), "this version's folder is kept");
+                File.WriteAllText(said, File.ReadAllText(said).Replace("\"units\":\"set again\",", ""));
+                Check(!NumericResults.KeepsFor(folder, "OTHER", cases), "an older version's is read again");
+                // A folder 0.4.92 wrote, with no reading file, may hold the same: read again too.
                 File.Delete(Path.Combine(folder, NumericResults.ReadingFile));
                 File.Delete(Path.Combine(folder, "index.json"));
-                Check(NumericResults.KeepsFor(folder, "OTHER", cases, DateTime.UtcNow.AddHours(-1)), "written after the analysis: kept");
-                Check(!NumericResults.KeepsFor(folder, "OTHER", cases, DateTime.UtcNow.AddHours(1)), "written before it: read again");
+                Check(!NumericResults.KeepsFor(folder, "OTHER", cases), "0.4.92's is read again");
                 Check(!Directory.EnumerateFiles(folder, "*.part", SearchOption.AllDirectories).Any(), "no part-written file is left");
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
@@ -1208,6 +1255,21 @@ sealed class AtEnd(Action end) : IDisposable { public void Dispose() => end(); }
 sealed class WrappedApi(ICsiLink inner, object api) : TesterBugTests.Forward(inner)
 {
     public override object? Raw(string what, Func<dynamic, object?> work) => work(api);
+}
+
+/// <summary>A program that does not come back in time from one call for one load case, and refuses the next few things asked of it.</summary>
+sealed class SlowOnce(ICsiLink inner, object api, string call, string loadCase) : TesterBugTests.Forward(inner)
+{
+    private int _busy;
+    public int Asked;
+    public override object? Raw(string what, Func<dynamic, object?> work)
+    {
+        if (_busy > 0) { _busy--; throw new EtabsException("still has not come back") { NoAnswer = true }; }
+        if (!what.Contains(call) || !what.Contains(loadCase)) return work(api);
+        Asked++;
+        _busy = 3;
+        throw new EtabsException("did not come back in time") { NoAnswer = true };
+    }
 }
 
 namespace ETABSv1

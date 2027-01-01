@@ -88,7 +88,7 @@ public static partial class EdbSave
                 // The stresses in N and mm are ETABS's own (V2, 2026-12-31). ETABS made the two patterns and their cases itself there: the Engine leaves that to the engineer.
                 if (transfer is null || final is null) unlikeW07 += NotProvenMark;
             }
-            Do($"{label}: {t.Section} x {t.Strands}{unlikeW07}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack, stressUnit));
+            Do($"{label}: {t.Section} x {t.Strands}{unlikeW07}", e => e.SetTendon(tendon.Name, tendon.Story, TendonJoints(e), tendon.Datum, tendon.Spans, tendon.Section, tendon.Strands, tendon.Bonded, noJack ? null : tendon.Jack, tendon.Loss, tendon.Jack, stressUnit, tendon.Layer, tendon.MinRadius ?? SlabDefs.DefaultMinRadius(now.Units), ModelUnits.LengthM(now.Units.Length) ?? 1, supportTypes: SlabDefs.SupportTypes(now, tendon.Name, tendon.Story)));
 
             List<string> TendonJoints(EdbEdits e)
             {
@@ -109,14 +109,15 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>A tendon line as the comparison holds it: ETABS 23.2 writes DATUMOFFSET 0 and MINCRADIUS 1 on every
+    /// <summary>A tendon line as the comparison holds it: ETABS 23.2 writes DATUMOFFSET 0 and a MINCRADIUS of 1 m on every
     /// tendon the Engine draws and names a lone span "Right Cantilever" (W01, W02); the span's label is ETABS's own, not
     /// input, and the defaults are no difference.</summary>
-    static string TendonNormal(string line) =>
-        line.StartsWith("TENDON ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " DATUMOFFSET 0(?= |$)", ""), " MINCRADIUS 1(?= |$)", "")
+    static string TendonNormal(string line, Units units) =>
+        line.StartsWith("TENDON ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " DATUMOFFSET 0(?= |$)", ""), " MINCRADIUS ([^ ]+)", r => E2k.E2kText.TryNumber(r.Groups[1].Value, out var v) && Math.Abs(v - SlabDefs.DefaultMinRadius(units)) < 1e-6 * v ? "" : r.Value)
         : line.StartsWith("TENDONVP ", StringComparison.Ordinal) ? Regex.Replace(line, " SPANLABEL (\"[^\"]*\"|\\S+)", "")
-        // What a support is (a column strip's line, a wall) is the program's own finding too: 0.5.0 refused the save of every new tendon of two or more spans over it.
-        : line.StartsWith("TENDONSP ", StringComparison.Ordinal) ? Regex.Replace(line, " SUPPORTTYPE (\"[^\"]*\"|\\S+)", "")
+        // ETABS keeps a support's place to seven figures (0.15789473), the Engine's own to nine. What a support is (a column strip's line, a wall)
+        // is the program's own finding too: 0.5.0 refused the save of every new tendon of two or more spans over it.
+        : line.StartsWith("TENDONSP ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " SUPPORTTYPE (\"[^\"]*\"|\\S+)", ""), " RD ([^ ]+)", r => E2k.E2kText.TryNumber(r.Groups[1].Value, out var v) ? " RD " + E2kText.Number(Math.Round(v, 6)) : r.Value)
         : line;
 
     /// <summary>The jacking stress and fixed losses ETABS gives a tendon drawn with none, in a model's units: 216000, 27000 and

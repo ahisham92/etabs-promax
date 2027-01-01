@@ -244,7 +244,7 @@ static class ExtrasTests
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
             foreach (var step in new[] { "StepNumber", "StepNum" })
             {
-                var js = "let forces, reacts; const runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
+                var js = "let forces, reacts, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
                     $"const P = {{tables: {{F: {{name: 'Element Forces - Frames', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'Station', 'M3'], rows: [['1', 'Modal', 'Mode', '1', '0', '10'], ['1', 'Modal', 'Mode', '2', '0', '20'], ['1', 'Dead', '', '', '0', '5']]}},\n" +
                     $"  R: {{name: 'Joint Reactions', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'FZ'], rows: [['7', 'Modal', 'Mode', '1', '3'], ['7', 'Modal', 'Mode', '2', '4'], ['7', 'Dead', '', '', '9']]}}}}}};\n" +
                     "readForces(); readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
@@ -407,14 +407,16 @@ static class ExtrasTests
             var line = html.Split('\n').Single(l => l.StartsWith("function onStations(", StringComparison.Ordinal));
             // ETABS's own rows of the beam (6 m, seven pieces, kN and m), the vertical displacements of each piece's joints, and EI = 200000 MPa x 0.00032139 m4.
             // Its form scrolled to 1.7666 m (1.76655 before rounding: M3 moves 0.0007 in 0.0001 m) said V2 -6.6053, M3 7.7302 and 0.406 mm.
-            var o = SapTableFormatTests.Node(Fn("function memberLoads(") + Fn("function memberSag(") + "\n" + line + """
+            var o = SapTableFormatTests.Node(Fn("function memberLoads(") + Fn("function memberSag(") + Fn("function sagFrom(") + "\n" + line + """
 
                 const R = [ROWS], D = {1: [-.000199718, -.000301872], 2: [-.000304707, -.000523178], 3: [-.000523178, -.000794194], 4: [-.000794194, -.000802701], 5: [-.000802701, -.00058746], 6: [-.00058746, -.00045732], 7: [-.000454167, -.000421305]};
-                const l = memberLoads(R), z = memberSag(R, e => D[e].map(v => -v), 6, 2e8 * .00032139), f = (v, n) => v.toFixed(n), big = z.reduce((a, b) => b.v > a.v ? b : a);
-                console.log([...l.at.map(p => `${p.s} ${f(p.F, 4)} ${f(p.M, 4)}`), f(l.along[l.along.length - 1].w, 3), f(onStations(R, 1.76654, "V2"), 4), f(onStations(R, 1.76654, "M3"), 4), `${big.s} ${f(big.v * 1000, 3)}`, f(onStations(z, 1.76654, "v") * 1000, 3), memberSag(R, () => null, 6, 1)].join("; "));
+                const l = memberLoads(R), A = memberSag(R, e => D[e].map(v => -v), 6, 2e8 * .00032139), z = sagFrom(A, "ends"), f = (v, n) => v.toFixed(n), big = z.reduce((a, b) => b.v > a.v ? b : a);
+                console.log([...l.at.map(p => `${p.s} ${f(p.F, 4)} ${f(p.M, 4)}`), f(l.along[l.along.length - 1].w, 3), f(onStations(R, 1.76654, "V2"), 4), f(onStations(R, 1.76654, "M3"), 4), `${big.s} ${f(big.v * 1000, 3)}`, f(onStations(z, 1.76654, "v") * 1000, 3), memberSag(R, () => null, 6, 1), ...["abs", "min"].map(h => { const t = sagFrom(A, h).reduce((a, b) => b.v > a.v ? b : a); return `${t.s} ${f(t.v * 1000, 3)}`; }),
+                  // SAP2000's own beam B3 (RS2Z, 6 m, stations 0.5 m apart, kN and m): 0.000387232 at 3 m and 0.000255778 at 1.45758 m.
+                  ...(() => { const V = -1.1452555820810475, M = -.7688396660990887, w = .3941010633843963, S = [...Array(13).keys()].map(i => i / 2).map(s => ({s, V2: V + w * s, M3: M - V * s - w * s * s / 2, el: "", es: s})), y = sagFrom(memberSag(S, () => [0, 0], 6, 199947978.795958 * .00003427242666666667), "ends"); return [f(onStations(y, 3, "v"), 9), f(onStations(y, 1.45758, "v"), 9), f(onStations(S, 1.45758, "M3"), 9)]; })()].join("; "));
                 """.Replace("ROWS", """{s:0.18,V2:-8.2642,M3:-11.9425,el:"1",es:0.18},{s:0.462,V2:-8.0578,M3:-9.6411,el:"1",es:0.462},{s:0.462,V2:-11.0628,M3:-5.7071,el:"2",es:0},{s:0.831,V2:-10.7928,M3:-1.6747,el:"2",es:0.369},{s:1.2,V2:-10.5228,M3:2.258,el:"2",es:0.738},{s:1.2,V2:-7.0199,M3:3.8848,el:"3",es:0},{s:1.6,V2:-6.7272,M3:6.6342,el:"3",es:0.4},{s:2,V2:-6.4345,M3:9.2665,el:"3",es:0.8},{s:2.4,V2:-6.1417,M3:11.7817,el:"3",es:1.2},{s:2.4,V2:0.9112,M3:12.0164,el:"4",es:0},{s:2.8,V2:1.2039,M3:11.5934,el:"4",es:0.4},{s:3.2,V2:1.4966,M3:11.0533,el:"4",es:0.8},{s:3.6,V2:1.7893,M3:10.3961,el:"4",es:1.2},{s:3.6,V2:8.3598,M3:9.9089,el:"5",es:0},{s:4,V2:8.6525,M3:6.5064,el:"5",es:0.4},{s:4.4,V2:8.9453,M3:2.9869,el:"5",es:0.8},{s:4.8,V2:9.238,M3:-0.6498,el:"5",es:1.2},{s:4.8,V2:8.4241,M3:-2.8571,el:"6",es:0},{s:5.169,V2:8.6942,M3:-6.0155,el:"6",es:0.369},{s:5.538,V2:8.9642,M3:-9.2734,el:"6",es:0.738},{s:5.538,V2:7.2624,M3:-14.0608,el:"7",es:0},{s:5.82,V2:7.4687,M3:-16.1379,el:"7",es:0.282}"""));
             if (o.Length == 0) return; // no node here
-            Check(o == "0.18 -8.2642 -11.9425; 0.462 -3.0050 3.9340; 1.2 3.5029 1.6268; 2.4 7.0529 0.2347; 3.6 6.5705 -0.4872; 4.8 -0.8139 -2.2073; 5.538 -1.7018 -4.7874; 5.82 -7.4687 16.1379; 0.732; -6.6053; 7.7302; 2.8 0.522; 0.406;", "not ETABS's own: " + o);
+            Check(o == "0.18 -8.2642 -11.9425; 0.462 -3.0050 3.9340; 1.2 3.5029 1.6268; 2.4 7.0529 0.2347; 3.6 6.5705 -0.4872; 4.8 -0.8139 -2.2073; 5.538 -1.7018 -4.7874; 5.82 -7.4687 16.1379; 0.732; -6.6053; 7.7302; 2.8 0.522; 0.406; ; 3.2 0.828; 3.2 0.628; 0.000387232; 0.000255778; 0.477995478", "not ETABS's own: " + o);
         });
         yield return ("extras: Section Designer's Moment-Curvature Curve opens ETABS 23.2's Moment Curvature Plot (SD 124-127), is grey for steel alone, and names what it was not compared for", () =>
         {
@@ -1216,8 +1218,10 @@ static class ExtrasTests
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             foreach (var part in new[] { "[\"Set Vertical Plot Functions...\", \"m:plotVertical\"", "[\"Quick Plot Function Display Settings...\", \"m:plotDisplay\"", "[\"Tendon...\", \"m:tendonShow\", \"\", !tendons.length]", "[\"Material Usage...\", \"m:cleanup:usage\"]",
-                "plotLooked(spec, xySeries(spec) || [])", "drawTendonLoads(p, g, to);", "hmRun(\"definition_usage\", {kind: \"material\", name}, true)" })
+                "plotLooked(spec, xySeries(spec) || [])", "drawTendonLoads(p, g, to);", "Available Functions", "<th>Function Name</th><th>Function Type</th><th>Line Type</th><th>Line Width</th><th>Line Color</th><th>Scale Factor</th>", "Tendon Assigned Loads</label>", "`${x.form} Assignment - Properties`", "<span>Angle From Default</span>", "hmRun(\"definition_usage\", {kind: \"material\", name}, true)" })
                 Check(html.Contains(part, StringComparison.Ordinal), "the forms of 3.36 lack " + part);
+            // ETABS's tables call the mode's number StepNumber: without it a modal case's forces and reactions ran together (2027-01-01).
+            Check(!html.Contains("\"StepNum\", \"Step Num\")", StringComparison.Ordinal), "a reader of results does not know ETABS's StepNumber");
         });
     }
 }

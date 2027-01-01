@@ -39,6 +39,7 @@ static class Safe20TendonLossTests
                     for (var i = 0; i < mine.Count; i++) text = text.Replace(mine[i], theirsLines[i]);
                 }
                 var model = CsiProMax.E2k.E2kReader.Read(text);
+                Safe20TendonDrawTests.AreaTables(EdbSave.Open(start), model);
                 model.Target = ProgramOptions.Safe;
                 Check(SlabDefs.Tendons(model).Single() is var t && t.Strands == his.Strands && t.Loss == his.Loss, "the Engine's tendon takes his values");
                 var output = Path.Combine(Path.GetTempPath(), $"cpm-safe20-{save}.FDB");

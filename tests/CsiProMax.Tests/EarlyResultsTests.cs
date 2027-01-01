@@ -62,7 +62,7 @@ static partial class SolvedResultsTests
     static string StoryTables(string edb, string[] cases, (string, double)[] stories, Dictionary<string, string[]> own, char between, bool masses, params (string Case, double By)[] sums)
     {
         static double N(string v) => v.Length == 0 ? 0 : double.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
-        var made = EarlyTables.Make(edb, CsiProgram.Etabs, cases, 0.001, 0.001, stories, null, new Dictionary<string, Combos.Def> { ["LIN"] = new("LIN", "Linear Add", sums.Select(x => (x.Case, false, x.By)).ToList()) }).ToDictionary(t => t.Name, t => t.Data);
+        var made = EarlyTables.Make(edb, CsiProgram.Etabs, cases, 0.001, 0.001, stories, null, new Dictionary<string, Combos.Def> { ["LIN"] = new("LIN", "linear", sums.Select(x => (x.Case, false, x.By)).ToList()) }).ToDictionary(t => t.Name, t => t.Data);
         var said = new List<string>();
         foreach (var name in new[] { "Base Reactions", "Modal Periods And Frequencies", "Modal Participating Mass Ratios", "Story Drifts", "Story Max Over Avg Drifts" })
         {
@@ -98,6 +98,165 @@ static partial class SolvedResultsTests
             }
             Check(by.Count == 0, $"{name}: {by.Count} rows ETABS does not list: {string.Join("\n", by.Take(60).Select(r => r.Key + " " + string.Join(" ", r.Value)))}");
             said.Add($"{name} {rows.Count} rows, {values} values" + (by.Count > 0 ? $" ({by.Count} more of 1e-6)" : ""));
+        }
+        return string.Join("; ", said);
+    }
+
+    /// <summary>A program's rows of a load case shown step by step (a wind of 12 directions) as its largest and smallest.</summary>
+    private static List<string[]> Enveloped(List<string> fields, List<string[]> rows, int from)
+    {
+        int type = fields.IndexOf("StepType"), number = fields.IndexOf("StepNumber");
+        var made = rows.Where(r => r[type] != "Step By Step").ToList();
+        foreach (var g in rows.Where(r => r[type] == "Step By Step").GroupBy(r => string.Join("|", r.Take(from).Where((_, i) => i != number))))
+            foreach (var (word, pick) in new (string, Func<IEnumerable<double>, double>)[] { ("Max", v => v.Max()), ("Min", v => v.Min()) })
+            {
+                var x = (string[])g.First().Clone(); x[type] = word; x[number] = "";
+                for (var i = from; i < x.Length; i++) x[i] = pick(g.Select(r => ETABSv1.SolvedFake.Number(r[i]))).ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                made.Add(x);
+            }
+        return made;
+    }
+
+    private static readonly string[] CutNames = [.. EarlyMembers.Names, EarlyCuts.Name];
+
+    /// <summary>Sets the four tables of <see cref="EarlyMembers"/> made from a run's files against the program's own in its pack; how many values were the same.</summary>
+    private static string CutTables(string edb, string pack)
+    {
+        var theirs = new Dictionary<string, (List<string>? Fields, List<string[]> Rows)>();
+        if (Directory.Exists(pack))
+            foreach (var name in CutNames.Where(n => File.Exists(Path.Combine(pack, n + ".txt"))))
+            {
+                var lines = File.ReadAllLines(Path.Combine(pack, name + ".txt")).Select(l => l.Split('\t')).ToList();
+                theirs[name] = ([.. lines[0]], lines.Skip(1).ToList());
+            }
+        else using (var zip = System.IO.Compression.ZipFile.OpenRead(pack))
+            foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("tables/", StringComparison.Ordinal)))
+            {
+                using var s = e.Open();
+                var t = System.Text.Json.Nodes.JsonNode.Parse(s)!;
+                var name = t["name"]!.GetValue<string>();
+                if (!CutNames.Contains(name)) continue;
+                var had = theirs.GetValueOrDefault(name);
+                theirs[name] = (had.Fields ?? t["fields"]?.AsArray().Select(f => f!.GetValue<string>()).ToList(), [.. had.Rows ?? [], .. t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v?.ToString() ?? "").ToArray())]);
+            }
+        var model = new OfflineEtabs(CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(File.ReadAllBytes(edb))));
+        var results = Path.Combine(Path.GetTempPath(), "cpm-cuts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(results);
+        try
+        {
+            var cases = model.Model.LoadCases.Select(c => c.Name).ToList();
+            // the units the tables were exported in, where they are not the model's own (units.txt: "kN,m")
+            if (Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(edb))!, "units.txt") is var other && File.Exists(other)) { var u = File.ReadAllText(other).Trim().Split(','); model.ShowIn(new() { Force = u[0], Length = u[1] }); }
+            var units = model.Info();
+            var solved = SolvedResults.Early(edb, results, cases, model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), units.Force, units.Length, out var why);
+            if (solved is null) return "not read: " + why;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            // made the way a Run makes them, beside it
+            List<(string Name, TableData Data)> mine = []; string? told = null;
+            var beside = new MadeTables();
+            using (var done = new ManualResetEventSlim())
+            {
+                beside.Cuts(edb, model, CsiProgram.Etabs, false, (t, _) => { mine = t; done.Set(); }, w => { told = w; done.Set(); });
+                Check(done.Wait(TimeSpan.FromMinutes(10)) && (mine.Count > 0 || told is null), "made beside the Run: " + told);
+            }
+            beside.Stop();
+            var said = new List<string> { $"{watch.ElapsedMilliseconds} ms" };
+            foreach (var name in CutNames)
+            {
+                var t = mine.FirstOrDefault(m => m.Name == name).Data;
+                if (!theirs.TryGetValue(name, out var own) || own.Fields is null) { said.Add($"{name}: {t?.Rows.Count ?? 0} rows, none of the program's"); continue; }
+                if (t is null) { said.Add($"{name}: not made, the program has {own.Rows.Count}"); continue; }
+                // a model without steps has no columns for them in ETABS's table
+                string[] steps = ["StepType", "StepNumber"];
+                Check(own.Fields.SequenceEqual(t.Fields.Where(f => own.Fields.Contains(f) || !steps.Contains(f))), $"{name}: {string.Join(" ", t.Fields)}, the program's {string.Join(" ", own.Fields)}");
+                if (own.Fields.Count < t.Fields.Count) own = ([.. t.Fields], own.Rows.Select(r => { var x = r.ToList(); foreach (var f in steps) x.Insert(t.Fields.ToList().IndexOf(f), ""); return x.ToArray(); }).ToList());
+                // the first 12 modes are made; a run whose window was told to show more lists more
+                own.Rows = own.Rows.Where(r => own.Fields.IndexOf("StepNumber") is var n && !(n >= 0 && r[n - 1] == "Mode" && ETABSv1.SolvedFake.Number(r[n]) > 12)).ToList();
+                own.Rows = Enveloped(own.Fields, own.Rows, own.Fields.IndexOf(name == "Integrated Wall Reactions" ? "FX" : name == EarlyCuts.Name ? "F1" : "P"));
+                var from = own.Fields.IndexOf(name == "Integrated Wall Reactions" ? "FX" : name == EarlyCuts.Name ? "F1" : "P");
+                string Key(string[] r) => string.Join("|", r.Take(from).Where((_, i) => own.Fields[i] != "CaseType"));
+                var by = t.Rows.GroupBy(Key).ToDictionary(g => g.Key, g => g.First());
+                int same = 0, values = 0, absent = 0; var odd = new List<string>();
+                foreach (var r in own.Rows)
+                {
+                    if (!by.Remove(Key(r), out var m)) { absent++; if (absent < 4) odd.Add("only the program's: " + Key(r)); continue; }
+                    var combination = r[own.Fields.IndexOf("CaseType")] == "Combination";
+                    if (m[own.Fields.IndexOf("CaseType")] != r[own.Fields.IndexOf("CaseType")]) odd.Add(Key(r) + " is " + m[own.Fields.IndexOf("CaseType")] + ", not " + r[own.Fields.IndexOf("CaseType")]);
+                    var big = Enumerable.Range(from, r.Length - from).Max(i => Math.Abs(ETABSv1.SolvedFake.Number(r[i])));
+                    for (var i = from; i < r.Length; i++)
+                    {
+                        double a = ETABSv1.SolvedFake.Number(m[i]), b = ETABSv1.SolvedFake.Number(r[i]);
+                        values++;
+                        if (Math.Abs(a - b) <= (combination ? 0.02 : 0.0051) + 2e-6 * Math.Abs(b) + 1e-9 * big) same++;
+                        else if (odd.Count < 12) odd.Add($"{Key(r)} {own.Fields[i]}: {m[i]}, the program gave {r[i]}");
+                    }
+                }
+                said.Add($"{name}: {same} of {values} values the same, {absent} rows only the program's, {by.Count} only ours{string.Concat(odd.Select(o => "\n          " + o))}");
+            }
+            return string.Join("; ", said);
+        }
+        finally { try { Directory.Delete(results, true); } catch (IOException) { } }
+    }
+
+    private static JsonObject Without(this JsonObject o, string name) { o.Remove(name); return o; }
+
+    /// <summary>The story and diaphragm tables of displacements and drifts made for a run, against the program's own of the same run.</summary>
+    private static string FloorTables(string edb, string pack)
+    {
+        var names = new[] { "Story Max Over Avg Displacements", "Diaphragm Max Over Avg Drifts", "Story Max Over Avg Drifts", "Story Stiffness" };
+        var theirs = new Dictionary<string, (List<string> Fields, List<string[]> Rows)>();
+        if (Directory.Exists(pack))
+            foreach (var name in names.Where(n => File.Exists(Path.Combine(pack, n + ".txt"))))
+            {
+                var lines = File.ReadAllLines(Path.Combine(pack, name + ".txt")).Select(l => l.Split('\t')).ToList();
+                theirs[name] = ([.. lines[0]], lines.Skip(1).ToList());
+            }
+        else using (var zip = System.IO.Compression.ZipFile.OpenRead(pack))
+            foreach (var e in zip.Entries.Where(e => e.FullName.StartsWith("tables/", StringComparison.Ordinal)))
+            {
+                using var s = e.Open();
+                var t = System.Text.Json.Nodes.JsonNode.Parse(s)!;
+                if (t["name"]?.ToString() is { } name && names.Contains(name) && t["fields"] is JsonArray f) theirs[name] = (f.Select(x => x!.ToString()).ToList(), t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v?.ToString() ?? "").ToArray()).ToList());
+            }
+        var model = new OfflineEtabs(CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(File.ReadAllBytes(edb))));
+        if (Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(edb))!, "units.txt") is var other && File.Exists(other)) { var u = File.ReadAllText(other).Trim().Split(','); model.ShowIn(new() { Force = u[0], Length = u[1] }); }
+        var made = EarlyResults.Pack(model, CsiProgram.Etabs, [], null, "", edb)["tables"]!.AsObject();
+        if (SolvedResults.Early(edb, Path.GetDirectoryName(edb)!, model.LoadCases(), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), model.Info().Force, model.Info().Length, out _) is { } solved
+            && EarlyResults.Cuts(solved, model, CsiProgram.Etabs, []).FirstOrDefault(t => t.Name == "Story Stiffness").Data is { } stiff) made["Story Stiffness"] = MadeTables.Json("Story Stiffness", stiff, "");
+        var said = new List<string>();
+        static double N(string v) => ETABSv1.SolvedFake.Number(v);
+        // what a Run says of them at its end
+        var all = new MadeTables();
+        all.Keep(new JsonObject { ["tables"] = new JsonObject(made.Where(t => names.Contains(t.Key)).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)MadeTables.Json(t.Key, new(t.Value!["fields"]!.AsArray().Select(f => f!.ToString()).ToList(), t.Value["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList()), "made")))) });
+        said.AddRange(all.Against(new JsonObject(theirs.Select(t => KeyValuePair.Create(t.Key, (JsonNode?)MadeTables.Json(t.Key, new(t.Value.Fields, t.Value.Rows), "")!.Without("said")))), CsiProgram.Etabs));
+        foreach (var name in names)
+        {
+            if (!theirs.TryGetValue(name, out var own)) { if (made[name] is JsonObject x) said.Add($"{name}: {x["rows"]!.AsArray().Count} rows, none of the program's"); continue; }
+            if (made[name] is not JsonObject t) { said.Add($"{name}: not made, the program has {own.Rows.Count}"); continue; }
+            var fields = t["fields"]!.AsArray().Select(f => f!.ToString()).ToList();
+            string[] keys = ["Story", "OutputCase", "StepType", "StepNumber", "Direction", "Item"];
+            string Key(List<string> f, IReadOnlyList<string> r) => string.Join(" ", keys.Select(k => f.IndexOf(k) is var i && i >= 0 ? r[i] : "").Where(k => k.Length > 0));
+            var mine = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v?.ToString() ?? "").ToArray()).GroupBy(r => Key(fields, r)).ToDictionary(g => g.Key, g => g.First());
+            // the steps of a case shown one by one are not made here, nor the modes after the twelfth
+            int step = own.Fields.IndexOf("StepType"), number = own.Fields.IndexOf("StepNumber");
+            var rows = own.Rows.Where(r => name == "Story Stiffness" || !(step >= 0 && (r[step] is "Step By Step" or "Max" or "Min" || r[step] == "Mode" && N(r[number]) > 12))).ToList();
+            int values = 0, same = 0, absent = 0; var odd = new List<string>();
+            foreach (var r in rows)
+            {
+                if (!mine.Remove(Key(own.Fields, r), out var m)) { absent++; if (absent < 5) odd.Add("only the program's: " + string.Join(" ", r)); continue; }
+                foreach (var f in new[] { "Maximum", "Average", "Max Drift", "Avg Drift", "Ratio", "ShearX", "DriftX", "StiffX", "ShearY", "DriftY", "StiffY" })
+                {
+                    if (own.Fields.IndexOf(f) is not (>= 0 and var i) || fields.IndexOf(f) is not (>= 0 and var j)) continue;
+                    if (f == "Ratio" && (m[j].Length == 0 || N(r[i]) > 1e6)) continue; // over nothing
+                    values++;
+                    var digits = r[i].Contains('E') || !r[i].Contains('.') ? 0 : r[i].Length - r[i].IndexOf('.') - 1;
+                    var close = Math.Max(1.1 * (f == "Ratio" ? 2e-3 * N(r[i]) : digits > 0 ? Math.Pow(10, -Math.Max(digits, 3)) : 1e-3), f.Contains("Drift") || model.Info().Length == "m" ? 1.1e-6 : 0);
+                    if (f.StartsWith("Stiff")) close = 1e-5 * N(r[i]);
+                    if (f != "Ratio" && f.Contains("Drift") || model.Info().Length == "m" && f != "Ratio" && !f.StartsWith("S")) close = model.Info().Length == "m" || name.StartsWith("Dia") ? 1.1e-6 : 1.1e-3;
+                    if (Math.Abs(N(m[j]) - N(r[i])) <= close) same++; else if (odd.Count < 10) odd.Add($"{Key(own.Fields, r)} {f}: {m[j]}, the program gave {r[i]}");
+                }
+            }
+            said.Add($"{name}: {same} of {values} values the same, {absent} rows only the program's, {mine.Count} only ours{string.Concat(odd.Concat(mine.Take(4).Select(x => "only ours: " + string.Join(" ", x.Value))).Select(o => "\n          " + o))}");
         }
         return string.Join("; ", said);
     }
@@ -188,6 +347,70 @@ static partial class SolvedResultsTests
                 Console.WriteLine("      " + Path.GetFileName(folder) + ": " + StoryTables(Path.Combine(folder, Path.GetFileName(folder) + ".EDB"), ["Dead", "Live", "PX", "Modal"], [("Story2", 6), ("Story1", 3), ("Base", 0)], tables, ',', masses: true, File.ReadLines(Path.Combine(folder, Path.GetFileName(folder) + ".e2k"))
                     .Select(l => System.Text.RegularExpressions.Regex.Match(l, "COMBO \"LIN\"  LOADCASE \"([^\"]+)\"  SF ([-.0-9E]+)")).Where(m => m.Success).Select(m => (m.Groups[1].Value, double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture))).ToArray()));
             }
+        });
+
+        yield return ("results before the program answers: pier, spandrel, wall and story forces are the program's own tables' in every run we have both of (CPM_CUTS)", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_CUTS") is not { Length: > 0 } root) return;
+            foreach (var folder in Directory.GetDirectories(root).Order(StringComparer.Ordinal))
+            {
+                if (!Directory.Exists(Path.Combine(folder, "run")) || Directory.GetFiles(Path.Combine(folder, "run"), "*.EDB") is not { Length: 1 } edb) continue;
+                var pack = Directory.GetFiles(folder, "*.cpmx").Concat(Directory.Exists(Path.Combine(folder, "tables")) ? [Path.Combine(folder, "tables")] : []).ToList();
+                if (pack.Count != 1) continue;
+                string said;
+                try { said = CutTables(edb[0], pack[0]) + "\n        " + FloorTables(edb[0], pack[0]); }
+                catch (InvalidDataException ex) { said = "not read: " + ex.Message; } // a file of another version
+                Console.WriteLine("      " + Path.GetFileName(folder) + ": " + said);
+            }
+        });
+
+        yield return ("results before the program answers: which section cuts are made from the files, in both programs' ways of keeping them (2026-12-31)", () =>
+        {
+            var m = new CsiProMax.Model.StructuralModel();
+            m.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = [
+                "  SECTIONCUT \"A\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Analysis\"  ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0",
+                "  SECTIONCUT \"B\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Analysis\"  X 1 Y 2 Z 3 ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0",
+                "  SECTIONCUT \"C\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Analysis\"  ROTABOUTZ 30 ROTABOUTYY 0 ROTABOUTXXX 0",
+                "  SECTIONCUT \"D\"  DEFINEDBY \"Quads\"  GROUP \"G1\"  CUTFOR \"Analysis\"  ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0",
+                "  SECTIONCUT \"E\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Wall Design\"  DESIGNANGLE 0  CUTSIDE \"Top\""] });
+            var (cuts, left) = EarlyCuts.Defs(m);
+            Check(left == 2 && cuts.Select(c => c.Name + c.Group + c.At).SequenceEqual(["AG1", "BG1(1, 2, 3)"]), "ETABS: " + string.Join(" ", cuts) + " " + left);
+            var s = new CsiProMax.Model.StructuralModel { DefinitionTables = new() { ["Section Cut Definitions"] = [
+                new() { ["Name"] = "SCG", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["LocX"] = "0", ["RotAboutZ"] = "0" },
+                new() { ["Name"] = "SCQ", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5" }] } };
+            s.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = ["  SECTIONCUT \"SCG\" GROUP \"CUTG\"", "  SECTIONCUT \"SCQ\" GROUP \"ALL\""] });
+            (cuts, left) = EarlyCuts.Defs(s);
+            Check(left == 1 && cuts is [{ Name: "SCG", Group: "CUTG", At: null }], "SAP2000: " + string.Join(" ", cuts) + " " + left);
+        });
+
+        yield return ("results before the program answers: the tables made from the files stay on the model from one shown pack to the next until the program's own come, and are held against those (Ahmed 2026-12-31)", () =>
+        {
+            static JsonObject Pack(string[] deferred, params (string Name, string Said, string Value)[] tables) => new()
+            {
+                ["manifest"] = new JsonObject { ["deferred"] = new JsonArray(deferred.Select(d => (JsonNode)d).ToArray()) },
+                ["tables"] = new JsonObject(tables.Select(t => KeyValuePair.Create(t.Name, (JsonNode?)new JsonObject { ["name"] = t.Name, ["said"] = t.Said.Length > 0 ? t.Said : null, ["fields"] = new JsonArray("Story", "V"), ["rows"] = new JsonArray(new JsonArray("S1", t.Value)) }))),
+            };
+            static string Names(JsonObject p) => string.Join(",", p["tables"]!.AsObject().Select(t => t.Key + "=" + t.Value!["rows"]![0]![t.Value!["rows"]![0]!.AsArray().Count - 1]));
+            TableData Forces(string p) => new(["Story", "Pier", "OutputCase", "CaseType", "StepType", "StepNumber", "Location", "P"], [["S1", "P1", "Dead", "LinStatic", "", "", "Top", p], ["S1", "P1", "C1", "Combination", "", "", "Top", p]]);
+            var made = new MadeTables();
+            Check(made.Add([("Story Forces", new(["Story", "V"], [["S1", "7"]]))], "made") is null, "nothing is put before a pack is shown");
+            made.Keep(Pack(["Joint Displacements"], ("Base Reactions", "made", "1"), ("Point Coordinates", "", "2")));
+            // the next pack has only its list of tables: what was made stays on the model, what was the program's is its own business
+            var second = made.Into(Pack(["Joint Displacements"]));
+            Check(Names(second) == "Story Forces=7,Base Reactions=1", "carried over: " + Names(second));
+            Check(made.Add([("Pier Forces", Forces("5"))], "made")?.Select(t => t.Key).SequenceEqual(["Pier Forces"]) == true, "a table made since is put with it");
+            Check(made.Add([("Pier Forces", Forces("5"))], "made") is null, "and only once");
+            var third = made.Into(Pack(["Pier Forces"], ("Base Reactions", "", "3")));
+            Check(Names(third) == "Base Reactions=3,Story Forces=7", "the program's own table wins, and one read when it is opened is not put beside that: " + Names(third));
+            JsonObject Own(string dead, string combo) => new() { ["Pier Forces"] = new JsonObject { ["fields"] = new JsonArray("Story", "Pier", "OutputCase", "CaseType", "Location", "P"), ["rows"] = new JsonArray(new JsonArray("S1", "P1", "Dead", "LinStatic", "Top", dead), new JsonArray("S1", "P1", "C1", "Combination", "Top", combo), new JsonArray("S1", "P2", "Dead", "LinStatic", "Top", "1")) } };
+            var same = made.Against(Own("5.004", "5.01"), CsiProgram.Etabs).Single();
+            Check(same.StartsWith("Pier Forces: 2 of 2 values") && same.Contains("1 rows only in ETABS's table, 0 only"), same);
+            var other = made.Against(Own("5.02", "5"), CsiProgram.Etabs).Single();
+            Check(other.StartsWith("Pier Forces: 1 of 2 values") && other.Contains("first other value: S1 P1 Dead LinStatic Top P: 5, ETABS 5.02"), other);
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains("tables: {...st.more_tables, ...engine.res.tables}"), "the page keeps the program's own beside them");
+            // the run copy is another program's: nothing is made
+            var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Sap2000, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
         });
 
         yield return ("results before the program answers: a design's own combinations are left out until it has set them (RM2, 2026-12-31)", () =>

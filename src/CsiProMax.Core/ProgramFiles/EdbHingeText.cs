@@ -214,6 +214,9 @@ public static class EdbHingeText
         Accept(w, curve, !symmetric, true);
     }
 
+    /// <summary>A fiber hinge's length in ETABS's words.</summary>
+    internal static string LengthOf(Value hinge) => hinge.Field("Nonlinear")!.Items is { Count: > 11 } n ? $"{(n[11].Number == 0 ? "HINGELENGTH" : "HINGERELLENGTH")} {E2kText.Number(n[10].Double)}" : "HINGERELLENGTH 1";
+
     static void Fiber(Writer w, Func<long, string?> material, Value hinge, long type, string dof)
     {
         var n = hinge.Field("Nonlinear")!.Items!;

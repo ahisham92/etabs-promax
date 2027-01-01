@@ -235,7 +235,7 @@ internal static class NumericResults
     /// it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while that window reads the story,
     /// modal and design tables; <see cref="Finish"/> has it join them and waits.
     /// </summary>
-    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null, string? trace = null)
+    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, string? trace = null)
     {
         private sealed record Job(string Call, int[] Cases, int Tried);
 
@@ -267,7 +267,7 @@ internal static class NumericResults
                 if ((keep || Checked(c)) && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
                 // Tried twice: a call that does not work at all is read as a table, one that failed once is not.
                 string? why = null;
-                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _); attempt++) { }
+                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _) && !_stopped.ContainsKey(c); attempt++) { }
                 if (why is null) _calls.Add(c);
                 else _failed[c] = $"{c} for {cases[0]}: {why}";
             }
@@ -299,10 +299,10 @@ internal static class NumericResults
         private bool Begin()
         {
             if (_keep is { } had) return had;
-            var keep = KeepsFor(folder, stamp, cases, analysedUtc);
+            var keep = KeepsFor(folder, stamp, cases);
             if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
+            File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["units"] = "set again", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
             _keep = keep;
             return keep;
         }
@@ -328,7 +328,7 @@ internal static class NumericResults
             string? why = null;
             Solved = keep ? SolvedResults.Of(folder) : null;
             var anew = Solved is null;
-            Solved ??= SolvedResults.Make(main, YModel, folder, cases, out why);
+            if (Solved is null) { Solved = SolvedResults.Make(main, YModel, folder, cases, out why); if (Spectra is not null) Solved?.Give(Spectra, Histories ?? new Dictionary<string, SolvedResults.Timed>()); }
             if (Solved is null) { SolvedNotes.Add($"The joint and member results are read from {main.Program.Name}: its result files could not be used ({why})."); TraceLine(SolvedNotes[^1]); return []; }
             var strains = Path.Combine(folder, "AreaStrainShell");
             foreach (var c in calls.Distinct(StringComparer.Ordinal).OrderBy(c => Array.IndexOf(Order, c)))
@@ -714,6 +714,12 @@ internal static class NumericResults
         /// </summary>
         public string? YModel { get; set; }
 
+        /// <summary>The response spectrum cases of the model that was run (<see cref="SolvedResults.SpectraOf"/>): worked out from their modes too.</summary>
+        public IReadOnlyDictionary<string, SolvedResults.Spectrum>? Spectra { get; set; }
+
+        /// <summary>Its time histories from modes, each with its steps and the time of one (<see cref="SolvedResults.TimesOf"/>).</summary>
+        public IReadOnlyDictionary<string, SolvedResults.Timed>? Histories { get; set; }
+
         /// <summary>What the .Y files gave, or why they were not used, in words (said once by the run).</summary>
         public string? YNote { get; private set; }
 
@@ -841,7 +847,7 @@ internal static class NumericResults
             if (ok.Count > 0)
                 lines.Add($"Joint and member results for {cases.Count} load cases read with the numeric results calls by {by} in {_watch.Elapsed.TotalMinutes:0.0} min ({string.Join(", ", ok)}), kept in \"{Path.GetFileName(folder)}\" beside the run copy" +
                           (missing.Count == 0 ? ", every load case whole." : $"; {missing.Count} not read: {string.Join("; ", missing.Take(6))}{(missing.Count > 6 ? "; ..." : "")}."));
-            foreach (var (call, why) in _stopped) lines.Add($"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}");
+            foreach (var (call, why) in _stopped) lines.Add(_inARow.GetValueOrDefault(call) >= MostFailuresInARow ? $"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}" : $"{call} was not asked again: {why}");
             return ok;
         }
 
@@ -898,6 +904,31 @@ internal static class NumericResults
             return true;
         }
 
+        /// <summary>How long the read waits in all for a program that is still working on a call it was given up on (a test gives its own).</summary>
+        internal static TimeSpan Patience { get; set; } = TimeSpan.FromMinutes(15);
+        internal static TimeSpan AskAgain { get; set; } = TimeSpan.FromSeconds(5);
+        private TimeSpan _waited;
+
+        /// <summary>
+        /// A call the program did not come back from in time is often only slow: after the designs of the large building ETABS 23.2
+        /// needed more than three minutes for one call it had answered in two seconds, and every later one was refused for it, 432 reads
+        /// of them (large-11, 2027-01-01). So the read waits here until the program answers again, and leaves that one call alone after.
+        /// </summary>
+        private void WaitForAnswer(ICsiLink link, string call, string why)
+        {
+            _stopped.TryAdd(call, why);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var answers = false;
+            while (!answers && _waited + watch.Elapsed < Patience)
+            {
+                try { link.Raw("ask whether it answers", m => (object?)m.GetModelIsLocked()); answers = true; }
+                catch (EtabsException ex) when (ex.NoAnswer) { Thread.Sleep(AskAgain); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { answers = true; }
+            }
+            _waited += watch.Elapsed;
+            TraceLine($"{link.Program.Name} {(answers ? "answers again" : "still does not answer")} after {watch.Elapsed.TotalSeconds:0} s more; {call} for every element is not asked again");
+        }
+
         /// <summary>Reads load cases of one call on one window, split by load case and kept. False with why when it did not.</summary>
         private bool Read(ICsiLink link, string call, int[] at, out string? why, out bool gone)
         {
@@ -934,6 +965,7 @@ internal static class NumericResults
                 why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message;
                 gone = ex is InvalidOperationException;
                 TraceLine($"{call} for {string.Join(", ", names)}: failed after {watch.ElapsedMilliseconds} ms: {why}");
+                if (ex is EtabsException { NoAnswer: true }) WaitForAnswer(link, call, why);
                 return false;
             }
         }
@@ -971,9 +1003,9 @@ internal static class NumericResults
 
     /// <summary>
     /// Whether the folder's files are of this same analysis and these load cases, so a run keeps them: its reading file
-    /// says so, or (a folder written before there was one, 0.4.92) every file in it was written after the analysis.
+    /// says so, and that it was written with the program's units set again (<see cref="EditableTables.SetUnitsAgain"/>).
     /// </summary>
-    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases, DateTime? analysedUtc)
+    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases)
     {
         try
         {
@@ -982,14 +1014,38 @@ internal static class NumericResults
             if (File.Exists(reading))
             {
                 var j = JsonNode.Parse(File.ReadAllText(reading))!;
-                return j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
+                // one written before 2027-01-01 may hold numbers a thousand times too small or too large: read again (EditableTables.SetUnitsAgain)
+                return j["units"] is not null && j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
             }
-            if (Index(folder) is { } index) return index.Stamp == stamp && index.Cases.SequenceEqual(cases);
-            if (analysedUtc is not { } at) return false;
-            var files = Directory.EnumerateFiles(folder, "*.bin", SearchOption.AllDirectories).ToList();
-            return files.Count > 0 && files.All(f => File.GetLastWriteTimeUtc(f) > at);
+            return false; // 0.4.91 and 0.4.92 wrote no reading file, and their numbers may be wrong the same way
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+    }
+
+    private static (string Folder, DateTime At, bool Wrong)? _thousandth;
+
+    /// <summary>
+    /// Whether the folder holds numbers a thousand times too small or too large, read by an older version
+    /// (<see cref="EditableTables.SetUnitsAgain"/>). The frames' own stations tell: the furthest is the longest frame's
+    /// length, and here a thousandth or a thousand times it. Nothing is said of a folder this version read, or one without frame forces.
+    /// </summary>
+    internal static bool Thousandth(string folder, double longest)
+    {
+        try
+        {
+            var reading = Path.Combine(folder, ReadingFile);
+            if (!File.Exists(reading)) reading = Path.Combine(folder, "index.json"); // 0.4.91 and 0.4.92
+            if (longest <= 0 || !File.Exists(reading)) return false;
+            var at = File.GetLastWriteTimeUtc(reading);
+            if (_thousandth is { } had && had.Folder == folder && had.At == at) return had.Wrong;
+            if (JsonNode.Parse(File.ReadAllText(reading))?["units"] is not null) return false;
+            if (Index(folder) is not { } index || Enumerable.Range(0, index.Cases.Count).Where(i => InFolder(folder, "FrameForce", i)).Cast<int?>().FirstOrDefault() is not { } first) return false;
+            var stations = Load(folder, "FrameForce", first).Numbers.FirstOrDefault(n => n.Name == "ObjSta").Values;
+            var wrong = stations is { Length: > 0 } && stations.Max() / longest is > 0.0005 and < 0.0011 or > 500 and < 1100;
+            _thousandth = (folder, at, wrong);
+            return wrong;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or InvalidDataException) { return false; }
     }
 
     /// <summary>How long a results file another reader has open is waited for before it counts as refused.</summary>
@@ -1329,7 +1385,14 @@ internal static class NumericResults
                 if (mode > 0)
                 {
                     at = index.Cases.IndexOf(modal);
-                    if (InFolder(folder, g.Key, at)) read = Only(Load(folder, g.Key, at), mode);
+                    if (IsStep(c, modal))
+                    {
+                        // one step of a wind of several directions: from the program's own files only, as the run reads the largest and smallest
+                        read = OfMode(folder, g.Key, at, c, modal, mode) ?? new Read();
+                        if (read.Rows == 0) { notes.Add($"{name} for {c} is not in the results the run read: only its largest and smallest values are."); continue; }
+                        if (Worked(folder, g.Key, at)?.From.UnprovenStep(g.Key, modal) is { } step) notes.Add($"{name} for {c}: {step}.");
+                    }
+                    else if (InFolder(folder, g.Key, at)) read = Only(Load(folder, g.Key, at), mode);
                     else if (Worked(folder, g.Key, at) is { } by && mode <= by.From.ModesOfCase(modal))
                     {
                         read = by.From.Mode(g.Key, modal, mode);
@@ -1409,18 +1472,23 @@ internal static class NumericResults
         return tables;
     }
 
-    /// <summary>A name as "Modal · Mode 9" (the Viewer's caseKey) in two; the mode is 0 when it is not one of these load cases'.</summary>
+    /// <summary>Whether a name <see cref="OneMode"/> took is a step of a load case ("Wind · Step 3"), not a mode.</summary>
+    internal static bool IsStep(string name, string loadCase) => name.AsSpan(loadCase.Length).StartsWith(StepMark, StringComparison.Ordinal);
+    private const string StepMark = " \u00B7 Step ";
+
+    /// <summary>A name as "Modal · Mode 9" or "Wind · Step 3" (the Viewer's caseKey) in two; the number is 0 when it is not one of these load cases'.</summary>
     internal static (string Case, int Mode) OneMode(string name, IReadOnlyList<string> cases)
     {
         const string Between = " \u00B7 Mode ";
         var at = name.LastIndexOf(Between, StringComparison.Ordinal);
+        if (at < 0) at = name.LastIndexOf(StepMark, StringComparison.Ordinal); // as long as the other
         return at > 0 && cases.Contains(name[..at]) && int.TryParse(name[(at + Between.Length)..], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? (name[..at], n) : ("", 0);
     }
 
-    /// <summary>The rows of one mode.</summary>
-    /// <summary>One mode's rows of a call, from the folder or from the program's own files; null when neither has it.</summary>
-    internal static Read? OfMode(string folder, string call, int at, string modal, int mode) =>
-        InFolder(folder, call, at) ? Only(Load(folder, call, at), mode) : Worked(folder, call, at) is { } by && mode <= by.From.ModesOfCase(modal) ? by.From.Mode(call, modal, mode) : null;
+    /// <summary>One mode's or step's rows of a call (by the name <see cref="OneMode"/> took), from the folder or from the program's own files; null when neither has it.</summary>
+    internal static Read? OfMode(string folder, string call, int at, string name, string modal, int mode) =>
+        IsStep(name, modal) ? (SolvedResults.Of(folder) is { } solved && mode <= solved.StepsShown(call, modal) ? solved.Step(call, modal, mode) : null)
+        : InFolder(folder, call, at) ? Only(Load(folder, call, at), mode) : Worked(folder, call, at) is { } by && mode <= by.From.ModesOfCase(modal) ? by.From.Mode(call, modal, mode) : null;
 
     private static Read Only(Read all, int mode)
     {
@@ -1431,6 +1499,16 @@ internal static class NumericResults
         foreach (var (n, v) in all.Texts) one.Texts.Add((n, take.Select(i => v[i]).ToArray()));
         foreach (var (n, v) in all.Numbers) one.Numbers.Add((n, take.Select(i => v[i]).ToArray()));
         return one;
+    }
+
+    /// <summary>How many steps each of these load cases has that can be shown one by one for all these tables.</summary>
+    internal static JsonObject StepsIn(string folder, IEnumerable<string> cases, IEnumerable<string> tables)
+    {
+        var o = new JsonObject();
+        var calls = tables.Select(t => FrameStresses.Is(t) ? "FrameForce" : CallFor(t)).ToList();
+        if (SolvedResults.Of(folder) is { } solved)
+            foreach (var c in cases) if (calls.Count > 0 && calls.Min(k => k is null ? 0 : solved.StepsShown(k, c)) is > 1 and var n) o[c] = n;
+        return o;
     }
 
     /// <summary>How many modes each of these load cases has in the results folder, for the modal ones.</summary>

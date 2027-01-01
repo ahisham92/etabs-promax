@@ -1,0 +1,455 @@
+using CsiProMax.E2k;
+using System.Text.Json.Nodes;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+namespace CsiProMax.Assistant.Tools;
+
+/// <summary>
+/// Response spectrum load cases. The program's result files hold no numbers of such a case, but all it is made of: each mode's
+/// shape, period and participation factors, and the points of the spectrum's function. The program lets each mode answer with the
+/// spectrum at its period and puts the modes together by its own rule (CSI's Analysis Reference, "Response-Spectrum Analysis"), for
+/// a displacement, a force and a stress alike. So does this, and every such load case is set against the program's own before
+/// it is taken as proven. Learnt from the runs RS1P (ETABS 23.2) and RS2N (SAP2000 26.3) of 2026-12-31: 2,550 of 2,568 joint movements to the last digits shown.
+/// </summary>
+internal sealed partial class SolvedResults
+{
+    internal const string Spectral = "response spectrum";
+
+    /// <summary>What a response spectrum case asks for: its modes, how they and its directions are put together, and each direction's (0 to 2) function, factor (its length in metres) and angle.</summary>
+    internal sealed record Spectrum(string Modal, double Damping, string Modes, string Ways, IReadOnlyList<(int Direction, string Function, double Factor, double Angle)> Loads);
+
+    private readonly Dictionary<string, Spectrum> _spectra = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The response spectrum cases of a model that can be worked out from their modes. Left to the program: an eccentricity of the
+    /// diaphragms, a damping other than the function's own, and the ways of putting modes or directions together that are not here.
+    /// </summary>
+    internal static Dictionary<string, Spectrum> SpectraOf(StructuralModel model)
+    {
+        var made = new Dictionary<string, Spectrum>(StringComparer.Ordinal);
+        Dictionary<string, FunctionDef>? functions = null;
+        if (Size(new CsiProMax.Assistant.Etabs.OfflineEtabs(model).Info().Length, Lengths) is not { } metres) return made;
+        foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c).Equals("Response Spectrum", StringComparison.OrdinalIgnoreCase)))
+        {
+            var d = AnalysisDefs.ReadCase(c);
+            functions ??= AnalysisDefs.ListFunctions(model).DistinctBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+            if (d.Eccentricity != 0 || d.Damping <= 0 || d.ModalCombo is not ("CQC" or "SRSS" or "ABS") || d.DirCombo is not ("SRSS" or "ABS") || d.Loads.Count == 0) continue;
+            var loads = d.Loads.Select(l => (Direction: l.Kind == "accel" ? Array.IndexOf(["U1", "U2", "U3"], l.Name.ToUpperInvariant()) : -1, Function: l.Function is { } f ? E2kText.Unquote(f) : "", Factor: l.Factor * metres, l.Angle)).ToList();
+            if (loads.Any(l => l.Direction < 0 || l.Function.Length == 0) || loads.DistinctBy(l => l.Direction).Count() < loads.Count) continue;
+            if (loads.Any(l => functions.TryGetValue(l.Function, out var f) && Math.Abs(f.Damping - d.Damping) > 1e-9)) continue;
+            made[c.Name] = new(E2kText.Unquote(d.ModalCase), d.Damping, d.ModalCombo, d.DirCombo, loads);
+        }
+        return made;
+    }
+
+    /// <summary>The response spectrum and time history cases of the model that was analysed; before <see cref="Take"/>.</summary>
+    internal void Give(StructuralModel model)
+    {
+        Give(SpectraOf(model), TimesOf(model));
+        foreach (var c in model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)))
+            if (!AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)) _bends.Add(c.Name);
+    }
+
+    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times)
+    {
+        lock (_lock)
+        {
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear();
+            foreach (var (name, s) in spectra) _spectra[name] = s;
+            foreach (var (name, t) in times) _steps[name] = t;
+        }
+    }
+
+    // ---- time histories from modes ----
+
+    private JsonObject TimesJson() => new(_steps.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)new JsonArray(s.Value.Steps, s.Value.Size,
+        new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Way is null ? null : new JsonArray(l.Way.Select(w => (JsonNode)w).ToArray()), l.Function, l.Factor, l.Arrival)).ToArray())))));
+
+    private static Dictionary<string, Timed> TimesFrom(JsonObject? o) => (o ?? []).ToDictionary(h => h.Key, h => new Timed(h.Value![0]!.GetValue<int>(), h.Value[1]!.GetValue<double>(),
+        [.. h.Value[2]!.AsArray().Select(l => new TimedLoad(l![0]?.AsArray().Select(w => w!.GetValue<double>()).ToArray(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>()))]), StringComparer.Ordinal);
+
+    internal const string Historic = "time history";
+
+    /// <summary>
+    /// A time history from modes: each mode's share at every step, and the time between two of them. <see cref="Ground"/>: how the ground is
+    /// accelerated, each way with its amount at every step; null when the files do not say, and then its reactions are left to the program.
+    /// </summary>
+    internal sealed record History(RunCase Modal, double[][] Of, double Size, List<(double[] Way, double[] Of)>? Ground) { public int Steps => Of[0].Length; }
+
+    /// <summary>A time history as the model has it: its steps, its start included, the time of one, and its loads in the model's order (<see cref="TimedLoad"/>).</summary>
+    internal sealed record Timed(int Steps, double Size, IReadOnlyList<TimedLoad> Loads);
+
+    /// <summary>One load of a time history. Way: where the ground moves; none for a load pattern, null for the ground turning or a load not known.</summary>
+    internal sealed record TimedLoad(double[]? Way, string Function, double Factor, double Arrival);
+
+    private readonly Dictionary<string, Timed> _steps = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, History?> _histories = new(StringComparer.Ordinal);
+
+    /// <summary>The time histories of a model: those from modes, and the direct ones, whose steps are kept whole (SolvedNonlinear.cs).</summary>
+    internal static Dictionary<string, Timed> TimesOf(StructuralModel model)
+    {
+        var made = new Dictionary<string, Timed>(StringComparer.Ordinal);
+        foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c) is var type && type.Contains("History", StringComparison.OrdinalIgnoreCase)))
+            if (AnalysisDefs.ReadCase(c) is { Steps: > 0 and < 1_000_000, StepSize: > 0 } d)
+                made[c.Name] = new(d.Steps + 1, d.StepSize, [.. d.Loads.Select(l => new TimedLoad(WayOf(l), l.Function is { } f ? E2kText.Unquote(f) : "", l.Factor, l.Arrival))]);
+        return made;
+
+        static double[]? WayOf(CaseLoad l)
+        {
+            var (s, c) = Math.SinCos(l.Angle * Math.PI / 180);
+            return l.Kind != "accel" ? [] : l.Name.ToUpperInvariant() switch { "U1" => [c, s, 0], "U2" => [-s, c, 0], "U3" => [0, 0, 1], _ => null };
+        }
+    }
+
+    /// <summary>
+    /// How the ground is accelerated in a history (<see cref="History.Ground"/>). The case keeps its loads' own amounts at every step; where it has
+    /// several, each is held against the function the model gives it, so none is taken for another.
+    /// </summary>
+    private static List<(double[] Way, double[] Of)>? GroundOf(RunResults y, Timed t, double[][] given)
+    {
+        if (given.Length == 0 || given.Length != t.Loads.Count || t.Loads.Any(l => l.Way is null)) return null;
+        double? scale = null;
+        for (var k = 0; k < given.Length && given.Length > 1; k++)
+        {
+            if (y.FunctionPoints(t.Loads[k].Function) is not { Times.Length: > 1 } f) return null;
+            var own = Enumerable.Range(0, t.Steps).Select(s => t.Loads[k].Factor * At(f.Times, f.Values, s * t.Size - t.Loads[k].Arrival)).ToArray();
+            double most = own.Max(Math.Abs), had = given[k].Max(Math.Abs);
+            if (most == 0 || had == 0) { if (most != had) return null; continue; }
+            var by = had / most;
+            if (own.Zip(given[k], (a, b) => Math.Abs(a * by - b)).Max() > 1e-4 * had && own.Zip(given[k], (a, b) => Math.Abs(a * -by - b)).Max() > 1e-4 * had) return null;
+            // a load pattern's amount has no length in it, so only the ground's are of one scale
+            if (t.Loads[k].Way is { Length: > 0 }) { if (scale is { } was && Math.Abs(was - by) > 1e-4 * was) return null; scale = by; }
+        }
+        return [.. given.Select((g, k) => (t.Loads[k].Way!, g)).Where(g => g.Item1.Length > 0)];
+
+        static double At(double[] times, double[] values, double at)
+        {
+            if (at < times[0] || at > times[^1]) return 0;
+            var i = Array.BinarySearch(times, at);
+            if (i >= 0) return values[i];
+            i = ~i;
+            return values[i - 1] + (values[i] - values[i - 1]) * (at - times[i - 1]) / (times[i] - times[i - 1]);
+        }
+    }
+
+    /// <summary>A history as the files have it (<see cref="History"/>); null when it is not from modes or is not whole.</summary>
+    internal static History? HistoryIn(RunResults y, string loadCase, Timed t) =>
+        y.Case(loadCase) is { } c && y.GetHistory(c, t.Steps) is { } h ? new(h.Modal, h.Of, t.Size, GroundOf(y, t, h.Given)) : null;
+
+    /// <summary>What a history's reactions have besides its modes': the supports' own masses, pushed along with the ground. One shape a way, and its amount at every step. Null when the files do not say.</summary>
+    internal static List<(double[][] Shape, double[] Of)>? Pushed(RunResults y, History h)
+    {
+        if (h.Ground is not { } ground) return null;
+        if (ground.Count == 0) return [];
+        return y.SupportMasses() is not { } mass ? null : [.. ground.Select(g => (mass.Select(m => new[] { m[0] * g.Way[0], m[1] * g.Way[1], m[2] * g.Way[2], 0, 0, 0 }).ToArray(), g.Of))];
+    }
+
+    /// <summary>What a history's values of a result are put together from, and how much of each at every step: its modes, and for the reactions what the ground pushes.</summary>
+    private (double[][][] Shapes, double[][] Of) Made(string call, History h)
+    {
+        var shapes = Enumerable.Range(0, h.Of.Length).Select(m => Joints(call, h.Modal, m)).ToList();
+        var of = h.Of.ToList();
+        if (IsReaction(call))
+        {
+            List<(double[][] Shape, double[] Of)> pushed;
+            lock (_lock) pushed = Pushed(_y, h) ?? throw new IOException("the supports' masses are not in the program's result files");
+            foreach (var (shape, amount) in pushed) { shapes.Add(shape); of.Add(amount); }
+        }
+        return ([.. shapes], [.. of]);
+    }
+
+    /// <summary>A step's displacements or reactions of a history.</summary>
+    private double[][] AtStep(string call, History h, int step)
+    {
+        var (shapes, of) = Made(call, h);
+        return Shape(m => shapes[m], [.. of.Select(o => o[step])]);
+    }
+
+    /// <summary>A load case as a time history that is worked out here; null for any other. The nonlinear one's members are elastic all the same: only its links are not.</summary>
+    internal History? HistoryOf(string loadCase)
+    {
+        lock (_lock)
+        {
+            if (!_steps.TryGetValue(loadCase, out var t)) return null;
+            if (!_histories.TryGetValue(loadCase, out var had))
+                _histories[loadCase] = had = HistoryIn(_y, loadCase, t);
+            return had;
+        }
+    }
+
+    /// <summary>The program's word for a load case's kind in its tables.</summary>
+    internal string TypeOf(string loadCase, IReadOnlySet<string> ritz) => IsModes(loadCase) ? ritz.Contains(loadCase) ? "LinModRitz" : "LinModEigen" : IsSpectrum(loadCase) ? "LinRespSpec"
+        : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", _ => "LinStatic" };
+
+    /// <summary>What a step is called: its number, or a time history's time.</summary>
+    internal double StepName(string loadCase, int step) => StepName(_y.Case(loadCase), _steps.GetValueOrDefault(loadCase), step);
+
+    internal static double StepName(RunCase? c, Timed? timed, int step) => c switch
+    {
+        { Code: 505 or 506 or 509 } when timed is { } t => Math.Round(step * t.Size, 9),
+        { Code: 502, Steps: > 1 } => step, // the first is where the case starts; one that keeps its final state only calls it 1
+        _ => step + 1,
+    };
+
+    /// <summary>A time history's largest and smallest values: each mode's are worked out once, and put together at every step.</summary>
+    private (double[][] Max, double[][] Min) HistoryRows(string call, History h, Layout l, int worked, int fields)
+    {
+        var (shapes, amounts) = Made(call, h);
+        int rows = l.Elm.Length, modes = shapes.Length, steps = h.Steps;
+        double[][] max = [.. Enumerable.Range(0, fields).Select(_ => new double[rows])], min = [.. Enumerable.Range(0, fields).Select(_ => new double[rows])];
+        // a part of the rows at a time, so every mode's values of it fit in memory
+        var most = Math.Max(1, 24_000_000 / (modes * worked));
+        for (var p = 0; p < l.Parts.Count;)
+        {
+            int first = l.Parts[p].From, to = p;
+            while (to < l.Parts.Count && (to == p || l.Parts[to].From + l.Parts[to].Count - first <= most)) to++;
+            var last = l.Parts[to - 1].From + l.Parts[to - 1].Count;
+            var part = new Layout { Elm = l.Elm[first..last], ElmSta = l.ElmSta.Length > 0 ? l.ElmSta[first..last] : [], Parts = [.. l.Parts.GetRange(p, to - p).Select(x => (x.At, x.From - first, x.Count))] };
+            var of = shapes.Select((u, m) => Work(call, h.Modal.Name, h.Modal, Math.Min(m, h.Of.Length - 1), part, worked, worked, u)).ToArray();
+            Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, last - first), range =>
+            {
+                var line = new double[steps];
+                for (var i = range.Item1; i < range.Item2; i++)
+                    for (var k = 0; k < worked; k++)
+                    {
+                        Array.Clear(line);
+                        for (var m = 0; m < modes; m++)
+                        {
+                            var x = of[m][k][i];
+                            if (x == 0) continue;
+                            var q = amounts[m];
+                            var v = System.Runtime.InteropServices.MemoryMarshal.Cast<double, System.Numerics.Vector<double>>(line.AsSpan());
+                            var by = System.Runtime.InteropServices.MemoryMarshal.Cast<double, System.Numerics.Vector<double>>(q.AsSpan());
+                            for (var s = 0; s < v.Length; s++) v[s] += by[s] * x;
+                            for (var s = v.Length * System.Numerics.Vector<double>.Count; s < steps; s++) line[s] += q[s] * x;
+                        }
+                        double a = line[0], b = a;
+                        foreach (var x in line) { if (x > a) a = x; if (x < b) b = x; }
+                        max[k][first + i] = a; min[k][first + i] = b;
+                    }
+            });
+            p = to;
+        }
+        return (max, min);
+    }
+
+    /// <summary>What is summed from the forces some elements put on their joints, at every step of a time history: each mode's is worked out once. A column at a time, empty where a mode has none.</summary>
+    internal IEnumerable<double[][]> HistorySums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
+    {
+        var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToArray();
+        return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
+        {
+            var sum = new double[modes.Any(m => m[k].Length == 0) ? 0 : c.Length];
+            for (var m = 0; m < modes.Length && sum.Length > 0; m++) { var f = h.Of[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
+            return sum;
+        }).ToArray());
+    }
+
+    private JsonObject SpectraJson() => new(_spectra.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)new JsonObject
+    {
+        ["modal"] = s.Value.Modal, ["damping"] = s.Value.Damping, ["modes"] = s.Value.Modes, ["ways"] = s.Value.Ways,
+        ["loads"] = new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Direction, l.Function, l.Factor, l.Angle)).ToArray()),
+    })));
+
+    private static Dictionary<string, Spectrum> SpectraFrom(JsonObject? o) => (o ?? []).ToDictionary(s => s.Key, s => new Spectrum(s.Value!["modal"]!.GetValue<string>(), s.Value["damping"]!.GetValue<double>(),
+        s.Value["modes"]!.GetValue<string>(), s.Value["ways"]!.GetValue<string>(),
+        ((JsonArray)s.Value["loads"]!).Select(l => (l![0]!.GetValue<int>(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>())).ToList()), StringComparer.Ordinal);
+
+    /// <summary>Whether a load case is a response spectrum that is worked out here.</summary>
+    internal bool IsSpectrum(string loadCase) => Parts(loadCase) is not null;
+
+    /// <summary>Whether the member forces of a response spectrum's modes can be worked out.</summary>
+    internal bool HasEndForcesOfModes(string loadCase) => (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal) is { } modal && StartOf(modal) is not null;
+
+    /// <summary>
+    /// A response spectrum as sums of its modes: each part has a factor for every mode, and a result is found from the same result of
+    /// each part. The parts of one group are put together by the root of the sum of their squares (or, with <paramref name="Add"/>, by
+    /// adding their sizes), and so are the groups, one to a direction (with <paramref name="AddWays"/>, their sizes are added).
+    /// </summary>
+    internal sealed record Shares(RunCase Modal, bool Add, bool AddWays, List<List<double[]>> Groups, List<double[]> Ways);
+
+    private readonly Dictionary<string, Shares?> _shares = new(StringComparer.Ordinal);
+
+    private Shares? Parts(string loadCase)
+    {
+        lock (_lock)
+        {
+            if (!_spectra.TryGetValue(loadCase, out var s)) return null;
+            if (!_shares.TryGetValue(loadCase, out var had)) _shares[loadCase] = had = SharesOf(_y, s);
+            return had;
+        }
+    }
+
+    internal static Shares? SharesOf(RunResults y, Spectrum s)
+    {
+        if (y.Case(s.Modal) is not { HasResults: true, Kind: RunCaseKind.Modal } modal || y.GetModal(modal) is not { FromProgram: true } own) return null;
+        if (Size(y.Units.Length, Lengths) is not { } metres) return null;
+        var modes = own.Modes;
+        if (modes.Count != modal.Steps || modes.Any(m => !(m.Eigenvalue > 0))) return null;
+        var n = modes.Count;
+        // how much each mode answers with in each direction
+        var ways = new List<double[]>();
+        foreach (var (direction, function, factor, angle) in s.Loads)
+        {
+            if (y.FunctionPoints(function) is not { Times.Length: > 0 } points) return null;
+            double cos = Math.Cos(angle * Math.PI / 180), sin = Math.Sin(angle * Math.PI / 180);
+            ways.Add([.. modes.Select(m =>
+            {
+                var part = direction switch { 0 => cos * m.Factor[0] + sin * m.Factor[1], 1 => cos * m.Factor[1] - sin * m.Factor[0], _ => m.Factor[2] };
+                return At(points.Times, points.Values, 2 * Math.PI / Math.Sqrt(m.Eigenvalue)) * factor / metres * part / m.Eigenvalue;
+            })]);
+        }
+        List<List<double[]>> groups;
+        if (s.Modes != "CQC") groups = [.. ways.Select(a => a.Select((x, k) => { var one = new double[n]; one[k] = x; return one; }).Where(p => p.Any(x => x != 0)).ToList())];
+        else
+        {
+            var w = modes.Select(m => Math.Sqrt(m.Eigenvalue)).ToArray();
+            double Tie(int i, int j) { double r = w[j] / w[i], z = s.Damping, u = 1 - r * r; return i == j ? 1 : 8 * z * z * (1 + r) * r * Math.Sqrt(r) / (u * u + 4 * z * z * r * (1 + r) * (1 + r)); }
+            // the directions put together by their squares too are one sum
+            var sums = s.Ways == "SRSS" ? [ways] : ways.Select(a => new List<double[]> { a }).ToList();
+            groups = [.. sums.Select(of => Roots(n, (i, j) => of.Sum(a => a[i] * a[j]) * Tie(i, j)))];
+        }
+        return new(modal, s.Modes == "ABS", s.Ways == "ABS", groups, ways);
+    }
+
+    /// <summary>A sum of products of the modes as a sum of squares (Cholesky): each square's factor of every mode.</summary>
+    private static List<double[]> Roots(int n, Func<int, int, double> of)
+    {
+        var made = new List<double[]>();
+        var whole = new double[n];
+        for (var i = 0; i < n; i++) whole[i] = of(i, i);
+        for (var k = 0; k < n; k++)
+        {
+            var left = whole[k] - made.Sum(p => p[k] * p[k]);
+            if (left <= 1e-14 * whole[k]) continue; // a mode like one before it adds nothing of its own
+            var root = Math.Sqrt(left);
+            var part = new double[n];
+            part[k] = root;
+            for (var i = k + 1; i < n; i++) part[i] = (of(k, i) - made.Sum(p => p[k] * p[i])) / root;
+            made.Add(part);
+        }
+        return made;
+    }
+
+    /// <summary>A function's value: in a straight line between its points, and that of the last (or first) one beyond them.</summary>
+    private static double At(double[] times, double[] values, double t)
+    {
+        if (t <= times[0]) return values[0];
+        for (var i = 1; i < times.Length; i++) if (t <= times[i]) return values[i - 1] + (values[i] - values[i - 1]) * (t - times[i - 1]) / (times[i] - times[i - 1]);
+        return values[^1];
+    }
+
+    /// <summary>The joints' movements (or reactions) of one part: those of the modes, each with its factor.</summary>
+    private double[][] Shape(string call, RunCase modal, double[] of) => Shape(m => Joints(call, modal, m), of);
+
+    internal static double[][] Shape(Func<int, double[][]> mode, double[] of)
+    {
+        double[][]? sum = null;
+        for (var m = 0; m < of.Length; m++)
+        {
+            if (of[m] == 0) continue;
+            var one = mode(m);
+            var f = of[m];
+            if (sum is null) { sum = one; foreach (var j in sum) for (var k = 0; k < j.Length; k++) j[k] *= f; continue; }
+            var into = sum;
+            Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, into.Length), r => { for (var j = r.Item1; j < r.Item2; j++) { var a = into[j]; var b = one[j]; for (var k = 0; k < a.Length; k++) a[k] += f * b[k]; } });
+        }
+        return sum ?? mode(0).Select(j => new double[j.Length]).ToArray();
+    }
+
+    /// <summary>
+    /// A response spectrum's largest values, from the same values of each of its parts: <paramref name="each"/> gives a part's from the
+    /// joints' movements, a column at a time.
+    /// </summary>
+    internal static double[][] Together(Shares s, Func<double[], double[][]> each)
+    {
+        double[][]? all = null;
+        foreach (var group in s.Groups)
+        {
+            double[][]? sum = null;
+            foreach (var part in group)
+            {
+                var v = each(part);
+                sum ??= [.. v.Select(c => new double[c.Length])];
+                var into = sum;
+                Parallel.For(0, v.Length, k => { double[] a = into[k], b = v[k]; for (var i = 0; i < b.Length; i++) a[i] += s.Add ? Math.Abs(b[i]) : b[i] * b[i]; });
+            }
+            if (sum is null) continue;
+            if (s.Groups.Count == 1) { all = sum; if (!s.Add) Each(all, Math.Sqrt); return all; }
+            // the group's own value, or its square for the root over the directions
+            if (s.AddWays) { if (!s.Add) Each(sum, Math.Sqrt); } else if (s.Add) Each(sum, x => x * x);
+            if (all is null) all = sum; else for (var k = 0; k < all.Length; k++) for (var i = 0; i < all[k].Length; i++) all[k][i] += sum[k][i];
+        }
+        all ??= each(new double[s.Modal.Steps]);
+        if (!s.AddWays) Each(all, Math.Sqrt);
+        return all;
+
+        static void Each(double[][] v, Func<double, double> f) => Parallel.For(0, v.Length, k => { for (var i = 0; i < v[k].Length; i++) v[k][i] = f(v[k][i]); });
+    }
+
+    /// <summary>
+    /// A response spectrum's largest values of what is summed from the forces some elements put on their joints (<see cref="EndForces"/>): a pier's,
+    /// a story's, a section cut's. <paramref name="of"/> gives the sums of one part of it, a column at a time.
+    /// </summary>
+    internal double[][] SpectrumSums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
+    {
+        var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(s.Modal, frames, part))));
+    }
+
+    /// <summary>A response spectrum's largest values of what is worked out from the joints' movements alone (a solid's stresses).</summary>
+    internal double[][] SpectrumOf(string loadCase, Func<double[][], double[][]> of)
+    {
+        var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        return Together(s, part => of(Shape("JointDispl", s.Modal, part)));
+    }
+
+    /// <summary>The same of a time history, at every step: each mode's is worked out once.</summary>
+    internal IEnumerable<double[][]> HistoryOf(string loadCase, Func<double[][], double[][]> of)
+    {
+        var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(Joints("JointDispl", h.Modal, m))).ToArray();
+        return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
+        {
+            var sum = new double[c.Length];
+            for (var m = 0; m < modes.Length; m++) { var f = h.Of[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
+            return sum;
+        }).ToArray());
+    }
+
+    /// <summary>The joints' movements of a load case's step or mode, in the file's units, and how much of each load pattern it has; null when its loads are not known.</summary>
+    internal (double[][] U, double[] Factors)? Moved(string loadCase, int step)
+    {
+        if (_y.Case(loadCase) is not { } c) return null;
+        try { return (c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step)) is { } f ? (Joints("JointDispl", c, step), f) : null; }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
+    /// <summary>
+    /// The largest of each value field when no mode takes from another. Modes of one period take each other away, so what is left
+    /// of large ones is no more exact than they are (RS2N: seven modes of 0.1948 s, whose shells' forces all but vanish).
+    /// </summary>
+    private Dictionary<string, double> Sizes(string call, string loadCase)
+    {
+        var s = Parts(loadCase)!;
+        var l = LayoutOf(call);
+        var (worked, names) = Fields[call];
+        var sum = new double[worked][];
+        for (var m = 0; m < s.Modal.Steps; m++)
+        {
+            var size = s.Ways.Sum(w => Math.Abs(w[m]));
+            if (size == 0) continue;
+            var v = Work(call, loadCase, s.Modal, m, l, worked, worked);
+            for (var k = 0; k < worked; k++) { sum[k] ??= new double[v[k].Length]; for (var i = 0; i < v[k].Length; i++) sum[k][i] += size * Math.Abs(v[k][i]); }
+        }
+        return Enumerable.Range(0, worked).ToDictionary(k => names[k], k => sum[k] is { Length: > 0 } a ? a.Max() : 0, StringComparer.Ordinal);
+    }
+
+    private double[][] SpectrumOf(string call, string loadCase, Layout l, int worked, int fields)
+    {
+        var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        return Together(s, part => Work(call, loadCase, s.Modal, 0, l, worked, fields, Shape(call, s.Modal, part)));
+    }
+}

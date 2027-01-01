@@ -180,7 +180,10 @@ static class EdbPartsSectionTests
             var output = Path.Combine(Path.GetTempPath(), "cpm-last3-out.EDB");
             var m = EdbSave.Open(path);
             var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
-            var (steel, concrete) = (m.Materials.First(x => x.Type == "Steel").Name, m.Materials.First(x => x.Type == "Concrete").Name);
+            // ETABS's values were made with 00-base's own A992Fy50 and 4000Psi; the start file that ships has S355 and C30/37.
+            var sample = ModelUnits.Convert(CsiProMax.E2k.E2kReader.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "etabs23-cladding-floors-forms-scratch.e2k"))), m.Units);
+            foreach (var own in sample.Materials.Where(x => x.Name is "A992Fy50" or "4000Psi" && !m.Materials.Exists(y => y.Name == x.Name))) m.Materials.Add(own);
+            var (steel, concrete) = ("A992Fy50", "4000Psi");
             void Ok(object args)
             {
                 var a = CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(new { tool = "define_frame_shape", args })).RootElement);
@@ -195,7 +198,8 @@ static class EdbPartsSectionTests
             Ok(new { name = "CPM-SJ2", shape = "Standard Joist Section", material = steel, extras = new { DesignType = "Standard", Depth = "600", UnitWeight = "0.2", AnalysisI33 = "90000000" } });
             var r = EdbSave.Save(path, m, output);
             Check(r.Written, "not written: " + string.Join(" | ", r.Refused));
-            var after = ProgramModel.Open(ProgramFile.Read(output)).Section(2).Field("FrameSections")!.Items!;
+            var written = ProgramModel.Open(ProgramFile.Read(output));
+            var after = written.Section(2).Field("FrameSections")!.Items!;
             int[] places = [8, 12, 13, 14, 15, 17, 28, 30, 33, 34, 35, 36, 37, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 50, 51, 52, 86, 88, 95];
             var off = new List<string>();
             foreach (var (name, own) in new (string, double[])[]
@@ -209,6 +213,8 @@ static class EdbPartsSectionTests
             })
             {
                 var s = after.First(x => x.Field("Name")!.Text == name).Items!;
+                // Place 86 is a wall's concrete by its number in the file's materials: 2 in 00-base, here where 4000Psi stands.
+                if (name.StartsWith("CPM-CW")) own[Array.IndexOf(places, 86)] = written.Section(2).Field("Materials")!.Items!.FindIndex(x => x.Field("Name")!.Text == concrete) + 1;
                 for (var i = 0; i < places.Length; i++)
                     if ((s[places[i]].Kind == RecordLayouts.Kind.Double ? s[places[i]].Double : s[places[i]].Number) is var x && Math.Abs(x - own[i]) > (places[i] switch { 35 => 0.004, 39 or 40 => 0.005, _ => 1e-6 }) * Math.Max(1, Math.Abs(own[i]))) off.Add($"{name}/{places[i]}: {x:G10}, ETABS's {own[i]:G10}");
             }

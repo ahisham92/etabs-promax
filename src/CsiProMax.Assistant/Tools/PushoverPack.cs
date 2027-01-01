@@ -40,6 +40,9 @@ internal static class PushoverPack
             int x = Col(masses, "ux", "u1"), y = Col(masses, "uy", "u2");
             if (x >= 0 && y >= 0) heavy = masses.Rows.Where(r => name < r.Length).Select(r => (r[name], Number(r, x), Number(r, y))).ToList();
         }
+        var everyDigit = false;
+        // SAP2000 ends its table with the masses' sums, three rows that are no joints, and rounds the joints' to two decimals: the run's own file has every digit.
+        if (heavy.RemoveAll(m => m.Item1.StartsWith("SumAccel", StringComparison.OrdinalIgnoreCase)) > 0 && Whole(run, heavy, times.Force / times.Length) is { } whole) (heavy, everyDigit) = (whole, true);
         var made = new JsonObject();
         static JsonNode Of(double[][] rows) => new JsonArray(rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray());
         foreach (var s in PushoverSteps.Read(run, heavy, times.Force, times.Length, most))
@@ -48,9 +51,31 @@ internal static class PushoverPack
             foreach (var (joint, moves) in s.Joints) joints[joint] = Of(moves);
             var starts = new JsonObject();
             foreach (var (joint, stood) in s.Starts) starts[joint] = new JsonArray(stood[0], stood[1]);
-            made[s.Case] = new JsonObject { ["shear"] = Of(s.Shear), ["by_load"] = new JsonArray(s.FromLoad[0], s.FromLoad[1]), ["x"] = Of(s.X), ["y"] = Of(s.Y), ["joints"] = joints, ["starts"] = starts, ["mass"] = new JsonArray(heavy.Sum(m => m.Item2), heavy.Sum(m => m.Item3)) };
+            made[s.Case] = new JsonObject { ["shear"] = Of(s.Shear), ["by_load"] = new JsonArray(s.FromLoad[0], s.FromLoad[1]), ["x"] = Of(s.X), ["y"] = Of(s.Y), ["joints"] = joints, ["starts"] = starts, ["mass_whole"] = everyDigit, ["mass"] = new JsonArray(heavy.Sum(m => m.Item2), heavy.Sum(m => m.Item3)) };
         }
         return made.Count > 0 ? new JsonObject { ["units"] = new JsonObject { ["force"] = force, ["length"] = length }, ["cases"] = made } : null;
+    }
+
+    private static bool Near(double said, double exact) => Math.Abs(said - exact) <= Math.Max(0.0051, 0.0051 * Math.Abs(exact));
+
+    /// <summary>The joints' masses from the run's file, when every one is the table's own to the table's digits; else null.</summary>
+    private static List<(string, double, double)>? Whole(RunResults run, List<(string Joint, double X, double Y)> table, double times)
+    {
+        if (run.JointMasses() is not { } exact) return null;
+        var said = table.GroupBy(m => m.Joint).ToDictionary(g => g.Key, g => g.ToList());
+        var made = new List<(string, double, double)>();
+        foreach (var j in run.Joints)
+        {
+            var (x, y) = (exact[j.Index][0] * times, exact[j.Index][1] * times);
+            if (said.GetValueOrDefault(j.Name) is { } t)
+            {
+                // The table has two decimals; in lb-in or N-mm a mass is small and has more, so by its own size too.
+                if (t.Count != 1 || !Near(t[0].X, x) || !Near(t[0].Y, y)) return null;
+            }
+            else if (x > 0 || y > 0) return null;
+            if (x > 0 || y > 0) made.Add((j.Name, x, y));
+        }
+        return made.Count > 0 ? made : null;
     }
 
     /// <summary>A table of the pack, or read from the program when the pack does not have it.</summary>

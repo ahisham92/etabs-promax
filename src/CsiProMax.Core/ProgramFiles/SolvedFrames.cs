@@ -256,7 +256,8 @@ public sealed class SolvedFrames
 
         // ETABS lists the stations of a frame cut by the mesh along a length a little other than the elements' own (where
         // the mesh joins pieces millimetres long), and works them out at the same part of the element's own length.
-        var listed = stations.Length > 0 ? stations[^1] + el.OffsetJ : 0;
+        // a piece cut at a hinge is listed to its very end, though the files have an end length there (RS1P of 2026-12-31)
+        var listed = stations.Length > 0 ? stations[^1] >= l * (1 - 1e-6) ? stations[^1] : stations[^1] + el.OffsetJ : 0;
         var stretch = listed > 0 ? l / listed : 1;
         for (var k = 0; k < stations.Length; k++)
         {

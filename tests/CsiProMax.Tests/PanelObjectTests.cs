@@ -89,10 +89,10 @@ static class PanelObjectTests
             Run(link, "draw_panel_object", $$"""{"kind":"support_line","story":"{{story}}","points":[[0,0],[6,0]]}""");
             Check(PanelObjects.All(link.Model, PanelObjects.Of("line_gauge")) is [{ Name: "LG1", Property: "LG", Angle: 30, Points.Count: 2 }], "the line gauge");
             var z = link.Model.Elevation(1);
-            Check(PanelObjects.All(link.Model, PanelObjects.Of("slab_panel")) is [{ Name: "SP1" } sp] && sp.Points.Count == 4 && sp.Points.All(p => p[2] == z), "the slab panel lies on its story");
+            Check(PanelObjects.All(link.Model, PanelObjects.Of("slab_panel")) is [{ Name: "1" } sp] && sp.Points.Count == 4 && sp.Points.All(p => p[2] == z), "the slab panel lies on its story");
             Check(Refusal(link, "draw_panel_object", $$"""{"kind":"quad_gauge","story":"{{story}}","points":[[0,0,0],[0,0,3]]}""")!.Contains("has 4 points"), "a quad gauge has four joints");
             Check(Run(link, "extra_definitions", "{}").GetProperty("panel_objects").GetArrayLength() == 3, "all three listed");
-            Run(link, "draw_panel_object", """{"kind":"slab_panel","name":"SP1","delete":true}""");
+            Run(link, "draw_panel_object", """{"kind":"slab_panel","name":"1","delete":true}""");
             Check(PanelObjects.All(link.Model, PanelObjects.Of("slab_panel")).Count == 0, "the slab panel is gone");
         });
         yield return ("panel objects: gauges and slab panels follow their stories: a height changed, a story renamed, a story gone", () =>

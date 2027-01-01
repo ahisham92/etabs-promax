@@ -14,6 +14,7 @@ namespace CsiProMax.Model;
 /// </summary>
 public static class PanelObjects
 {
+    /// <param name="Prefix">What a new one's number follows; a slab panel and a support line have the number alone, as in ETABS (its C1 and D1, 2026-12-31).</param>
     public sealed record Kind(string Key, string Kept, string Word, string Prefix, int Least, int Most, string? PropertyTable, bool Plan);
 
     public const string LineGaugeProperties = "Line Gauge Property Definitions", QuadGaugeProperties = "Quad Gauge Property Definitions";
@@ -22,8 +23,8 @@ public static class PanelObjects
     [
         new("line_gauge", "model|LINE GAUGE", "line strain gauge", "LG", 2, 2, LineGaugeProperties, false),
         new("quad_gauge", "model|QUAD GAUGE", "quad strain gauge", "QG", 4, 4, QuadGaugeProperties, false),
-        new("slab_panel", "model|SLAB PANEL", "slab panel", "SP", 3, 100, null, true),
-        new("support_line", "model|SUPPORT LINE", "support line", "SL", 2, 100, null, true),
+        new("slab_panel", "model|SLAB PANEL", "slab panel", "", 3, 100, null, true),
+        new("support_line", "model|SUPPORT LINE", "support line", "", 2, 100, null, true),
     ];
 
     /// <summary>The two gauge property tables by ETABS 23.2's own field keys and names (table-keys file, 2026-12-14).</summary>

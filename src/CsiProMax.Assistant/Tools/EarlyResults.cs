@@ -133,6 +133,7 @@ internal sealed class EarlyResults : IDisposable
         var units = new OfflineEtabs(model).Info();
         var solved = SolvedResults.Early(Path.Combine(early, Path.GetFileName(edb)), Results(early), cases, loads, units.Force, units.Length, out why);
         if (solved is null) return null;
+        solved.Give(model);
         foreach (var call in Names[program.Key].Select(NumericResults.CallFor).OfType<string>().Distinct()) if (solved.Take(call) is { } not) why = $"{call}: {not}";
         if (solved.Calls.Count == 0) return null;
         File.WriteAllText(Path.Combine(Results(early), "index.json"), new JsonObject
@@ -186,11 +187,7 @@ internal sealed class EarlyResults : IDisposable
         manifest["deferred"] = new JsonArray(Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)).Select(n => (JsonNode)n).ToArray());
         // The building's own first tables; without them the joint and member results are still shown.
         if (files is not null)
-            try { foreach (var (name, data) in Tables(model, program, files, left)) pack["tables"]![name] = new JsonObject
-            {
-                ["name"] = name, ["said"] = $"not proven yet (made from {program.Name}'s result files; its own table comes next)",
-                ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(data.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
-            }; }
+            try { foreach (var (name, data) in Tables(model, program, files, left)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or IndexOutOfRangeException) { }
         return pack;
     }
@@ -207,23 +204,51 @@ internal sealed class EarlyResults : IDisposable
         return own;
     }
 
+    /// <summary>The pier, spandrel, wall and story forces from the files (<see cref="EarlyMembers"/>, ETABS only) and the section cuts' (<see cref="EarlyCuts"/>), with the combinations built from the load cases, and each step of a load case of several in a table beside.</summary>
+    internal static List<(string Name, TableData Data)> Cuts(SolvedResults solved, OfflineEtabs model, CsiProgram program, HashSet<string> left, Func<bool>? stop = null, Dictionary<string, List<string[]>>? steps = null, bool combine = true)
+    {
+        solved.Give(model.Model);
+        var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
+        steps ??= new(StringComparer.Ordinal);
+        var shears = new Dictionary<(string, int), double[]?[]>();
+        var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
+        var levels = etabs ? Levels(model) : [];
+        var cases = model.Model.LoadCases.Select(c => c.Name).Where(n => n.Length > 0).ToList();
+        var made = EarlyMembers.Make(solved, model, cases, levels, Ritz(model), stop, shears, steps);
+        if (EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, steps) is { } cuts) made.Add((EarlyCuts.Name, cuts));
+        if (etabs && EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } strips) made.Add((EarlyStrips.Name, strips));
+        List<(string Name, TableData Data)> solids = etabs ? [] : EarlySolids.Make(solved, cases, defs, stop);
+        if (defs.Count > 0) made = made.AsParallel().AsOrdered().Select(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name))).ToList();
+        if (made.Any(t => t.Name == "Story Forces") && EarlyTables.Stiffness(model, solved.ModelFile, levels, shears) is { } stiff) made.Add(("Story Stiffness", stiff));
+        made.AddRange(solids);
+        return combine ? StepRows.Beside(made, steps) : made;
+    }
+
+    private static HashSet<string> Ritz(OfflineEtabs model) => model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Each story's name and level from the top down, and the base's: a model whose list of stories leaves it out has it below its lowest story.</summary>
+    private static List<(string Name, double Z)> Levels(OfflineEtabs model)
+    {
+        var stories = model.Stories().OrderByDescending(s => s.Elevation).ToList();
+        var levels = stories.Select(s => (s.Name, Z: s.Elevation)).ToList();
+        if (stories.Count > 0 && stories[^1].Height > 0) levels.Add(("Base", stories[^1].Elevation - stories[^1].Height));
+        return levels;
+    }
+
     /// <summary>The base reactions, modes and story drifts from the files (<see cref="EarlyTables"/>), with the model's stories and labels; the combinations of the base reactions built from its load cases.</summary>
-    private static List<(string Name, TableData Data)> Tables(OfflineEtabs model, CsiProgram program, string files, HashSet<string> left)
+    internal static List<(string Name, TableData Data)> Tables(OfflineEtabs model, CsiProgram program, string files, HashSet<string> left, Dictionary<string, List<string[]>>? steps = null, bool combine = true)
     {
         var info = model.Info();
         using var y = YJointResults.Open(files, out _);
         if (y is null || SolvedResults.Times(y.Units.Force, info.Force, y.Units.Length, info.Length) is not { } times) return [];
-        var stories = program.Key == CsiProgram.Etabs.Key ? model.Stories().OrderByDescending(s => s.Elevation).ToList() : [];
-        var levels = stories.Select(s => (s.Name, Z: s.Elevation)).ToList();
-        // the base is a level too: a model whose list of stories leaves it out has it below its lowest story
-        if (stories.Count > 0 && stories[^1].Height > 0) levels.Add(("Base", stories[^1].Elevation - stories[^1].Height));
+        var levels = program.Key == CsiProgram.Etabs.Key ? Levels(model) : [];
         var plan = new Dictionary<(long, long), string>();
         static (long, long) At(double x, double y) => ((long)Math.Round(x * 1000), (long)Math.Round(y * 1000));
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
-        var defs = Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name)));
-        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs,
-            model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal), EarlyTables.Uprights(model));
-        return made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t).ToList();
+        var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
+        steps ??= new(StringComparer.Ordinal);
+        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
+        return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps);
     }
 
     /// <summary>Takes a run copy's folder away (a file still open goes with the next run's).</summary>

@@ -750,10 +750,13 @@ public static partial class EdbModel
             Heading("TENDON SECTIONS");
             foreach (var t in Records(s2, 7))
                 if (t.Field("Notes")?.Text is { Length: > 0 } notes)
-                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double), "NOTES", Q(notes));
+                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(TendonMaterial(t)), "STRANDAREA", N(t.Field("Area")!.Double), "NOTES", Q(notes));
                 else
-                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(Material(t.Field("Material")!.Number)), "STRANDAREA", N(t.Field("Area")!.Double));
+                    Line("TENDONSECTION", Q(t.Field("Name")!.Text), "MATERIAL", Q(TendonMaterial(t)), "STRANDAREA", N(t.Field("Area")!.Double));
         }
+
+        /// <summary>A tendon section's material; ETABS's own text says " " for one with none (its New Model in metric units, 2026-11-25).</summary>
+        string TendonMaterial(Value t) => Material(t.Field("Material")!.Number) is { Length: > 0 } name ? name : " ";
 
         /// <summary>Section designer sections whose shapes are read (<see cref="SdLines"/>), as ETABS 23.2's .e2k has them.</summary>
         void SectionDesignerSections()

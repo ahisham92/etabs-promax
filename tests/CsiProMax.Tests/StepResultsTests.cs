@@ -98,6 +98,20 @@ static class StepResultsTests
             console.log([fnTables().join(";"), JSON.stringify(f), JSON.stringify(fnPairs(u, f)), JSON.stringify(fnValues({table: "Story Drifts", id: "S2 · X", comp: "Drift"}, "PUSH")), fnSteps(P.tables["Story Drifts"]).comps.map(c => c.name).join(), fnUnit("Element Forces - Links", "M2"), fnUnit("Element Deformations - Links", "U1")].join("\n"));
             """, "Element Deformations - Links;Element Forces - Links;Story Drifts\n[[0,0],[0.1,5],[0.2,-4]]\n[[0,0,0],[0.002,5,0.1]]\n[[1,0.001],[2,0.002]]\nDrift\nkN-m\nm"));
 
+        // ETABS's own Plot Functions (pictures of RS1N, 2027-01-01): each kind reads the program's table of its kind, its choices are that table's own.
+        yield return ("plot functions: ETABS's kinds of function read the table of their kind, with its objects, places and scale factor", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"});
+            """ + "\n" + Columns(html) + Cut(html, "const fnIsStep = v =>", "let fnState = null;") + Cut(html, "const etfForces = ", "const etfKept = ") + """
+            const T = (name, fields, ...rows) => ({name, fields: fields.split("|"), rows: rows.map(r => r.split("|"))}), N = "OutputCase|CaseType|StepType|StepNumber|", S = "FNA|H|Step By Step|";
+            const t = [
+              T("Joint Velocities - Relative", "Story|Label|UniqueName|" + N + "UX|UY", `S2|1|19|${S}0|0|0`, `S2|1|19|${S}0.1|3|4`, `S1|7|8|${S}0.1|5|6`), T("Joint Velocities - Absolute", "Story|Label|UniqueName|" + N + "UX|UY", `S2|1|19|${S}0.1|30|40`),
+              T("Element Forces - Beams", "Story|Beam|UniqueName|" + N + "Station|P|V2|Element|ElemStation|Location", `S2|B1|3|${S}0.1|0|1|2|3|0|`, `S2|B1|3|${S}0.1|6|7|8|3|6|`), T("Story Forces", "Story|" + N + "Location|P|VX", `S2|${S}0.1|Top|1|2`, `S2|${S}0.1|Bottom|3|4`),
+              T("Element Nonlinear Energy By Group", "Group|" + N + "InternalDamp|InternalHyst|SupportDamp|SupportHyst", `All|${S}0.1|1|2|3|4`)];
+            const P = {tables: Object.fromEntries(t.map(x => [x.name, x]))}, R = f => { const r = etfRead(f, "FNA"); return JSON.stringify(r.pts) + r.unit; };
+            console.log([etfKinds.filter(k => k && etfHas(k)).map(k => k[0]).join(), R({type: "Joint Velocity", id: {}, way: "Relative Velocity", comp: "Uy", sf: "2"}), R({type: "Joint Velocity", id: {Story: "S1"}, way: "Relative Velocity", comp: "Ux", sf: "1"}), R({type: "Joint Velocity", id: {}, way: "Absolute Velocity", comp: "Ux", sf: "1"}),
+              R({type: "Beam Force", id: {st: "6"}, comp: "Shear 2-2", sf: "1"}), R({type: "Story Force", id: {Location: "Bottom"}, comp: "Shear X", sf: "-1"}), R({type: "Nonlinear Energy by Group", id: {}, way: "Internal", comp: "Nonlinear Hysteretic Damping", sf: "1"})].join("\n"));
+            """, "Joint Velocity,Beam Force,Story Force,Nonlinear Energy by Group\n[[0,0],[0.1,8]]m/sec\n[[0.1,5]]m/sec\n[[0.1,30]]m/sec\n[[0.1,8]]kN\n[[0.1,-4]]kN\n[[0.1,2]]kN-m"));
+
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {
             foreach (var words in new[] { "[\"Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "[\"Links...\", \"fn:links\", \"\", !fnLinkTables()]", "[\"Show Plot Functions...\", \"xy:history\", \"F12\", !fnTables().length", "name === \"xy:history\" && fnTables().length", "return fnWindow(name.slice(3))" })
