@@ -799,11 +799,11 @@ internal sealed partial class SolvedResults
         {
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
-            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || (_m.Frames.Count == 0 ? _bends.Contains(from + Far) : !_y.HasFrameForces(start))) return null;
             // without P-delta nothing it holds pulls sideways: the case is as one that starts from nothing (LU and MU of SAP2000 26.3's RS19, 2027-01-01)
             // only a case the model names and says so of: the program's own P-delta start is in no list, and where nothing was told every start pulls, as before
             if (_bendsKnown && _cases.FirstOrDefault(x => _y.Case(x) == start) is { } named && !_bends.Contains(named)) return _starts[from] = (new SolvedFrames(_m), null, null, null);
-            var ends = _y.GetFrameEndForces(start, start.Steps - 1);
+            var ends = _m.Frames.Count == 0 ? [] : _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
             var on = _y.StepFactors(start)?[start.Steps - 1]; // its loads: what they put inside a frame or a shell is no pull of its ends

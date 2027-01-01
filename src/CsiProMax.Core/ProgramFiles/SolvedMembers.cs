@@ -27,6 +27,8 @@ public sealed class SolvedMembers
     {
         /// <summary>It works along one direction only, as a tendon's.</summary>
         public bool Uniaxial { get; init; }
+        /// <summary>One unlike along its three axes: E1 to E3, Poisson's ratios 12, 13 and 23, G12, G13 and G23, and what a degree makes it grow along each; null for another.</summary>
+        public double[]? Three { get; init; }
         /// <summary>Its mass per volume, which stands beside its weight (RS8 of SAP2000 26.3, 2027-01-01).</summary>
         public double Mass { get; init; }
     }
@@ -113,13 +115,19 @@ public sealed class SolvedMembers
     {
         /// <summary>Its local axes 1, 2 and 3, a row each, which its stresses are given along; null for the building's.</summary>
         public double[]? Axes { get; init; }
+        /// <summary>What its material makes of a strain along the building's axes, of one unlike along its axes; null for one that is alike.</summary>
+        public MaterialLaw? Law { get; init; }
     }
 
     /// <summary>
     /// A plane area of a Plane-Stress or Plane-Strain section: its three or four joints round it, its own axes (the first and second a row each, then the
     /// third), its material and thickness, and the loads on it. <see cref="Strain"/>: it cannot move out of its plane; <see cref="Bends"/>: it has the incompatible bending modes.
     /// </summary>
-    public sealed record Plane(string Name, int[] Joints, double[] Axes, int Material, double Thickness, bool Strain, bool Bends, Load[] Loads, string? Why);
+    public sealed record Plane(string Name, int[] Joints, double[] Axes, int Material, double Thickness, bool Strain, bool Bends, Load[] Loads, string? Why)
+    {
+        /// <summary>What its material makes of a strain along the area's own axes, of one unlike along its axes; null for one that is alike.</summary>
+        public MaterialLaw? Law { get; init; }
+    }
 
     /// <summary>The plane areas, in the file's order.</summary>
     public List<Plane> Planes { get; } = [];
@@ -523,7 +531,12 @@ public sealed class SolvedMembers
         // of each and the G of the record are older values (capture model m5's C30, 2026-12-23; a ratio changed to 0, 0.3
         // and 0.4 in ES3, 2027-01-01, whose walls were left to ETABS until then). The record's kind says which it is: 0 isotropic.
         if (!(e > 0) || BitConverter.ToInt32(b, q + 1) != 0) why = $"material {name.Trim()} is not isotropic";
-        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
+        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why)
+        {
+            Mass = F64(b, q + 58),
+            // one unlike along its three axes has all twelve numbers of its own (RS24, SAP2000 26.3, 2027-01-01)
+            Three = why is not null && BitConverter.ToInt32(b, q + 1) == 1 && q + 282 <= at + size ? [.. new[] { 78, 86, 94, 134, 142, 150, 106, 114, 122, 258, 266, 274 }.Select(o => F64(b, q + o))] : null,
+        };
     }
 
     private Section ReadSection(byte[] b, int at, int size)
@@ -912,9 +925,9 @@ public sealed class SolvedMembers
         int material = I32(b, p + 1) - 1, type = I32(b, p + 5);
         if (b[p] != 1 || material < 0 || material >= Materials.Count || type is not (1 or 2) || b[p + 25] > 1) return No("its section is not laid out as expected");
         var thickness = F64(b, p + 9);
-        // (its material's angle follows: one alike in all directions, the only kind worked out, is the same however it is turned)
         if (q + 75 > end || !Zero(b, q + 28, 10) || b[q + 38] != 1 || !b.AsSpan(q + 39, 8).SequenceEqual(Body) || I32(b, q + 47) != 6) return No(odd);
-        for (var k = 0; k < 6; k++) if (I32(b, q + 51 + 4 * k) != 333) return No("it has a spring on an edge or face");
+        // (the six numbers here are 333 where nothing holds the edge or face; the springs of one that is held are links of their own, and leave its stresses and joint forces
+        // to its joints' movements alone: RS24, SAP2000 26.3, 2027-01-01)
         var r = q + 75;
         List<(int Tag, int At, int Size)> loads = [];
         if (r < end && !Nested(b, ref r, end, loads)) return No(odd);
@@ -925,7 +938,8 @@ public sealed class SolvedMembers
             if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             list.Add(OnBody(b, tag, t, n, pattern) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
         }
-        return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], Materials[material].Why);
+        var law = MaterialLaw.Of(Materials[material].Three, F64(b, p + 17), 0, 0);
+        return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], law is null ? Materials[material].Why : null) { Law = law };
     }
 
     /// <summary>A solid's or a plane's own weight, or its warmth; null for another load.</summary>
@@ -934,17 +948,18 @@ public sealed class SolvedMembers
         : tag == LoadTemperature && n == 28 && I32(b, t) == 4 && Zero(b, t + 12, 8) ? new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], []) : null;
 
     /// <summary>A solid's property: its material's place, or why it is not worked out. Learnt from SAP2000 26.3's own runs (RS4, 2027-01-01).</summary>
-    private (int Material, bool Bends, string? Why) ReadSolidSection(byte[] b, int at, int size)
+    private (int Material, bool Bends, MaterialLaw? Law, string? Why) ReadSolidSection(byte[] b, int at, int size)
     {
         var (_, q) = Str(b, at + 16);
-        if (q + 34 > at + size) return (-1, true, "its property is not laid out as expected");
+        if (q + 34 > at + size) return (-1, true, null, "its property is not laid out as expected");
         var material = I32(b, q + 1) - 1;
-        if (b[q] != 1 || material < 0 || material >= Materials.Count || b[q + 5] > 1 || I32(b, q + 6) != 3) return (-1, true, "its property is not laid out as expected");
-        // (the three angles of its material are after these: one alike in all directions, the only kind worked out, is the same however it is turned)
-        return (material, b[q + 5] == 1, Materials[material].Why);
+        if (b[q] != 1 || material < 0 || material >= Materials.Count || b[q + 5] > 1 || I32(b, q + 6) != 3) return (-1, true, null, "its property is not laid out as expected");
+        // the three angles of its material: about its axis 3, then about its axis 2 where that turned it, then about its axis 1
+        var law = MaterialLaw.Of(Materials[material].Three, F64(b, q + 10), F64(b, q + 18), F64(b, q + 26));
+        return (material, b[q + 5] == 1, law, law is null ? Materials[material].Why : null);
     }
 
-    private Solid ReadSolid(byte[] b, int at, int size, List<(int Material, bool Bends, string? Why)> sections)
+    private Solid ReadSolid(byte[] b, int at, int size, List<(int Material, bool Bends, MaterialLaw? Law, string? Why)> sections)
     {
         var end = at + size;
         var (name, q) = Str(b, at + 16);
@@ -964,9 +979,9 @@ public sealed class SolvedMembers
         if (!Nested(b, ref p, end, loads) || p + 71 > end) return No(odd);
         var sec = I32(b, p) - 1;
         if (sec < 0 || sec >= sections.Count || !b.AsSpan(p + 7, 8).SequenceEqual(Body) || I32(b, p + 15) != 6) return No(odd);
-        for (var k = 0; k < 6; k++) if (I32(b, p + 19 + 4 * k) != 333) return No("it has a spring on a face");
+        // (six numbers for its faces, 333 where nothing holds one: its springs are links of their own, RS24, SAP2000 26.3, 2027-01-01)
         if (I32(b, p + 43) != 3 || axes is null && !Zero(b, p + 47, 24)) return No("its axes are turned");
-        var (material, bends, why) = sections[sec];
+        var (material, bends, law, why) = sections[sec];
         var list = new List<Load>(loads.Count);
         foreach (var (tag, t, n) in loads)
         {
@@ -976,7 +991,7 @@ public sealed class SolvedMembers
             list.Add(OnBody(b, tag, t, n, pattern) ?? (tag == LoadPressure && n == 32 && I32(b, t) == 1 && Zero(b, t + 12, 8) && I32(b, t + 20) is >= 1 and <= 6 and var face ? new(LoadKind.Force, pattern, false, face, [F64(b, t + 24)], [])
                 : new(LoadKind.Unknown, pattern, true, 2, [], [])));
         }
-        return new(name, joints, material, [.. list], why, bends) { Axes = axes };
+        return new(name, joints, material, [.. list], why, bends) { Axes = axes, Law = axes is null ? law : law?.From(axes) };
     }
 
     private readonly Dictionary<string, int> _modified = new(StringComparer.Ordinal);

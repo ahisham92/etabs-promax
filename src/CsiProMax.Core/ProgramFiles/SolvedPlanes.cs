@@ -92,6 +92,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
         var warm = Warm(el, factors);
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
         {
+            if (el.Law is { } law) { law.Flat(e, warm, el.Strain, s); return; }
             double a = e[0] - warm, b = e[1] - warm;
             if (el.Strain) { double two = m.E / (1 + m.Nu), all = two * m.Nu / (1 - 2 * m.Nu) * (a + b - warm); s[0] = all + two * a; s[1] = all + two * b; s[2] = all - two * warm; }
             else { var f = m.E / (1 - m.Nu * m.Nu); s[0] = f * (a + m.Nu * b); s[1] = f * (b + m.Nu * a); s[2] = 0; }
@@ -164,7 +165,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
     private double Warm(SolvedMembers.Plane el, double[] factors)
     {
         double warm = 0;
-        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * members.Materials[el.Material].Alpha;
+        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * (el.Law is null ? members.Materials[el.Material].Alpha : 1);
         return warm;
     }
 
@@ -176,7 +177,9 @@ public sealed class SolvedPlanes(SolvedMembers members)
         Span<double> own = stackalloc double[4 * PerJoint], points = stackalloc double[16], slope = stackalloc double[8], axes = stackalloc double[4], g = stackalloc double[6], x = stackalloc double[8], all = stackalloc double[12];
         if (!Work(at, from ?? u, held ?? factors, own[..(n * PerJoint)], points)) return false;
         // one that cannot grow out of its plane grows by that much more in it
-        var warm = from is not null ? 0 : Warm(el, factors) * (el.Strain ? 1 + members.Materials[el.Material].Nu : 1);
+        var warm = from is not null ? 0 : Warm(el, factors) * (el.Strain && el.Law is null ? 1 + members.Materials[el.Material].Nu : 1);
+        Span<double> grown = stackalloc double[4];
+        if (el.Law is { } law) law.FlatGrowth(el.Strain, grown);
         Span<int> joint = [el.Joints[0], el.Joints[1], el.Joints[n - 1], el.Joints[2]];
         for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var a = 0; a < 2; a++) x[2 * c + a] += el.Axes[3 * a + k] * (members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k]);
         var place = 1 / Math.Sqrt(3);
@@ -185,7 +188,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
             var here = Slopes(x, Corner[q][0] * place, Corner[q][1] * place, slope, axes) * el.Thickness;
             g.Clear();
             for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] += slope[2 * c + j] * u[joint[c]][k];
-            for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] -= warm * el.Axes[3 * j + k];
+            for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] -= warm * (el.Law is null ? el.Axes[3 * j + k] : grown[2 * j] * el.Axes[k] + grown[2 * j + 1] * el.Axes[3 + k]);
             var s = points.Slice(4 * q, 4);
             SolvedSolids.Lean(slope, [s[0], s[3], s[3], s[1]], g, here, all, 2, 3, 0);
         }
