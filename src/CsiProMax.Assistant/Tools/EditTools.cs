@@ -134,7 +134,9 @@ public static class EditTools
                 foreach (var b in braces)
                 {
                     if (Math.Abs(b[0] - b[2]) < ModelEdit.Tolerance && Math.Abs(b[1] - b[3]) < ModelEdit.Tolerance) throw new ArgumentException("A brace has two ends apart in plan (one at the same place is a column).");
+                    var held = m.NewAtBase(m.StoryIndex(s), (b[0], b[1])); // its lower end
                     var x = m.AddBrace(b[0], b[1], b[2], b[3], s, section);
+                    m.PinAtBase(m.StoryIndex(s), held);
                     made.Add(x.Label + "@" + x.Story);
                 }
             return (JsonNode)new JsonObject { ["braces"] = new JsonArray(made.Select(x => (JsonNode)x).ToArray()) };
