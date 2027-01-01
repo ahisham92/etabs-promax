@@ -98,6 +98,7 @@ public sealed class SolvedSolids(SolvedMembers members)
         var loose = Free(solid, factors, free);
         void Stress(ReadOnlySpan<double> e, Span<double> s)
         {
+            if (solid.Law is { } law) { law.Stress(e, 0, s); return; }
             var all = lam * (e[0] + e[1] + e[2]);
             s[0] = all + two * e[0]; s[1] = all + two * e[1]; s[2] = all + two * e[2]; s[3] = g * e[3]; s[4] = g * e[4]; s[5] = g * e[5];
         }
@@ -250,7 +251,7 @@ public sealed class SolvedSolids(SolvedMembers members)
         {
             var much = factors[load.Pattern];
             if (much == 0) continue;
-            if (load.Kind == SolvedMembers.LoadKind.Temperature) { any = true; for (var k = 0; k < 3; k++) free[k] += much * load.Values[0] * members.Materials[solid.Material].Alpha; }
+            if (load.Kind == SolvedMembers.LoadKind.Temperature) { any = true; for (var k = 0; k < 6; k++) free[k] += much * load.Values[0] * (solid.Law is { } law ? law.Grows[k] : k < 3 ? members.Materials[solid.Material].Alpha : 0); }
             else if (load.Kind == SolvedMembers.LoadKind.Strain)
             {
                 any = true; given.Clear(); given[load.Axis] = much * load.Values[0];

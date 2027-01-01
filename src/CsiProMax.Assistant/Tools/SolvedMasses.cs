@@ -175,7 +175,7 @@ internal sealed partial class SolvedResults
         if (h.Loads is { Count: 0 }) return [];
         if (y.HeldWays() is not { } held) return null;
         var m = y.Members;
-        if (ties) m.LeaveAway(safe: SolvedResults.Wrote(y.BasePath + ".LOG", "SAFE"));
+        if (ties) m.LeaveAway(safe: SolvedResults.Wrote(y.BasePath + ".LOG", "SAFE"), masses: true);
         return OnSupports(h, m, p => OnSupports(m, held, p, ties, ThickPlate.Ways[0]));
     }
 

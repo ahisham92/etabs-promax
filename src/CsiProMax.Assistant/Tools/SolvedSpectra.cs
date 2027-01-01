@@ -41,7 +41,7 @@ internal sealed partial class SolvedResults
         {
             var d = AnalysisDefs.ReadCase(c);
             functions ??= AnalysisDefs.ListFunctions(model).DistinctBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
-            if (d.Eccentricity != 0 || d.Damping <= 0 || d.ModalCombo is not ("CQC" or "SRSS" or "ABS") || d.DirCombo is not ("SRSS" or "ABS") || d.Loads.Count == 0) continue;
+            if (d.Eccentricity != 0 || d.Damping < 0 || d.ModalCombo is not ("CQC" or "SRSS" or "ABS") || d.DirCombo is not ("SRSS" or "ABS") || d.Loads.Count == 0) continue;
             var loads = d.Loads.Select(l => (Direction: l.Kind == "accel" ? Array.IndexOf(["U1", "U2", "U3"], l.Name.ToUpperInvariant()) : -1, Function: l.Function is { } f ? E2kText.Unquote(f) : "", Factor: l.Factor * metres, l.Angle)).ToList();
             if (loads.Any(l => l.Direction < 0 || l.Function.Length == 0) || loads.DistinctBy(l => l.Direction).Count() < loads.Count) continue;
             made[c.Name] = new(E2kText.Unquote(d.ModalCase), d.Damping, d.ModalCombo, d.DirCombo, loads) { Damped = damped, Made = [.. loads.Select(l => functions.TryGetValue(l.Function, out var f) && f.Damping > 0 ? f.Damping : d.Damping)] };
@@ -81,7 +81,10 @@ internal sealed partial class SolvedResults
 
     /// <summary>The nonlinear load cases of a model in which the axial forces bend the members (P-delta).</summary>
     internal static List<string> BendsOf(StructuralModel model) => [.. model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)
-        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name)];
+        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name])];
+
+    /// <summary>After the name of a case with large displacements, in the list of those with P-delta: a model without frames has nothing else that tells it.</summary>
+    internal const string Far = "\u0001far";
 
     internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null, IReadOnlyList<string>? bends = null)
     {
@@ -378,7 +381,7 @@ internal sealed partial class SolvedResults
     internal static Shares? SharesOf(RunResults y, Spectrum s)
     {
         if (y.Case(s.Modal) is not { HasResults: true, Kind: RunCaseKind.Modal } modal) return null;
-        // Ritz vectors, and a case's damping other than its functions' have been held against SAP2000's own numbers only // SAP2000 itself
+        // Ritz vectors have been held against SAP2000's own numbers only // SAP2000 itself
         var sap = IsSap(y.BasePath + ".LOG");
         List<(double Eigenvalue, double[] Factor)> modes;
         if (y.GetModal(modal) is { FromProgram: true } own) modes = [.. own.Modes.Select(m => (m.Eigenvalue, m.Factor))];
@@ -394,9 +397,9 @@ internal sealed partial class SolvedResults
             if (y.AddedDamping(modal) is not { } added || added.All(z => z == 0)) return null;
             for (var m = 0; m < n; m++) damping[m] += added[m];
         }
-        if (!sap && s.Made.Any(z => Math.Abs(z - s.Damping) > 1e-9)) return null;
-        // a mode with more damping than the function is made for is given less of it, by Newmark and Hall's rule as the program has it
-        double Less(int m, double of) => Math.Abs(damping[m] - of) < 1e-12 ? 1 : (2.31 - 0.41 * Math.Log(100 * damping[m])) / (2.31 - 0.41 * Math.Log(100 * of));
+        // a mode with more damping than the function is made for is given less of it, by Newmark and Hall's rule as the program has it; one without any, or with next to
+        // none, takes the function as it is (RS22 and RS24, SAP2000 26.3, each of 24 modes: so up to 1.9E-5, and by the rule from 5.0E-5 on; ETABS 23.2 has the same, RX8 of 2027-01-01: cases of 0, 0.02, 0.05 and 0.08 on functions of 0.02 and 0.05)
+        double Less(int m, double of) => damping[m] < 3e-5 || Math.Abs(damping[m] - of) < 1e-12 ? 1 : (2.31 - 0.41 * Math.Log(100 * damping[m])) / (2.31 - 0.41 * Math.Log(100 * of));
         var answers = new List<double[]>();
         // how much each mode answers with in each direction
         var ways = new List<double[]>();
@@ -416,7 +419,7 @@ internal sealed partial class SolvedResults
         else
         {
             var w = modes.Select(m => Math.Sqrt(m.Eigenvalue)).ToArray();
-            double Tie(int i, int j) { double r = w[j] / w[i], a = damping[i], b = damping[j], u = 1 - r * r; return i == j ? 1 : 8 * Math.Sqrt(a * b) * (a + r * b) * r * Math.Sqrt(r) / (u * u + 4 * a * b * r * (1 + r * r) + 4 * (a * a + b * b) * r * r); }
+            double Tie(int i, int j) { double r = w[j] / w[i], a = damping[i], b = damping[j], u = 1 - r * r; return i == j || a * b == 0 && u == 0 ? 1 : 8 * Math.Sqrt(a * b) * (a + r * b) * r * Math.Sqrt(r) / (u * u + 4 * a * b * r * (1 + r * r) + 4 * (a * a + b * b) * r * r); }
             // the directions put together by their squares too are one sum
             var sums = s.Ways == "SRSS" ? [ways] : ways.Select(a => new List<double[]> { a }).ToList();
             groups = [.. sums.Select(of => Roots(n, (i, j) => of.Sum(a => a[i] * a[j]) * Tie(i, j)))];
