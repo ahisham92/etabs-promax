@@ -686,7 +686,11 @@ public sealed class SolvedMembers
             if ((code & 1) != 0) springs[k] = 0;
             if ((code & 2) != 0) springs[6 + k] = 0;
         }
-        if (!Zero(b, r + 60, 4)) let = true;
+        // 1 where its section is mirrored about its own axis 2 (RX1's QC1, ETABS 23.2, 2027-01-01): the other way round along axis 3, which changes nothing but the
+        // sign of what couples its two axes. No file has shown that sign, so a mirrored section with coupled axes is the program's to give.
+        var mirrored = I32(b, r + 60) == 1;
+        if (!mirrored && !Zero(b, r + 60, 4)) let = true;
+        if (mirrored && Sections[sec].I23 != 0) return No($"section {Sections[sec].Name} couples its axes and is mirrored");
         double oi = F64(b, r + 65), oj = F64(b, r + 73);
         // The rigid zone factor comes after the two offsets, as in the program's own form and its API (0 in every file seen
         // so far); anything else there is not known.
