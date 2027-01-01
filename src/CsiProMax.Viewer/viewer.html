@@ -19628,7 +19628,7 @@ function sapGrlPoints(line, then) {
   const paint = () => {
     q(d, "#gpB").innerHTML = ["plan", "elevation"].map(k => `<fieldset><legend>${k === "plan" ? "Plan Points" : "Elevation Points"}</legend><div style="max-height:30vh;overflow:auto"><table class="list hmgrid"><tr><th></th>${at[k].map(a => `<th>${a}</th>`).join("")}<th>Curve Type</th><th>Curve values</th><th></th></tr>
       ${rows[k].map((r, i) => `<tr data-t="${k}" data-r="${i}"><td>${i + 1}</td>${at[k].map(a => `<td><input data-k="${a}" style="width:80px" value="${esc(r[a] ?? "")}"></td>`).join("")}<td><select data-k="CurveType">${opts(Object.keys(sapGrlCurves), r.CurveType || "None")}</select></td>
-        <td>${sapGrlCurves[r.CurveType || "None"].map(f => `<label>${sapGrlFields[f]} <input data-k="${f}" style="width:64px" value="${esc(r[f] ?? "")}"></label>`).join(" ")}</td><td><button data-x="${k}:${i}">Delete</button></td></tr>`).join("")}</table></div><button data-a="${k}">Add Point</button></fieldset>`).join("");
+        <td>${sapGrlCurves[r.CurveType || "None"].map(f => `<label>${sapGrlFields[f]} <input data-k="${f}" style="width:64px" value="${esc(r[f] ?? "")}"></label>`).join(" ")}</td><td><button data-x="${k}:${i}">Delete</button></td></tr>`).join("")}</table></div><button data-a="${k}">Add Point</button></fieldset>`).join("") + (rows.plan.some(r => r.CurveType === "Highway Curve") ? `<div class="kv" id="gpH">A Highway Curve in plan gets SAP2000's own points: SAP2000 starts it at the point before, not at the corner.</div>` : ""); // Ahmed 2027-01-01: no difference left by choice
     d.querySelectorAll('#gpB [data-k="CurveType"]').forEach(x => x.onchange = () => { read(); paint(); });
     d.querySelectorAll("#gpB [data-x]").forEach(b => b.onclick = () => { read(); const [k, i] = b.dataset.x.split(":"); rows[k].splice(+i, 1); paint(); });
     d.querySelectorAll("#gpB [data-a]").forEach(b => b.onclick = () => { read(); rows[b.dataset.a].push({CurveType: "None"}); paint(); });
@@ -45080,14 +45080,14 @@ Object.assign(etabsCaseForms, (function () {
     return [
       {cols: 3, items: [{txt: ""}, {txt: "Mass Proportional Coefficient", mid: 110}, {txt: "Stiffness Proportional Coefficient", mid: 110},
         {rad: "ProBy", v: "Direct", l: "Direct Specification"}, // UNVERIFIED value words
-        {num: "MassCoeff", u: "1/sec", on: "ProBy=Direct", fill: "ProBy=Direct"},
-        {num: "StiffCoeff", u: "sec", on: "ProBy=Direct", fill: "ProBy=Direct"},
+        {num: "MassCoeff", u: "1/sec", on: "ProBy=Direct", fill: "ProBy=Direct", us: "ProBy=Direct"},
+        {num: "StiffCoeff", u: "sec", on: "ProBy=Direct", fill: "ProBy=Direct", us: "ProBy=Direct"},
         {rad: "ProBy", v: "Period", l: lblPeriod}, // UNVERIFIED value words
-        {out: "MassCoeff", w: 110, u: "1/sec", fill: "ProBy=Period"},
-        {out: "StiffCoeff", w: 110, u: "sec", fill: "ProBy=Period"},
+        {out: "MassCoeff", w: 110, u: "1/sec", fill: ["ProBy=Period", "_UseRatio!=Yes"], us: ["ProBy=Period", "_UseRatio!=Yes"]},
+        {out: "StiffCoeff", w: 110, u: "sec", fill: ["ProBy=Period", "_UseRatio!=Yes"], us: ["ProBy=Period", "_UseRatio!=Yes"]},
         {rad: "ProBy", v: "Frequency", l: lblFreq}, // UNVERIFIED value words
-        {out: "MassCoeff", w: 110, u: "1/sec", fill: "ProBy=Frequency"},
-        {out: "StiffCoeff", w: 110, u: "sec", fill: "ProBy=Frequency"}
+        {out: "MassCoeff", w: 110, u: "1/sec", fill: ["ProBy=Frequency", "_UseRatio!=Yes"], us: ["ProBy=Frequency", "_UseRatio!=Yes"]},
+        {out: "StiffCoeff", w: 110, u: "sec", fill: ["ProBy=Frequency", "_UseRatio!=Yes"], us: ["ProBy=Frequency", "_UseRatio!=Yes"]}
       ]},
       {row: [
         {chk: "_UseRatio", nofield: true, indent: true, l: "Specify as Ratio for This Mode", show: "ProBy=Direct", on: "ProBy!=Direct"},
@@ -45102,13 +45102,13 @@ Object.assign(etabsCaseForms, (function () {
         {txt: "Damping", mid: 110, on: "ProBy!=Direct"},
         {txt: ""},
         {txt: "First", on: "ProBy!=Direct"},
-        {num: "ProTimeVal1", u: "sec", on: "ProBy=Period", fill: "ProBy=Period"},
-        {num: "ProTimeVal1", u: CYC, on: "ProBy=Frequency", fill: "ProBy=Frequency"},
+        {num: "ProTimeVal1", u: "sec", on: "ProBy=Period", fill: "ProBy=Period", us: "_UseRatio!=Yes"},
+        {num: "ProTimeVal1", u: CYC, on: "ProBy=Frequency", fill: "ProBy=Frequency", us: "_UseRatio!=Yes"},
         {num: "ProDamping1", on: "ProBy!=Direct", fill: "ProBy!=Direct"},
-        {btn: "Recalculate Coefficients", act: "recalc", tall: 2, on: "ProBy!=Direct"},
+        {btn: "Recalculate Coefficients", act: "recalc", tall: 2, on: "ProBy!=Direct", show: "_UseRatio!=Yes"}, {txt: "", tall: 2, show: "_UseRatio=Yes"}, // by ratio ETABS has no button and no coefficients (87, 2027-01-01)
         {txt: "Second", on: "ProBy!=Direct"},
-        {num: "ProTimeVal2", u: "sec", on: "ProBy=Period", fill: "ProBy=Period"},
-        {num: "ProTimeVal2", u: CYC, on: "ProBy=Frequency", fill: "ProBy=Frequency"},
+        {num: "ProTimeVal2", u: "sec", on: "ProBy=Period", fill: "ProBy=Period", us: "_UseRatio!=Yes"},
+        {num: "ProTimeVal2", u: CYC, on: "ProBy=Frequency", fill: "ProBy=Frequency", us: "_UseRatio!=Yes"},
         {num: "ProDamping2", on: "ProBy!=Direct", fill: "ProBy!=Direct"}
       ]}
     ];
@@ -45546,12 +45546,12 @@ Object.assign(etabsCaseForms, (function () {
       ]]},
 
       "di-damping": {title: "Direct Integration Damping", width: 650, pic: "LC 7g Direct Integration Damping.jpg", cols: [[
-        {g: "", items: [{sel: "ModalCase", l: "Modal Load Case", o: "@modal-cases", on: "_InclModal=Yes", blankOff: "_InclModal=Yes"}]},
+        {g: "", items: [{sel: "ModalCase", l: "Modal Load Case", o: "@modal-cases", on: "#modal=Yes", blankOff: "#modal=Yes"}]},
         {g: "Viscous Proportional Damping", items: propBlock("Specify Damping by Period", "Specify Damping by Frequency")},
         {g: "Additional Modal Damping", items: [
           {chk: "_InclModal", nofield: true, l: "Include Additional Modal Damping"},
           {row: [{chk: "ConsMaxFreq", tb: "Load Case Definitions - Damping - Modal", l: "Maximum Considered Modal Frequency", indent: true, on: "_InclModal=Yes"},
-                 {num: "MaxFreq", tb: "Load Case Definitions - Damping - Modal", u: "1/sec", on: ["_InclModal=Yes", "ConsMaxFreq=Yes"], fill: ["_InclModal=Yes", "ConsMaxFreq=Yes"]}]},
+                 {num: "MaxFreq", tb: "Load Case Definitions - Damping - Modal", u: "1/sec", on: ["_InclModal=Yes", "ConsMaxFreq=Yes"], fill: ["_InclModal=Yes", "ConsMaxFreq=Yes"], us: ["_InclModal=Yes", "ConsMaxFreq=Yes"]}]},
           {btn: "Modify/Show Modal Damping Parameters...", sub: "modal-damping", on: "_InclModal=Yes"}
         ]}
       ]]},
@@ -45748,7 +45748,8 @@ function safeCaseSpec(spec) {
 function etabsCaseBody(spec, st, ctx, sub) {
   if (program === "safe") spec = safeCaseSpec(spec);
   const scope = it => it.tb ? (st.vt[it.tb] = st.vt[it.tb] || {}) : sub && spec.table && spec.table !== etabsCaseForms.forms[st.form].table ? (st.vt[spec.table] = st.vt[spec.table] || {}) : st.v;
-  const all = () => Object.assign({}, st.v, ...Object.values(st.vt), {"#stages": String((st.lists.stages || []).length)});
+  // #modal: the damping asks for a modal case, for a ratio of its mode or for more modal damping.
+  const all = () => { const a = Object.assign({}, st.v, ...Object.values(st.vt), {"#stages": String((st.lists.stages || []).length)}); a["#modal"] = a._InclModal === "Yes" || a._UseRatio === "Yes" && a.ProBy !== "Direct" ? "Yes" : "No"; return a; };
   const rule = r => !r || (Array.isArray(r) ? r.every(x => etabsRule(x, all())) : etabsRule(r, all()));
   const items = [], sf = program === "safe" && !sub; // SAFE's case form: one column of boxes at the right, its buttons beside it (Load Case Data to - 13)
   const listOf = it => { let l = Array.isArray(it.o) ? it.o : ctx.lists[it.o] || []; return [...(it.pre || []), ...l]; };
@@ -45773,7 +45774,8 @@ function etabsCaseBody(spec, st, ctx, sub) {
     if (it.items && !it.cols) return wrap(`<div style="display:flex;flex-direction:column;gap:6px">${it.items.map(x => one(x, true)).join("")}</div>`);
     if (it.grid) return wrap(etabsGridHtml(it, reg));
     if (it.cols) return wrap(`<div style="display:grid;grid-template-columns:repeat(${it.cols},auto);gap:4px 14px;justify-content:start;align-items:center">${it.items.map(x => one(x, true)).join("")}</div>`);
-    const c = `${ctl(it)}${unit(it.u)}`;
+    // us: a unit that stands only while its box is in use, as in ETABS's damping form (87, 2027-01-01).
+    const c = `${ctl(it)}${it.us ? `<span data-ci="${items.push({_wrap: true, vis: it.us}) - 1}">${unit(it.u)}</span>` : unit(it.u)}`;
     if (sf && !inline && it.l) return wrap(`<span class="sfl"${it.num ? " data-n" : ""}><span>${esc(it.l)}</span><span>${c}</span></span>`);
     return inline ? wrap(`${it.l ? `<span${it.lead ? ` style="width:192px;flex:none"` : ""}>${esc(it.l)}</span>` : ""}${c}`) : it.l ? wrap(`<span style="display:grid;grid-template-columns:minmax(${it.indent ? 172 : 194}px,max-content) max-content;gap:8px;align-items:center"><span>${esc(it.l)}</span><span style="display:inline-flex;gap:6px;align-items:center">${c}</span></span>`) : wrap(c);
   };
@@ -45788,7 +45790,7 @@ function etabsCaseBody(spec, st, ctx, sub) {
   const sync = root => {
     root.querySelectorAll("[data-ci]").forEach(x => {
       const it = items[+x.dataset.ci]; if (!it) return;
-      if (it._wrap) { x.hidden = !rule(it.show); const ok = !it.grey && rule(it.on); x.style.opacity = ok ? "" : program === "safe" ? (x.parentElement.closest("[data-off='1']") ? "" : ".62") : ".45"; x.querySelectorAll("input,select,button,textarea").forEach(y => { if (!y.closest("[data-ci]") || y.closest("[data-ci]") === x || !y.dataset.ci) {} }); x.dataset.off = ok ? "" : "1"; return; }
+      if (it.vis) { x.style.visibility = rule(it.vis) ? "" : "hidden"; return; } if (it._wrap) { x.hidden = !rule(it.show); const ok = !it.grey && rule(it.on); x.style.opacity = ok ? "" : program === "safe" ? (x.parentElement.closest("[data-off='1']") ? "" : ".62") : ".45"; x.querySelectorAll("input,select,button,textarea").forEach(y => { if (!y.closest("[data-ci]") || y.closest("[data-ci]") === x || !y.dataset.ci) {} }); x.dataset.off = ok ? "" : "1"; return; }
       if (it.grid) { etabsGridPaint(x, it, st, ctx, rule); return; }
       const v = valOf(it);
       if (x.type === "checkbox") x.checked = /^(yes|true|1)$/i.test(v);
@@ -45818,8 +45820,9 @@ function etabsCaseBody(spec, st, ctx, sub) {
         if (k === "Name") { st.name = x.value; return; }
         const val = x.type === "checkbox" ? (x.checked ? "Yes" : "No") : x.value, s = scope(it);
         // From a period to a frequency or back, ETABS turns the two values over: 1 and 10 cycles/sec are 1 and 0.1 sec.
-        if (k === "ProBy" && s[k] !== val && (s[k] === "Period") !== (val === "Period") && !/^yes$/i.test(s._UseRatio || ""))
+        if (k === "ProBy" && s[k] !== val && (s[k] === "Period") !== (val === "Period")) // by ratio too (1.667 and 10 for 0.6 and 0.1; 87, 2027-01-01)
           for (const t of ["ProTimeVal1", "ProTimeVal2"]) if (+s[t] > 0) s[t] = String(+(1 / +s[t]).toPrecision(12));
+        if (k === "_UseRatio" && val === "Yes" && !(+s.Mode4Ratio > 0)) s.Mode4Ratio = "1"; // as ETABS's form starts it (87)
         if (k === "ConsMaxFreq" && val === "Yes" && !(+s.MaxFreq > 0)) s.MaxFreq = "100"; // as ETABS's form starts it
         s[k] = val;
         if (it.to && it.to[val]) return hooks.form(it.to[val]);
@@ -46078,9 +46081,9 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   const recalc = d => {
     const s = spec.table && spec.table !== etabsCaseForms.forms[st.form].table ? st.vt[spec.table] || {} : st.v, by = s.ProBy;
     if (!JSON.stringify(spec.cols).includes('"ProBy"') || by !== "Period" && by !== "Frequency" || s.DampType && !/Prop/i.test(s.DampType)) return true;
-    // By ratio: of the mode's period (or frequency) in the results of the last run, by the program's own table; before a run only the program can tell.
-    const ratio = /^yes$/i.test(s._UseRatio || ""), own = ratio ? etabsModePeriod(s.Mode4Ratio, s.ModalCase || st.v.ModalCase) : 0; if (ratio && !(own > 0)) return null;
-    const f = i => by === "Period" ? 1 / (+s["ProTimeVal" + i] * (own || 1)) : +s["ProTimeVal" + i] / (own || 1);
+    // By ratio ETABS 23.2 shows no coefficients and no button, also after a run (its pictures of 2027-01-01): it works them out itself when it runs.
+    if (/^yes$/i.test(s._UseRatio || "")) return true;
+    const f = i => by === "Period" ? 1 / +s["ProTimeVal" + i] : +s["ProTimeVal" + i];
     try { if (!(f(1) > 0 && f(2) > 0 && isFinite(f(1)) && isFinite(f(2)))) throw new Error(`Give a ${by.toLowerCase()} above 0.`); [s.MassCoeff, s.StiffCoeff] = sapRayleigh(f(1), +s.ProDamping1 || 0, f(2), +s.ProDamping2 || 0).map(x => String(+x.toPrecision(12))); }
     catch (e) { formError(d, e.message); return false; }
     return true;
@@ -46088,7 +46091,7 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", d => { const bad = key === "safe-floor-cracking" ? safeCrackRow(st) : null; if (typeof bad === "string") { formError(d, bad.replace("Floor Cracking Analysis Parameters: ", "")); return false; } if (recalc(d) === false) return false; back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
   b.bind(d, {type: () => {}, form: () => {}, button: it => {
     const k = it.sub || it.act;
-    if (k === "recalc") { formError(d, ""); if (recalc(d) === null) formError(d, "By ratio the coefficients follow the mode's own period, and the results hold no such mode: run the modal case first. The program finds them when it runs."); return b.sync(d); }
+    if (k === "recalc") { formError(d, ""); recalc(d); return b.sync(d); }
     if (k === "defaults") { for (const [kk, x] of Object.entries(etabsCaseForms.forms[st.form].def || {})) if (!Array.isArray(x) && typeof x !== "object" && !kk.startsWith("_")) { const f = JSON.stringify(spec.cols); if (f.includes(`"${kk}"`)) st.v[kk] = String(x); } return b.sync(d); }
     if (k === "staged-tree") return hmEtabsStageTree(st);
     if (/stage$/.test(k || "")) { const n = (st.lists.stages || []).length; st.stageAt = Math.max(0, Math.min(n - 1, k === "first-stage" ? 0 : k === "last-stage" ? n - 1 : (st.stageAt || 0) + (k === "next-stage" ? 1 : -1))); st.v.Stage = String(st.stageAt + 1); st.v.StageName = (st.lists.stages[st.stageAt] || {}).StageName || ""; return b.sync(d); }
@@ -46231,12 +46234,6 @@ function sapCaseList(at, heads, rows, first, changed, off) {
 // SAP2000 keeps a frequency also where the damping was given by period (W2, W3). The proportional choice (pictures
 // sap-modal-damping-coefficient-*, 2026-12-22) keeps its row in md.prop: {SpecifyType, MassCoeff, StiffCoeff, Period1...}.
 // Rayleigh's two coefficients from two frequencies (Hz) and dampings, as SAP2000's saves W2 and W11 have them.
-// A mode's period from the program's table of the last run: of the modal case named, else of the table's first; 0 where there is none.
-function etabsModePeriod(mode, name) {
-  const t = P && Object.values(P.tables).find(t => t.rows && t.rows.length && /^modalperiodsandfrequencies$|^modalparticipatingmassratios$/.test(norm(t.name))); if (!t) return 0;
-  const c = caseCol(t.fields), m = col(t.fields, "Mode"), p = col(t.fields, "Period"); if (m < 0 || p < 0) return 0; const has = c >= 0 && name && t.rows.some(r => String(r[c]) === name), of = has ? name : c >= 0 ? String(t.rows[0][c]) : "";
-  const r = t.rows.find(r => (c < 0 || String(r[c]) === of) && +r[m] === +mode); return r ? +r[p] : 0;
-}
 function sapRayleigh(f1, x1, f2, x2) {
   const w1 = 2 * Math.PI * f1, w2 = 2 * Math.PI * f2, den = w2 * w2 - w1 * w1;
   if (!(Math.abs(den) > 1e-12)) throw new Error("The two periods or frequencies must differ.");
