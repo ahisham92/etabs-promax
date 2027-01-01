@@ -3241,7 +3241,7 @@ function shellSplit() {
   return avg === "None" ? "none" : avg === "By Objects" ? "obj" : avg === "By Selected Groups" && !etrShellGroups.includes("All") ? "grp:" + etrShellGroups.join("|") : "";
 }
 function shellDomain(split) {
-  if (split.startsWith("sapg:")) return (e, o) => { const g = ((assign.a[o] || {}).grp || []).find(x => sapR.groups.includes(x)); return g !== undefined ? "g:" + g : "o:" + o; };
+  if (split.startsWith("sapg:")) return (e, o) => { const g = sapR.groups.includes("ALL") ? "ALL" : ((assign.a[o] || {}).grp || []).find(x => sapR.groups.includes(x)); return g !== undefined ? "g:" + g : "o:" + o; };
   const groups = split.startsWith("grp:") ? etrShellGroups : [];
   return (e, o) => { const g = groups.length ? ((assign.a[o] || {}).grp || []).find(x => groups.includes(x)) : undefined; return g !== undefined ? "g:" + g : e && split !== "obj" ? "e:" + e : "o:" + o; };
 }
@@ -4427,8 +4427,10 @@ let contour = null;
 // round number; the first colour starts at a whole number of steps at or under the smallest value. Measured on the programs' own scales (six
 // of ETABS 23.2, three of SAP2000 26.3, 2026-12-31 and 2027-01-01): ETABS's round numbers are 1, 1.2, 1.5, 2, 3, 4, 5, 6 and 8; SAP2000's
 // have one figure (7 and 8 seen). All values 0: ETABS's scale is that of -1000 to 1000. A range the engineer typed is taken as it is.
-const rangeSteps = {sap2000: [1, 2, 3, 4, 5, 6, 7, 8, 9], etabs: [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8]};
+const rangeSteps = {sap2000: [...Array(10).keys()].map(i => 1 + i / 10).concat([...Array(15).keys()].map(i => 2 + i / 5), [...Array(10).keys()].map(i => 5 + i / 2)), etabs: [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8]};
 function contourEnds(a, b, n, own) {
+  // The user's own two values stand at the first and the last number of SAP2000's scale, so one colour lies outside each (-1 to 1 shows -1, -0.85 ... 1; picture of 2027-01-01).
+  if (own && program === "sap2000" && b > a) { const st = (b - a) / (n - 2); return [a - st, b + st]; }
   if (own) return b > a ? [a, b] : [a, a + 1e-12];
   if (!(Math.max(Math.abs(a), Math.abs(b)) > 1e-30)) { a = -1000; b = 1000; }
   else if (!(b - a > 1e-9 * Math.max(Math.abs(a), Math.abs(b)))) { a = Math.min(a, 0); b = Math.max(b, 0); } // one value everywhere
@@ -4443,7 +4445,7 @@ function contourEnds(a, b, n, own) {
 function scaleWords(lo, hi, n) {
   const top = Math.max(Math.abs(lo), Math.abs(hi)), e = top > 0 ? 3 * Math.floor(Math.log10(top * (1 + 1e-9)) / 3) : 0, k = Math.pow(10, -e), step = (hi - lo) / n * k;
   let dec = 0; while (dec < 6 && Math.abs(Math.round(step * Math.pow(10, dec)) - step * Math.pow(10, dec)) > 1e-6 * Math.pow(10, dec) * step) dec++;
-  const said = i => { const v = lo * k + step * i, x = Math.abs(v) < step * 1e-6 ? 0 : v; if (program !== "sap2000") return x; const t = String(+x.toFixed(Math.min(dec, 4))); return t.includes(".") ? t : t + "."; };
+  const said = i => { const v = lo * k + step * i, x = Math.abs(v) < step * 1e-6 ? 0 : v; if (program !== "sap2000") return x; const t = String(+x.toFixed(Math.min(dec, 4, Math.max(0, 1 - Math.floor(Math.log10(step) + 1e-9))))); return t.includes(".") ? t : t + "."; };
   return {e, power: e ? "E" + (e > 0 ? "+" : "-") + Math.abs(e) : "", said};
 }
 function contourOf() {
@@ -4613,22 +4615,26 @@ function auxLines(p) {
 function diagram(p, M) {
   // Filled diagrams along each member shown, from the stations the program reported, drawn on the tension side for
   // moments. In plan and elevation they are turned into the window's plane, as the programs draw them.
-  const isLoad = res.mode === "loads", map = isLoad ? loadMap : forces.get(res.case), T = theme(); if (!map) return null;
-  const comp = isLoad ? "w" : res.comp, moment = !isLoad && comp[0] === "M", sap = program === "sap2000" && !isLoad;
+  const isLoad = res.mode === "loads", ofS = program === "sap2000" && !isLoad && sapR.what === "s" ? sapStressMaps() : null, map = isLoad ? loadMap : ofS ? ofS[0] : forces.get(res.case), T = theme(); if (!map) return null;
+  const stress = program === "sap2000" && !isLoad && sapR.what === "s", comp = isLoad ? "w" : stress ? "S" : res.comp, moment = !isLoad && comp[0] === "M", sap = program === "sap2000" && !isLoad;
   // SAP2000 draws the largest and the smallest of an envelope together (picture frame-ENV, 2027-01-01).
-  const low = sap ? sapLowest(res.case) : null, maps = low ? [map, low] : [map];
+  const low = stress ? ofS[1] : sap ? sapLowest(res.case) : null, maps = low ? [map, low] : [map];
   let max = 0, a0 = 1e30, b0 = -1e30; for (const m of maps) m.forEach(a => a.forEach(o => { const v = o[comp]; max = Math.max(max, Math.abs(v)); a0 = Math.min(a0, v); b0 = Math.max(b0, v); }));
   if (!(max > 0)) return null;
-  const bandEnds = sap && sapR.opt === "cont" ? contourEnds(a0, b0, bandSet().length) : null, bandRgb = bandEnds ? bandSet().map(rgb) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" : res.values;
+  const along = stress && sapR.plot === "cont", bandEnds = sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(rgb) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
   const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
-  // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around.
-  const pc = sap ? [0, 0, 1, 1] : T.pos, nc = sap ? [1, 0, 0, 1] : T.neg, pe = sap ? rgb(T.dark ? "#ffffff" : "#000000") : rgb(T.posEdge), ne = sap ? pe : rgb(T.negEdge);
+  if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
+  // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
+  // with Show Values the lines stand in these colours, one at every station (pictures of 2027-01-01).
+  let pc = sap ? [0, 0, 1, 1] : T.pos, nc = sap ? [1, 0, 0, 1] : T.neg, pe = sap ? rgb(T.dark ? "#ffffff" : "#000000") : rgb(T.posEdge), ne = sap ? pe : rgb(T.negEdge), ink = null;
+  const two = low && !stress, sapInk = which => { if (two) { pc = nc = which ? [0, 0, 0.545, 1] : [0.565, 0.933, 0.565, 1]; ink = which ? "#00008b" : "#90ee90"; } if (values || two) { pe = pc; ne = nc; } };
   const V = (L, q, c) => L.push(q[0], q[1], q[2], c[0], c[1], c[2], c[3] ?? 1);
   const vis = p.vis;
   let shownCount = 0; for (const f of frames) if (vis && vis[f.id] && map.has(f.name)) shownCount++;
   for (const map of maps) for (const f of frames) {
+    if (sap) sapInk(map === low);
     if (!vis || !vis[f.id] || !isLoad && !etrFrameShown(f)) continue;
     const rows = map.get(f.name); if (!rows || rows.length < 2) continue;
     const ax = memberAxes(f);
@@ -4649,7 +4655,6 @@ function diagram(p, M) {
         const nb = bandRgb.length, st = (bandEnds[1] - bandEnds[0]) / nb, cut = [0, 1]; if (v1 !== v0) for (let b = 1; b < nb; b++) { const t = (bandEnds[0] + st * b - v0) / (v1 - v0); if (t > 0 && t < 1) cut.push(t); }
         cut.sort((x, y) => x - y); const at = (L0, L1, t) => add(L0, mul(sub(L1, L0), t));
         for (let q = 0; q + 1 < cut.length; q++) { const v = v0 + (v1 - v0) * (cut[q] + cut[q + 1]) / 2, c = bandRgb[Math.max(0, Math.min(nb - 1, Math.floor((v - bandEnds[0]) / st)))], A = at(base[i], base[i + 1], cut[q]), B = at(tip[i], tip[i + 1], cut[q]), C = at(tip[i], tip[i + 1], cut[q + 1]), D = at(base[i], base[i + 1], cut[q + 1]); V(tris, A, c); V(tris, B, c); V(tris, C, c); V(tris, A, c); V(tris, C, c); V(tris, D, c); }
-        V(outl, tip[i], pe); V(outl, tip[i + 1], pe);
       } else if (v0 * v1 < 0 && fill) { // the sign changes inside the step: split where it crosses zero
         const t = v0 / (v0 - v1), bz = add(base[i], mul(sub(base[i + 1], base[i]), t));
         V(tris, base[i], v0 >= 0 ? pc : nc); V(tris, tip[i], v0 >= 0 ? pc : nc); V(tris, bz, v0 >= 0 ? pc : nc);
@@ -4661,7 +4666,7 @@ function diagram(p, M) {
         V(outl, tip[i], e); V(outl, tip[i + 1], e);
       }
     }
-    for (const i of [0, rows.length - 1]) { const e = rows[i][comp] >= 0 ? pe : ne; V(outl, base[i], e); V(outl, tip[i], e); }
+    if (!bandEnds) for (const i of [0, rows.length - 1]) { const e = rows[i][comp] >= 0 ? pe : ne; V(outl, base[i], e); V(outl, tip[i], e); }
     if (isLoad) for (let k = 1; k < 10; k++) { // the arrows inside a load diagram
       const s = ax.len * k / 10; let i = 0; while (i + 1 < rows.length - 1 && rows[i + 1].s < s) i++;
       const r0 = rows[i], r1 = rows[i + 1] || r0, w = r1.s > r0.s ? r0[comp] + (r1[comp] - r0[comp]) * (s - r0.s) / (r1.s - r0.s) : r0[comp];
@@ -4669,6 +4674,7 @@ function diagram(p, M) {
       const b = add(f.a, mul(ax.a, s)), tp = add(b, mul(dir, w * k0)), e = w >= 0 ? pe : ne, head = mul(sub(tp, b), 0.18), side = mul(unitv(cross(dir, M.d)), Math.abs(w * k0) * 0.08);
       V(outl, tp, e); V(outl, b, e); V(outl, b, e); V(outl, add(add(b, head), side), e); V(outl, b, e); V(outl, sub(add(b, head), side), e);
     }
+    if (values && sap) { rows.forEach((o, i) => { const v = o[comp]; V(outl, base[i], v >= 0 ? pe : ne); V(outl, tip[i], v >= 0 ? pe : ne); if (Math.abs(v) > max * 1e-6) labels.push({at: tip[i], base: base[i], v, ink: ink || (v >= 0 ? "#0000ff" : "#ff0000")}); }); continue; }
     if (values && (shownCount <= 400 || sel.has(f.id) || hover === f.id)) {
       let m = 0; rows.forEach((o, i) => { if (Math.abs(o[comp]) > Math.abs(rows[m][comp])) m = i; });
       if (Math.abs(rows[m][comp]) > max * 0.015) labels.push({at: tip[m], base: base[m], v: rows[m][comp]});
@@ -4946,7 +4952,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (!see || contourOn) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if (opt.supports) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
@@ -4999,11 +5005,11 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
-    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, sapR.opt, sapR.fEnv, p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
+    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
       const d = dSig ? diagram(p, M) : null;
       if (p.diag) { for (const b of [p.diag.tris, p.diag.outl]) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } }
-      p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels, ends: d.ends} : null;
+      p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels, ends: d.ends, along: d.along} : null;
       p.diagSig = dSig;
     }
     const sig = p.fl || p.pop || printing ? "" : sceneSig(p, M, R, T);
@@ -5021,7 +5027,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
     if (!p.vis || p.visSig !== visSig(p)) { p.vis = new Uint8Array(objCount() + 1); for (const o of frames.concat(areas)) p.vis[o.id] = shown(o, p) ? 1 : 0; p.visSig = visSig(p); }
     if (colourDirty) buildColours();
     g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); if (opt.arch) archDraw2D(p, g, M); drawWire2D(p, g, M, T);
-    if (res.mode === "forces" || res.mode === "loads" && loadMap) { const d = diagram(p, M); p.diag = d ? {labels: d.labels, raw: d, ends: d.ends} : null; if (d) drawDiag2D(g, M, d); } else p.diag = null;
+    if (res.mode === "forces" || res.mode === "loads" && loadMap) { const d = diagram(p, M); p.diag = d ? {labels: d.labels, raw: d, ends: d.ends, along: d.along} : null; if (d) drawDiag2D(g, M, d); } else p.diag = null;
   }
   for (const [k, c] of legend) legendSeen.set(k, c);
   overlay(p, g, M, T, R.w, R.h);
@@ -5143,11 +5149,16 @@ function overlay(p, g, M, T, w, h) {
   if (etrOn() || program === "sap2000") etrDrawEnergy(p, g, to, T);
   rwDrawArrows(p, g, to, T);
   if (res.mode === "loads" && jointLoads) drawReactions(p, g, to, T, jointLoads);
+  if (p.diag && p.diag.along) sapAlong(p, g, to);
   if (p.diag && p.diag.labels) {
     font(10.5); g.textBaseline = "middle"; const taken = [];
     for (const l of p.diag.labels) {
       const a = to(l.at), b = to(l.base), right = a[0] >= b[0];
       if (!a[3]) continue;
+      if (l.ink) { // SAP2000: beyond the end of its line, along it, four decimals
+        if (a[0] < 0 || a[1] < 0 || a[0] > w || a[1] > h) continue; let t = Math.atan2(a[1] - b[1], a[0] - b[0]), far = true; if (Math.cos(t) < -1e-6) { t += Math.PI; far = false; }
+        g.save(); g.translate(a[0], a[1]); g.rotate(t); g.textAlign = far ? "left" : "right"; g.fillStyle = l.ink; g.fillText(String(+(+l.v).toFixed(4)), far ? 2 : -2, 0); g.restore(); continue;
+      }
       g.textAlign = right ? "left" : "right"; const tx = a[0] + (right ? 4 : -4), ty = a[1] + (a[1] > b[1] ? 7 : -7), s = fmt(l.v), tw = g.measureText(s).width, bx = right ? tx : tx - tw;
       if (taken.some(r => bx < r[2] && bx + tw > r[0] && ty - 6 < r[3] && ty + 6 > r[1])) continue; taken.push([bx - 2, ty - 6, bx + tw + 2, ty + 6]);
       g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(s, tx, ty); g.fillStyle = l.small ? css(T.ghost) : T.text; g.fillText(s, tx, ty);
@@ -5161,7 +5172,7 @@ function overlay(p, g, M, T, w, h) {
   }
   if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) sapBar(g, T, w, h, ...energyEnds());
-  else if (res.mode === "forces" && program === "sap2000") { if (sapR.opt === "cont" && p.diag && p.diag.ends) sapBar(g, T, w, h, ...p.diag.ends); }
+  else if (res.mode === "forces" && program === "sap2000") { if (p.diag && p.diag.ends) sapBar(g, T, w, h, ...p.diag.ends); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
   else if (dview && (dview.show.ratio || dview.show.paint)) ratioScale(g, T, w, h);
   else if (dview && dview.items !== 0) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
@@ -5348,7 +5359,7 @@ function drawAssigns(p, g, to, T) {
     if (!names && !axes) continue;
     map.forEach((e, name) => { const c = mul(e.pts.reduce(add, [0, 0, 0]), 1 / e.pts.length); if (axes) arrows(c, e.axis ? shellAxes(e.axis, 0) : [[1, 0, 0], [0, 1, 0], [0, 0, 1]]); if (names) texts(c, [name], colour); });
   }
-  if (jOn.length || opt.jAxes || opt.dia || opt.supports) {
+  if (jOn.length || opt.jAxes || opt.dia || opt.supports && !(program === "sap2000" && res.mode === "reactions")) {
     const z = p.mode === "plan" ? elevationOf(p.story) : null;
     // SAP2000's Show Joints Only for Objects in View: a joint none of whose objects the view shows is left out.
     const held = program === "sap2000" && opt.jOnly ? new Set(frames.filter(f => p.vis[f.id]).flatMap(f => [key(...f.a), key(...f.b)]).concat(areas.filter(a => p.vis[a.id]).flatMap(a => a.pts.map(q => key(...q))))) : null;
@@ -8969,7 +8980,7 @@ function etrDrawEnergy(p, g, to, T) {
 // the scale at the right, the status line and the step buttons are those of SAP2000 26.3, from its pictures of 2026-12-31 and 2027-01-01. ----
 // opt: a diagram's fill, its colours by value, or its values; fEnv: the largest and smallest drawn together; avg, groups, smooth and shellDef:
 // the shells' averaging, the groups averaged over, continuous colours, and the deformed shape under them.
-const sapRFirst = () => ({opt: "fill", fEnv: true, avg: "all", groups: [], smooth: false, shellDef: false, tab: false, kind: "single", deg: 30, pos: false, from: 1, to: 1, by: 1, dots: "B"});
+const sapRFirst = () => ({what: "f", stress: "S11", point: "Max", plot: "diag", face: "Visible Face", opt: "fill", fEnv: true, avg: "all", groups: [], smooth: false, shellDef: false, tab: false, kind: "single", deg: 30, pos: false, from: 1, to: 1, by: 1, dots: "B"});
 const sapR = sapRFirst();
 // What kind of case a name is, as the results' own tables say it (LinStatic, LinModal, Combination...).
 const sapKinds = {of: null, by: new Map()};
@@ -8993,11 +9004,12 @@ function sapResTitle() {
   if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
   const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by ? ` - ${k.by} ${k.n}` : "";
   if (m === "deformed" || m === "contour") { const t = k.by === "Mode" ? sapPeriod(k) : ""; return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : L ? ` [${L}]` : ""}`; }
-  if (m === "reactions") return `Joint Reactions  (${k.base}${env})` + (step ? step + ";" : "");
-  if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram (${k.base}${env})` + (step ? step + ";" : ` [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
+  if (m === "reactions") return `Joint Reactions\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : F ? `\u00a0 [${F}, ${F}-${L}]` : "");
+  if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
+  if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
   const s = shellFields.find(x => x.name === res.comp) || {}, e = /^strain|strains/.test(norm(s.t || "")) || /strain/i.test(s.t || "");
-  const what = s.stress ? "Stress " + res.comp : e ? "Strain " + res.comp : "Resultant " + res.comp, un = s.stress ? `${F}/${L}2` : e ? "" : /^M/.test(res.comp) ? `${F}-${L}/${L}` : `${F}/${L}`;
-  return `${what} Diagram (${k.base}${env})` + (step ? step + ";" : un ? ` [${un}]` : "");
+  const own = sapShellName(res.comp), stressed = s.stress || /^S/.test(res.comp), strained = e || /^[EG]/.test(res.comp), what = (stressed ? "Stress " : strained ? "Strain " : "Resultant ") + own[0], face = own[1] ? " - " + own[1] : "", un = stressed ? `${F}/${L}²` : strained ? "" : e ? "" : /^M/.test(res.comp) ? `${F}-${L}/${L}` : `${F}/${L}`;
+  return `${what} Diagram${face}\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : un ? `\u00a0 [${un}]` : "");
 }
 const sapForceWords = {P: "Axial Force", T: "Torsion", V2: "Shear Force 2-2", V3: "Shear Force 3-3", M2: "Moment 2-2", M3: "Moment 3-3"};
 // "T = 0.28613; f = 3.49495" of a mode, from the program's own table.
@@ -9092,34 +9104,72 @@ function sapDeformedForm() {
   d.cased(resCases("deformed").filter(k => casePart(k).base === q(d, "#srC").value && casePart(k).by).map(casePart)); return d;
 }
 // Display > Show Forces/Stresses > Frames/Cables/Tendons (F8).
+// Display Frame Forces/Stresses. With Stress: its six components, the Stress Point (largest, smallest, both, or a point of the section) and the Plot Type; an S11
+// Contour and Fill Diagram Contours bring a Contour Range. The boxes come and go with the choices (five pictures of SAP2000 26.3, 2027-01-01).
 function sapFrameForm() {
-  const order = [["P", "Axial Force"], ["T", "Torsion"], ["V2", "Shear 2-2"], ["M2", "Moment 2-2"], ["V3", "Shear 3-3"], ["M3", "Moment 3-3"]].filter(([k]) => forceComps.some(c => c[0] === k));
+  const order = [["P", "Axial Force"], ["T", "Torsion"], ["V2", "Shear 2-2"], ["M2", "Moment 2-2"], ["V3", "Shear 3-3"], ["M3", "Moment 3-3"]].filter(([k]) => forceComps.some(c => c[0] === k)), has = !!sapStressTable();
+  let range = () => {}; const radio = (n, v, l) => `<label><input type="radio" name="${n}" value="${v}"> ${l}</label>`, points = has ? sapStressPoints() : [];
+  const wire = d => { const s = (q(d, "[name=srX]:checked") || {}).value === "s", c = s && q(d, "[name=srL][value=cont]").checked, show = (i, on) => { q(d, i).style.display = on ? "" : "none"; };
+    show("#srPf", !s); show("#srPs", s && !c); show("#srLf", s); show("#srSf", !c); show("#srDf", !c); show("#srDc", !s); if (s && q(d, "[name=srD][value=cont]").checked) q(d, "[name=srD][value=fill]").checked = true; show("#srRf", c || !s && q(d, "[name=srD][value=cont]").checked); range(); };
   const d = sapForm("Display Frame Forces/Stresses", "forces", [["env", "Envelope"]], top => `${top}
-    <fieldset><legend>Display Type</legend><div class="srg"><label><input type="radio" name="srX" value="f" checked> Force</label><label class="off"><input type="radio" name="srX" value="s" disabled> Stress</label></div></fieldset>
-    <fieldset><legend>Component</legend><div class="srg">${order.map(([k, l]) => `<label><input type="radio" name="srP" value="${k}"> ${l}</label>`).join("")}</div></fieldset>
-    <fieldset><legend>Scaling for Diagram</legend>${sapAuto("srS", "Automatic", "User Defined", "srF")}</fieldset>
-    <fieldset><legend>Options for Diagram</legend><div class="srg3">${[["fill", "Fill Diagram"], ["cont", "Fill Diagram Contours"], ["vals", "Show Values"]].map(([k, l]) => `<label><input type="radio" name="srD" value="${k}"> ${l}</label>`).join("")}</div></fieldset>`, 420,
-    (d, first, set) => { set("srP", !first && res.mode === "forces" ? res.comp : "M3"); set("srS", !first && res.userScale ? "user" : "auto"); q(d, "#srF").value = first ? "" : res.userScale || ""; q(d, "#srF").disabled = first || !res.userScale; set("srD", first ? "fill" : sapR.opt); },
-    (d, got, k) => { res.comp = got("srP"); res.userScale = got("srS") === "user" ? Math.abs(parseFloat(q(d, "#srF").value)) || 0 : 0; sapR.opt = got("srD"); });
-  d.querySelectorAll("[name=srS]").forEach(x => { x.onchange = () => { q(d, "#srF").disabled = x.value !== "user"; }; }); return d;
+    <fieldset><legend>Display Type</legend><div class="srg">${radio("srX", "f", "Force")}<label class="${has ? "" : "off"}"><input type="radio" name="srX" value="s" ${has ? "" : "disabled"}> Stress</label></div></fieldset>
+    <fieldset id="srPf"><legend>Component</legend><div class="srg">${order.map(([k, l]) => radio("srP", k, l)).join("")}</div></fieldset>
+    <fieldset id="srPs"><legend>Component</legend><div class="srg">${["S11", "SMax", "S12", "SMin", "S13", "SVM"].map(k => radio("srZ", k, k)).join("")}<span>Stress Point</span><select id="srQ">${opts([["Max", "Stress Max"], ["Min", "Stress Min"], ["Max/Min", "Stress Max/Min"], ...points.map(k => [k, "Point " + k])])}</select></div></fieldset>
+    <fieldset id="srLf"><legend>Plot Type</legend><div class="srg">${radio("srL", "diag", "Diagram")}${radio("srL", "cont", "S11 Contour")}</div></fieldset>
+    <fieldset id="srSf"><legend>Scaling for Diagram</legend>${sapAuto("srS", "Automatic", "User Defined", "srF")}</fieldset>
+    <fieldset id="srDf"><legend>Options for Diagram</legend><div class="srg3">${radio("srD", "fill", "Fill Diagram")}<span id="srDc">${radio("srD", "cont", "Fill Diagram Contours")}</span>${radio("srD", "vals", "Show Values")}</div></fieldset>
+    <fieldset id="srRf"><legend>Contour Range</legend>${sapRangeBox("Automatic", "User Defined")}</fieldset>`, 420,
+    (d, first, set) => { const o = first ? sapRFirst() : sapR; set("srX", has ? o.what : "f"); set("srZ", o.stress); q(d, "#srQ").value = o.point; set("srL", o.plot); set("srP", !first && res.mode === "forces" ? res.comp : "M3"); set("srS", !first && res.userScale ? "user" : "auto"); q(d, "#srF").value = first ? "" : res.userScale || ""; q(d, "#srF").disabled = first || !res.userScale; set("srD", o.opt); sapRangePut(d, first || res.mode !== "forces", set); wire(d); },
+    (d, got) => { res.comp = got("srP"); res.userScale = got("srS") === "user" ? Math.abs(parseFloat(q(d, "#srF").value)) || 0 : 0; res.range = q(d, "#srRf").style.display === "none" ? null : sapRange(d, got); Object.assign(sapR, {opt: got("srD"), what: got("srX"), stress: got("srL") === "cont" && got("srX") === "s" ? "S11" : got("srZ"), point: q(d, "#srQ").value, plot: got("srL")}); });
+  range = sapRangeWire(d); d.querySelectorAll("[name=srS]").forEach(x => { x.onchange = () => { q(d, "#srF").disabled = x.value !== "user"; }; }); d.querySelectorAll("[name=srX],[name=srL],[name=srD]").forEach(x => x.addEventListener("change", () => wire(d))); wire(d); return d;
+}
+// The stresses along the members from SAP2000's own table, "Element Stresses - Frames": at each station the largest and the smallest of the section's points, or one point's.
+const sapStressTable = () => tablesLike(n => n === "elementstressesframes")[0] || null;
+const sapStressPoints = () => { const t = sapStressTable(), i = t ? col(t.fields, "Point") : -1; return i < 0 ? [] : [...new Set(t.rows.map(r => String(r[i])))].sort(byNumber); };
+let sapStressKept = null;
+function sapStressMaps() {
+  const t = sapStressTable(); if (!t) return [new Map(), null]; const sig = [res.case, sapR.stress, sapR.point, t.rows.length].join("|"); if (sapStressKept && sapStressKept.t === t && sapStressKept.sig === sig) return sapStressKept.v;
+  const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), u = col(f, "Frame"), at = col(f, "Station"), pt = col(f, "Point"), v = col(f, sapR.stress), one = /^\d/.test(sapR.point) ? sapR.point : null, key = envOf(res.case).base, hi = new Map(), lo = new Map();
+  for (const r of t.rows) {
+    const least = st >= 0 && /min/i.test(r[st]); if (one !== null && String(r[pt]) !== one || (least ? caseKey(t, r.map((x, i) => i === st ? "Max" : x), c, st, sn) : caseKey(t, r, c, st, sn)) !== key) continue; const x = parseFloat(r[v]), s = parseFloat(r[at]) || 0; if (!isFinite(x)) continue;
+    const n = runName("f", r[u]); for (const [m, big] of [[hi, 1], [lo, -1]]) { let a = m.get(n); if (!a) m.set(n, a = new Map()); const was = a.get(s); if (was === undefined || (x - was) * big > 0) a.set(s, x); }
+  }
+  const rows = m => { const o = new Map(); m.forEach((a, n) => o.set(n, [...a].map(([s, S]) => ({s, S})).sort((x, y) => x.s - y.s))); return o; }, want = sapR.point, low = rows(lo), high = rows(hi), env = envHas("forces", key);
+  const out = want === "Min" ? [low, null] : want === "Max/Min" || one !== null && env ? [high, low] : [high, null]; sapStressKept = {t, sig, v: out}; return out;
+}
+// S11 Contour: the members themselves in the colours, by the larger of the two values at each place when both are asked for.
+function sapAlong(p, g, to) {
+  const [hi, lo] = p.diag.along, ends = p.diag.ends, cols = bandSet(), n = cols.length, st = (ends[1] - ends[0]) / n; g.save(); g.lineWidth = 3; g.lineCap = "butt";
+  for (const f of frames) { const a = hi.get(f.name), b = lo && lo.get(f.name); if (!a || a.length < 2 || !p.vis || !p.vis[f.id]) continue; const L = len(sub(f.b, f.a)) || 1, v = a.map((o, i) => b && b[i] && Math.abs(b[i].S) > Math.abs(o.S) ? b[i].S : o.S);
+    for (let i = 0; i + 1 < a.length; i++) { const k = Math.max(1, Math.min(8, Math.ceil(Math.abs(v[i + 1] - v[i]) / st * 2))); for (let j = 0; j < k; j++) { const at = t => to(add(f.a, mul(sub(f.b, f.a), (a[i].s + (a[i + 1].s - a[i].s) * t) / L))), A = at(j / k), B = at((j + 1) / k), x = v[i] + (v[i + 1] - v[i]) * (j + 0.5) / k; if (!A[3] || !B[3]) continue; g.strokeStyle = cols[Math.max(0, Math.min(n - 1, Math.floor((x - ends[0]) / st)))]; g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(B[0], B[1]); g.stroke(); } } }
+  g.restore();
 }
 // Display > Show Forces/Stresses > Shells (F9). A component type is open where the results hold its table.
 const sapShellKinds = [["f", "Resultant Forces", [["F11", "M11", "V13"], ["F22", "M22", "V23"], ["F12", "M12", "VMax"], ["FMax", "MMax", ""], ["FMin", "MMin", ""], ["FVM", "", ""]]],
-  ["s", "Shell Stresses", [["S11Top", "S11Bot", "S13Avg"], ["S22Top", "S22Bot", "S23Avg"], ["S12Top", "S12Bot", "SMaxAvg"], ["SMaxTop", "SMaxBot", ""], ["SMinTop", "SMinBot", ""], ["SVMTop", "SVMBot", ""]]],
-  ["e", "Shell Strains", [["E11Top", "E11Bot", "G13Avg"], ["E22Top", "E22Bot", "G23Avg"], ["G12Top", "G12Bot", "GMaxAvg"], ["EMaxTop", "EMaxBot", ""], ["EMinTop", "EMinBot", ""], ["EVMTop", "EVMBot", ""]]]];
+  ["s", "Shell Stresses", [["S11", "", "S13"], ["S22", "", "S23"], ["S12", "", "SMaxV"], ["SMax", "", ""], ["SMin", "", ""], ["SVM", "", ""]]],
+  ["e", "Shell Strains", [["E11", "", "G13"], ["E22", "", "G23"], ["G12", "", "GMaxV"], ["EMax", "", ""], ["EMin", "", ""], ["EVM", "", ""]]]];
+// SAP2000's word for a field of its tables and the face it stands for: "S11Top" is S11 with the face chosen, "SMaxAvg" is SMaxV.
+function sapShellName(c) {
+  const f = /^(\S+) \((.+)\)$/.exec(c); if (f) return [f[1], f[2]]; if (/^[SG]MaxV?Avg$/.test(c)) return [c[0] + "MaxV", ""]; if (/Avg$/.test(c)) return [c.slice(0, -3), ""];
+  const m = /^(.+?)(Top|Bot)$/.exec(c); return m ? [m[1], sapR.face && /^(Visible|Top|Bottom) Face$/.test(sapR.face) && (m[2] === "Bot") === (sapR.face === "Bottom Face") ? sapR.face : m[2] === "Bot" ? "Bottom Face" : "Top Face"] : [c, ""];
+}
+const sapShellField = (type, comp, face) => /^[SG]MaxV$/.test(comp) ? [comp + "Avg", comp[0] + "MaxAvg"].find(n => shellFields.some(s => s.name === n)) || comp + "Avg" : etrShellField(type === "f" ? "forces" : type === "s" ? "stresses" : "strains", comp, face);
 function sapShellForm() {
-  if (!shellRes.size) return; const has = n => shellFields.some(s => s.name === n), typeOf = c => (sapShellKinds.find(t => t[2].some(r => r.includes(c))) || sapShellKinds[0])[0]; let groups = sapR.groups, range;
-  const comps = (d, t, c) => { const rows = sapShellKinds.find(x => x[0] === t)[2], open = rows.flat().filter(has), on = open.includes(c) ? c : open[0]; q(d, "#srK").innerHTML = rows.flat().map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${has(n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
+  if (!shellRes.size) return; const any = n => shellFields.some(s => s.name === n), has = n => !!n && (any(n) || any(n + "Top") || any(n + "Avg") || /^[SG]MaxV$/.test(n) && any(n[0] + "MaxAvg")), typeOf = c => (sapShellKinds.find(t => t[2].some(r => r.includes(sapShellName(c)[0]))) || sapShellKinds[0])[0]; let groups = sapR.groups, range;
+  const comps = (d, t, c) => { const rows = sapShellKinds.find(x => x[0] === t)[2], open = rows.flat().filter(has), c0 = sapShellName(c)[0], on = open.includes(c0) ? c0 : open[0]; q(d, "#srOf").style.display = q(d, "#srNo").style.display = t === "f" ? "none" : ""; q(d, "#srNw").textContent = t === "e" ? "Normalize Strains by Material Strength (Fy/E and f\u2019c/E)" : "Normalize Stresses by Material Strength (Fy and f\u2019c)"; q(d, "#srK").innerHTML = rows.flat().map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${has(n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
   const d = sapForm("Display Shell Stresses", "shell", [["Max", "Envelope Max"], ["Min", "Envelope Min"]], top => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px"><div>${top}
       <fieldset><legend>Contour Range</legend>${sapRangeBox("Automatic Contour Range", "User Defined Contour Range")}</fieldset>
       <fieldset><legend>Stress Averaging</legend><label><input type="radio" name="srA" value="none"> None</label><label><input type="radio" name="srA" value="all"> At All Joints</label><div class="sr2"><label><input type="radio" name="srA" value="over"> Over Objects and Groups</label><button type="button" id="srS">Set Groups...</button></div></fieldset>
       <fieldset><legend>Miscellaneous Options</legend><label><input type="checkbox" id="srD"> Show Deformed Shape</label><label><input type="checkbox" id="srQ"> Show Continuous Contours (Enhanced Graphics)</label></fieldset></div><div>
-      <fieldset><legend>Component Type</legend><div class="srg"><div>${sapShellKinds.map(([k, l, r]) => `<label><input type="radio" name="srT" value="${k}" ${r.flat().some(has) ? "" : "disabled"}> ${l}</label>`).join("")}</div><div class="off"><label><input type="radio" disabled> Shell Layer Stresses</label><label><input type="radio" disabled> Shell Layer Strains</label></div></div></fieldset>
+      <fieldset><legend>Component Type</legend><div class="srg"><div>${sapShellKinds.map(([k, l, r]) => `<label><input type="radio" name="srT" value="${k}" ${r.flat().some(has) ? "" : "disabled"}> ${l}</label>`).join("")}</div><div class="off"><label><input type="radio" disabled> Shell Layer Stresses</label><label><input type="radio" disabled> Shell Layer Strains</label></div></div><label id="srNo"><input type="checkbox" id="srN1" disabled> <span id="srNw" class="off"></span></label></fieldset>
+      <fieldset id="srOf"><legend>Output Type</legend><div class="srg">${["Visible Face", "Maximum", "Top Face", "Minimum", "Bottom Face", "Absolute Maximum"].map(l => `<label><input type="radio" name="srO" value="${l}"> ${l}</label>`).join("")}</div></fieldset>
       <fieldset><legend>Component</legend><div class="srg3" id="srK"></div></fieldset></div></div>`, 760,
-    (d, first, set) => { const o = first ? sapRFirst() : sapR, c = !first && res.mode === "shell" ? res.comp : "F11", t = typeOf(c); set("srT", t); comps(d, t, c); set("srA", o.avg); groups = o.groups; q(d, "#srS").disabled = o.avg !== "over"; q(d, "#srD").checked = o.shellDef; q(d, "#srQ").checked = o.smooth; sapRangePut(d, first, set); if (range) range(); },
-    (d, got) => { res.comp = got("srP") || res.comp; res.range = sapRange(d, got); Object.assign(sapR, {avg: got("srA"), groups, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); });
+    (d, first, set) => { const o = first ? sapRFirst() : sapR, c = !first && res.mode === "shell" ? res.comp : "F11", t = typeOf(c); set("srT", t); set("srO", o.face); comps(d, t, c); set("srA", o.avg); groups = o.groups; q(d, "#srS").disabled = o.avg !== "over"; q(d, "#srD").checked = o.shellDef; q(d, "#srQ").checked = o.smooth; sapRangePut(d, first, set); if (range) range(); },
+    (d, got) => { if (got("srP")) res.comp = sapShellField(got("srT"), got("srP"), got("srO") || "Visible Face"); res.range = sapRange(d, got); Object.assign(sapR, {face: got("srO") || "Visible Face", avg: got("srA"), groups, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); });
   range = sapRangeWire(d); range(); d.querySelectorAll("[name=srT]").forEach(x => { x.onchange = () => comps(d, x.value, ""); }); d.querySelectorAll("[name=srA]").forEach(x => { x.onchange = () => { q(d, "#srS").disabled = x.value !== "over"; }; });
-  q(d, "#srS").onclick = () => { const all = groupNames().filter(g => g !== "ALL"); dialog("Set Groups", `<select id="srL" multiple size="10" style="width:100%">${all.map(g => `<option ${groups.includes(g) ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>`, [["OK", x => { groups = [...q(x, "#srL").selectedOptions].map(o => o.value); }], ["Cancel"]], {width: 300}); };
+  q(d, "#srS").onclick = () => { const all = ["ALL", ...groupNames().filter(g => !/^all$/i.test(g))], x = dialog("Select Groups", `<div style="display:grid;grid-template-columns:1fr 90px;gap:12px;align-items:start"><fieldset><legend>Select</legend><select id="srL" multiple size="9" style="width:100%">${all.map(g => `<option ${groups.includes(g) ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></fieldset>
+    <div style="display:grid;gap:8px;padding-top:14px"><button type="button" id="sgO">OK</button><button type="button" id="sgC">Cancel</button><span style="height:14px"></span><button type="button" id="sgN">Clear All</button></div></div>`, [], {width: 330});
+    q(x, "#sgO").onclick = () => { groups = [...q(x, "#srL").selectedOptions].map(o => o.value); x.close(); }; q(x, "#sgC").onclick = () => x.close(); q(x, "#sgN").onclick = () => [...q(x, "#srL").options].forEach(o => { o.selected = false; }); };
   return d;
 }
 // Display > Show Forces/Stresses > Joints (F7).
@@ -9133,12 +9183,12 @@ function sapDrawReactions(p, g, to, T) {
   g.lineWidth = 1; g.font = lookFont(10.5); g.strokeStyle = g.fillStyle = ink; g.textBaseline = "middle";
   map.forEach((r, name) => {
     const at = pointXyz.get(String(name)); if (!at || p.mode === "elev" && p.line && !onLine(at, p.line)) return; if (p.mode === "plan") { const z = elevationOf(p.story); if (z === null || Math.abs(at[2] - z) > tol() * 10) return; }
-    if (sapR.tab) { const s = to(at); if (!s[3]) return; g.textAlign = "left"; words.forEach((n, i) => { if (r[i]) g.fillText(`${n}=${said(r[i])}`, s[0] + 6, s[1] + 12 * i); }); return; }
+    if (sapR.tab) { const s = to(at); if (!s[3]) return; g.textAlign = "left"; words.forEach((n, i) => { if (r[i]) g.fillText(`${n}=${said(Math.abs(r[i]))}`, s[0] + 6, s[1] + 12 * i); }); return; }
     for (let i = 0; i < 6; i++) { const v = r[i]; if (Math.abs(v) < max * 1e-9) continue;
-      // Two to an axis: the moment stands one arrow farther out than the force.
-      const dir = [0, 0, 0]; dir[i % 3] = v >= 0 ? 1 : -1; const out = i < 3 || !r[i - 3] ? 0 : L * 1.6, far = Math.sign(v) > 0 ? -1 : 1, unit = [0, 0, 0]; unit[i % 3] = far;
-      const a = to(add(at, mul(unit, out + L))), b = to(add(at, mul(unit, out))); if (!a[3] || !b[3] || Math.hypot(b[0] - a[0], b[1] - a[1]) < 3) continue; arrow(g, a, b); if (i > 2) arrow(g, a, [b[0] + (a[0] - b[0]) * 0.2, b[1] + (a[1] - b[1]) * 0.2]);
-      let turn = Math.atan2(a[1] - b[1], a[0] - b[0]), left = true; if (Math.cos(turn) < -1e-6) { turn += Math.PI; left = false; } g.save(); g.translate(a[0], a[1]); g.rotate(turn); g.textAlign = left ? "left" : "right"; g.fillText(said(v), left ? 3 : -3, 0); g.restore(); }
+      // A force leaves the joint the way it acts; a moment (two heads) comes to the joint from the other side (picture a11-arrows, 2027-01-01).
+      const way = [0, 0, 0]; way[i % 3] = v >= 0 ? L : -L; const near = to(at), far = to(i < 3 ? add(at, way) : sub(at, way)); if (!near[3] || !far[3] || Math.hypot(far[0] - near[0], far[1] - near[1]) < 3) continue;
+      const a = far, b = near; if (i < 3) arrow(g, near, far); else { arrow(g, far, near); arrow(g, far, [near[0] + (far[0] - near[0]) * 0.2, near[1] + (far[1] - near[1]) * 0.2]); }
+      let turn = Math.atan2(a[1] - b[1], a[0] - b[0]), left = true; if (Math.cos(turn) < -1e-6) { turn += Math.PI; left = false; } g.save(); g.translate(a[0], a[1]); g.rotate(turn); g.textAlign = left ? "left" : "right"; g.fillText(said(Math.abs(v)), left ? 3 : -3, 0); g.restore(); }
   });
 }
 // Start Animation: one step swings in the increments the form gives (Positive Only: between rest and the shape); Multiple Steps goes from step to step.
