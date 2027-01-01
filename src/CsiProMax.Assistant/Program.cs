@@ -20,12 +20,20 @@ public static class Program
 {
     /// <summary>The Modeler's model: the file named after --modeler when there is one and it reads (for the program the
     /// file is for), otherwise a new model whose program the window asks for first.</summary>
-    private static OfflineEtabs OpenModeler(string[] args)
+    internal static OfflineEtabs OpenModeler(string[] args)
     {
         var file = ModelerFileArg(args);
-        if (file is not null && File.Exists(file))
+        if (file is not null)
+        {
+            // The program's own file (.EDB, .SDB, .FDB) is opened by the page, as File > Open does. Until 0.5.2 it was read here as a text
+            // file, so a double-clicked .SDB gave an empty window of another program and no word (the PC's test, 2027-01-01). A file that is
+            // gone or can't be read goes the same way: the page then says why, in a box.
+            if (File.Exists(file) && !CsiProMax.Assistant.Etabs.ProgramModelOpen.Takes(file))
             try { var opened = OfflineEtabs.Open(file); return new OfflineEtabs(opened.Model, OfflineEtabs.SavesTo(file, opened)); }
-            catch (Exception ex) when (ex is IOException or CsiProMax.E2k.E2kFormatException or System.Text.Json.JsonException or InvalidDataException) { Note("modeler file", ex); }
+            catch (Exception ex) when (ex is IOException or CsiProMax.E2k.E2kFormatException or System.Text.Json.JsonException or InvalidDataException or UnauthorizedAccessException) { Note("modeler file", ex); }
+            CsiProMax.Host.ModelView.PendingOpens.Enqueue(Path.GetFullPath(file));
+            return new OfflineEtabs { ChooseProgram = true };
+        }
         // In place of a window that had an empty new model (an update): the same program again, with no question.
         if (Array.IndexOf(args, "--model-for") is var of and >= 0 && of + 1 < args.Length && args[of + 1] is "etabs" or "sap2000" or "safe")
         {
