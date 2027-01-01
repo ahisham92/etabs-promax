@@ -20,7 +20,7 @@ static class SapRunTests
     }
 
     /// <summary>Every row of a call against ours, by element, joint or station, load case and step; what differs, and how many values were compared by load case.</summary>
-    static List<string> Compare(string folder, string call, SolvedResults solved, Func<string, bool> element, Func<string, bool> wanted, out Dictionary<string, int> compared)
+    static List<string> Compare(string folder, string call, SolvedResults solved, Func<string, bool> element, Func<string, bool> wanted, out Dictionary<string, int> compared, int each = 1)
     {
         var (f, rows) = Table(folder, call);
         int At(string n) => Array.IndexOf(f, n);
@@ -33,6 +33,7 @@ static class SapRunTests
             var times = of.Select(r => r[step]).Distinct().ToList();
             foreach (var g in of.GroupBy(r => r[step]))
             {
+                if (steps && times.IndexOf(g.Key) % each != 0) continue;
                 var mine = steps ? solved.Step(call, of.Key, times.IndexOf(g.Key) + 1) : solved.Rows(call, of.Key);
                 string N(double v) => Math.Round(v, 6).ToString(CultureInfo.InvariantCulture);
                 var e = mine.Texts.First(t => t.Name == "Elm").Values; var p = mine.Texts.FirstOrDefault(t => t.Name == "PointElm").Values; var s = mine.Numbers.FirstOrDefault(t => t.Name == "ElmSta").Values;
@@ -76,6 +77,22 @@ static class SapRunTests
                 var odd = Compare(folder, call, solved, e => e.StartsWith("TND", StringComparison.Ordinal), _ => true, out var n);
                 Console.WriteLine($"      {run} {call}: {string.Join(", ", n.Select(x => $"{x.Key} {x.Value}"))}, {odd.Count} differ");
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
+            }
+        }));
+        foreach (var t in More()) yield return t;
+    }
+
+    static IEnumerable<(string, Action)> More()
+    {
+        yield return ("sap2000's own runs: time histories, every element joint force of every frame, tendon and shell at every step is SAP2000's own, and the modes' and spectra's (RS8, 2027-01-01)", () => Each((run, folder, model, solved) =>
+        {
+            foreach (var call in new[] { "FrameForce", "FrameJointForce", "AreaJointForceShell" })
+            {
+                if (solved.Take(call) is { } not) throw new Exception($"{run} {call}: {not}");
+                // a few steps of each history: all of them are a minute
+                var odd = Compare(folder, call, solved, _ => true, c => solved.HistoryOf(c) is not null || solved.IsModes(c) || solved.IsSpectrum(c), out var n, Environment.GetEnvironmentVariable("CPM_SAP_ALL") is not null ? 1 : 10);
+                Console.WriteLine($"      {run} {call}: {string.Join(", ", n.Select(x => $"{x.Key} {x.Value}"))}, {odd.Count} differ");
+                Check(odd.Count == 0 && (run != "RS8" || n.ContainsKey("LMH")), $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
     }

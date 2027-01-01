@@ -208,6 +208,7 @@ internal sealed partial class SolvedResults
             var last = l.Parts[to - 1].From + l.Parts[to - 1].Count;
             var part = new Layout { Elm = l.Elm[first..last], ElmSta = l.ElmSta.Length > 0 ? l.ElmSta[first..last] : [], Parts = [.. l.Parts.GetRange(p, to - p).Select(x => (x.At, x.From - first, x.Count))] };
             var of = shapes.Select((u, m) => Work(call, h.Modal.Name, h.Modal, Math.Min(m, h.Of.Length - 1), part, worked, worked, u)).ToArray();
+            var ground = GroundOn(call, h, part, worked);
             Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, last - first), range =>
             {
                 var line = new double[steps];
@@ -225,6 +226,7 @@ internal sealed partial class SolvedResults
                             for (var s = 0; s < v.Length; s++) v[s] += by[s] * x;
                             for (var s = v.Length * System.Numerics.Vector<double>.Count; s < steps; s++) line[s] += q[s] * x;
                         }
+                        foreach (var (pushed, amount) in ground) if (pushed[k][i] is var x and not 0) for (var s = 0; s < steps; s++) line[s] += amount[s] * x;
                         double a = line[0], b = a;
                         foreach (var x in line) { if (x > a) a = x; if (x < b) b = x; }
                         max[k][first + i] = a; min[k][first + i] = b;
@@ -239,11 +241,15 @@ internal sealed partial class SolvedResults
     internal IEnumerable<double[][]> HistorySums(string loadCase, IReadOnlyList<int> frames, IReadOnlyList<int> shells, Func<double[]?[], double[][]> of, bool inside = false)
     {
         var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
-        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToArray();
+        var amounts = h.Of.ToList();
+        var made = Enumerable.Range(0, h.Of.Length).Select(m => of(EndForces(h.Modal, Joints("JointDispl", h.Modal, m), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(h.Modal, frames, only: m)))).ToList();
+        if (_sap && !inside)
+            foreach (var (way, amount) in h.Ground ?? throw new IOException($"how the ground moves in {loadCase} is not in the program's result files")) { made.Add(of(GroundOn(way, frames, shells))); amounts.Add(amount); }
+        var modes = made.ToArray();
         return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
         {
             var sum = new double[modes.Any(m => m[k].Length == 0) ? 0 : c.Length];
-            for (var m = 0; m < modes.Length && sum.Length > 0; m++) { var f = h.Of[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
+            for (var m = 0; m < modes.Length && sum.Length > 0; m++) { var f = amounts[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
             return sum;
         }).ToArray());
     }
@@ -262,7 +268,7 @@ internal sealed partial class SolvedResults
     internal bool IsSpectrum(string loadCase) => Parts(loadCase) is not null;
 
     /// <summary>Whether the member forces of a response spectrum's modes can be worked out.</summary>
-    internal bool HasEndForcesOfModes(string loadCase) => (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal) is { } modal && StartOf(modal) is not null;
+    internal bool HasEndForcesOfModes(string loadCase) => (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal) is { } modal && StartOf(modal) is not null && (!_hinged || modal.From.Length == 0) && (HistoryOf(loadCase) is not { } h || OwnMassKnown(h));
 
     /// <summary>
     /// A response spectrum as sums of its modes: each part has a factor for every mode, and a result is found from the same result of

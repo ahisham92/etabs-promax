@@ -27,6 +27,8 @@ public sealed class SolvedMembers
     {
         /// <summary>It works along one direction only, as a tendon's.</summary>
         public bool Uniaxial { get; init; }
+        /// <summary>Its mass per volume, which stands beside its weight (RS8 of SAP2000 26.3, 2027-01-01).</summary>
+        public double Mass { get; init; }
     }
 
     /// <summary>A frame section with its modifiers applied (<c>Weight</c>: per length, of its material).</summary>
@@ -34,13 +36,19 @@ public sealed class SolvedMembers
     {
         /// <summary>A tendon's section: its elements carry a force along them and their own weight between their joints, and do not bend from one to the next.</summary>
         public bool Tendon { get; init; }
+        /// <summary>Its mass per length, with its modifier.</summary>
+        public double MassPerLength { get; init; }
     }
 
     /// <summary>
     /// A shell section: its thicknesses, its six stiffness modifiers (f11 f22 f12 m11 m22 m12) and its weight per area;
     /// for a thick one also the modifiers of its two transverse shears.
     /// </summary>
-    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why, bool Thick = false, double Shear13 = 1, double Shear23 = 1);
+    public sealed record ShellSection(string Name, int Material, double Thickness, double BendingThickness, double[] Modifiers, double WeightPerArea, string? Why, bool Thick = false, double Shear13 = 1, double Shear23 = 1)
+    {
+        /// <summary>Its mass per area, with its modifier.</summary>
+        public double MassPerArea { get; init; }
+    }
 
     public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
 
@@ -414,10 +422,10 @@ public sealed class SolvedMembers
         bool Same(int k) => Math.Abs(F64(b, q + k) - F64(b, q + k + 8)) <= 1e-9 * Math.Abs(F64(b, q + k));
         // a tendon's material works along it only: one E, and nothing in the other directions (RS6 of SAP2000 26.3, 2027-01-01)
         var uniaxial = b[q + 1] == 3 && e > 0 && Zero(b, q + 86, 16) && Zero(b, q + 114, 16) && Zero(b, q + 134, 24);
-        if (uniaxial) return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), $"material {name.Trim()} is not isotropic") { Uniaxial = true };
+        if (uniaxial) return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), $"material {name.Trim()} is not isotropic") { Uniaxial = true, Mass = F64(b, q + 58) };
         if (!(e > 0) || !Same(86) || !Same(106) || !Same(114) || !Same(134) || !Same(142))
             why = $"material {name.Trim()} is not isotropic";
-        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why);
+        return new(name.Trim(), e, g, nu, F64(b, q + 258), F64(b, q + 66), why) { Mass = F64(b, q + 58) };
     }
 
     private Section ReadSection(byte[] b, int at, int size)
@@ -438,7 +446,7 @@ public sealed class SolvedMembers
             for (var row = 0; row <= col; row++, k++)
                 if (row != col && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
         for (var k = 0; k < 6; k++) if (!(Mod(k) > 0)) return No($"section {name} has a modifier of 0");
-        return new(name, mat, a * Mod(0), a2 * Mod(1), a3 * Mod(2), j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { Tendon = I32(b, q + 1) == 2 };
+        return new(name, mat, a * Mod(0), a2 * Mod(1), a3 * Mod(2), j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
     }
 
     private static int Diagonal(int k) => k * (k + 3) / 2;
@@ -464,7 +472,7 @@ public sealed class SolvedMembers
         double t = F64(b, p + 20), tb = F64(b, p + 28);
         if (!(t > 0 && tb > 0) || mods.Any(x => !(x >= 0))) return No($"shell section {name} has no thickness");
         return new(name, mat, t, tb, mods, t * Materials[mat].Weight * (n == 10 ? F64(b, p + 48 + 72) : 1), Materials[mat].Why,
-            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1);
+            type == 2, n == 10 ? F64(b, p + 48 + 48) : 1, n == 10 ? F64(b, p + 48 + 56) : 1) { MassPerArea = t * Materials[mat].Mass * (n == 10 ? F64(b, p + 48 + 64) : 1) };
     }
 
     /// <summary>A list inside an element's record: int32 2006 or 2007, 1, 2, a byte 1, a count and the records.</summary>

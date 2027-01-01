@@ -487,11 +487,12 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
-        if (_hinged && !IsJoint(call) && !IsShell(call) && _y.Case(loadCase) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep, From: "" }) return null;
+        // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
+        if (_hinged && !IsJoint(call) && !IsShell(call) && (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal ?? _y.Case(loadCase)) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.Modal, From: "" }) return null;
         if (Parts(loadCase) is { } spectrum) return IsJoint(call) || StartOf(spectrum.Modal) is not null ? Spectral : null;
         // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
-        // SAP2000's element joint forces of one also have the elements' own masses, pushed along, which its files do not say (RS2U, 2026-12-31)
-        if (_sap && call is "FrameJointForce" or "AreaJointForceShell" && HistoryOf(loadCase) is not null) return null;
+        // SAP2000's element joint forces of one also have the elements' own masses, pushed along (SolvedMasses.cs)
+        if (HasOwnMass(call) && HistoryOf(loadCase) is { } own && !OwnMassKnown(own)) return null;
         if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
@@ -936,7 +937,9 @@ internal sealed partial class SolvedResults
         {
             // each program's own word for it in its results
             var history = HistoryOf(loadCase);
-            Fill(read, call, l, rows, names, history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1)),
+            var values = history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1));
+            if (history is not null) foreach (var (on, of) in GroundOn(call, history, l, worked)) for (var k = 0; k < worked; k++) for (var i = 0; i < rows; i++) values[k][i] += of[step - 1] * on[k][i];
+            Fill(read, call, l, rows, names, values,
                 Enumerable.Repeat(!_sap ? "Step By Step" : history is null && c.Code != 509 ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
             Principal.Work(call, read);
         }
