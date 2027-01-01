@@ -48,6 +48,31 @@ public sealed class SolvedPlanes(SolvedMembers members)
         for (var a = 0; a < slope.Length; a += 2) { f[a] += volume * (slope[a] * s[0] + slope[a + 1] * s[3]); f[a + 1] += volume * (slope[a + 1] * s[1] + slope[a] * s[3]); }
     }
 
+    /// <summary>How much of a plane's volume moves with each of its joints: shared by the squares of the shapes, as a solid's is (<see cref="SolvedSolids.Volumes"/>).</summary>
+    public double[] Volumes(int at)
+    {
+        var el = members.Planes[at];
+        var n = el.Joints.Length;
+        Span<int> joint = [el.Joints[0], el.Joints[1], el.Joints[n - 1], el.Joints[2]];
+        Span<double> x = stackalloc double[8], slope = stackalloc double[8], axes = stackalloc double[4];
+        for (var c = 0; c < 4; c++)
+            for (var k = 0; k < 3; k++)
+                for (var a = 0; a < 2; a++) x[2 * c + a] += el.Axes[3 * a + k] * (members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k]);
+        var part = new double[n]; var whole = 0.0;
+        Span<double> shape = stackalloc double[4];
+        for (var q = 0; q < 4; q++)
+        {
+            double r = Corner[q][0] / Math.Sqrt(3), t = Corner[q][1] / Math.Sqrt(3);
+            var here = Slopes(x, r, t, slope, axes) * el.Thickness;
+            whole += here;
+            for (var c = 0; c < 4; c++) shape[c] = (1 + Corner[c][0] * r) * (1 + Corner[c][1] * t) / 4;
+            // the two corners at a triangle's one joint are one shape
+            for (var i = 0; i < n; i++) { var f = i < 2 ? shape[i] : n == 3 ? shape[2] + shape[3] : i == 2 ? shape[3] : shape[2]; part[i] += here * f * f; }
+        }
+        var all = part.Sum();
+        return [.. part.Select(v => v / all * whole)];
+    }
+
     /// <summary>A plane's values for the joints' movements, in the file's units; false when a load on it is of a kind not worked out yet.</summary>
     public bool Work(int at, double[][] u, double[] factors, Span<double> values)
     {
