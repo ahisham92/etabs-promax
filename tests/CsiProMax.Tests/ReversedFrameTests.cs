@@ -28,7 +28,7 @@ static class ReversedFrameTests
             var m = E2kReader.Read(text);
             var column = m.Lines.First(l => l.Kind == LineKind.Column);
             var (foot, head) = (Ends(m, column.Label, "Story1"), Ends(m, column.Label, "Story2"));
-            static string Turn(string ends) => string.Join(" > ", ends.Split(" > ").Reverse());
+            static string Turn(string ends) => string.Join(" > ", Enumerable.Reverse(ends.Split(" > ")));
             // Every story of the label reversed, as the program writes it.
             (column.PointI, column.PointJ, column.StoriesBelowI) = (column.PointJ, column.PointI, -1);
             m = E2kReader.Read(E2kWriter.Write(m));
