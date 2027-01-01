@@ -282,7 +282,7 @@ static class SapSafeEditSweepTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("edit sweep: a frame drawn after one with hinges in a .sdb has none itself; a divided beam's hinges go to their own places", () =>
+        yield return ("edit sweep: a frame drawn after one with hinges in a .sdb has none itself; a divided beam's hinges come off, as SAP2000's own divide does", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-hinge-").FullName;
             try
@@ -297,8 +297,8 @@ static class SapSafeEditSweepTests
                     if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception($"{name}: {said}");
                 }
                 var hinges = ProgramModelOpen.ReadItself(file)!.Model.LineAssigns.SelectMany(a => (a.Tables ?? []).Where(t => t.Key.Contains("- Auto ", StringComparison.Ordinal)).SelectMany(t => t.Value).Select(r => $"{a.Label} {r["RelDist"]}")).ToList();
-                // B4's two at 0.1 and 0.9 are at 0.2 of the first part and 0.8 of the second; B14 has its own.
-                if (string.Join(", ", hinges.Select(h => h.Split(' ')[1]).Order()) != "0.1, 0.2, 0.8" || hinges.Select(h => h.Split(' ')[0]).Distinct().Count() != 3) throw new Exception(string.Join(", ", hinges));
+                // B4's two are gone from both its parts (N1, 2027-01-01); B14 has its own.
+                if (string.Join(", ", hinges.Select(h => h.Split(' ')[1])) != "0.1") throw new Exception(string.Join(", ", hinges));
             }
             finally { Directory.Delete(folder, true); }
         });

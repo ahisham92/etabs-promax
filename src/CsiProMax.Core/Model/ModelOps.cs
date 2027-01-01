@@ -485,8 +485,10 @@ public static partial class ModelOps
                 foreach (var l in loads) if (Between(l, from, to) is { } share) { (share.Object, share.Story) = (on.Label, story); m.LineLoads.Add(share); }
                 if (curve is not null) { var bent = arc ? SapCurve.Part(curve, on.Label, story, from, to) : EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
                 var it = new Obj(true, on.Label, story);
-                PutHinges(m, it, HingesAt(m, o, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
-                PlaceRows(piece, (assign, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
+                // SAP2000's own divide takes a frame's hinges off every part (N1 of refusals-sap; the owner chose the same, 2027-01-01). ETABS keeps each at its place.
+                Func<double, double?> where = m.Target == ProgramOptions.Sap2000 ? _ => null : d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null;
+                PutHinges(m, it, HingesAt(m, o, where));
+                PlaceRows(piece, (assign, where));
                 made.Add(it);
                 continue;
             }

@@ -21182,7 +21182,7 @@ async function eteApply(d, tool, args, close, after) {
   if (d) formError(d, "");
   const j = await hmRun(tool, args, true);
   if (!j.ok) { if (d) formError(d, j.error); else hmSay(j.error, true); return false; }
-  hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back.");
+  hmSay((hm.state && hm.state.undo ? "Done: " + hm.state.undo : "Done") + ". Edit > Undo steps back." + (tool === "divide_frames" && j.result && j.result.note ? " " + j.result.note : ""));
   if (after) after(j); if (close && d) d.close(); return true;
 }
 function eteSelCenter() {
