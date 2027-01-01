@@ -939,4 +939,4 @@ with one, as the program keeps no model without.
 
 Seen in ETABS 23.2 on 2027-01-01: it stops reading ETABS.ini at a recent model that is no longer on the disk, and leaves out the plug-ins. Such a model is taken out of
 the list. Seen for the fifth recent model. Not seen: another place in the list, SAFE, SAP2000 and other versions of ETABS. A model on a network drive or a stick that is
-not connected is left in the list, so there the Tools menu may still miss CSI ProMax.
+not connected is left in the list, so there the Tools menu may still miss CSI ProMax. Writing the plug-ins before the recent models was tried: ETABS then reads neither.
