@@ -4812,8 +4812,8 @@ const swings = () => res.mode === "deformed" || res.mode === "contour" && res.de
 // ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
 // 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
 // The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
-// view its height and 0.407 of the longer side. The deformed shape takes 8.8% and 0.7 of a story: with the beams' own bending in the largest movement that gives
-// ETABS's size on all six (400, 300, 500, 50, 500 and 100 times) and on RS1P's two cases.
+// view its height and 0.407 of the longer side. The deformed shape takes 7.8% and 0.68 of a story, with the
+// beams' own bending in the largest movement: the eleven factors ETABS's own form shows for AS0 to AS4 and TOWER, in 3-D and elevation, and RS1P's two cases.
 function etrAutoK(p, top, share = 0.075, storyShare = 0.75) {
   if (!(top > 0)) return 0; let high = 0;
   if (p.mode === "3d" || !p.mode) high = 0.83 * (hi[2] - lo[2]) + 0.53 * (hi[0] - lo[0] + hi[1] - lo[1]);
@@ -4830,7 +4830,7 @@ function deformK(p = panes[active]) {
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
-  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.088, 0.7) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
+  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.078, 0.68) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
@@ -4876,11 +4876,12 @@ async function readBendEI(of, sig) {
   for (const [n, v] of Object.entries((j && j.ok && j.ei) || {})) by.set(named.get(n) || runName("f", n), v); // from the run's own files, so an auto select list has the section it was analysed with
   Object.assign(bendEI, {of, sig, by, busy: false});
 }
-// The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there by the bending, u'' = M / EI along the axis the moment bends it towards.
+// The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there a cubic curve with the slopes its bending gives
+// the two ends, u'' = M / EI along the axis the moment bends it towards. The cubic is ETABS's "Cubic Curve": with the exact line the sizes of AS3 and AS4 in 3-D can't both come out.
 function loadedCurve(ax, nodes, rows, EI, parts) {
   const out = [], at = (s, m) => { let i = 1; while (i + 1 < rows.length && rows[i].s < s) i++; const a = rows[i - 1], b = rows[i], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0; return a[m] + (b[m] - a[m]) * t; };
   for (let i = 0; i + 1 < nodes.length; i++) { const [s0, u0] = nodes[i], [s1, u1] = nodes[i + 1], h = (s1 - s0) / parts;
-    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } return v.map((x, j) => x - v[parts] * j / parts); });
+    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } const L = s1 - s0, a = -v[parts], b = th * L - v[parts]; return v.map((x, j) => { const t = j / parts; return a * (t * t * t - 2 * t * t + t) + b * (t * t * t - t * t); }); });
     for (let j = i ? 1 : 0; j <= parts; j++) { const t = j / parts; out.push([s0 + h * j, [0, 1, 2].map(c => u0[c] + (u1[c] - u0[c]) * t + (way[0] ? ax.e2[c] * way[0][j] : 0) + (way[1] ? ax.e3[c] * way[1][j] : 0))]); } }
   return out;
 }
