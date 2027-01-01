@@ -87,7 +87,7 @@ static class SolvedStepsTests
                 }
                 Check(wrong.Count == 0, $"{wrong.Count} differ: " + string.Join("; ", wrong.Take(5)));
                 Check(compared.Count == 14 && compared.Values.All(c => c >= 100), "compared: " + string.Join(", ", compared.Select(c => $"{c.Key} {c.Value}")));
-                Check(solved.KindOf("AreaJointForceShell", "LMH") is null && solved.KindOf("JointReact", "LMH") is not null, "a history's joint forces of shells hold their own masses, which the files do not say: SAP2000's");
+                Check(solved.KindOf("AreaJointForceShell", "LMH") is not null && solved.KindOf("JointReact", "LMH") is not null, "a history's joint forces of shells are made, their own masses' with them (RS8)");
                 Check(solved.StepsShown("JointReact", "PUSHX") == 0, "springs under P-delta push sideways too, which the files do not say: SAP2000's");
             }));
 

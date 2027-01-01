@@ -94,6 +94,7 @@ internal sealed class MadeTables
                 ready(made, watch.Elapsed);
                 if (etabs && made.FirstOrDefault(t => t.Name == "Story Forces").Data is { } sums && model.Stories().Select(s => s.Name).Except(sums.Rows.Select(r => r[0])).ToList() is { Count: > 0 } without)
                     say($"Story Forces of {string.Join(", ", without)} come with {program.Name}'s own table: walls there are joined on each other's edges.");
+                if (made.Exists(t => t.Name == EarlyPlanes.Stresses) && EarlyPlanes.Without(solved, program) is { Length: > 0 } three) say(three);
                 // a combination of a spectrum or a nonlinear load case, or one there is no room for: the program's own table has it
                 var combos = model.Model.Combos.Count;
                 // (the steps one by one and the stiffness have load cases only, in the program's own too)

@@ -60,7 +60,7 @@ internal sealed partial class SolvedResults
     /// What a history's loads put in the elements they are on, whose joints' movements do not show it (a beam's own bending between its ends): each load pattern
     /// with its factor of 1, and how much of it there is at every step (LMP and LMB of RS8, 2027-01-01).
     /// </summary>
-    private List<(double[] Factors, double[] Of)> LoadsOn(History h)
+    internal List<(double[] Factors, double[] Of)> LoadsOn(History h)
     {
         var made = new List<(double[], double[])>();
         foreach (var (name, of) in h.Loads ?? throw new IOException("how much of its loads is on at each step is not in the program's result files"))
@@ -76,7 +76,7 @@ internal sealed partial class SolvedResults
     /// <summary>Whether what its loads put in the elements can be made, for a call.</summary>
     private bool LoadsKnown(string call, History h) => h.Loads is { } loads && loads.TrueForAll(l => _m.Patterns.IndexOf(l.Pattern) is >= 0 and var at && !(call == ShellCorners && _pressedPatterns.Contains(at)));
 
-    private double[][] Still() => [.. Enumerable.Range(0, _m.JointNames.Count).Select(_ => new double[6])];
+    internal double[][] Still() => [.. Enumerable.Range(0, _m.JointNames.Count).Select(_ => new double[6])];
 
     /// <summary>What is in a call's rows of a history besides its modes, for some of its rows: its loads' own, and the masses pushed each way the ground moves; each with its amount at every step.</summary>
     private List<(double[][] Rows, double[] Of)> Besides(string call, History h, Layout l, int worked)

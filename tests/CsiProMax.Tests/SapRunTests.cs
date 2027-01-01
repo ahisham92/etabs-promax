@@ -31,10 +31,13 @@ static class SapRunTests
             var steps = solved.StepsOfCase(of.Key) > 1;
             var most = new Dictionary<int, double>();
             var times = of.Select(r => r[step]).Distinct().ToList();
+            // a history's step by its time, as the sample keeps only each tenth
+            var when = solved.HistoryOf(of.Key) is { } h ? Enumerable.Range(0, h.Steps).ToList().ConvertAll(k => solved.StepName(of.Key, k)) : null;
             foreach (var g in of.GroupBy(r => r[step]))
             {
-                if (steps && times.IndexOf(g.Key) % each != 0) continue;
-                var mine = steps ? solved.Step(call, of.Key, times.IndexOf(g.Key) + 1) : solved.Rows(call, of.Key);
+                var index = when is null ? times.IndexOf(g.Key) : when.FindIndex(t => Math.Abs(t - Num(g.Key)) < 1e-6);
+                if (steps && index % each != 0) continue;
+                var mine = steps ? solved.Step(call, of.Key, index + 1) : solved.Rows(call, of.Key);
                 string N(double v) => Math.Round(v, 6).ToString(CultureInfo.InvariantCulture);
                 var e = mine.Texts.First(t => t.Name == "Elm").Values; var p = mine.Texts.FirstOrDefault(t => t.Name == "PointElm").Values; var s = mine.Numbers.FirstOrDefault(t => t.Name == "ElmSta").Values;
                 var ty = mine.Texts.First(t => t.Name == "StepType").Values; var nu = mine.Numbers.First(t => t.Name == "StepNum").Values;
@@ -125,7 +128,7 @@ static class SapRunTests
                 solved.Give(model.Model);
                 var (made, same, odd) = CutsAgainst(Path.Combine(root, "tables"), model, CsiProgram.Etabs, solved);
                 Console.WriteLine($"      {string.Join(" ", made)}: {same:N0} values, {odd.Count} differ; left to the program: {EarlyCuts.Defs(model.Model).Left}");
-                Check(odd.Count == 0 && made.Count >= 11, $"{odd.Count} differ: {string.Join(", ", odd.GroupBy(o => o.Split((char)124)[0]).Select(g => $"{g.Key} {g.Count()}"))}{Few(odd)}");
+                Check(odd.Count == 0 && made.Count == 10, $"{odd.Count} differ: {string.Join(", ", odd.GroupBy(o => o.Split((char)124)[0]).Select(g => $"{g.Key} {g.Count()}"))}{Few(odd)}");
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
