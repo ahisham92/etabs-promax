@@ -162,7 +162,7 @@ public sealed partial class SdShapes
     }
 
     /// <summary>Whether ETABS's own saves (E9, SDALL, SDBAR, SDN, and NP04 it opened and kept) show such a section: its record, and its values as
-    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of a turned I is up to 3.3% over ours, by the mesh it makes of it) or an L of a size not seen (EllsSeen).</summary>
+    /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of an I turned 10 degrees is 0.3% over ours, of the others seen within 0.013%: EdbEdits.TurnedTorsion) or an L of a size not seen (EllsSeen).</summary>
     public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second))));
 
     // The Ls ETABS leaves the left column of its torsion mesh out of: D, B, TF, TW.
@@ -536,25 +536,28 @@ public sealed partial class SdShapes
     /// by the warping function on a mesh of their own corners), and each thin shape its own, by <paramref name="ratio"/> (its G over
     /// the section material's), less the concrete it stands in. ETABS works E9's out by a mesh of the whole; ours is 0.02% off.
     /// </summary>
-    public static double Torsion(IReadOnlyList<Shape> shapes, Func<Shape, double> ratio)
+    public static double Torsion(IReadOnlyList<Shape> shapes, Func<Shape, double> ratio, bool sap2000 = false)
     {
         var solid = shapes.Where(s => s.Solid && !s.Steel && s.Kind != Kind.Arc).ToList();
         // Steel wholly in the concrete is meshed with it (S24).
         var within = shapes.Where(s => s.Solid && s.Steel && solid.Any(c => s.Outline.All(p => Inside(c.Outline, p)))).ToList();
         if (within.Count > 0) solid.AddRange(within);
-        var j = solid.Count == 0 ? 0 : solid is [var only] ? ratio(only) * Own(only) : SdTorsion.Of([.. solid.Select(s => (s.Outline, ratio(s)))]);
+        var j = solid.Count == 0 ? 0 : solid is [var only] ? ratio(only) * Own(only, sap2000) : SdTorsion.Of([.. solid.Select(s => (s.Outline, ratio(s)))]);
         foreach (var s in shapes.Where(s => s.Solid && !solid.Contains(s)))
         {
             var under = solid.LastOrDefault(c => Inside(c.Outline, s.Kind == Kind.Arc ? s.Outline[0] : (s.X, s.Y)));
-            j += (ratio(s) - (under is null ? 0 : ratio(under))) * Own(s);
+            j += (ratio(s) - (under is null ? 0 : ratio(under))) * Own(s, sap2000);
         }
         return j;
     }
 
     // One shape alone: ETABS's own mesh for one made of rectangles, the outline's polar moment for a round one.
-    static double Own(Shape s)
+    static double Own(Shape s, bool sap2000 = false)
     {
         var z = s.Size;
+        // Turned in ETABS, a steel shape is meshed as it stands (SDTURN, 2027-01-01); SAP2000 is left as it was seen.
+        if (!sap2000 && s.Steel && s.Turn % 90 != 0 && s.Kind is (Kind.SteelI or Kind.SteelTee or Kind.Channel or Kind.Angle or Kind.Plate))
+            return EdbEdits.TurnedTorsion(s.Outline, Middle(s.Outline));
         double Mesh(double[] xs, double[] ys)
         {
             var flat = s.Turn == 0 ? s : Drawn(s.Kind, s.Material, z, 0, 0, Outline(s.Kind, z, 0)!);

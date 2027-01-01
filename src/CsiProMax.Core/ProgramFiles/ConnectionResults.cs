@@ -10,6 +10,14 @@ namespace CsiProMax.ProgramFiles;
 /// <param name="Ratio">The number the program keeps for the whole connection: the largest demand over capacity of its checks.</param>
 public sealed record ConnectionResult(string Name, string Story, string Between, string DesignType, string Fastener, string Type, string BoltSize, double Ratio)
 {
+    /// <summary>A base plate's own size, in the model's units: along the column's width, along its depth, and its thickness; then the width of the column's section it stands beside. 0 for other connections.</summary>
+    public double PlateWidth { get; init; }
+    public double PlateDepth { get; init; }
+    public double PlateThickness { get; init; }
+    public double ColumnWidth { get; init; }
+    /// <summary>Its bolts: "x y from to" from the column's foot (x along its width, y along its depth, then the two heights), with "; " between them.</summary>
+    public string Bolts { get; init; } = "";
+
     /// <summary>The beam's label ("B8"), and the end the connection is at ("I" or "J"; empty for a name of another kind).</summary>
     public string Member => End.Length > 0 ? Name[..^3] : BasePlate ? Name[..^3] : Name;
     public bool BasePlate => Name.Length > 3 && Name.EndsWith("-BP", StringComparison.Ordinal);
@@ -119,9 +127,46 @@ public static class ConnectionResults
             q += 16;
             if (!double.IsFinite(ratio) || Text(data, ref q)?.StartsWith(Space, StringComparison.Ordinal) != true) continue;
             var (block, bolt) = Preferences(data, q);
-            return new(name, story, between, design, fastener, block, bolt, ratio);
+            var one = new ConnectionResult(name, story, between, design, fastener, block, bolt, ratio);
+            return one.BasePlate ? Plate(data, q, one) : one;
         }
         return null;
+    }
+
+    /// <summary>
+    /// The plate ETABS designed, as its record gives it after the column's section (example 005: 21.7 x 21.2 x 2 in, the size of ETABS 23.2's own form for it,
+    /// with four bolts at 7.85 and 7.6 in from 18.75 in below to 1.25 in above; read 2027-01-01 for the picture of a base plate). Left without where anything is not as known.
+    /// </summary>
+    static ConnectionResult Plate(ReadOnlySpan<byte> data, int at, ConnectionResult one)
+    {
+        var end = data[at..].IndexOf(Encoding.ASCII.GetBytes(Space + "cConnection"));
+        var rest = end < 0 ? data[at..] : data.Slice(at, end);
+        static ReadOnlySpan<byte> After(ReadOnlySpan<byte> all, string word)
+        {
+            var i = all.IndexOf(Encoding.ASCII.GetBytes(Space + word + "\u0001"));
+            return i < 0 ? default : all[(i + Space.Length + word.Length)..];
+        }
+        static double Value(ReadOnlySpan<byte> all, string word)
+        {
+            var i = all.IndexOf(Encoding.ASCII.GetBytes((char)word.Length + word + "\0"));
+            return i >= 0 && i < 200 && i + word.Length + 10 <= all.Length && BinaryPrimitives.ReadDoubleLittleEndian(all[(i + word.Length + 2)..]) is > 0 and < 1e5 and var v ? v : 0;
+        }
+        var section = After(rest, "cSectionIShape");
+        var plate = After(rest, "cBasePlate");
+        var (wide, width, depth, thick) = (Value(section, "Width"), Value(plate, "Width"), Value(plate, "Height"), Value(plate, "Thickness"));
+        if (wide == 0 || width == 0 || depth == 0 || thick == 0) return one;
+        var bolts = new List<string>();
+        for (var b = After(plate, "cBolt"); b.Length > 0; b = After(b, "cBolt"))
+        {
+            // Its version and two or three numbers, its name, four empty bytes, a text that says nothing, its size, then the two ends.
+            var p = 12;
+            if (Text(b, ref p) is null || (p += 4) > b.Length || Text(b, ref p) is null || Text(b, ref p) is null || p + 48 > b.Length) return one;
+            var n = new double[6];
+            for (var k = 0; k < 6; k++) n[k] = BinaryPrimitives.ReadDoubleLittleEndian(b[(p + 8 * k)..]);
+            if (n.Any(v => !double.IsFinite(v) || Math.Abs(v) > 1e5) || n[0] != n[3] || n[1] != n[4]) return one;
+            bolts.Add(string.Join(" ", new[] { n[0], n[1], n[2], n[5] }.Select(v => v.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture))));
+        }
+        return one with { PlateWidth = width, PlateDepth = depth, PlateThickness = thick, ColumnWidth = wide, Bolts = string.Join("; ", bolts) };
     }
 
     /// <summary>The preference block's own name and bolt size: its version and two or three numbers, a template's name, the block's name, a number, the bolt.</summary>

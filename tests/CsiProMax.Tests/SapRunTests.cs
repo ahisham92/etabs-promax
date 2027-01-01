@@ -758,6 +758,31 @@ static class SapRunTests
             }
         }, "solved-sap-loads"));
 
+        // Each shell by itself: a layered one with a strain that changes from corner to corner leaves that load case's tables to SAP2000, and the rest of it is held here all the same.
+        yield return ("sap2000's own run: every kind of load on a thin, a triangular, a warped, an offset and a layered shell (RSK4, 2027-01-01)", () => Each10((numbers, model, solved) =>
+        {
+            var m = solved.Members; var shells = new SolvedShells(m, false, ThickPlate.Way.Plain);
+            Check(m.Shells.Count == 24 && m.Shells.All(s => s.Why is null), "a shell is left to the program");
+            var (f, rows) = Table(numbers, "JointDispl"); int At(string n) => Array.IndexOf(f, n);
+            int elm = At("Elm"), at = At("LoadCase"), first = At("U1");
+            var moved = rows.GroupBy(r => r[at]).ToDictionary(g => g.Key, g => { var by = g.ToDictionary(r => r[elm].Trim()); return m.JointNames.Select(n => by.TryGetValue(n.Trim(), out var r) ? Enumerable.Range(0, 6).Select(k => Num(r[first + k])).ToArray() : new double[6]).ToArray(); });
+            foreach (var (call, head, each, from) in new[] { ("AreaForceShell", "F11", 3, 0), ("AreaForceShell", "M11", 3, 3), ("AreaForceShell", "V13", 2, 6), ("AreaJointForceShell", "F1", 6, 0) })
+            {
+                (f, rows) = Table(numbers, call); elm = At("Elm"); at = At("LoadCase"); first = At(head);
+                var odd = new List<string>(); int same = 0; var left = new HashSet<string>();
+                foreach (var g in rows.Where(r => m.Patterns.Contains(r[at])).GroupBy(r => (Element: r[elm].Trim(), Case: r[at])))
+                {
+                    var i = m.Shells.FindIndex(s => s.Name.Trim() == g.Key.Element); var force = call == "AreaForceShell"; var ours = new double[32];
+                    double[] on = [.. m.Patterns.Select(p => p == g.Key.Case ? 1.0 : 0)];
+                    if (!(force ? shells.Work(i, moved[g.Key.Case], on, ours) : shells.Joints(i, moved[g.Key.Case], null, on, ours))) { left.Add(g.Key.Element); continue; }
+                    var most = g.Max(r => Enumerable.Range(0, each).Max(k => Math.Abs(Num(r[first + k])))); var q = 0;
+                    foreach (var r in g) { for (var k = 0; k < each; k++) if (Math.Abs(ours[(force ? 8 : 6) * q + from + k] - Num(r[first + k])) <= 1e-7 * Math.Max(1, most)) same++; else odd.Add($"{g.Key.Element} {g.Key.Case} {f[first + k]}: {ours[(force ? 8 : 6) * q + from + k]}, SAP2000 gave {r[first + k]}"); q++; }
+                }
+                Console.WriteLine($"      {call} {head}: {same:N0} values, {odd.Count} differ; left to SAP2000 in some load cases: {string.Join(" ", left)}");
+                Check(odd.Count == 0 && same > 4000 && left.SetEquals(["LQ", "LQH", "LR", "LRH"]), $"{call} {head}: {same} same, {odd.Count} differ{Few(odd)}");
+            }
+        }, "solved-sap-warped"));
+
         yield return ("sap2000's own run: a response spectrum has the damping the links' dampers add to each mode, and is left to the program with a material's (RS2N, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
         {
             Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model)["SPX"].Damped && solved.IsSpectrum("SPX"), "no spectrum is worked out");

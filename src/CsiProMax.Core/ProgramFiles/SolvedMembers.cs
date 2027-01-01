@@ -1226,20 +1226,36 @@ public sealed class SolvedMembers
                 if (dir > 20) list.Add(new(LoadKind.Force, pattern, true, dir % 10 - 1, Each(value), []));
                 else for (var k = 0; k < 3; k++) if (mine[3 * (dir - 11) + k] is var part and not 0) list.Add(new(LoadKind.Force, pattern, true, k, Each(value * part), []));
             }
-            else if (tag == LoadPressure && n == 32 && kind == 1 && by is not null && axes is not null && I32(b, t + 20) is var face and (-1 or -2 or (>= 1 and <= 4)) && (face < 0 || face <= joints.Length && away is null))
+            else if (tag == LoadPressure && n == 32 && kind == 1 && by is not null && axes is not null && I32(b, t + 20) is var face and (-1 or -2 or (>= 1 and <= 4)) && (face < 0 || face <= joints.Length))
             {
                 var value = F64(b, t + 24);
-                if (face < 0) { for (var k = 0; k < 3; k++) if (axes[6 + k] is var part and not 0) list.Add(new(LoadKind.Force, pattern, true, k, Each(face == -1 ? value * part : -value * part), [])); }
+                // where its corners lie: uneven offsets tilt the plane it is pressed square to (KO and TO of RSK4, SAP2000 26.3, 2027-01-01)
+                var at3 = new double[3 * joints.Length];
+                for (var c = 0; c < joints.Length; c++) for (var k = 0; k < 3; k++) at3[3 * c + k] = Xyz[3 * joints[c] + k] + (away?[3 * c + k] ?? 0);
+                var normal = axes[6..9];
+                if (away is not null)
+                {
+                    var four = joints.Length == 4;
+                    double[] d1 = [.. Enumerable.Range(0, 3).Select(k => at3[(four ? 6 : 3) + k] - at3[k])], d2 = [.. Enumerable.Range(0, 3).Select(k => four ? at3[9 + k] - at3[3 + k] : at3[6 + k] - at3[k])];
+                    for (var k = 0; k < 3; k++) normal[k] = d1[(k + 1) % 3] * d2[(k + 2) % 3] - d1[(k + 2) % 3] * d2[(k + 1) % 3];
+                    var size3 = Math.Sqrt(normal.Sum(x => x * x));
+                    if (!(size3 > 0)) { list.Add(Left()); continue; }
+                    if (normal.Zip(axes[6..9], (x, y) => x * y).Sum() < 0) size3 = -size3;
+                    for (var k = 0; k < 3; k++) normal[k] /= size3;
+                }
+                if (face < 0) { for (var k = 0; k < 3; k++) if (normal[k] is var part and not 0) list.Add(new(LoadKind.Force, pattern, true, k, Each(face == -1 ? value * part : -value * part), [])); }
                 else
                 {
-                    // on an edge: in its plane, square to the edge, into the element, over its thickness
+                    // on an edge: in its plane, square to the edge, into the element, over its thickness. One that is not flat is pressed in its mean plane, on the edge as it is seen there
+                    // (TW and KW of RSK4); a layered one over what its layers reach from the lowest face to the highest, not the sum of them (LQ and LR)
                     int i = face - 1, j = face % joints.Length, next = (face + 1) % joints.Length;
-                    double At(int c, int k) => Xyz[3 * joints[c] + k];
+                    double At(int c, int k) => at3[3 * c + k] - normal[k] * (normal[0] * at3[3 * c] + normal[1] * at3[3 * c + 1] + normal[2] * at3[3 * c + 2]);
                     double[] side = [.. Enumerable.Range(0, 3).Select(k => At(j, k) - At(i, k))], into = [.. Enumerable.Range(0, 3).Select(k => At(next, k) - At(j, k))];
                     var length2 = side.Sum(x => x * x); var along = side.Zip(into, (x, y) => x * y).Sum() / length2;
                     for (var k = 0; k < 3; k++) into[k] -= along * side[k];
                     var deep = Math.Sqrt(into.Sum(x => x * x));
-                    var push = value * ShellSections[sec].Thickness * Math.Sqrt(length2) / 6;
+                    var reach = ShellSections[sec].Layers is { Length: > 0 } over ? over.Max(x => x.At + x.Thickness / 2) - over.Min(x => x.At - x.Thickness / 2) : ShellSections[sec].Thickness;
+                    var push = value * reach * Math.Sqrt(length2) / 6;
                     for (var k = 0; k < 3; k++)
                     {
                         var at4 = new double[joints.Length];

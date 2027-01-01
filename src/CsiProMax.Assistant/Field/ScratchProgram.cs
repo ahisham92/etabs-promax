@@ -487,6 +487,7 @@ public static class ScratchDialogs
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AttachThreadInput(uint mine, uint its, bool attach);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetCursorPos(out Spot at);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Spot at);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint which);
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
@@ -640,6 +641,9 @@ public static class ScratchDialogs
         private readonly System.Threading.Timer _look;
         private IntPtr _before;
         private int _put, _busy;
+        private Spot _rested;
+        private bool _clicked;
+        private long _restored = long.MinValue;
 
         public Behind(IntPtr main, int process)
         {
@@ -654,15 +658,20 @@ public static class ScratchDialogs
             if (Interlocked.Exchange(ref _busy, 1) != 0) return;
             try
             {
-                if (IsIconic(_main)) Put();
+                // asked each time, so it tells of this quarter of a second only
+                _clicked = GetAsyncKeyState(1 /* VK_LBUTTON */) != 0;
+                if (IsIconic(_main)) { Put(); _restored = Environment.TickCount64; }
                 var front = GetForegroundWindow();
                 if (front == IntPtr.Zero) return;
-                if (front != _main) { if (front != _before) _before = front; return; }
+                if (front != _main) { if (front != _before) _before = front; GetCursorPos(out _rested); return; }
                 // ETABS brings itself to the front when its analysis ends and would take the next click or key meant for the window the engineer works in (the Run at
                 // the PC, 2027-01-01): it goes behind again and that window is given the focus back. Not when the engineer went to it: asked for it in the Engine, or has
-                // the pointer on it or on the taskbar; and three times at most, so a switch by the keys wins in the end.
-                if (_brought == _process || _put >= 3 || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before) || PointedAt()) return;
-                _put++;
+                // gone to it or to the taskbar with the pointer; and three times at most, so a switch by the keys wins in the end. One put up again after it was minimised
+                // comes to the front by itself, maximised and under a pointer nobody moved, and always goes behind (52v, 2027-01-01).
+                if (_brought == _process || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before)) return;
+                var again = Environment.TickCount64 - _restored is >= 0 and < 3000;
+                if (!again && (_put >= 3 || PointedAt())) return;
+                if (!again) _put++;
                 Put();
                 if (SetForegroundWindow(_before) && GetForegroundWindow() != _main) return;
                 // Windows lets a program give the focus away only when it shares the input of the one that has it
@@ -673,10 +682,10 @@ public static class ScratchDialogs
             finally { Volatile.Write(ref _busy, 0); }
         }
 
-        /// <summary>Whether the pointer is on a window of the program or on the taskbar.</summary>
+        /// <summary>Whether the engineer went to a window of the program or to the taskbar: the pointer is on it, and moved or clicked since another window was in front.</summary>
         private bool PointedAt()
         {
-            if (!GetCursorPos(out var at)) return false;
+            if (!GetCursorPos(out var at) || !_clicked && at.X == _rested.X && at.Y == _rested.Y) return false;
             var on = GetAncestor(WindowFromPoint(at), 2 /* GA_ROOT */);
             if (on == IntPtr.Zero) return false;
             GetWindowThreadProcessId(on, out var process);
