@@ -98,6 +98,8 @@ static class DesignForcesTests
             ["manifest"] = new JsonObject { ["left_out_for_time"] = new JsonArray("Design Forces - Beams", "Design Forces - Columns", "Design Forces - Braces", "Pier Forces") },
             ["tables"] = new JsonObject
             {
+                // a column that leans is a brace by its shape (Frames below) and a column to the program
+                ["Frame Assignments - Summary"] = T(["Story", "Label", "UniqueName", "Type"], s.Members.Select(m => new[] { m[0], m[1], m[2], m[3].TrimEnd('s') })),
                 // some of them one design, some the other: a design's table has a row for each station
                 ["Steel Frame Design Summary - AISC 360-16"] = T(["Story", "Label", "UniqueName", "DesignSect"], steel.Select(m => new[] { m[0], m[1], m[2], "S" })),
                 ["Concrete Beam Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Where(m => m[3] == "Beams").SelectMany(m => new[] { new[] { m[0], m[1], m[2], "0" }, [m[0], m[1], m[2], "1"] })),
@@ -124,7 +126,7 @@ static class DesignForcesTests
     }
 
     static List<string> Make(Sample s, string folder, JsonObject content, StructuralModel? model = null) =>
-        DesignForces.Make(new Link(new OfflineEtabs(), s.Members.ToDictionary(m => m[2], m => m[3].TrimEnd('s').ToLowerInvariant())), content, folder, new HashSet<string> { "FrameForce" }, model ?? s.Model(), s.Defs);
+        DesignForces.Make(new Link(new OfflineEtabs(), s.Members.ToDictionary(m => m[2], m => m[3] == "Columns" ? "brace" : m[3].TrimEnd('s').ToLowerInvariant())), content, folder, new HashSet<string> { "FrameForce" }, model ?? s.Model(), s.Defs);
 
     /// <summary>Every row of the program's against ours: member, set, station and the six forces, to the table's four decimals.</summary>
     static int Same(Sample s, string folder, List<string> cases)
