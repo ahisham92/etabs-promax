@@ -4812,9 +4812,9 @@ const swings = () => res.mode === "deformed" || res.mode === "contour" && res.de
 // ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
 // 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
 // The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
-// view its height and 0.407 of the longer side. The deformed shape takes 8.8% in place of 7.5%: with the beams' own bending in the largest movement that gives
-// ETABS's size on AS0, AS1, AS2, AS4 and TOWER; on AS3 it gives 50 where the picture was measured as 60 (waits for the scale factor ETABS's form shows).
-function etrAutoK(p, top, share = 0.075) {
+// view its height and 0.407 of the longer side. The deformed shape takes 8.8% and 0.7 of a story: with the beams' own bending in the largest movement that gives
+// ETABS's size on all six (400, 300, 500, 50, 500 and 100 times) and on RS1P's two cases.
+function etrAutoK(p, top, share = 0.075, storyShare = 0.75) {
   if (!(top > 0)) return 0; let high = 0;
   if (p.mode === "3d" || !p.mode) high = 0.83 * (hi[2] - lo[2]) + 0.53 * (hi[0] - lo[0] + hi[1] - lo[1]);
   else {
@@ -4822,7 +4822,7 @@ function etrAutoK(p, top, share = 0.075) {
     if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of visiblePoints(p)) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = Math.max(h + 0.407 * Math.max(h, w), 0.82 * w); p.fitSig = sig; }
     high = p.fitHigh;
   }
-  const story = etrStoryHigh(), x = Math.min(share * (high || size), story ? 0.75 * story : 1e30) / top; if (!(x > 0)) return 0;
+  const story = etrStoryHigh(), x = Math.min(share * (high || size), story ? storyShare * story : 1e30) / top; if (!(x > 0)) return 0;
   const e = Math.pow(10, Math.floor(Math.log10(x) + 1e-9)); return Math.floor(x / e + 1e-9) * e;
 }
 function deformK(p = panes[active]) {
@@ -4830,7 +4830,7 @@ function deformK(p = panes[active]) {
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
-  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.088) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
+  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.088, 0.7) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
