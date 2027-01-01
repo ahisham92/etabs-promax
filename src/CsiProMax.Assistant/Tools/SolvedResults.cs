@@ -24,7 +24,7 @@ namespace CsiProMax.Assistant.Tools;
 ///
 /// Kept in the results folder as <see cref="FileName"/>, so the results show after the program is closed.
 /// </summary>
-internal sealed class SolvedResults
+internal sealed partial class SolvedResults
 {
     internal const string FileName = "worked out.json";
     internal const string Plain = "plain", Heat = "temperature", Steps = "steps", ModesOf = "modes";
@@ -85,6 +85,8 @@ internal sealed class SolvedResults
     private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private string _edb = "";
+    /// <summary>The model file its result files stand beside.</summary>
+    internal string ModelFile => _edb;
     /// <summary>Shown before the program has answered (<see cref="EarlyResults"/>): the rows are laid out from the model's own records, not from the program's.</summary>
     private bool _early;
 
@@ -246,6 +248,13 @@ internal sealed class SolvedResults
     internal static (double Force, double Length)? Times(string force, string shownForce, string length, string shownLength) =>
         Size(force, Forces) is { } f && Size(shownForce, Forces) is { } sf && Size(length, Lengths) is { } l && Size(shownLength, Lengths) is { } sl ? (f == sf ? 1 : f / sf, l == sl ? 1 : l / sl) : null;
 
+    /// <summary>What one unit of the result files' length is in the unit shown.</summary>
+    internal static double? LengthOf(string edb, string shown)
+    {
+        using var y = YJointResults.Open(edb, out _);
+        return y is null ? null : Times(y.Units.Force, y.Units.Force, y.Units.Length, shown)?.Length;
+    }
+
     private static double? Size(string unit, Dictionary<string, double> of) => of.TryGetValue(unit.Trim(), out var v) ? v : null;
 
     /// <summary>A linear static case's load patterns and factors; null when it is another kind or loads something else (an acceleration).</summary>
@@ -276,6 +285,8 @@ internal sealed class SolvedResults
                 };
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick, ["early"] = _early };
             // -1 for an end that is fixed: JSON has no word for endless
+            if (_spectra.Count > 0) o["spectra"] = SpectraJson();
+            if (_steps.Count > 0) o["histories"] = TimesJson();
             if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
@@ -309,6 +320,7 @@ internal sealed class SolvedResults
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
+                made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject));
                 if (o["releases"] is JsonObject { Count: > 0 } releases)
                 {
                     made._releases = releases.ToDictionary(x => x.Key, x => ((JsonArray)x.Value!).Select(v => v!.GetValue<double>() is var s && s < 0 ? double.PositiveInfinity : s).ToArray(), StringComparer.Ordinal);
@@ -336,7 +348,7 @@ internal sealed class SolvedResults
     /// when the call does not come this way for it. A frame's point loads make a class of their own: a load case
     /// without one says nothing of them.
     /// </summary>
-    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is not { } kind ? null : kind == ModesOf ? kind : EachCase ? $"{kind}: {loadCase}" : HasPoints(call, loadCase) ? kind + PointsOf : kind;
+    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is not { } kind ? null : kind == ModesOf ? kind : EachCase || kind is Spectral or Historic ? $"{kind}: {loadCase}" : HasPoints(call, loadCase) ? kind + PointsOf : kind;
 
     internal const string PointsOf = " with point loads";
 
@@ -380,7 +392,7 @@ internal sealed class SolvedResults
     }
 
     /// <summary>The analysis model's floors, columns, braces and walls for the table of diaphragm forces: which element is of what is told by its object's name.</summary>
-    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights)
+    internal DiaphragmForces Floors(IReadOnlySet<string> floors, IReadOnlySet<string> walls, IReadOnlySet<string> uprights, Func<string, bool>? level = null)
     {
         static HashSet<string> Of(IReadOnlyList<string> elements, bool always, IReadOnlySet<string> objects)
         {
@@ -390,7 +402,7 @@ internal sealed class SolvedResults
         }
         var shells = _m.Shells.Select(x => x.Name).ToList();
         HashSet<string> onFloor = Of(shells, false, floors), onWall = Of(shells, false, walls), up = Of(_m.Frames.Select(f => f.Frame.Name).ToList(), _sap, uprights);
-        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains);
+        return new DiaphragmForces(_m, onFloor.Contains, onWall.Contains, up.Contains, level is null ? null : j => level(j.Trim()));
     }
 
     /// <summary>A joint's name in the analysis model.</summary>
@@ -460,6 +472,11 @@ internal sealed class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
+        if (Parts(loadCase) is { } spectrum) return IsJoint(call) || StartOf(spectrum.Modal) is not null ? Spectral : null;
+        // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
+        // SAP2000's element joint forces of one also have the elements' own masses, pushed along, which its files do not say (RS2U, 2026-12-31)
+        if (_sap && call is "FrameJointForce" or "AreaJointForceShell" && HistoryOf(loadCase) is not null) return null;
+        if (HistoryOf(loadCase) is { } history) return call == "JointReact" ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
@@ -529,6 +546,15 @@ internal sealed class SolvedResults
     {
         if (MemberModes(call, loadCase)) return UnprovenModes(call, loadCase, oneMode);
         return UnprovenOf(call, loadCase) is var said && OddLeft(call, loadCase) is { } left ? said is null ? left : said + "; " + left : said;
+    }
+
+    /// <summary>What to say beside one step of a load case of several: what is said of the load case, and the elements that have only its largest and smallest.</summary>
+    internal string? UnprovenStep(string call, string loadCase)
+    {
+        var said = UnprovenOf(call, loadCase);
+        lock (_lock) if (said is null && _rest.GetValueOrDefault(call) is { Count: > 0 } rest) said = $"{rest.Count} very flat element{(rest.Count == 1 ? "" : "s")} can differ from the program's in the last digits";
+        var left = Odd(call) is { Count: > 0 } odd ? $"{odd.Count:N0} elements ({OddWhy(call)}) are not in it step by step, only with their largest and smallest values" : null;
+        return said is null ? left : left is null ? said : said + "; " + left;
     }
 
     private string? UnprovenOf(string call, string loadCase)
@@ -667,6 +693,7 @@ internal sealed class SolvedResults
         lock (_lock)
         {
             if (_moves.TryGetValue(loadCase, out var had)) return had;
+            if (_spectra.ContainsKey(loadCase) || HistoryOf(loadCase) is not null) return true; // a class of its own, so there is no other to take
             var c = _y.Case(loadCase)!;
             try { return _moves[loadCase] = Enumerable.Range(0, c.Steps).Any(s => _y.GetDisplacements(c, s)?.Any(j => j.Any(x => x != 0)) == true); }
             finally { _y.Dispose(); }
@@ -824,7 +851,7 @@ internal sealed class SolvedResults
             static long Number(string n) => n.Length > 1 && n[0] == '~' && long.TryParse(n.AsSpan(1), out var v) ? v : long.MaxValue;
             var all = Enumerable.Range(0, _m.JointNames.Count).Select(i => (i, Name: _m.JointNames[i].Trim())).ToList();
             var order = all.Where(j => !j.Name.StartsWith('~')).Concat(all.Where(j => j.Name.StartsWith('~')).OrderBy(j => Number(j.Name)).ThenBy(j => j.i)).ToList();
-            l.Obj = order.Select(j => j.Name.StartsWith('~') ? "" : j.Name).ToArray();
+            l.Obj = order.Select(j => j.Name.StartsWith('~') || j.Name.EndsWith("~Link", StringComparison.Ordinal) ? "" : j.Name).ToArray();
             l.Elm = order.Select(j => j.Name).ToArray();
             for (var r = 0; r < order.Count; r++) l.Parts.Add((order[r].i, r, 1));
             return;
@@ -834,12 +861,15 @@ internal sealed class SolvedResults
         List<double> objSta = [], elmSta = [];
         var along = new Dictionary<string, double>(StringComparer.Ordinal);
         var objects = ObjectsOf(_m.Frames.Select(f => f.Frame.Name).ToList(), always: _sap);
+        // A member is cut at its hinges, and the files have an end length there (1% of the column in RS1P); ETABS lists the forces at the cut itself
+        var hinged = _y.Links?.Where(k => k.Hinge > 0).SelectMany(k => new[] { k.I, k.J }).ToHashSet() ?? [];
         for (var k = 0; k < _m.Frames.Count; k++)
         {
             var f = _m.Frames[k].Frame;
             var o = objects[k];
             double Side(int a) => _m.Xyz[3 * f.J + a] - _m.Xyz[3 * f.I + a];
             var length = Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2));
+            double first = hinged.Contains(f.I) ? 0 : f.OffsetI, last = hinged.Contains(f.J) ? 0 : f.OffsetJ;
             var before = along.GetValueOrDefault(o);
             along[o] = before + length;
             var rows = ends ? 2 : f.Segments + 1;
@@ -848,7 +878,7 @@ internal sealed class SolvedResults
             {
                 obj.Add(o); elm.Add(f.Name);
                 if (ends) { point.Add(_m.JointNames[s == 0 ? f.I : f.J]); continue; }
-                var x = f.OffsetI + (length - f.OffsetI - f.OffsetJ) * s / f.Segments;
+                var x = first + (length - first - last) * s / f.Segments;
                 objSta.Add((before + x) * _length); elmSta.Add(x * _length);
             }
         }
@@ -864,6 +894,80 @@ internal sealed class SolvedResults
     /// <summary>How many modes a modal case has; 0 for another load case.</summary>
     internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.Modal } c ? c.Steps : 0;
 
+    /// <summary>How many steps a linear static load case of several has (a wind of 12 directions); 0 for another load case.</summary>
+    internal int StepsOfCase(string loadCase) => HistoryOf(loadCase) is { } h ? h.Steps : IsSteps(loadCase) ? _y.Case(loadCase)!.Steps : 0;
+
+    /// <summary>
+    /// One step's rows of a load case of several (1 for the first), as a plain load case's: ETABS shows such a case step by step, and
+    /// the Engine showed only its largest and smallest values since 2026-11-29, when reading the steps took too long (Ahmed
+    /// 2026-12-31: "are they shown for all load cases and combinations and everything as etabs sap and safe").
+    /// The elements that are not worked out here are left out, as the program is asked for the largest and smallest of them only.
+    /// </summary>
+    internal NumericResults.Read Step(string call, string loadCase, int step)
+    {
+        var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
+        var l = LayoutOf(call);
+        var (worked, names) = Fields[call];
+        var rows = l.Elm.Length;
+        var read = new NumericResults.Read();
+        try
+        {
+            // each program's own word for it in its results
+            var history = HistoryOf(loadCase);
+            Fill(read, call, l, rows, names, history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length, kept: IsJoint(call) ? null : NonlinearOf(loadCase)) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1)),
+                Enumerable.Repeat(!_sap ? "Step By Step" : history is null && c.Code != 509 ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
+            Principal.Work(call, read);
+        }
+        finally { lock (_lock) _y.Dispose(); }
+        read.Texts.Insert(read.Texts.FindIndex(t => t.Name == "StepType"), ("LoadCase", Enumerable.Repeat(loadCase, rows).ToArray()));
+        var odd = Odd(call);
+        if (NonlinearAt(call, loadCase) is { Count: > 0 } left) odd = new HashSet<string>([.. odd, .. left], StringComparer.Ordinal);
+        return odd.Count > 0 ? Without(read, read, odd) : read;
+    }
+
+    /// <summary>The analysis model, whose lengths are <see cref="LengthScale"/> of the units shown.</summary>
+    internal SolvedMembers Members => _m;
+    internal double LengthScale => _length;
+    internal IReadOnlyList<SolvedMembers.Link>? Links => _y.Links;
+
+    /// <summary>Whether <see cref="EndForces"/> can be asked of a load case: a linear static one whose loads are known, or modes.</summary>
+    internal bool HasEndForces(string loadCase) => KindOf("FrameJointForce", loadCase) is Plain or Heat or Steps or ModesOf;
+
+    /// <summary>
+    /// The forces and moments some elements put on their joints, in the building's axes and the units shown: six for each joint, for the frames
+    /// asked and then the shells, in one step of a load case (0 for the first). Null for an element that is not worked out.
+    /// </summary>
+    internal double[]?[] EndForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    {
+        var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
+        try
+        {
+            var u = Joints("JointDispl", c, step);
+            var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+            return EndForces(c, u, factors, frames, shells);
+        }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null)
+    {
+        var made = new double[]?[frames.Count + shells.Count];
+        {
+            var loadCase = c.Name;
+            var (framed, plates) = state ?? WorkOf(c);
+            double force = _force, moment = _force * _length;
+            Parallel.For(0, made.Length, i =>
+            {
+                var isFrame = i < frames.Count;
+                var rows = new double[isFrame ? 12 : Math.Max(24, 6 * _m.Shells[shells[i - frames.Count]].Joints.Length)];
+                if (!(isFrame ? framed(frames[i], u, factors, default, default, rows) : plates(shells[i - frames.Count], u, factors, rows))) return;
+                for (var k = 0; k < rows.Length; k++) rows[k] *= k % 6 < 3 ? force : moment;
+                made[i] = rows;
+            });
+        }
+        return made;
+    }
+
     private NumericResults.Read Rows(string call, string loadCase, bool byObject, bool withRest, int mode = 0)
     {
         var c = _y.Case(loadCase) ?? throw new IOException($"{loadCase} is not in the program's result files");
@@ -873,7 +977,10 @@ internal sealed class SolvedResults
         var read = new NumericResults.Read();
         try
         {
-            if (c.Kind == RunCaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
+            if (IsSpectrum(loadCase)) // the largest of each value on its own: no principal ones, as with an envelope
+                Fill(read, call, l, rows, names, SpectrumOf(call, loadCase, l, worked, names.Length), Enumerable.Repeat("Max", rows).ToArray(), new double[rows]);
+            else if (HistoryOf(loadCase) is { } history && HistoryRows(call, history, l, worked, names.Length) is var ends) Envelope(read, call, loadCase, l, names, ends.Max, ends.Min, byObject);
+            else if (c.Kind == RunCaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
             else if (c.Kind == RunCaseKind.Modal) Modes(read, call, c, l, names, mode);
             else if (c.Kind == RunCaseKind.LinearMultiStep)
             {
@@ -997,7 +1104,7 @@ internal sealed class SolvedResults
     {
         double[][] all;
         lock (_lock) all = (call == "JointReact" ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
-        if (call == "JointReact") foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) all[joint][k] += all[ground][k];
+        if (call == "JointReact") foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }
 
@@ -1026,23 +1133,33 @@ internal sealed class SolvedResults
         _ => k < 3 ? _force : _force * _length,
     };
 
+    /// <summary>The frames and shells of a linear case or of modes, with the axial forces of the P-delta case it starts from.</summary>
+    private (FrameWork Frames, ShellWork Shells) WorkOf(RunCase c)
+    {
+        var (frames, start) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows));
+    }
+
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
-    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields)
+    private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null)
     {
         var rows = l.Elm.Length;
         var v = Enumerable.Range(0, fields).Select(_ => new double[rows]).ToArray();
         var scale = Enumerable.Range(0, worked).Select(k => Scale(call, k)).ToArray();
         var odd = Odd(call);
         if (l.Parts.Count == 0) return v; // a model with no floors or walls (or no frames) has no rows of that call (the PC check, 2026-12-30)
-        var u = Joints(call, c, step);
+        var u = given ?? Joints(call, c, step);
         if (IsJoint(call))
         {
             foreach (var (at, r, _) in l.Parts) for (var k = 0; k < 6; k++) v[k][r] = u[at][k] * scale[k];
             return v;
         }
         // a mode has no load on it: its forces are those of its own shape
-        var factors = c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
-        var (frames, start) = StartOf(c) ?? throw new IOException($"the case {loadCase} starts from is not in the result files");
+        var factors = kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
+        var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
+        (double[] I, double[] J)[] ends = [];
+        if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
@@ -1060,10 +1177,12 @@ internal sealed class SolvedResults
                         var s = count <= 64 ? stations[..count] : new double[count];
                         for (var i = 0; i < count; i++) s[i] = l.ElmSta[from + i] / _length;
                         if (6 * count > into.Length) into = many.Length >= 6 * count ? many : many = new double[6 * count + 60];
-                        ok = frames.Work(at, u, factors, s, into, default);
+                        if (ends.Length > 0 && kept!.Differ.Contains(at)) { if (!OfEnds(kept, ends[_m.Frames[at].Index], at, s, into, false)) continue; ok = true; break; }
+                        ok = frames(at, u, factors, s, into, default);
                         break;
-                    case "FrameJointForce": ok = count == 2 && frames.Work(at, u, factors, default, default, into); break;
-                    case "AreaJointForceShell": ok = shells.Joints(at, u, start, factors, into); break;
+                    case "FrameJointForce" when ends.Length > 0 && kept!.Differ.Contains(at): ok = count == 2 && OfEnds(kept, ends[_m.Frames[at].Index], at, default, into, true); break;
+                    case "FrameJointForce": ok = count == 2 && frames(at, u, factors, default, default, into); break;
+                    case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);
@@ -1169,9 +1288,9 @@ internal sealed class SolvedResults
                 (api, mine) = (ByMode(api), ByMode(mine));
             }
             var rounding = HeldBack(call, loadCase);
-            why = Compare(api, mine, off, out times, rounding);
+            why = Compare(api, mine, off, out times, rounding, kind == Spectral ? Sizes(call, loadCase) : null);
             // which way round an object's or element's largest and smallest go is the program's own choice
-            if (why is not null && kind == Steps && !IsJoint(call))
+            if (why is not null && kind is Steps or Historic && !IsJoint(call))
             {
                 off.Clear();
                 var other = Rows(call, loadCase, !_byObject.Contains(call), withRest: false);
@@ -1190,7 +1309,7 @@ internal sealed class SolvedResults
                 var had = _rest.GetValueOrDefault(call, []);
                 var rest = had.Union(off).ToList();
                 // the elements that differ are read for the load cases, not for the modes: another one sends the modes back
-                if (IsJoint(call) || kind == ModesOf && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
+                if (IsJoint(call) || kind is ModesOf or Spectral or Historic && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
                 else _rest[call] = rest;
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
@@ -1202,7 +1321,7 @@ internal sealed class SolvedResults
                 classes[ClassOf(call, loadCase)!] = why ?? Proven;
                 // no model of the program is proven: one load case that differs says the others cannot be trusted either
                 // the modes rest on the same stiffness: a frame or shell call that differs for a load case is not taken for them
-                if (why is not null && !IsJoint(call) && classes.ContainsKey(ModesOf)) classes[ModesOf] = why;
+                if (why is not null && kind is not (Spectral or Historic) && !IsJoint(call) && classes.ContainsKey(ModesOf)) classes[ModesOf] = why;
                 if (EachCase && why is not null) foreach (var k in classes.Keys.ToList()) classes[k] = why;
             }
         }
@@ -1341,7 +1460,7 @@ internal sealed class SolvedResults
     /// times its own strain table's: a factor of ten to some power over all of them is allowed for that call.
     /// </summary>
     /// <param name="rounding">A size below which a difference is rounding (<see cref="HeldBack"/>).</param>
-    internal static string? Compare(NumericResults.Read api, NumericResults.Read mine, List<string> off, out double times, double rounding = 0)
+    internal static string? Compare(NumericResults.Read api, NumericResults.Read mine, List<string> off, out double times, double rounding = 0, IReadOnlyDictionary<string, double>? sums = null)
     {
         times = 1;
         if (api.Rows != mine.Rows) return $"the program gave {api.Rows:N0} rows, {mine.Rows:N0} were worked out";
@@ -1374,7 +1493,7 @@ internal sealed class SolvedResults
         {
             var (_, b, a) = columns[k];
             // a column that is nothing but rounding (the torsion of a model with none) is held to the others' size
-            var most = Math.Max(rounding * times, Math.Max(Same * biggest[k], 1e-9 * all));
+            var most = Math.Max(Math.Max(rounding, Same * (sums?.GetValueOrDefault(columns[k].Name) ?? 0)) * times, Math.Max(Same * biggest[k], 1e-9 * all));
             for (var i = 0; i < a.Length; i++) if (!(Math.Abs(a[i] - times * b[i]) <= most)) bad.Add(elm[i]);
         }
         off.AddRange(bad);

@@ -699,6 +699,21 @@ same run. What it builds, keeps and sends back, and how each part is checked her
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not.
 
+## Load cases of several steps, step by step, in ETABS
+
+Proven on 2026-12-31 on one building of ETABS 23.2 (a wind of 12 directions, a seismic load of 6, and its plain load cases), every value of ETABS's own tables, none different:
+joints, reactions, frames, shells (about 990,000 values), base reactions, piers, walls, story forces, story drifts, joint drifts, largest over average drifts and displacements,
+the displacements of the diaphragms' centres of mass and their drifts. The tables are named "... (Step by Step)", and the Engine offers each step as "case · Step n". A run shows a
+step's rows only where the plain rows and the largest and smallest made the same way are the program's own, and otherwise says which table has none.
+
+| What is not proven | Why | What would prove it |
+| --- | --- | --- |
+| Spandrels step by step | The building has none | A small building with a spandrel and a wind of several directions, its tables with every step |
+| Section cuts step by step | The building has none; the same sum gives their plain, largest and smallest rows, which are held against the program's before the steps are shown | A run with a cut by a group and a wind of several directions, its table with every step |
+| A Run on a PC that shows the steps | Only tested on the files of a run that was done | One Run with a wind of several directions |
+| The forces that tie a slab's edge to other joints, on slopes of 16 to 30 degrees | ETABS is asked for the diaphragm forces of such a slope | One small run with such a slope (the thread of the diaphragm forces has it) |
+| SAP2000's and SAFE's steps | No solved model of theirs with such a load case; their steps are read as before | One solved model of each |
+
 ## A large ETABS model's results shown right after a Run
 
 Proven on 2026-12-30 and 31 (Ahmed gave the PC for the night) on the large building of 4,787 joints, 1,721 frames, 1,073 areas and 109 load cases, in
