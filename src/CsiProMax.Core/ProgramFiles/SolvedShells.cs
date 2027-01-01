@@ -564,7 +564,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
         if (sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) five.Slice(5 * g + 3, 2).CopyTo(f.Slice(8 * g + 6, 2));
 
-        if (bare && !sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) Stiff(eb, mat.Nu, shown.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
+        if (bare && !sec.Thick && sec.Layers is null) for (var g = 0; g < n; g++) Stiff(eb, mat, shown.Modifiers, 3, sb[3 * g], sb[3 * g + 1], sb[3 * g + 2], f.Slice(8 * g + 3, 3));
 
         // to the corners, then into the element's own axes
         ReadOnlySpan<double> ax = el.Axes ?? Global;
