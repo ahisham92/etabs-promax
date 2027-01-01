@@ -30,11 +30,20 @@ internal static class StepRows
     private const string Centres = "Diaphragm Center Of Mass Displacements";
 
     /// <summary>The tables with their steps after them, each in a table of its own.</summary>
-    internal static List<(string Name, TableData Data)> Beside(IEnumerable<(string Name, TableData Data)> tables, IReadOnlyDictionary<string, List<string[]>> steps) =>
-        tables.SelectMany(t => steps.TryGetValue(t.Name, out var each) && each.Count > 0 ? new[] { t, (t.Name + PackTables.StepSuffix, new TableData(t.Data.Fields, each)) } : [t]).ToList();
+    internal static List<(string Name, TableData Data)> Beside(IEnumerable<(string Name, TableData Data)> tables, IReadOnlyDictionary<string, List<string[]>> steps, CsiProgram program) =>
+        tables.SelectMany(t => steps.TryGetValue(t.Name, out var each) && each.Count > 0 ? new[] { t, (t.Name + PackTables.StepSuffix, new TableData(t.Data.Fields, InWords(each, t.Data.Fields, program))) } : [t]).ToList();
+
+    /// <summary>The steps with the program's own word for one: SAP2000's tables of a pushover say "Step" (its saved runs of 2026-12-31). Its
+    /// tables of a multi-step static load case have not been seen yet (the run RS7 is asked for).</summary>
+    private static List<string[]> InWords(List<string[]> rows, IReadOnlyList<string> fields, CsiProgram program)
+    {
+        var at = fields.ToList().IndexOf("StepType");
+        if (program.Key != CsiProgram.Sap2000.Key || at < 0) return rows;
+        return rows.ConvertAll(r => { var x = (string[])r.Clone(); if (x[at] == Type) x[at] = "Step"; return x; });
+    }
 
     /// <summary>What names a row, whatever order a table has its fields in.</summary>
-    private static readonly string[] Naming = ["Story", "Pier", "Spandrel", "WallBay", "SectionCut", "StripObject", "Station", "UniqueName", "Diaphragm", "OutputCase", "StepType", "StepNumber", "Direction", "Item", "Location"];
+    private static readonly string[] Naming = ["Story", "Pier", "Spandrel", "WallBay", "SectionCut", "StripObject", "Station", "UniqueName", "Diaphragm", "OutputCase", "StepType", "StepNumber", "StepNum", "Direction", "Item", "Location"];
 
     /// <summary>
     /// Null when the program's rows are the ones made, of each load case that is not a combination or a mode: every value to the last digit the
@@ -89,7 +98,7 @@ internal static class StepRows
     internal static List<string> Add(OfflineEtabs model, CsiProgram program, SolvedResults solved, JsonObject tables, Func<bool>? stop = null)
     {
         var several = model.Model.LoadCases.Select(c => c.Name).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
-        if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key) return [];
+        if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key && program.Key != CsiProgram.Sap2000.Key) return [];
         var edb = solved.ModelFile;
         var steps = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
         var own = EarlyResults.Tables(model, program, edb, [], steps, combine: false);
@@ -111,7 +120,7 @@ internal static class StepRows
             {
                 ["name"] = name + PackTables.StepSuffix,
                 ["fields"] = new JsonArray(data.Fields.Select(x => (JsonNode)x).ToArray()),
-                ["rows"] = new JsonArray(each.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+                ["rows"] = new JsonArray(InWords(each, data.Fields, program).Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
             };
             put.Add(name);
         }
