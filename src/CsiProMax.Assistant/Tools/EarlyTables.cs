@@ -517,13 +517,16 @@ internal static class EarlyTables
             for (var s = 0; moves.ContainsKey((name, s)); s++)
             {
                 if (!shears.TryGetValue((name, s), out var of)) return null;
+                // ETABS gives a stiffness only the way the load pushes, which is the way of the largest shear: across it the shear and the drift are
+                // written and the stiffness is 0, also where a story takes a twelfth of its shear across (the large building, 2027-01-01)
+                double Largest(int d) => Enumerable.Range(0, levels.Count - 1).Max(i => of[2 * i + 1] is { } at ? Math.Abs(at[1 + d]) : 0);
+                var way = Largest(0) >= Largest(1) ? 0 : 1;
                 for (var i = 0; i + 1 < levels.Count; i++)
                 {
                     if (!moves[(name, s)].TryGetValue(i, out var drift) || of[2 * i + 1] is not { } low) return null;
-                    var most = Math.Max(Math.Abs(low[1]), Math.Abs(low[2]));
                     // the shear at the story's bottom, also where the one at its top is another (four stories of the large building, 2027-01-01)
-                    double Shear(int d) => Math.Abs(low[1 + d]) is var v && v > 1e-6 * most ? v : 0;
-                    double Stiff(int d) => drift[d] > 0 ? Shear(d) / drift[d] : 0;
+                    double Shear(int d) => Math.Abs(low[1 + d]);
+                    double Stiff(int d) => d == way && drift[d] > 0 ? Shear(d) / drift[d] : 0;
                     rows.Add([levels[i].Name, name, "LinStatic", "Step By Step", (s + 1).ToString(CultureInfo.InvariantCulture), N(Shear(0), 4), N(drift[0], 6), N(Stiff(0), 3), N(Shear(1), 4), N(drift[1], 6), N(Stiff(1), 3)]);
                 }
             }
