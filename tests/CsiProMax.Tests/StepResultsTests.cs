@@ -245,6 +245,49 @@ static class StepResultsTests
             var apply = Cut(html, "function etrApplyForces(d) {", "\n}\n").Split('\n');
             foreach (var set in new[] { "res.fContour = q(d, \"#fCont\").checked", "res.fExtrude = q(d, \"#fExt\").checked" }) Check(apply.Any(l => l.IndexOf(set, StringComparison.Ordinal) is >= 0 and var at && (l.IndexOf("//", StringComparison.Ordinal) is var c && (c < 0 || c > at))), "the form no longer keeps " + set);
         });
+        // ETABS's own words over a view and at the left of its status line (RS1N, RS1P, one-check/results, 2027-01-01).
+        yield return ("views: ETABS's results have its own titles and status line, and its legend its own steps", () => Same(
+            """
+            let res = {}; const P = {tables: {m: {name: "Modal Periods And Frequencies", fields: ["Case", "Mode", "Period"], rows: [["Modal", "2", "0.43178681138747343"]]}}}, norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+            const etrOn = () => true, etrUnits = () => ({f: "kN", l: "m"}), displUnit = () => ({label: "mm", show: v => v * 1000}), envHas = (m, b) => b === "ENV", L = v => v, bandSet = () => Array(15), resCases = () => [0, 1, 20, 100].map(n => "FNA \u00B7 Step " + n), etrEnergy = {f: "Dead", u: "Dead"};
+            const pointXyz = new Map([["1", [20, 0, 10.5]], ["2", [0, 0, 0]]]), meshPts = new Map([["~3", [8.4, 2.5, 10.5]]]), disp = new Map([["Dead", new Map([["1", [0, 0.0023920, -0.001]], ["2", [0, 0, 0]], ["~3", [0, 0, -0.0021523]], ["gone", [9, 9, 9]]])]]);
+            """ + CasePart(html) + Columns(html) + Line(html, "const etrFComps = ") + Cut(html, "function etrTitle()", "// Display > Force/Stress Diagrams > Support/Spring") + Line(html, "const etrStep = ") + Line(html, "const etrStart = ") + """
+            const t = (mode, c, comp, more) => { res = {mode, case: c, comp, ...more}; return etrTitle(); };
+            console.log([t("deformed", "Dead"), t("deformed", "FNA \u00B7 Step 20"), t("deformed", "ENV \u00B7 Absolute Max"), t("deformed", "Modal \u00B7 Mode 2"), t("reactions", "Modal \u00B7 Mode 2"), t("forces", "Dead", "M3"), t("forces", "ENV", "P"), t("forces", "Dead", "V2", {etrComp: "IV"}),
+              t("shell", "FNA \u00B7 Step 0", "F11"), t("shell", "Dead", "M11"), t("reactions", "ENV \u00B7 Absolute Max"), t("energy", "Dead")].join("\n"));
+            const h = (mode, more) => { res = {mode, case: "Dead", ...more}; return etrHint(); }; console.log([h("deformed", {saidMax: "Dead"}), h("deformed"), h("reactions"), h("forces"), h("shell"), h("energy")].join("\n"));
+            console.log([[-21.73, 0], [-4.805, 38.409], [0, 100]].map(([a, b]) => etrStart(a, b) + " " + etrStep(a, b)).join(", "));
+            """, """
+            - Displacements (Dead) [mm]
+            - Displacements (FNA) Step 20/100 [mm]
+            - Displacements (ENV) Abs Max [mm]
+            Mode Shape (Modal) - Mode 2 - Period 0.43178681138747343
+            Mode Shape (Modal) - Mode 2 - Period 0.43178681138747343
+            Moment 3-3 Diagram (Dead) [kN-m]
+            Axial Force Diagram (ENV) Max [kN]
+            Inplane Shear Diagram (Dead) [kN]
+            Resultant F11 Diagram (FNA) Step 0/100 [kN/m]
+            Resultant M11 Diagram (Dead) [kN-m/m]
+            Restraint Reactions (ENV) Abs Max [kN, kN-m]
+            Relative Virtual Work/Volume (Dead/Dead)
+            Max = 2.392 at [20, 0, 10.5]; Min = -2.152 at [8.4, 2.5, 10.5]
+            Right Click on any Point for displacement values
+            Right Click on any Point for reaction values
+            Right Click on any Line for detailed diagram
+            Right Click on any Shell Element for detailed diagram
+
+            -22.5 1.5, -6 3, 0 8
+            """));
+
+        // The Reactions form drew nothing from v0.4.127 on: a list of six values has an "at" of its own in newer browsers, which was taken for the joint's place.
+        yield return ("views: ETABS's reactions are arrows of one length with the number along them, also of a wall's reaction at its own place", () => Same(
+            """
+            const size = 10, res = {case: "Dead", etrR: {type: "point", plot: "arrows", comps: [2], f: [0, 0], m: [0, 0]}}, bandSet = () => ["x"], css = x => x, fmt = v => v.toFixed(2), lookFont = () => "", etrRange = () => null, sub = (a, b) => a.map((x, i) => x - b[i]), mul = (a, k) => a.map(x => x * k);
+            const wall = [0, 0, 7, 0, 0, 0]; wall.at = [5, 0, 1]; const pointXyz = new Map([["1", [0, 0, 0]], ["2", [3, 0, 0]]]), reacts = new Map([["Dead", new Map([["1", [0, 0, 30, 0, 0, 0]], ["2", [0, 0, -3, 0, 0, 0]]])]]), wallReacts = new Map([["Dead", new Map([["W1", wall]])]]);
+            const out = [], f = v => Math.round(v), arrow = (g, a, b) => out.push([a[0], a[1], b[0], b[1]].map(f).join()), g = {save() {}, restore() {}, translate() {}, rotate(r) { out.push(f(r * 180 / Math.PI)); }, strokeText() {}, fillText(t) { out.push(t); }};
+            """ + Cut(html, "function etrDrawReactions(", "// Display > Force/Stress Diagrams > Frame/Pier") + """
+            const to = q => [q[0] * 100, -q[2] * 100, 0, true]; etrDrawReactions({mode: "3d"}, g, to, {}); res.etrR.type = "wall"; etrDrawReactions({mode: "3d"}, g, to, {}); console.log(out.join(" "));
+            """, "0,60,0,0 -90 30.00 300,-60,300,0 -90 -3.00 500,-40,500,-100 -90 7.00"));
 
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {

@@ -4490,7 +4490,9 @@ function diagram(p, M) {
   const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
   const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
-  const pc = T.pos, nc = T.neg, pe = rgb(T.posEdge), ne = rgb(T.negEdge);
+  // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark line round it (RS1N, 2027-01-01), unless the colours are chosen in Output Colors.
+  const own = program === "etabs" && !isLoad, out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
+  const pc = own ? out.pos || [1, 1, 0, .8] : T.pos, nc = own ? out.neg || [1, 0, 0, .8] : T.neg, pe = own ? dark : rgb(T.posEdge), ne = own ? dark : rgb(T.negEdge);
   const V = (L, q, c) => L.push(q[0], q[1], q[2], c[0], c[1], c[2], c[3] ?? 1);
   const vis = p.vis;
   let shownCount = 0; for (const f of frames) if (vis && vis[f.id] && map.has(f.name)) shownCount++;
@@ -4513,8 +4515,8 @@ function diagram(p, M) {
       const v0 = rows[i][comp], v1 = rows[i + 1][comp];
       if (v0 * v1 < 0) { // the sign changes inside the step: split where it crosses zero
         const t = v0 / (v0 - v1), bz = add(base[i], mul(sub(base[i + 1], base[i]), t));
-        V(tris, base[i], v0 >= 0 ? pc : nc); V(tris, tip[i], v0 >= 0 ? pc : nc); V(tris, bz, v0 >= 0 ? pc : nc);
-        V(tris, bz, v1 >= 0 ? pc : nc); V(tris, tip[i + 1], v1 >= 0 ? pc : nc); V(tris, base[i + 1], v1 >= 0 ? pc : nc);
+        if (res.fill) { V(tris, base[i], v0 >= 0 ? pc : nc); V(tris, tip[i], v0 >= 0 ? pc : nc); V(tris, bz, v0 >= 0 ? pc : nc); }
+        if (res.fill) { V(tris, bz, v1 >= 0 ? pc : nc); V(tris, tip[i + 1], v1 >= 0 ? pc : nc); V(tris, base[i + 1], v1 >= 0 ? pc : nc); }
         V(outl, tip[i], v0 >= 0 ? pe : ne); V(outl, bz, v0 >= 0 ? pe : ne); V(outl, bz, v1 >= 0 ? pe : ne); V(outl, tip[i + 1], v1 >= 0 ? pe : ne);
       } else {
         const c = v0 + v1 >= 0 ? pc : nc, e = v0 + v1 >= 0 ? pe : ne;
@@ -4843,8 +4845,8 @@ function drawPane(p, n, vr, dpr, T, now) { return inDevel(p, () => drawPaneNow(p
 function drawPaneNow(p, n, vr, dpr, T, now) {
   const R = paneRect(p, vr, dpr), cv = p.cv, g = p.g;
   p.el.classList.toggle("act", n === active);
-  p.title.firstChild.textContent = paneTitle(p) + drawModeName();
-  if (n === active) { const v = $("vname"), t = paneTitle(p).split("  ·  ")[0]; if (v.textContent !== t) v.textContent = t;
+  p.title.firstChild.textContent = (etrOn() ? paneTitle(p).replace("  ·  ", "   ") : paneTitle(p)) + drawModeName();
+  if (n === active) { const v = $("vname"), name = paneTitle(p).split("  ·  ")[0], t = etrHint() || name; if (v.textContent !== name) v.textContent = name;
     // The left end of the status bar names the active view, as in the programs, whenever nothing is being drawn.
     const h = $("hint"); if (h.textContent === "Ready" || h.dataset.view === h.textContent) { h.dataset.view = t; if (h.textContent !== t) h.textContent = t; } }
   if (p.pop && p.pop.doc) { const t = paneTitle(p).split("  ·  ")[0] + " · " + document.title; if (p.pop.doc.title !== t) p.pop.doc.title = t; }
@@ -5022,6 +5024,7 @@ function overlay(p, g, M, T, w, h) {
   }
   if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, step = (contour.hi - contour.lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo + step * k).toFixed(dec)); }
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) { const x = [...etrEnergy.by.values()], lo = Math.min(0, ...x), hi = Math.max(0, ...x), nb = bandSet().length; hScale(g, T, w, h, paneTitle(p).split("  ·  ").pop(), bandSet(), k => hi <= lo && k ? undefined : fmt(lo + (hi - lo) * k / nb)); }
+  else if (res.mode === "energy" && etrOn() && etrEnergy && etrEnergy.by.size) { const x = [...etrEnergy.by.values()], lo = Math.min(0, ...x), hi = Math.max(0, ...x), s = etrStep(lo, hi), from = etrStart(lo, hi); hScale(g, T, w, h, "", bandSet(), k => String(+(from + s * k).toPrecision(6))); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
   else if (dview && dview.show.ratio) hScale(g, T, w, h, dview.title, ratioCols, ratioTick);
   else if (dview && dview.items !== 0) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
@@ -5473,7 +5476,8 @@ function ddMenu(btn, items) {
 // Draw Floor/Wall, nothing with Draw Reference Planes (pictures of 2026-11-28 and 2026-12-23; the others have no picture).
 const drawModeName = () => program !== "etabs" ? "" : tool === "d:beam" ? "\u00a0 Line Draw Mode" : tool === "d:floor" ? "\u00a0 Area Draw Mode" : tool === "d:reshape" ? "\u00a0 Reshape Mode" : tool === "d:devel" ? `\u00a0 Devel Elev Draw Mode (${edx.devName || "Elev1"})` : "";
 function paneTitle(p) {
-  const what = res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const mine = etrOn() && (/^(deformed|contour|reactions)$/.test(res.mode) || res.mode === "energy" && etrEnergy || res.mode === "forces" || res.mode === "shell" && res.case !== etgShellCase && res.comp !== rwSoil && (casePart(res.case).by === "Mode" || res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp));
+  const what = mine ? etrTitle() : res.mode === "design" && dview ? (dview.own ? "" : "Design: ") + dview.title : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp} (${res.case})` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   let t;
   if (p.mode === "plan") { const z = elevationOf(p.story); t = program === "sap2000" ? "X-Y Plane @ Z=" + (z === null ? "" : num(L(z))) + (lu() ? " [" + lu() + "]" : "") : "Plan View - " + (p.story || "no stories") + (z === null ? "" : " - Z = " + num(L(z)) + (lu() ? " (" + lu() + ")" : "")); }
   else if (p.mode === "elev") t = program === "sap2000" && p.line && !gridsGuessed && (p.line.dir === "X" || p.line.dir === "Y") ? (p.line.dir === "X" ? "Y-Z Plane @ X=" : "X-Z Plane @ Y=") + num(L(p.line.at)) + (lu() ? " [" + lu() + "]" : "") : "Elevation View - " + (p.line ? p.line.label + (gridsGuessed ? " (column line)" : "") : "whole model");
@@ -8398,26 +8402,33 @@ function etrSplit(list) {
 function etrCaseBox() {
   return `<fieldset><legend>Load Case/Load Combination/Modal Case</legend>
     <div class="etr3"><label><input type="radio" name="eK" value="case">Case</label><label><input type="radio" name="eK" value="combo">Combo</label><label><input type="radio" name="eK" value="mode">Mode</label></div>
-    <div class="etrCase"><select id="eBase"></select><select id="eStep"></select><input id="eNote" readonly tabindex="-1"></div><input type="hidden" id="dCase"></fieldset>`;
+    <div class="etrCase"><select id="eBase"></select><select id="eStep"></select><input type="number" id="eNum" step="1"></div><input type="hidden" id="dCase"></fieldset>`;
 }
 function etrCaseWire(d, list, onPick) {
-  // The two boxes beside the name: for a modal case the mode number and its period (UNVERIFIED: the pictures so far
-  // show them empty and greyed, as for a single-valued case; asked of the capture thread 2026-11-27).
+  // The two boxes beside the name, in ETABS 23.2's own words and order (RS1N, RS1P, 2027-01-01): "Mode Number" or "Step Number" with the number
+  // beside it, then of an envelope Absolute Max, Max and Min, the first one chosen; both empty and grey for a case with one value.
   const sp = etrSplit(list), radios = [...d.querySelectorAll("[name=eK]")];
   radios.forEach(r => { r.disabled = !sp[r.value].length; });
-  const cur = list.includes(res.case) ? res.case : list.find(c => !casePart(c).by) || list[0] || "", cp = casePart(cur);
+  const cur = list.includes(res.case) || list.includes(envOf(res.case).base) ? res.case : list.find(c => !casePart(c).by) || list[0] || "", cp = casePart(cur);
   const kind0 = cp.by === "Mode" ? "mode" : sp.combo.includes(cp.base) ? "combo" : sp.case.length ? "case" : sp.combo.length ? "combo" : "mode";
   (radios.find(r => r.value === kind0) || radios[0]).checked = true;
-  const steps = () => list.filter(c => casePart(c).base === q(d, "#eBase").value && casePart(c).by);
-  const pick = keep => {
-    const st = steps(), want = casePart(keep || q(d, "#dCase").value), hit = st.find(c => casePart(c).n === want.n) || st[0];
-    q(d, "#eStep").disabled = !st.length; q(d, "#eStep").innerHTML = st.length ? opts(st.map(c => [c, casePart(c).n]), hit) : "";
-    q(d, "#dCase").value = st.length ? hit : q(d, "#eBase").value; q(d, "#eNote").value = st.length ? periodOf(hit) : ""; q(d, "#eNote").disabled = !st.length;
+  const steps = () => list.filter(c => casePart(c).base === q(d, "#eBase").value && casePart(c).by).sort((a, b) => casePart(a).n - casePart(b).n);
+  const view = d.dataset.etr || "deformed";
+  const choose = () => {
+    const st = steps(), kind = q(d, "#eStep").value, box = q(d, "#eNum"), base = q(d, "#eBase").value, num = / Number$/.test(kind); box.disabled = !num;
+    if (num) { const ns = st.map(c => +casePart(c).n), at = ns.reduce((m, n) => Math.abs(n - +box.value) < Math.abs(m - +box.value) ? n : m, ns[0]); box.min = ns[0]; box.max = ns[ns.length - 1]; box.value = at; q(d, "#dCase").value = st[ns.indexOf(at)]; }
+    else { box.value = ""; q(d, "#dCase").value = /^(Absolute Max|Min|Max and Min)$/.test(kind) ? base + envSep + kind : base; }
     if (onPick) onPick(q(d, "#dCase").value);
+  };
+  const pick = keep => {
+    const st = steps(), base = q(d, "#eBase").value, was = envOf(keep || ""), same = !!keep && casePart(keep).base === base, part = casePart(keep || "");
+    const kinds = [...st.length ? [casePart(st[0]).by + " Number"] : [], ...envHas(view, base) ? [...view !== "forces" ? ["Absolute Max"] : envOf(base + envSep + "Max and Min").part === "Max and Min" ? ["Max and Min"] : [], "Max", "Min"] : []];
+    q(d, "#eStep").disabled = !kinds.length; q(d, "#eStep").innerHTML = opts(kinds, same && kinds.length && !part.by && envHas(view, base) && kinds.includes(was.part) ? was.part : kinds[0]);
+    q(d, "#eNum").value = same && part.by ? part.n : st.length ? casePart(st[0]).n : ""; choose();
   };
   const fill = (kind, keep) => { const names = sp[kind] || []; q(d, "#eBase").innerHTML = opts(names, names.includes(casePart(keep || "").base) ? casePart(keep).base : names[0]); pick(keep); };
   radios.forEach(r => r.onchange = () => fill(r.value));
-  q(d, "#eBase").onchange = () => pick(); q(d, "#eStep").onchange = () => { q(d, "#dCase").value = q(d, "#eStep").value; q(d, "#eNote").value = periodOf(q(d, "#eStep").value); if (onPick) onPick(q(d, "#dCase").value); };
+  q(d, "#eBase").onchange = () => pick(); q(d, "#eStep").onchange = () => { const st = steps(); if (/ Number$/.test(q(d, "#eStep").value) && st.length) q(d, "#eNum").value = casePart(st[0]).n; choose(); }; q(d, "#eNum").onchange = choose;
   fill(kind0, cur);
   return d;
 }
@@ -8457,7 +8468,40 @@ function etrApplyDeformed(d) {
   const c = q(d, "#dCase").value;
   if (q(d, "#dCont").checked) { res.mode = "contour"; res.defContour = true; syncResults(); res.case = c; res.comp = q(d, "#dComp").value; res.range = etrRange(etrNum(d, "#dMin"), etrNum(d, "#dMax")); colourDirty = true; }
   else { res.mode = "deformed"; res.defContour = false; syncResults(); res.case = c; }
-  $("case").value = res.case; pointsDirty = true; syncResults(); syncTools(); draw();
+  $("case").value = res.case; pointsDirty = true; res.saidMax = c; syncResults(); syncTools(); draw();
+}
+// ETABS 23.2's own words over a view with results (RS1N, RS1P, 2027-01-01): "- Displacements (Dead) [mm]", "(PUSHX) Step 1/36", "(ENV) Abs Max". A mode's
+// reactions and forces have the mode shape's title, with its period in full.
+function etrTitle() {
+  const c = res.case, k = casePart(c), e = envOf(c), U = etrUnits(), mode = res.mode;
+  if (k.by === "Mode") return `Mode Shape (${k.base}) - Mode ${k.n}` + (x => x === "" ? "" : ` - Period ${x}`)(etrPeriod(k));
+  const last = k.by ? Math.max(...resCases().filter(x => casePart(x).by && casePart(x).base === k.base).map(x => +casePart(x).n)) : 0;
+  const said = `(${k.base})` + (k.by ? ` Step ${k.n}/${last}` : envHas(mode, e.base) ? " " + (e.part === "Absolute Max" ? "Abs Max" : e.part) : "");
+  if (mode === "deformed" || mode === "contour") return `- Displacements ${said} [${displUnit().label}]`;
+  if (mode === "energy") return `Relative Virtual Work/Volume (${etrEnergy.f}/${etrEnergy.u})`;
+  if (mode === "reactions") return `Restraint Reactions ${said} [${U.f}, ${U.f}-${U.l}]`;
+  if (mode === "shell") return `Resultant ${res.comp} Diagram ${said} [${U.f}${/^M/.test(res.comp) ? "-" + U.l : ""}/${U.l}]`;
+  const own = res.etrComp && etrFComps.find(x => x[0] === res.etrComp), comp = own && (own[0] === res.comp || own[0] === {V2: "IV", M3: "IM"}[res.comp]) ? own : etrFComps.find(x => x[0] === res.comp) || ["", res.comp];
+  return `${comp[1]} Diagram ${said} [${U.f}${/^(M|T)/.test(res.comp) ? "-" + U.l : ""}]`;
+}
+function etrPeriod(k) {
+  const t = Object.values(P.tables).find(t => t.rows && /^modalperiodsandfrequencies$|^modalparticipatingmassratios$/.test(norm(t.name))); if (!t) return "";
+  const m = col(t.fields, "Mode"), p = col(t.fields, "Period"), c = caseCol(t.fields), r = t.rows.find(r => +r[m] === +k.n && (c < 0 || String(r[c]) === k.base)); return r && p >= 0 ? r[p] : "";
+}
+// The left end of ETABS's status line: what a right click gives there; the deformed shape's form leaves its largest and smallest movement along X, Y or Z
+// with their places (Dead of RS1P: "Max = 2.392 at [20, 0, 10.5]; Min = -2.152 at [8.4, 2.5, 10.5]", the analysis mesh's joints too; found so 2027-01-01).
+function etrHint() {
+  const m = res.mode; if (!etrOn() || !(m === "deformed" || m === "contour" || m === "reactions" || m === "forces" || m === "shell")) return "";
+  if (m === "reactions") return "Right Click on any Point for reaction values";
+  if (m === "forces") return "Right Click on any Line for detailed diagram";
+  if (m === "shell") return "Right Click on any Shell Element for detailed diagram";
+  return res.saidMax === res.case && etrMost() || "Right Click on any Point for displacement values";
+}
+function etrMost() {
+  const of = disp.get(res.case); if (!of) return ""; if (etrMost.of === of) return etrMost.said;
+  let a = null, b = null; of.forEach((v, n) => { const at = pointXyz.get(String(n)) || meshPts.get(String(n)); if (at) for (let k = 0; k < 3; k++) { if (!a || v[k] > a[0]) a = [v[k], at]; if (!b || v[k] < b[0]) b = [v[k], at]; } });
+  const D = displUnit(), n = (v, p) => String(+(+v).toFixed(p)), one = x => `${n(D.show(x[0]), 3)} at [${x[1].map(v => n(L(v), 4)).join(", ")}]`;
+  etrMost.of = of; return etrMost.said = a ? `Max = ${one(a)}; Min = ${one(b)}` : "";
 }
 
 // Display > Force/Stress Diagrams > Support/Spring Reactions (F7).
@@ -8489,7 +8533,7 @@ function etrReactions() {
     <fieldset><legend>Display Results for These Components</legend><div class="etr2">${comp(0, "Fx")}${comp(3, "Mx")}${comp(1, "Fy")}${comp(4, "My")}${comp(2, "Fz")}${comp(5, "Mz")}</div></fieldset></div>`,
     etrBtns(etrApplyReactions), {width: 450});
   const listOf = () => [...(q(d, "[name=rT]:checked") && q(d, "[name=rT]:checked").value === "wall" ? wallReacts : reacts).keys()];
-  etrCaseWire(d, listOf());
+  d.dataset.etr = "reactions"; etrCaseWire(d, listOf());
   if (!q(d, "[name=rT]:checked")) q(d, "[name=rT]:not(:disabled)").checked = true;
   const sync = () => { etrEnable(d, "tb", q(d, "[name=rP]:checked").value === "table"); etrEnable(d, "cv", q(d, "#rCont").checked); };
   d.querySelectorAll("[name=rP], #rCont").forEach(x => x.onchange = sync); sync();
@@ -8511,7 +8555,7 @@ function etrDrawReactions(p, g, to, T) {
   let fmax = 0, mmax = 0, flo = 1e30, fhi = -1e30, mlo = 1e30, mhi = -1e30;
   map.forEach(r => comps.forEach(i => { const v = r[i]; if (i < 3) { fmax = Math.max(fmax, Math.abs(v)); flo = Math.min(flo, v); fhi = Math.max(fhi, v); } else { mmax = Math.max(mmax, Math.abs(v)); mlo = Math.min(mlo, v); mhi = Math.max(mhi, v); } }));
   const fr = etrRange(R.f[0], R.f[1]) || [flo, fhi], mr = etrRange(R.m[0], R.m[1]) || [mlo, mhi];
-  const colourOf = (i, v) => { if (!R.contours) return i < 3 ? (i === 2 ? T.posEdge : T.negEdge) : T.brace || T.negEdge; const [a, b] = i < 3 ? fr : mr; const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))]; };
+  const colourOf = (i, v) => { if (!R.contours) return T.dark ? "#ffffff" : "#000000"; const [a, b] = i < 3 ? fr : mr; const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))]; };
   g.lineWidth = 1.6; g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   map.forEach((r, name) => {
     const q0 = Array.isArray(r.at) ? r.at : pointXyz.get(String(name)); if (!q0) return; // every list has an "at" of its own in newer browsers: nothing was drawn from v0.4.127 to 0.5.1
@@ -8529,11 +8573,13 @@ function etrDrawReactions(p, g, to, T) {
     for (const i of comps) {
       const v = r[i], max = i < 3 ? fmax : mmax; if (!max || Math.abs(v) < max * 1e-4) continue;
       const dir = [0, 0, 0]; dir[i % 3] = v >= 0 ? 1 : -1;
-      const from = sub(q0, mul(dir, L * (0.45 + 0.55 * Math.abs(v) / max) + L * 0.15)), tip = sub(q0, mul(dir, L * 0.15));
+      const from = sub(q0, mul(dir, L)), tip = q0; // ETABS's arrows are all as long, with their point at the joint (RS1P, 2027-01-01)
       const a = to(from), b = to(tip); if (!a[3] || Math.hypot(b[0] - a[0], b[1] - a[1]) < 3) { if (p.mode === "plan" && i === 2) { g.fillStyle = colourOf(i, v); g.fillText(fmt(v), b[0], b[1] + 12); } continue; }
       g.strokeStyle = g.fillStyle = colourOf(i, v); arrow(g, a, b);
       if (i >= 3) { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; arrow(g, a, [b[0] - dx / l * 6, b[1] - dy / l * 6]); }
-      g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(fmt(v), a[0], a[1] + (a[1] > b[1] ? 8 : -8)); g.fillText(fmt(v), a[0], a[1] + (a[1] > b[1] ? 8 : -8)); g.lineWidth = 1.6;
+      // The number stands along the arrow, beside its tail half.
+      let turn = Math.atan2(b[1] - a[1], b[0] - a[0]); if (turn > Math.PI / 2 - 1e-6) turn -= Math.PI; if (turn <= -Math.PI / 2 - 1e-6) turn += Math.PI;
+      g.save(); g.translate(a[0] * .6 + b[0] * .4, a[1] * .6 + b[1] * .4); g.rotate(turn); g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(fmt(v), 0, 8); g.fillText(fmt(v), 0, 8); g.restore(); g.lineWidth = 1.6;
     }
   });
 }
@@ -8556,7 +8602,7 @@ function etrForces() {
         <div class="etrMM"><span data-en="fc">Min/Max Range</span><input type="number" step="any" id="fMin" data-en="fc" value="${rg[0]}"><input type="number" step="any" id="fMax" data-en="fc" value="${rg[1]}"><span data-en="fc" id="fU">${esc(unitOf(cur))}</span></div></fieldset></fieldset>
     <fieldset><legend>Include</legend><div class="etr3"><label><input type="checkbox" id="iF" ${inc0.frames ? "checked" : ""}>Frames</label><label><input type="checkbox" id="iP" ${inc0.piers ? "checked" : ""}>Piers</label><label><input type="checkbox" id="iS" ${inc0.spandrels ? "checked" : ""}>Spandrels</label><label><input type="checkbox" id="iL" ${inc0.links ? "checked" : ""}>Links</label></div></fieldset></div>`,
     etrBtns(etrApplyForces), {width: 450});
-  etrCaseWire(d, [...cases]);
+  d.dataset.etr = "forces"; etrCaseWire(d, [...cases]);
   const sync = () => { etrEnable(d, "sc", q(d, "[name=sc]:checked").value === "user"); etrEnable(d, "fc", q(d, "#fCont").checked); q(d, "#fU").textContent = unitOf(q(d, "[name=comp]:checked").value); };
   d.querySelectorAll("[name=sc], #fCont, [name=comp]").forEach(x => x.onchange = sync); sync();
   return d;
@@ -8777,12 +8823,32 @@ function etrEnergyDialog() {
   q(d, "#eDc").onchange = () => q(d, "#eDsW").innerHTML = stepBox("eDs", q(d, "#eDc").value);
   return d;
 }
-function etrApplyEnergy(d) {
+async function etrApplyEnergy(d) {
   const pick = (c, s) => q(d, s).tagName === "SELECT" ? q(d, s).value : q(d, c).value;
   etrEnergy = {fc: q(d, "#eFc").value, dc: q(d, "#eDc").value, f: pick("#eFc", "#eFs"), u: pick("#eDc", "#eDs"), values: q(d, "#eV").checked};
-  etrEnergy.by = etrEnergyValues(etrEnergy.f, etrEnergy.u);
+  const E = etrEnergy; E.by = window.cpmLive && await etrVwValues(E.f, E.u) || new Map(); if (etrEnergy !== E) return; if (!E.by.size) E.by = etrEnergyValues(E.f, E.u); else E.own = true;
+  let top = 0; E.by.forEach(x => { top = Math.max(top, Math.abs(x)); }); if (top) E.by.forEach((x, k) => E.by.set(k, 100 * x / top)); // the largest is 100 and the others their share of it
   if ($("colour").value === "ratio") $("colour").value = "kind";
   res.mode = "energy"; colourDirty = true; syncTools(); draw();
+}
+// ETABS 23.2's numbers are the "Relative Virtual Work/Volume" of its window's title (RS1P, 2027-01-01): of each frame and shell the forces of one case times the
+// strains the other's give the section, over its volume, as SAP2000's (sapVwValues). Read from the program's forces; a member without them has no number.
+async function etrVwValues(fc, uc) {
+  const by = new Map(), F = forces.get(fc), D = forces.get(uc), U = etrUnits(), mu = hmU(); if (U.f.toLowerCase() !== mu.f.toLowerCase() || U.l.toLowerCase() !== mu.l) return by;
+  const pd = ((await hmPost({tool: "property_definitions", args: {objects: frames.concat(areas).map(o => o.name)}}).catch(() => null)) || {}).result, defs = await hmDefs(); if (!pd) return by;
+  const mats = new Map((defs.materials || []).map(x => [x.name, x])), own = new Map((pd.objects || []).map(x => [x.name, x])), secs = new Map((pd.frame_sections || []).map(x => [x.name, x])), one = (x, k) => { const v = +(((x || {}).modifiers || {})[k] ?? 1); return isFinite(v) ? v : 1; }, props = new Map();
+  if (F && D) for (const fr of frames) {
+    const a = F.get(fr.name), b = D.get(fr.name), o = own.get(fr.name) || {}, s = secs.get(o.section || fr.section), m = s && mats.get(s.material); if (!a || !b || a.length < 2 || a.length !== b.length || !m || !Object.keys(s.dims || {}).length) continue;
+    if (!props.has(s.name)) { const j = await hmRun("section_properties", {shape: s.shape, dims: s.dims}, true); props.set(s.name, j.ok ? j.result : null); } const p = props.get(s.name), E = +m.elastic_modulus, G = E / 2 / (1 + (+m.poisson || 0)); if (!p || !(E > 0)) continue;
+    const parts = [["P", E, "A", "AMOD"], ["V2", G, "As2", "A2MOD"], ["V3", G, "As3", "A3MOD"], ["T", G, "J", "JMOD"], ["M2", E, "I22", "I2MOD"], ["M3", E, "I33", "I3MOD"]].map(([k, e, i, q]) => [k, e * (+p[i] || 0) * one(s, q) * one(o, q)]).filter(x => x[1] > 0);
+    let w = 0; for (let i = 1; i < a.length; i++) { const h = a[i].s - a[i - 1].s; if (h > 0) for (const [k, q] of parts) w += h / 6 * (2 * a[i - 1][k] * b[i - 1][k] + 2 * a[i][k] * b[i][k] + a[i - 1][k] * b[i][k] + a[i][k] * b[i - 1][k]) / q; }
+    const L = Math.hypot(...[0, 1, 2].map(k => fr.b[k] - fr.a[k])); if (L > 0) by.set(fr.name, w / (+p.A * L));
+  }
+  const shell = new Map((defs.shell_sections || []).map(x => [x.name, x])), plain = x => Object.entries((x || {}).modifiers || {}).every(([k, v]) => /^[MW]MOD$/.test(k) || +v === 1), sh = new Map((pd.shell_sections || pd.area_sections || []).map(x => [x.name, x])), areaBy = new Map(areas.map(x => [x.name, x])), xyz = n => pointXyz.get(n) || meshPts.get(n), ours = n => areaBy.get(runName("a", n));
+  const prop = n => { const x = ours(n), o = x && own.get(x.name), s = x && shell.get((o || {}).section || x.section), m = s && mats.get(s.material), E = +(m || {}).elastic_modulus, t = +(s || {}).thickness; return !s || s.kind === "deck" || /ribbed|waffle/i.test((sh.get(s.name) || {}).slab_type || "") || !(E > 0) || !(t > 0) || !plain(o) || !plain(sh.get(s.name)) ? null : {E, nu: +m.poisson || 0, t, tb: t, thick: /thick/i.test((sh.get(s.name) || {}).modeling || "")}; };
+  const size = js => { const p = js.map(n => xyz(runName("p", n))); if (p.some(x => !x)) return 0; const g = [0, 0, 0]; for (let i = 2; i < p.length; i++) cross(sub(p[i - 1], p[0]), sub(p[i], p[0])).forEach((v, k) => { g[k] += v / 2; }); return Math.hypot(...g); };
+  if (fc === casePart(fc).base && uc === casePart(uc).base) sapVwAreas(tablesLike(n => /^elementforces(shells|areashells)$/.test(n))[0], fc, uc, prop, size).forEach((w, n) => by.set(ours(n).name, w));
+  return by;
 }
 function etrEnergyValues(fc, uc) {
   const by = new Map();
@@ -8803,17 +8869,21 @@ function etrEnergyValues(fc, uc) {
   }
   return by;
 }
+// The steps of ETABS's legend: a fifteenth of the range up to the next of these numbers, from the whole step under the lowest value (six pictures, 2027-01-01).
+const etrStep = (a, b) => { const x = (b - a) / bandSet().length; if (!(x > 0)) return 1; const p = 10 ** Math.floor(Math.log10(x) + 1e-9); return p * [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8, 10].find(n => n >= x / p - 1e-9); };
+const etrStart = (a, b) => Math.floor(a / etrStep(a, b) + 1e-9) * etrStep(a, b);
 function etrEnergyColour(o) {
   if (!(res.mode === "energy" && etrEnergy && etrEnergy.by)) return null;
   const v = etrEnergy.by.get(o.name); if (v === undefined) return null;
   let a = 0, b = 0; etrEnergy.by.forEach(x => { a = Math.min(a, x); b = Math.max(b, x); });
-  const bands = bandSet(), t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))];
+  const bands = bandSet(); if (program === "etabs") return bands[Math.max(0, Math.min(bands.length - 1, Math.floor((v - etrStart(a, b)) / etrStep(a, b))))];
+  const t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))];
 }
 function etrDrawEnergy(p, g, to, T) {
   if (!(res.mode === "energy" && etrEnergy && etrEnergy.by && etrEnergy.values)) return;
   g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   // SAP2000 writes four places after the point and no more (0.0009, 0.0002, 0: VW-absolute-DEAD-DEAD, 2026-12-31).
-  const said = program === "sap2000" ? v => String(+(+v).toFixed(4)) : fmt;
+  const said = program === "sap2000" ? v => String(+(+v).toFixed(4)) : v => String(Math.round(v)); // ETABS writes whole numbers
   // SAP2000 colours an area by the scale and writes no number on it, Show Values ticked or not (RS2U, 2027-01-01).
   for (const o of program === "sap2000" ? frames : frames.concat(areas)) {
     if (p.vis && !p.vis[o.id]) continue; const v = etrEnergy.by.get(o.name); if (v === undefined) continue;
@@ -16529,7 +16599,7 @@ const sapDot = v => /^-?\d+$/.test(String(v)) ? v + "." : String(v);
 // (the corners' values between its joints) and the area's volume. t: the shell forces; prop: area label => {E, nu, t, tb, thick}, null when its section is
 // not a plain one of one material; size: the joints of an element => its area. A case read step by step gives none.
 function sapVwAreas(t, fc, dc, prop, size) {
-  const out = new Map(), sum = new Map(); if (!t) return out; const F = t.fields, a = col(F, "Area"), e = col(F, "AreaElem"), j = col(F, "Joint"), c = caseCol(F), at = ["F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23"].map(n => col(F, n)); if ([a, j, c, ...at].some(i => i < 0)) return out;
+  const out = new Map(), sum = new Map(); if (!t) return out; const F = t.fields, a = col(F, "Area", "UniqueName"), e = col(F, "AreaElem", "ShellElm", "Element"), j = col(F, "Joint"), c = caseCol(F), at = ["F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23"].map(n => col(F, n)); if ([a, j, c, ...at].some(i => i < 0)) return out;
   const take = k => { const m = new Map(), twice = new Set(); for (const r of t.rows) { if (String(r[c]) !== k) continue; const n = r[a] + "\u0001" + (e < 0 ? "" : r[e]); if (!m.has(n)) m.set(n, new Map()); const g = m.get(n), p = String(r[j]); if (g.has(p)) twice.add(n); g.set(p, at.map(i => parseFloat(r[i]) || 0)); } return twice.size ? new Map() : m; }, A = take(fc), B = fc === dc ? A : take(dc);
   for (const [n, g] of A) {
     const h = B.get(n), own = n.split("\u0001")[0], q = prop(own), js = [...g.keys()], N = js.length; if (!h || !q || N < 3 || N > 4 || js.some(x => !h.has(x))) continue; const S = size(js); if (!(S > 0)) continue; let w = 0;
@@ -19924,7 +19994,7 @@ function lookApply(disp, out, gfx) {
   const num0 = (v, k, d) => lookSet(v[k]) && isFinite(+v[k]) ? +v[k] : d, tr = num0(disp, "TransFloors", 0.5), wl = num0(disp, "TransWalls", 0.4);
   const alpha = {}; if (tr !== 0.5) alpha.floor = Math.max(0, Math.min(1, 1 - tr)); if (wl !== 0.4) alpha.wall = Math.max(0, Math.min(1, 1 - wl));
   // Diagrams: the fill's colour with its transparency, the line round it in the same colour.
-  const fill = {}, dt = num0(out, "TransDiag", 0.2), da = dt === 0.2 ? 0.38 : Math.max(0, Math.min(1, 1 - dt));
+  const fill = {}, dt = num0(out, "TransDiag", 0.2), da = dt === 0.2 && program !== "etabs" ? 0.38 : Math.max(0, Math.min(1, 1 - dt));
   for (const [k, t, e, was] of [["DFillPos", "pos", "posEdge", [0.16, 0.43, 0.86]], ["DFillNeg", "neg", "negEdge", [0.84, 0.2, 0.2]]]) { const h = oOwn(k); if (h || dt !== 0.2) fill[t] = [...(h ? rgb(h) : was), da]; if (h) fill[e] = h; }
   const ratios = [1, 2, 3, 4, 5].map(i => "Ratio" + i);
   look.ink = ink; look.out = fill; look.alpha = alpha; look.dark = (num0(disp, "Darkness", 0.3) - 0.3) * 0.6;
