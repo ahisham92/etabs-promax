@@ -88,6 +88,15 @@ static class StepResultsTests
             console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "EQ", "SPX"].map(show).join());
             """, "7/-7,1/-1,5,no,no"));
 
+        // A combination's largest and smallest at a cut: each case's own sum first, then the combination (Ahmed 2027-01-01; what ETABS's form shows is not proven yet).
+        yield return ("section cut: a combination's largest and smallest are put together from each case's own forces at the cut", () => Same("""
+            const E = {Dead: 10, Live: 4, "EQ \u00B7 Step 1": 3, "EQ \u00B7 Step 2": -5}, etsCutElements = k => k === "SPX" ? {why: "no"} : k === "Wind" ? {ask: ["T"]} : {els: E[k]}, sumsOf = v => ({count: 1, along: false, Left: [v, 0, 0, 0, 0, 0], Right: [-v, 0, 0, 0, 0, 0]});
+            """ + "\n" + Cut(html, "function etsCutRange(", "\n// The shell contour's values along") + """
+            const C = new Map(Object.entries({U1: ["Linear Add", [["Dead", 1.2], ["EQ", -1]]], ENV: ["Envelope", [["U1", 1], ["Live", 1]]], ABS: ["Absolute Add", [["Live", 1], ["EQ", 1]]], SR: ["SRSS", [["Live", 1], ["Dead", 0.3]]], RA: ["Range Add", [["Dead", 1], ["EQ", 1]]], W: ["Linear Add", [["Dead", 1], ["Wind", 1]]], S: ["Envelope", [["SPX", 1]]], ME: ["Envelope", [["ME", 1]]]}).map(([k, [type, parts]]) => [k, {type, parts}]));
+            const say = k => { const r = etsCutRange(k, sumsOf, C, ["EQ \u00B7 Step 1", "EQ \u00B7 Step 2", "EQ2 \u00B7 Step 1"]); return r.why ? "why" : r.ask ? "ask " + r.key : r.Left[0].join("/") + " " + r.Right[0].join("/"); };
+            console.log(["EQ", "U1", "ENV", "ABS", "SR", "RA", "W", "S", "ME"].map(say).join());
+            """, "3/-5 5/-3,17/9 -9/-17,17/4 -4/-17,9/-9 9/-9,5/-5 5/-5,13/-5 5/-13,ask Wind,why,why"));
+
         yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
             """ + "\n" + Columns(html) + Cut(html, "const envWords = [", "// Makes the shown part") + """

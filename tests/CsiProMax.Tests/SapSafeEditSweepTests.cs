@@ -298,7 +298,7 @@ static class SapSafeEditSweepTests
                     if (Environment.GetEnvironmentVariable("CPM_SWEEP_REPORT") is { Length: > 0 } report)
                         File.WriteAllLines(report + "-" + program + ".txt", edits.Select((e, k) => $"{(answers[k] is null ? "ok" : "REFUSED")}\t{e.Name}\t{answers[k]?.Replace('\n', ' ')}"));
                     // SAFE's refusals still open, named in docs/NOT-PROVEN.md: this number only goes down (Ahmed 2027-01-01). SAP2000 has none.
-                    if (refused.Count > (program == "safe" ? 68 : 0)) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.Select(x => $"      {x.Name}: {x.Answer}")));
+                    if (refused.Count > (program == "safe" ? 3 : 0)) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.Select(x => $"      {x.Name}: {x.Answer}")));
                 }
                 finally { Directory.Delete(folder, true); }
             });

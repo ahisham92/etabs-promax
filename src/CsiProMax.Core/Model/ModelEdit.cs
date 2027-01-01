@@ -299,7 +299,7 @@ public static class ModelEdit
         var tilt = Math.Atan2(plan, Math.Abs(b.Z - a.Z)) * 180 / Math.PI; // 0 upright, 90 level
         var (kind, prefix) = brace ? (LineKind.Brace, "D") : flat || 90 - tilt <= fromHorizontal + 1e-9 ? (LineKind.Beam, "B") : tilt <= fromVertical + 1e-9 ? (LineKind.Column, "C") : (LineKind.Brace, "D");
         var i = m.PointAt(low.X, low.Y, lowDrop); var j = plan <= Tolerance && Math.Abs(lowDrop - highDrop) <= Tolerance ? i : m.PointAt(high.X, high.Y, highDrop);
-        if (section == "None" && m.Target is ("" or ProgramOptions.Etabs)) return NullFrames.Add(m, i, bottom, j, top);
+        if (section == "None" && m.Target is ("" or ProgramOptions.Etabs or ProgramOptions.Safe)) return NullFrames.Add(m, i, bottom, j, top);
         var made = m.AssignLine(kind, i, j, top - bottom, prefix, m.Stories[top].Name, section);
         // A beam between two heights has ETABS's three stations at least, as a brace has, not a largest spacing (F12 and F17 of refused-5).
         if (kind == LineKind.Beam && !flat && m.Target is ("" or ProgramOptions.Etabs))
@@ -482,8 +482,8 @@ public static class ModelEdit
     {
         // ETABS has joints between its levels too: each hangs under the lowest level above it (the release after 0.5.2, Ahmed 2027-01-01). One
         // above the top story is that far over it, and one under the base hangs under the base's own level (F14 and F15 of refused-5). Not where
-        // towers' levels differ.
-        var between = m.Target is "" or ProgramOptions.Etabs or ProgramOptions.Safe && m.Stories.Count > 1 && m.BaseOf(m.Stories.Count - 1) == 0 && m.LevelsAt(heights, 1e-4) is null;
+        // towers' levels differ. SAFE is taken to keep them the same way (not proven, Ahmed 2027-01-01: "for safe assume and we will check later").
+        var between = m.Target is ("" or ProgramOptions.Etabs or ProgramOptions.Safe) && m.Stories.Count > 1 && m.BaseOf(m.Stories.Count - 1) == 0 && m.LevelsAt(heights, 1e-4) is null;
         if (m.Target != ProgramOptions.Sap2000 && !between || m.Stories.Count == 0) return [.. m.LevelsOf(heights).Select(l => (l, 0.0))];
         return [.. heights.Select(z =>
         {
