@@ -48,6 +48,8 @@ internal static class FrameStresses
         /// <summary>What the forces and the moments are divided by, and the directions among the six that had any.</summary>
         public double Force = 1, Moment = 1;
         public double[][] Known = [];
+        /// <summary>The largest stress it was learnt from, and, where the program's table is rounded, the most of a force too small to tell that there was.</summary>
+        public double Largest, Rest;
 
         public double[] Scaled(double[] f) => [f[0] / Force, f[1] / Force, f[2] / Force, f[3] / Moment, f[4] / Moment, f[5] / Moment];
 
@@ -59,7 +61,7 @@ internal static class FrameStresses
             if (Known.Length == 6 || size == 0) return true;
             var rest = (double[])f.Clone();
             foreach (var d in Known) { var on = Dot(d, f); for (var k = 0; k < 6; k++) rest[k] -= on * d[k]; }
-            return rest.Sum(x => x * x) <= None * None * size;
+            return rest.Sum(x => x * x) <= Math.Max(None * None * size, Rest * Rest);
         }
 
         /// <summary>The six stresses of each point.</summary>
@@ -125,6 +127,56 @@ internal static class FrameStresses
         return -1;
     }
 
+    /// <summary>
+    /// How finely the program writes its stresses. SAP2000 gives every digit of some models' and rounds others': on S1 to two decimals, and
+    /// those under 0.1 to four digits (-80.7 where the forces give -80.697964), so none of its 879,030 rows was taken as the same (Ahmed's
+    /// PC, 2027-01-01). The digits are seen in the table itself: the most decimals among its values of each size.
+    /// </summary>
+    internal sealed class Digits
+    {
+        private const int Enough = 50, Most = 8;
+        private readonly Dictionary<int, (int Count, int Decimals)> _of = [];
+        private int _digits;
+
+        /// <summary>Whether no value has more than eight digits, which a table written in full never keeps to.</summary>
+        public bool Rounded => _digits <= Most && _of.Values.Any(v => v.Count >= Enough);
+
+        public void See(TableData table)
+        {
+            foreach (var s in Stress)
+            {
+                var at = Field(table.Fields, s);
+                foreach (var r in table.Rows) See(r[at]);
+            }
+        }
+
+        private void See(string text)
+        {
+            if (Number(text) is var v && v == 0) return;
+            var e = text.IndexOfAny(['E', 'e']);
+            var head = e < 0 ? text : text[..e];
+            var dot = head.IndexOf('.', StringComparison.Ordinal);
+            var figures = new string(head.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
+            _digits = Math.Max(_digits, (dot < 0 ? figures.TrimEnd('0') : figures).Length);
+            var decimals = (dot < 0 ? 0 : head.Length - dot - 1) - (e < 0 ? 0 : int.Parse(text.AsSpan(e + 1), NumberStyles.Integer, Inv));
+            var had = _of.GetValueOrDefault(Size(v), (0, int.MinValue));
+            _of[Size(v)] = (had.Item1 + 1, Math.Max(had.Item2, decimals));
+        }
+
+        private static int Size(double v) => (int)Math.Floor(Math.Log10(Math.Abs(v)));
+
+        /// <summary>One of the last digit of a value of this size; by the next smaller size where the table has too few of its own.</summary>
+        public double Unit(double v)
+        {
+            if (v == 0) return 0;
+            var at = _of.Where(x => x.Key <= Size(v) && x.Value.Count >= Enough).OrderByDescending(x => x.Key).Select(x => (int?)x.Value.Decimals).FirstOrDefault();
+            return at is { } d ? Math.Pow(10, -d) : 0;
+        }
+
+        /// <summary>How far a value made from the forces may be from the one written: half of its last digit, and 1E-4 of the largest stress, as the sums are learnt from rounded values too.</summary>
+        public double Slack(double written, double largest) => Rounded ? Unit(written) / 2 + 1e-4 * largest : 0;
+    }
+
     private static double Number(string v) => double.TryParse(v, NumberStyles.Float, Inv, out var d) ? d : 0;
 
     /// <summary>
@@ -178,6 +230,8 @@ internal static class FrameStresses
         var points = new Dictionary<string, List<Point>>(StringComparer.Ordinal);
         var samples = new Dictionary<string, List<(double[] Forces, double[][] Stresses)>>(StringComparer.Ordinal);
         var made = new Dictionary<string, Section>(StringComparer.Ordinal);
+        var digits = new Digits();
+        double Largest(string frame) => made.GetValueOrDefault(SectionOf(frame))?.Largest ?? 0;
         // The load case with the most kinds of force first: the largest smallest of its six, each against the largest of them all.
         var sizes = single.Select(i => (Case: i, Size: Forces.Select(f => NumericResults.Load(folder, Call, i).Numbers.First(n => n.Name == f).Values.Max(Math.Abs)).ToArray())).ToList();
         var top = Enumerable.Range(0, 6).Select(k => sizes.Max(s => s.Size[k])).ToArray();
@@ -198,9 +252,10 @@ internal static class FrameStresses
             if (Needed.FirstOrDefault(f => Field(theirs.Fields, f) < 0) is { } missing) return $"its fields are not the ones known (no {missing})";
             if (fields.Count == 0) fields.AddRange(theirs.Fields);
             if (Take(theirs, Of(next), SectionOf, points, samples) is { } not) return not;
+            digits.See(theirs);
             learnt.Add(next);
             made.Clear();
-            foreach (var (s, rows) in samples) made[s] = Fit(points[s], rows);
+            foreach (var (s, rows) in samples) made[s] = Fit(points[s], rows, digits);
             // The load case with the most stations of a force not learnt yet, while there is one and time for it.
             var (most, best) = (0, -1);
             foreach (var i in single.Except(learnt)) if (Of(i).Count(r => made.TryGetValue(SectionOf(r.Frame), out var s) && !s.Knows(r.Forces)) is var n && n > most) (most, best) = (n, i);
@@ -216,9 +271,9 @@ internal static class FrameStresses
         var every = check is null;
         if (every && single.Except(learnt).Any()) return "no load case is left to check it on";
         var proof = check ?? learnt[^1];
-        if (every && Alike(made, samples) is { } apartAt) return $"what the frame forces give is not the same for the load cases it was learnt from ({apartAt})";
+        if (every && Alike(made, samples, digits) is { } apartAt) return $"what the frame forces give is not the same for the load cases it was learnt from ({apartAt})";
         var own = every ? last! : Ask(cases[proof], false);
-        if (Differs(own, Stresses(Of(proof), f => made.GetValueOrDefault(SectionOf(f)))) is { } off) return $"what the frame forces give is not the same for {cases[proof]} ({off})";
+        if (Differs(own, Stresses(Of(proof), f => made.GetValueOrDefault(SectionOf(f))), digits, Largest) is { } off) return $"what the frame forces give is not the same for {cases[proof]} ({off})";
         if (every) said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from every load case ({string.Join(", ", learnt.Select(i => cases[i]))}) and the same at each of their stations.");
         else said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from {string.Join(", ", learnt.Select(i => cases[i]))}, checked on every value of {cases[proof]} ({own.Rows.Count:N0} rows).");
 
@@ -258,7 +313,7 @@ internal static class FrameStresses
                 try { given = Ask(def.Name, true); }
                 catch (EtabsException ex) { why = ex.Message; stopped = true; break; }
                 if (given.Rows.Count == 0) { why = $"it gave no rows for {def.Name}"; continue; }
-                var apart = Differs(given, rows);
+                var apart = Differs(given, rows, digits, Largest);
                 kinds[kind] = apart is null;
                 done = true;
                 said.Add(apart is null ? $"{name} of the combinations ({kind}) is {link.Program.Name}'s own, checked on every value of {def.Name} ({given.Rows.Count:N0} rows)." : $"{name} of the combinations ({kind}) is not given: {def.Name} is not the same as {link.Program.Name}'s ({apart}).");
@@ -275,7 +330,7 @@ internal static class FrameStresses
             ["case_types"] = new JsonObject(CaseTypes(link, content, cases).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)t.Value))),
             ["sections"] = new JsonArray(made.Values.Select(s => (JsonNode)new JsonObject
             {
-                ["force"] = s.Force, ["moment"] = s.Moment, ["known"] = new JsonArray(s.Known.Select(k => (JsonNode)Of1(k)).ToArray()),
+                ["force"] = s.Force, ["moment"] = s.Moment, ["rest"] = s.Rest, ["known"] = new JsonArray(s.Known.Select(k => (JsonNode)Of1(k)).ToArray()),
                 ["points"] = new JsonArray(s.Points.Select(p => (JsonNode)new JsonArray(p.Name, p.X2, p.X3, p.Shear)).ToArray()),
                 ["sums"] = new JsonArray(s.Sums.Select(p => (JsonNode)new JsonArray(p.Select(c => (JsonNode)Of1(c)).ToArray())).ToArray()),
             }).ToArray()),
@@ -338,9 +393,9 @@ internal static class FrameStresses
     }
 
     /// <summary>The sums that give the stresses from the forces, by least squares over every station (the singular values say which forces there were).</summary>
-    private static Section Fit(List<Point> points, List<(double[] Forces, double[][] Stresses)> rows)
+    private static Section Fit(List<Point> points, List<(double[] Forces, double[][] Stresses)> rows, Digits digits)
     {
-        var s = new Section { Points = points };
+        var s = new Section { Points = points, Largest = rows.Max(r => r.Stresses.Max(p => p.Max(Math.Abs))) };
         s.Force = rows.Max(r => Math.Max(Math.Abs(r.Forces[0]), Math.Max(Math.Abs(r.Forces[1]), Math.Abs(r.Forces[2])))) is var f && f > 0 ? f : 1;
         s.Moment = rows.Max(r => Math.Max(Math.Abs(r.Forces[3]), Math.Max(Math.Abs(r.Forces[4]), Math.Abs(r.Forces[5])))) is var m && m > 0 ? m : 1;
         // One-sided Jacobi: the columns of the forces are turned until each is square to the others.
@@ -370,6 +425,25 @@ internal static class FrameStresses
         var size = u.Select(c => Math.Sqrt(c.Sum(x => x * x))).ToArray();
         var most = size.Max();
         var known = Enumerable.Range(0, 6).Where(k => size[k] > None * most && size[k] > 0).ToList();
+        if (digits.Rounded)
+        {
+            // The rounding hides a stress smaller than itself: a force whose stress isn't known to a hundredth is left out, and how much
+            // of it there was is kept, so that a load case with more of it is never made without it.
+            var half = digits.Unit(s.Largest) / 2;
+            known.RemoveAll(d =>
+            {
+                var effect = 0.0;
+                for (var p = 0; p < points.Count; p++)
+                    for (var k = 0; k < 3; k++)
+                    {
+                        var on = 0.0;
+                        for (var i = 0; i < rows.Count; i++) on += u[d][i] * rows[i].Stresses[p][k];
+                        effect = Math.Max(effect, Math.Abs(on) / (size[d] * size[d]));
+                    }
+                return effect < 100 * half / size[d];
+            });
+            s.Rest = Enumerable.Range(0, rows.Count).Select(i => Math.Sqrt(Enumerable.Range(0, 6).Except(known).Sum(d => u[d][i] * u[d][i]))).Max() * (1 + 1e-9);
+        }
         s.Known = known.Select(k => v[k]).ToArray();
         s.Sums = points.Select((_, p) => Enumerable.Range(0, 3).Select(k =>
         {
@@ -387,28 +461,29 @@ internal static class FrameStresses
     }
 
     /// <summary>
-    /// Null when the sums give back every stress they were learnt from (to 1E-7 of the largest in the section), each from more stations
+    /// Null when the sums give back every stress they were learnt from (to 1E-7 of the largest in the section, or to the digits of a rounded table), each from more stations
     /// than it has kinds of force; else what does not.
     /// </summary>
-    private static string? Alike(Dictionary<string, Section> made, Dictionary<string, List<(double[] Forces, double[][] Stresses)>> samples)
+    private static string? Alike(Dictionary<string, Section> made, Dictionary<string, List<(double[] Forces, double[][] Stresses)>> samples, Digits digits)
     {
         foreach (var (key, rows) in samples)
         {
             var s = made[key];
             var frames = key[2..];
             if (rows.Count(r => r.Forces.Any(f => f != 0)) is var loaded && loaded > 0 && loaded <= s.Known.Length) return $"{frames} has too few stations to tell";
-            var near = Math.Max(1e-9, 1e-7 * rows.Max(r => r.Stresses.Max(p => p.Max(Math.Abs))));
+            var near = Math.Max(1e-9, 1e-7 * s.Largest);
             var most = 0.0;
             foreach (var (forces, stresses) in rows)
             {
                 var at = s.At(forces);
                 for (var p = 0; p < at.Length; p++)
                     for (var k = 0; k < 3; k++)
-                        if (Math.Abs(at[p][k] - stresses[p][k]) is var by && by <= near) most = Math.Max(most, by);
+                        if (Math.Abs(at[p][k] - stresses[p][k]) is var by && by <= near + digits.Slack(stresses[p][k], s.Largest)) most = Math.Max(most, by);
                         else return $"{frames}, point {s.Points[p].Name}: {Stress[k]} {stresses[p][k].ToString("G8", Inv)}, made {at[p][k].ToString("G8", Inv)}";
             }
             // A kind of force there was only a trace of (the last digits of a twist no load case has) gives a sum of chance, which a mode
             // that does twist would show as a stress: what is left over, against how much of it there was, says how well it is known.
+            if (digits.Rounded) continue; // what is left over is the table's rounding: Fit has looked at it
             var largest = s.Sums.Max(p => p.Max(k => k.Max(Math.Abs)));
             foreach (var d in s.Known)
                 if (rows.Max(r => Math.Abs(Dot(d, s.Scaled(r.Forces)))) is var had && most > 1e-5 * largest * had) return $"{frames} has too little of one kind of force to tell";
@@ -542,8 +617,8 @@ internal static class FrameStresses
         return [s, a, b, s / 2 + q, s / 2 - q, Math.Sqrt(s * s + 3 * t)];
     }
 
-    /// <summary>Null when every row of the program's is made, none more, and each value is the same (to 1E-7 of the largest stress in that frame).</summary>
-    private static string? Differs(TableData theirs, List<Stressed> mine)
+    /// <summary>Null when every row of the program's is made, none more, and each value is the same (to 1E-7 of the largest stress in that frame, or to the digits of a rounded table).</summary>
+    private static string? Differs(TableData theirs, List<Stressed> mine, Digits digits, Func<string, double> learnt)
     {
         if (theirs.Rows.Count == 0) return "it gave no rows";
         if (Needed.FirstOrDefault(f => Field(theirs.Fields, f) < 0) is { } missing) return $"no field {missing}";
@@ -573,8 +648,9 @@ internal static class FrameStresses
             var (p, v) = (mine[j].Point, mine[j].Values);
             if (Math.Abs(Number(r[at["X2"]]) - Number(p.X2)) > 1e-9 || Math.Abs(Number(r[at["X3"]]) - Number(p.X3)) > 1e-9) return $"frame {frame}: point {p.Name} is not where it was";
             var near = Math.Max(1e-9, 1e-7 * largest[frame]);
+            var most = digits.Rounded ? Math.Max(largest[frame], learnt(frame)) : 0;
             for (var f = 0; f < 6; f++)
-                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near)) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
+                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
         }
         return null;
     }
@@ -604,7 +680,7 @@ internal static class FrameStresses
         static double[] V(JsonNode? n) => n!.AsArray().Select(x => x!.GetValue<double>()).ToArray();
         var sections = state["sections"]!.AsArray().Select(s => new Section
         {
-            Force = s!["force"]!.GetValue<double>(), Moment = s["moment"]!.GetValue<double>(), Known = s["known"]!.AsArray().Select(V).ToArray(),
+            Force = s!["force"]!.GetValue<double>(), Moment = s["moment"]!.GetValue<double>(), Rest = s["rest"]?.GetValue<double>() ?? 0, Known = s["known"]!.AsArray().Select(V).ToArray(),
             Points = s["points"]!.AsArray().Select(p => new Point(p![0]!.ToString(), p[1]!.ToString(), p[2]!.ToString(), p[3]!.GetValue<bool>())).ToList(),
             Sums = s["sums"]!.AsArray().Select(p => p!.AsArray().Select(V).ToArray()).ToArray(),
         }).ToList();

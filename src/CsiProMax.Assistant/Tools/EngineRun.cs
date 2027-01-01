@@ -1127,7 +1127,20 @@ public static class EngineRun
             mon.Report = Report(mon, program);
             mon.Finish();
             lock (Gate) { _running = false; _done = true; _phase = _error.Length > 0 ? (_cancel ? "Cancelled" : "Stopped") : "Done"; }
+            GiveBack(folder);
         }
+    }
+
+    /// <summary>
+    /// The memory a large Run read its tables in, given back to Windows once it is over: the Engine still had 11.3 GB after a Run of S1
+    /// (7,292 joints, a shell design of 144,648 rows; the PC's test, 2027-01-01). The trace says what was held before and what is really in use.
+    /// </summary>
+    private static void GiveBack(string folder)
+    {
+        var held = GC.GetGCMemoryInfo().TotalCommittedBytes;
+        if (held < 2L << 30) return;
+        CsiProMax.Assistant.OutOfMemory.Free();
+        Trace(folder, $"memory after the Run: {held / 1048576.0:N0} MB held, {GC.GetTotalMemory(false) / 1048576.0:N0} MB in use, {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:N0} MB held now");
     }
 
     /// <summary>

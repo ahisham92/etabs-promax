@@ -541,7 +541,7 @@ public static class OutOfMemory
         try
         {
             System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true); // aggressive: the memory goes back to Windows too
             GC.WaitForPendingFinalizers();
         }
         catch (Exception) { /* nothing more can be done */ }

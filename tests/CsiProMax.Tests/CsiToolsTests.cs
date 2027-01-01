@@ -175,6 +175,8 @@ static class CsiToolsTests
             var modal = Run(CsiProgram.Sap2000, "set_modal_case", """{"name":"MODAL","max_modes":9}""", link);
             Equal(9, modal["max_modes"]!.GetValue<int>(), "read back: " + modal.ToJsonString());
             var codes = Run(CsiProgram.Sap2000, "design_codes", """{"set":{"concrete":"ACI 318-19"}}""", link);
+            // Every design the Run offers for SAP2000 is one this tool knows (S1 on the PC, 2027-01-01: aluminum was refused).
+            foreach (var kind in new[] { "steel", "concrete", "aluminum", "cold_formed" }) Check(codes["codes"]![kind] is not null, kind + " is no design kind of SAP2000");
             Equal("ACI 318-19", codes["codes"]!["concrete"]!.GetValue<string>(), "set and read back");
             Equal("AISC 360-16", codes["codes"]!["steel"]!.GetValue<string>(), "the steel code");
             Equal("not in this program", codes["codes"]!["slab"]!.GetValue<string>(), "a design the program does not have");
