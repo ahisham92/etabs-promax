@@ -486,8 +486,7 @@ footer select{font-size:11.5px}footer [hidden]{display:none!important}footer>sel
 .idbT{border-collapse:collapse;background:#fff;font-size:12px}.idbT th,.idbT td{border:1px solid #c8c8c8;padding:1px 5px;white-space:nowrap}.idbT thead th{background:#f0f0f0;font-weight:normal;position:sticky;top:0}.idbT th[data-rh]{background:#f0f0f0;text-align:right;min-width:34px;cursor:default}.idbT th.on{background:#cfe3ff}.idbBar{display:flex;align-items:center;gap:2px;margin:4px 0}.idbBar button{min-width:26px;padding:1px 3px}
 #boxTip { position: fixed; z-index: 9999; padding: 2px 7px; font-size: 12px; background: #ffffe1; color: #000; border: 1px solid #767676; pointer-events: none; } #boxTip.bad { color: #b00020; }
 /* Help > Documentation: the installed program's manuals by folder. */
-.mnN { white-space: nowrap; line-height: 17px; cursor: default; } .mnB { display: inline-block; width: 9px; height: 9px; line-height: 7px; font-size: 11px; text-align: center; border: 1px solid #919191; background: #fff; color: #000; } .mnB.no { border-color: transparent; background: none; }
-.mnI { display: inline-block; width: 8px; border-top: 1px dotted #a0a0a0; vertical-align: 4px; } .mnT { padding: 0 2px; } .mnT.on { background: #0078d7; color: #fff; }
+.mnN { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 2px 6px; cursor: default; } .mnN.f { padding: 3px 6px; font-weight: 600; } .mnN:hover { background: #e5f3ff; color: #000; } .mnN:has(.on) { background: #0078d7; color: #fff; } .mnB { display: inline-block; width: 15px; font-size: 9px; }
 /* ---- The programs' own look (Ahmed 2026-12-23: "forms shape, cursor and colours are way far") ----
    Every value here is measured on pictures of ETABS 23.2, SAP2000 26.3 and SAFE 20.1. One block, last in the list, so that
    it gives every form the same boxes, buttons, ticks and frames; a form's own rules above still place its fields. */
@@ -19029,12 +19028,11 @@ async function manualsForm() {
   if (!V.length) return hmSay(`No manuals of ${progLabel(program)} were found on this PC. They come with the program.`, true);
   const open = new Set([""]), box = "border:0;border-bottom:1px solid #a0a0a0";
   const d = dialog(progLabel(program) + " Documentation", `<div class="row" style="margin-bottom:8px"><input id="mnF" placeholder="Find a manual" style="width:150px"><select id="mnV"></select><span style="flex:1"></span><button id="mnP" style="width:110px">Set File Path...</button></div>
-      <fieldset style="margin:0;padding:12px 14px"><div id="mnL" tabindex="0" style="height:250px;overflow:auto;background:#fff;color:#000;outline:0"></div><div style="text-align:center;margin-top:12px"><button id="mnD" disabled style="width:156px">Display Selected Document</button></div></fieldset>
+      <fieldset style="margin:0;padding:12px 14px"><div id="mnL" tabindex="0" style="height:300px;overflow:auto;border:1px solid var(--line);background:var(--field);outline:0"></div><div style="text-align:center;margin-top:12px"><button id="mnD" disabled style="width:156px">Display Selected Document</button></div></fieldset>
       <div style="color:#8d8d8d;margin:8px 0 4px">Note:&nbsp; Right click on a document name to pop up summary information about that document</div>`,
-    [["OK"], ["Cancel"]], {width: 500});
+    [["OK"], ["Cancel"]], {width: 533});
   const L = q(d, "#mnL"), F = q(d, "#mnF");
-  const icon = doc => `<svg width="16" height="14" viewBox="0 0 16 14" style="vertical-align:-3px;margin:0 3px">${doc ? sap ? `<path d="M3 .5h9.5v13H3z" fill="#fff" stroke="#333"/><path d="M5 4h5.5M5 6.5h5.5M5 9h5.5" stroke="#4472c4"/>` : `<path d="M3.5 1.5h6l3 3v8h-9z" fill="#fff" stroke="#777"/><path d="M9.5 1.5v3h3" fill="none" stroke="#777"/>`
-    : sap ? `<path d="M1 12.5v-10h4l1.5 1.5h6V6" fill="#ffe87c" stroke="#7a6400"/><path d="M1 12.5L4 6h11l-3 6.5z" fill="#fff3a8" stroke="#7a6400"/>` : `<path d="M2 3.5L8 1l6 7-6 3z" fill="#5d6b7a" stroke="#333f4b"/><path d="M2 3.5v2.5l6 7 6-3V8" fill="#dfe5ea" stroke="#333f4b"/>`}</svg>`;
+  // The rows look as in Joey's (Yousef's Cobalt) list of manuals: bold folders with a triangle, the whole row lit (Ahmed 2027-01-01). The fields are ours.
   // Only what the program's own list has is in its tree; a folder without a list shows what is in it.
   const shown = () => { const all = V[at].manuals.filter(m => m.folder !== "Help"); return all.some(m => m.listed) ? all.filter(m => m.listed) : all; };
   const mark = () => { L.querySelectorAll(".on").forEach(x => x.classList.remove("on")); const r = on !== null && [...L.querySelectorAll(".mnT")].find(x => x.dataset.k === on); if (r) { r.classList.add("on"); r.scrollIntoView({block: "nearest"}); } q(d, "#mnD").disabled = !r || !r.dataset.p; };
@@ -19042,16 +19040,17 @@ async function manualsForm() {
     const root = {kids: [], key: ""}, find = (n, name) => n.kids.find(k => !k.m && k.name === name) || (n.kids.push({name, kids: [], key: n.key + "/" + name}), n.kids[n.kids.length - 1]);
     // One file may stand in the tree more than once, under other names (ETABS's older codes), so a document is known by its place.
     for (const [i, m] of shown().entries()) if (words.every(w => (m.folders.join(" ") + " " + m.name + " " + m.about).toLowerCase().includes(w))) m.folders.reduce(find, root).kids.push({m, name: m.name, key: "#" + i});
-    const rows = (n, depth) => { const up = n.m ? null : words.length > 0 || open.has(n.key); return `<div class="mnN" style="padding-left:${6 + depth * 20}px"><span class="mnB${n.m ? " no" : ""}" data-b="${esc(n.key)}">${n.m ? "" : up ? "&#8722;" : "+"}</span><i class="mnI"></i>${icon(!!n.m)}<span class="mnT" data-k="${esc(n.key)}" ${n.m ? `data-p="${esc(n.m.path)}"` : ""}>${esc(n.name)}</span></div>` + (up ? n.kids.map(k => rows(k, depth + 1)).join("") : ""); };
+    const rows = (n, depth) => { const up = n.m ? null : words.length > 0 || open.has(n.key); return `<div class="mnN${n.m ? "" : " f"}" style="padding-left:${6 + depth * 16}px"><span class="mnB${n.m ? " no" : ""}" data-b="${esc(n.key)}">${n.m ? "" : up ? "&#9660;" : "&#9654;"}</span><span class="mnT" data-k="${esc(n.key)}" ${n.m ? `data-p="${esc(n.m.path)}"` : ""}>${esc(n.name)}</span></div>` + (up ? n.kids.map(k => rows(k, depth + 1)).join("") : ""); };
     L.innerHTML = rows({...root, name: "Documents"}, 0); mark();
   };
   const versions = () => { const v = q(d, "#mnV"); v.style.display = V.length > 1 ? "" : "none"; v.innerHTML = V.map((x, i) => `<option value="${i}">${esc(x.label)}</option>`).join(""); v.value = at; };
   const show = async () => { const r = L.querySelector(".on"); if (!r || !r.dataset.p) return; const a = await lookPost("manuals", {program, open: r.dataset.p}); if (!a.ok) formError(d, a.error || "It could not be opened."); };
   const turn = k => { open.has(k) ? open.delete(k) : open.add(k); paint(); };
-  L.onclick = e => { const b = e.target.closest("[data-b]"), t = e.target.closest(".mnT"); if (b && !b.classList.contains("no")) turn(b.dataset.b); else if (t) { on = t.dataset.k; mark(); } };
-  L.ondblclick = e => { const t = e.target.closest(".mnT"); if (t) t.dataset.p ? show() : turn(t.dataset.k); };
-  L.oncontextmenu = e => { e.preventDefault(); const t = e.target.closest(".mnT"), m = t && t.dataset.p && shown()[+t.dataset.k.slice(1)]; if (!m) return; on = t.dataset.k; mark();
-    dialog("Description of Document", `<div style="height:280px;overflow:auto;padding:4px;user-select:text;${box};${sap ? "" : "background:#fff;color:#000;"}overflow-wrap:anywhere">Title: ${esc(m.name)}<br><br>Description: ${esc(m.about)}<br><br>File name: ${esc(m.file)}</div>`, [["OK"]], {width: 480}); };
+  const mnAt = e => { const n = e.target.closest(".mnN"); return n && n.querySelector(".mnT"); };
+  L.onclick = e => { const b = e.target.closest("[data-b]"), t = mnAt(e); if (b && !b.classList.contains("no")) turn(b.dataset.b); else if (t) { on = t.dataset.k; mark(); } };
+  L.ondblclick = e => { const t = e.target.closest("[data-b]:not(.no)") ? null : mnAt(e); if (t) t.dataset.p ? show() : turn(t.dataset.k); };
+  L.oncontextmenu = e => { e.preventDefault(); const t = mnAt(e), m = t && t.dataset.p && shown()[+t.dataset.k.slice(1)]; if (!m) return; on = t.dataset.k; mark();
+    dialog("Description of Document", `<div style="height:280px;overflow:auto;padding:4px;user-select:text;${box};background:var(--field);overflow-wrap:anywhere">Title: ${esc(m.name)}<br><br>Description: ${esc(m.about)}<br><br>File name: ${esc(m.file)}</div>`, [["OK"]], {width: 480}); };
   L.onkeydown = e => { const R = [...L.querySelectorAll(".mnT")], i = R.findIndex(r => r.classList.contains("on")), r = R[i]; if (e.key === "ArrowDown" || e.key === "ArrowUp") { const n = R[i + (e.key === "ArrowDown" ? 1 : -1)]; if (n) { on = n.dataset.k; mark(); } } else if (r && !r.dataset.p && (e.key === "ArrowRight" && !open.has(on) || e.key === "ArrowLeft" && open.has(on))) turn(on); else return; e.preventDefault(); };
   F.oninput = () => { words = F.value.toLowerCase().split(/\s+/).filter(Boolean); paint(); };
   q(d, "#mnV").onchange = e => { at = +e.target.value; on = null; paint(); };
