@@ -28,6 +28,7 @@ internal sealed partial class SolvedResults
     internal static Dictionary<string, Spectrum> SpectraOf(StructuralModel model)
     {
         var made = new Dictionary<string, Spectrum>(StringComparer.Ordinal);
+        if (DampsModes(model)) return made;
         Dictionary<string, FunctionDef>? functions = null;
         if (Size(new CsiProMax.Assistant.Etabs.OfflineEtabs(model).Info().Length, Lengths) is not { } metres) return made;
         foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c).Equals("Response Spectrum", StringComparison.OrdinalIgnoreCase)))
@@ -41,6 +42,25 @@ internal sealed partial class SolvedResults
             made[c.Name] = new(E2kText.Unquote(d.ModalCase), d.Damping, d.ModalCombo, d.DirCombo, loads);
         }
         return made;
+    }
+
+    /// <summary>
+    /// Whether the model has damping of its own beside a spectrum case's: the effective damping of a link type it uses, or a material's modal damping. The program adds
+    /// it to each mode's, which takes the answer down: SAP2000 26.3 gave 61.8 kN at the base of model RS2N where 87.7 was made without it
+    /// (2027-01-01). How it is shared out over the modes is not worked out here yet, so the spectra of such a model are the program's own.
+    /// </summary>
+    internal static bool DampsModes(StructuralModel model)
+    {
+        static bool Some(Dictionary<string, string> row, params string[] names) => names.Any(n => row.TryGetValue(n, out var v) && E2kText.TryNumber(v, out var d) && d != 0);
+        IEnumerable<Dictionary<string, string>> Rows(string start) => new[] { model.DefinitionTables, model.Kept }.Where(t => t is not null)
+            .SelectMany(t => t!).Where(t => t.Key[(t.Key.IndexOf('|', StringComparison.Ordinal) + 1)..].StartsWith(start, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value);
+        if (model.Materials.Any(m => m.Number("MODALRATIO") is { } ratio && ratio != 0 || m.Tables?.Any(t => t.Value.Any(r => Some(r, "ModalRatio"))) == true) || Rows("MATERIAL PROPERTIES").Any(r => Some(r, "ModalRatio"))) return true;
+        var damped = PropertyDefs.Links(model).Where(l => l.Dofs.Values.Any(d => d.Damp != 0)).Select(l => l.Name)
+            .Concat(Rows("LINK PROPERTY DEFINITIONS").Where(r => Some(r, "TransCE", "RotCE")).Select(r => r.GetValueOrDefault("Link") ?? r.GetValueOrDefault("Name") ?? "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // one that no link, spring or panel zone has adds nothing (RS10 and RS3 have such ones, and their spectra are the programs' own)
+        return damped.Count > 0 && (model.Links?.Any(l => l.Property is { } of && damped.Contains(of)) == true
+            || Rows("").Any(r => r.Any(v => v.Key.Replace(" ", "", StringComparison.Ordinal).Contains("LinkProp", StringComparison.OrdinalIgnoreCase) && damped.Contains(v.Value)))
+            || model.Passthrough.SelectMany(s => s.Lines).Select(E2kText.Tokenize).Any(t => t.IndexOf("LINKPROP") is > 0 and var at && at + 1 < t.Count && damped.Contains(E2kText.Unquote(t[at + 1]))));
     }
 
     /// <summary>The response spectrum and time history cases of the model that was analysed; before <see cref="Take"/>.</summary>

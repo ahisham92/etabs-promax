@@ -267,7 +267,7 @@ public static class Towers
         var lines = m.Lines.GroupBy(l => l.Label).ToDictionary(g => g.Key, g => g.First());
         var areas = m.Areas.GroupBy(a => a.Label).ToDictionary(g => g.Key, g => g.First());
         void End(string point, int story) { if (story >= 0 && m.Stories[story].Tower != from) others.TryAdd(Place(point, story), (point, m.Stories[story].Name)); }
-        foreach (var a in m.LineAssigns) if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s) { End(l.PointI, s - l.StoriesBelowI); End(l.PointJ, s); }
+        foreach (var a in m.LineAssigns) if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s) { End(l.PointI, s - l.BelowI); End(l.PointJ, s - l.BelowJ); }
         foreach (var a in m.AreaAssigns) if (areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is var s) for (var c = 0; c < x.PointNames.Count; c++) End(x.PointNames[c], s - x.StoriesBelow.ElementAtOrDefault(c));
         others.Remove("?");
         var gone = m.PointAssigns.Select(a => (a.Point, a.Story)).Concat(m.PointLoads.Select(a => (Point: a.Object, a.Story))).Distinct()
@@ -355,7 +355,7 @@ public static class Towers
 
         // Joints in the file's order of points, which gives the new ones their numbers.
         var ends = new HashSet<(string, int)>();
-        foreach (var a in m.LineAssigns) if (Goes(false, a.Label, a.Story) && lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s) { ends.Add((l.PointI, s - l.StoriesBelowI)); ends.Add((l.PointJ, s)); }
+        foreach (var a in m.LineAssigns) if (Goes(false, a.Label, a.Story) && lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s) { ends.Add((l.PointI, s - l.BelowI)); ends.Add((l.PointJ, s - l.BelowJ)); }
         foreach (var a in m.AreaAssigns) if (Goes(true, a.Label, a.Story) && areas.TryGetValue(a.Label, out var x) && m.StoryIndex(a.Story) is var s) for (var c = 0; c < x.PointNames.Count; c++) ends.Add((x.PointNames[c], s - x.StoriesBelow.ElementAtOrDefault(c)));
         if (only is null)
         {
@@ -376,16 +376,15 @@ public static class Towers
         {
             if (!Goes(false, a.Label, a.Story) || !lines.TryGetValue(a.Label, out var l)) continue;
             var s = m.StoryIndex(a.Story);
-            var (i, j) = (Joint(l.PointI, s - l.StoriesBelowI), Joint(l.PointJ, s));
-            var turned = i.Story > j.Story; // the story of a line is its J end's: one drawn downwards is written from its other end
-            if (turned) throw new ArgumentException($"{a.Label} on {a.Story} would stand upside down in {tower}.");
+            var (i, j) = (Joint(l.PointI, s - l.BelowI), Joint(l.PointJ, s - l.BelowJ));
+            // The story of a line is its upper end's: one that runs downwards has the number of stories negative.
             bool Same(LineObject x) => x.Kind == l.Kind && x.PointI == i.Point && x.PointJ == j.Point && x.StoriesBelowI == j.Story - i.Story;
             if (lines.Values.FirstOrDefault(Same) is not { } to)
             {
                 var label = Label(l.Label);
                 m.Lines.Add(lines[label] = to = new LineObject { Label = label, Kind = l.Kind, PointI = i.Point, PointJ = j.Point, StoriesBelowI = j.Story - i.Story, Extra = [.. l.Extra] });
             }
-            movedLines[(a.Label, a.Story)] = (to.Label, m.Stories[j.Story].Name);
+            movedLines[(a.Label, a.Story)] = (to.Label, m.Stories[Math.Max(i.Story, j.Story)].Name);
         }
         foreach (var a in m.AreaAssigns)
         {

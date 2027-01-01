@@ -20,7 +20,7 @@ public static class StorySpans
         var (left, went) = (new HashSet<(string, int)>(), new HashSet<(string, int)>());
         foreach (var a in m.LineAssigns)
             if (lines.TryGetValue(a.Label, out var l) && names.IndexOf(a.Story) is var s)
-                (Goes(a.Label, a.Story) ? went : left).UnionWith([(l.PointI, s - l.StoriesBelowI), (l.PointJ, s)]);
+                (Goes(a.Label, a.Story) ? went : left).UnionWith([(l.PointI, s - l.BelowI), (l.PointJ, s - l.BelowJ)]);
         foreach (var a in m.AreaAssigns)
         {
             var (s, set) = (names.IndexOf(a.Story), Goes(a.Label, a.Story) ? went : left);
@@ -61,7 +61,7 @@ public static class StorySpans
         if (gi < 0) return;
         var kept = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in m.LineAssigns)
-            if (names.IndexOf(a.Story) is var si && si > gi && Stays(a.Story) && m.Lines.Find(l => l.Label == a.Label) is { } l && l.StoriesBelowI == si - gi) kept.Add(l.PointI);
+            if (names.IndexOf(a.Story) is var si && si > gi && Stays(a.Story) && m.Lines.Find(l => l.Label == a.Label) is { } l && Math.Abs(l.StoriesBelowI) == si - gi) kept.Add(l.StoriesBelowI > 0 ? l.PointI : l.PointJ);
         foreach (var a in m.AreaAssigns)
             if (names.IndexOf(a.Story) is var si && si > gi && Stays(a.Story) && m.Areas.Find(x => x.Label == a.Label) is { } ar)
                 for (var c = 0; c < ar.PointNames.Count && c < ar.StoriesBelow.Count; c++) if (ar.StoriesBelow[c] == si - gi) kept.Add(ar.PointNames[c]);
@@ -219,16 +219,17 @@ public static class StorySpans
             while (bottom < 0 && at > 0) bottom = New(before[--at]);
             return bottom < 0 || newTop <= bottom ? -1 : newTop - bottom;
         }
-        foreach (var line in m.Lines.Where(l => l.StoriesBelowI > 0).ToList())
+        foreach (var line in m.Lines.Where(l => l.StoriesBelowI != 0).ToList())
         {
-            var spans = m.LineAssigns.Where(a => a.Label == line.Label).Select(a => (a.Story, Span: Span(a.Story, line.StoriesBelowI))).ToList();
+            var spans = m.LineAssigns.Where(a => a.Label == line.Label).Select(a => (a.Story, Span: Span(a.Story, Math.Abs(line.StoriesBelowI)))).ToList();
             if (spans.Count == 0 || spans.Any(x => x.Span < 1)) continue;
             // Frames of one label that now reach down by different numbers of stories (a column over two stories that runs past
             // the deleted one, and another of the same label above it): a label has one number, so the changed ones get a label of
             // their own, as ETABS gave the columns it stretched (S02: C3 became C199). Ahmed's fault hunt, 2026-12-23.
-            var groups = spans.GroupBy(x => x.Span).OrderByDescending(g => g.Key == line.StoriesBelowI).ThenByDescending(g => g.Count()).ThenByDescending(g => g.Key).ToList();
-            line.StoriesBelowI = groups[0].Key;
-            foreach (var g in groups.Skip(1)) SplitLine(m, line.Label, FreeLabel(m, line.Kind), g.Select(x => x.Story).ToHashSet(StringComparer.Ordinal)).StoriesBelowI = g.Key;
+            var groups = spans.GroupBy(x => x.Span).OrderByDescending(g => g.Key == Math.Abs(line.StoriesBelowI)).ThenByDescending(g => g.Count()).ThenByDescending(g => g.Key).ToList();
+            var way = Math.Sign(line.StoriesBelowI);
+            line.StoriesBelowI = way * groups[0].Key;
+            foreach (var g in groups.Skip(1)) SplitLine(m, line.Label, FreeLabel(m, line.Kind), g.Select(x => x.Story).ToHashSet(StringComparer.Ordinal)).StoriesBelowI = way * g.Key;
         }
         // An auto seismic or wind load's top or bottom story that is deleted becomes the nearest story kept, down from a top
         // and up from a bottom: ETABS gave N_X, Wind and the others LVL 05-TOC for ROOF-TOC when ROOF-TOC was deleted (S04).

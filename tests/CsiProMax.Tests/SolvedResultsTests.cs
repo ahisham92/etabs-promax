@@ -251,6 +251,39 @@ static partial class SolvedResultsTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("results worked out at once: a combination the program is asked for whole is read, kept and shown beside the load cases, and read again by a next run (Ahmed 2027-01-01)", () => With((folder, fake, link) =>
+        {
+            var results = Path.Combine(folder, "results"); string[] with = [.. Cases, "LIN"]; var by = 1.0;
+            fake.ChangedCase = (_, c) => c == "LIN" ? by : 1;
+            NumericResults.Writer Run()
+            {
+                var w = new NumericResults.Writer(results, "S", with, _ => { }) { YModel = Path.Combine(folder, "m5.EDB"), Combinations = new HashSet<string> { "LIN" } };
+                w.Fast(link, Calls); w.Prove(link, first: true); w.Prove(link, first: false); w.Probe(link, Calls); w.Finish(link, []);
+                return w;
+            }
+            double Most(string c) => NumericResults.Load(results, "FrameForce", Array.IndexOf(with, c)).Numbers.First(n => n.Name == "M3").Values.Max(Math.Abs);
+            void All(string when)
+            {
+                foreach (var call in Calls.Where(c => fake.CasesOf(c).Contains("LIN"))) // the sample has not every call of its combinations
+                {
+                    Check(NumericResults.InFolder(results, call, with.Length - 1), $"{when}: {call} of LIN is not kept");
+                    Check(Worst(folder, fake, call, "LIN", out _, with) < 1e-9, $"{when}: {call} of LIN is not ETABS's");
+                    foreach (var c in Worked) Check(Worst(folder, fake, call, c, out _, with) < 1e-9, $"{when}: {call} of {c}");
+                }
+            }
+            var first = Run();
+            Check(first.Missing.Count == 0 && first.Solved!.Calls.Count == Calls.Length, string.Join("; ", first.Missing) + string.Join("; ", first.SolvedNotes));
+            All("first run");
+            var (notes, served) = (new List<string>(), new List<string>());
+            // no combination of that name can be built from what the model says here: the rows are the program's
+            var rows = NumericResults.Tables(results, "S", ["Element Forces - Frames"], ["LIN"], notes, served, new Dictionary<string, Combos.Def> { ["LIN"] = new("LIN", "linear", []) })!["Element Forces - Frames"]!["rows"]!.AsArray();
+            Check(rows.Count > 0 && served.SequenceEqual(["LIN"]) && notes.Count == 0, string.Join("; ", notes));
+            var was = Most("LIN");
+            by = 2; // its factors were changed, and the analysis is the same
+            Run();
+            Check(Math.Abs(Most("LIN") - 2 * was) < 1e-9 * was, $"{Most("LIN")} after {was}: kept from the run before");
+        }));
+
         yield return ("results worked out at once: every joint, frame and shell result of a small model is ETABS's own, and is said to be not proven until the run has checked it (Ahmed 2026-12-23)", () => With((folder, fake, link) =>
         {
             var results = Path.Combine(folder, "results");
@@ -265,6 +298,22 @@ static partial class SolvedResultsTests
             // The Engine's page gets the same rows as text, a line a row; a combination of unproven load cases says so too.
             var text = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["Dead"], [], text: true)!["Element Forces - Area Shells"]!["text"]!.GetValue<string>();
             Check(text == string.Join("\n", t["Element Forces - Area Shells"]!["rows"]!.AsArray().Select(r => string.Join("\t", r!.AsArray().Select(x => x!.GetValue<string>())))), "the text is the rows");
+            // A load case of very many rows comes as its columns of numbers behind the answer's text (Ahmed 2027-01-01): the same rows again.
+            var least = NumericResults.Columns.Least;
+            try
+            {
+                NumericResults.Columns.Least = 100;
+                var columns = new NumericResults.Columns();
+                var whole = columns.With(new JsonObject { ["tables"] = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["Dead"], [], text: true, columns: columns) })!;
+                var size = (int)BitConverter.ToInt64(whole);
+                var from = 8 + (size + 7) / 8 * 8;
+                var sent = JsonNode.Parse(whole.AsSpan(8, size))!["tables"]!["Element Forces - Area Shells"]!;
+                string Cell(JsonNode c, int i) => c["one"] is { } one ? one.GetValue<string>() : c["names"] is JsonArray names ? names[BitConverter.ToInt32(whole, from + c["at"]!.GetValue<int>() + 4 * i)]!.GetValue<string>()
+                    : BitConverter.ToDouble(whole, from + c["at"]!.GetValue<int>() + 8 * i).ToString("G" + (c["digits"]!.GetValue<int>() is > 0 and var d ? d : ""), System.Globalization.CultureInfo.InvariantCulture);
+                Check(sent["text"] is null && text == string.Join("\n", Enumerable.Range(0, sent["count"]!.GetValue<int>()).Select(i => string.Join("\t", sent["columns"]!.AsArray().Select(c => Cell(c!, i))))), "the columns are the rows");
+                Check(new NumericResults.Columns().With(new JsonObject()) is null, "an answer without columns stays text");
+            }
+            finally { NumericResults.Columns.Least = least; }
             notes.Clear();
             var lin = NumericResults.Tables(results, "S", ["Element Forces - Area Shells"], ["LIN"], notes, null, Combos.Of(Combinations));
             Check(notes.Count == 2 && notes.Any(n => n.Contains("not proven yet")) && notes.Any(n => n.Contains(NumericResults.ComboNotProven)), "the combination says it: " + string.Join("; ", notes));

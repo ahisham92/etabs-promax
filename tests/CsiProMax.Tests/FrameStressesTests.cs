@@ -189,6 +189,25 @@ static class FrameStressesTests
             Check(modes[Pack.Stresses]!["rows"]!.AsArray().Count > 0 && left.Any(n => n.Contains("NONE is neither", StringComparison.Ordinal)) && given.SequenceEqual(["MODAL", "MODAL \u00B7 Mode 1"]), string.Join(" / ", left));
         }));
 
+        yield return ("the frame stresses of a combination the program is asked for whole are its own rows, asked for as a combination (Ahmed 2027-01-01)", () => With((link, folder, cases) =>
+        {
+            // SPEC stands for a sum of two nonlinear cases: its forces were read with the load cases', after them
+            var nonlinear = new HashSet<string> { "DEAD", "RS" };
+            var defs = Defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = nonlinear });
+            Check(Combos.Whole(defs).SequenceEqual(["SPEC"]), string.Join(", ", Combos.Whole(defs)));
+            double[][] dead = link.Forces["DEAD"], rs = link.Forces["RS"];
+            var both = Forces([.. Sap.Places.SelectMany(p => new[] { p, p })], [.. dead.SelectMany((d, i) => new[] { d.Zip(rs[i], (a, b) => a + Math.Abs(b)).ToArray(), d.Zip(rs[i], (a, b) => a - Math.Abs(b)).ToArray() })]);
+            for (var i = 0; i < both.Rows; i++) both.Texts.First(t => t.Name == "StepType").Values[i] = i % 2 == 0 ? "Max" : "Min";
+            NumericResults.Keep(folder, "FrameForce", cases.Length, both);
+            var index = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "index.json")))!; index["cases"]!.AsArray().Add((JsonNode)"SPEC"); File.WriteAllText(Path.Combine(folder, "index.json"), index.ToJsonString());
+            var said = string.Join(" / ", FrameStresses.Make(link, Content(), folder, new HashSet<string> { "FrameForce" }, null, defs));
+            var (notes, served) = (new List<string>(), new List<string>());
+            var t = NumericResults.Tables(folder, "S", [Pack.Stresses], ["SPEC"], notes, served, defs)![Pack.Stresses]!.AsObject();
+            Check(served.SequenceEqual(["SPEC"]) && notes.Count == 0, said + " / " + string.Join(" / ", notes));
+            Same(link.Rows("SPEC", "Combination"), t, "SPEC");
+            Check(t["rows"]!.AsArray().All(r => r!.AsArray().Any(v => v!.ToString() == "Combination")), "asked as a combination");
+        }));
+
         yield return ("frame stresses of a kind of combination that is not the program's are not given, and the load cases are", () => With((link, folder, cases) =>
         {
             link.Changed = (c, f, v) => c == "ENV" && f == "S11" ? "7" : v;

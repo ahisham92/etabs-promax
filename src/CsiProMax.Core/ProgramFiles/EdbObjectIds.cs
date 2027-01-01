@@ -146,7 +146,7 @@ public static class EdbObjectIds
     {
         var s = m.StoryIndex(story);
         if (s < 0) return [];
-        List<(string, int)> ends = line is not null ? [(line.PointI, line.StoriesBelowI), (line.PointJ, 0)]
+        List<(string, int)> ends = line is not null ? [(line.PointI, line.BelowI), (line.PointJ, line.BelowJ)]
             : area?.PointNames.Select((p, i) => (p, i < area.StoriesBelow.Count ? area.StoriesBelow[i] : 0)).ToList() ?? [];
         return [.. ends.Where(e => s - e.Item2 >= 0 && s - e.Item2 < m.Stories.Count).Select(e => (e.Item1, m.Stories[s - e.Item2].Name))];
     }

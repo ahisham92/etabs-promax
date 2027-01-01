@@ -91,6 +91,24 @@ internal static class EarlyMembers
         var sets = new[] { piers, spandrels, reactions, stories };
         var values = new Dictionary<(int Case, string Type, string Number), double[]?[][]>();
         var order = new List<(int Case, string Type, string Number)>();
+        // The load cases and modes that stand in the files by themselves, several at once (Ahmed 2027-01-01: what comes after the program's analysis
+        // must not be felt): one after the other they took most of the time of the large building's piers.
+        int Count(string name) => solved.IsModes(name) ? Math.Min(ModesListed, solved.ModesOfCase(name)) : Math.Max(1, solved.StepsOfCase(name));
+        bool Plain(string name) => !(solved.IsSpectrum(name) && solved.HasEndForcesOfModes(name)) && !(solved.HistoryOf(name) is not null && solved.HasEndForcesOfModes(name)) && solved.NonlinearSteps(name) <= 0 && solved.HasEndForces(name);
+        var plain = cases.Select((n, c) => (Name: n, At: c)).Where(n => Plain(n.Name)).SelectMany(n => Enumerable.Range(0, Count(n.Name)).Select(s => (n.Name, n.At, Step: s))).ToArray();
+        var ready = new double[]?[plain.Length][][];
+        try
+        {
+            Parallel.For(0, plain.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 8) }, n =>
+            {
+                if (stop?.Invoke() == true) return;
+                var forces = solved.EndForces(plain[n].Name, plain[n].Step, frameList, shellList);
+                ready[n] = [.. sets.Select(set => set.Select(cut => Sum(cut, forces, frameList.Count)).ToArray())];
+            });
+        }
+        catch (AggregateException ex) { System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw(); }
+        if (stop?.Invoke() == true) return [];
+        var readyAt = plain.Select((p, n) => (p, n)).ToDictionary(x => (x.p.At, x.p.Step), x => x.n);
         for (var c = 0; c < cases.Count; c++)
         {
             if (stop?.Invoke() == true) return [];
@@ -135,12 +153,11 @@ internal static class EarlyMembers
             }
             if (!solved.HasEndForces(cases[c])) continue; // nonlinear cases come with ETABS's own table
             var modes = solved.IsModes(cases[c]);
-            var count = modes ? Math.Min(ModesListed, solved.ModesOfCase(cases[c])) : Math.Max(1, solved.StepsOfCase(cases[c]));
+            var count = Count(cases[c]);
             double[]?[][]? max = null, min = null;
             for (var s = 0; s < count; s++)
             {
-                var forces = solved.EndForces(cases[c], s, frameList, shellList);
-                var of = sets.Select(set => set.AsParallel().AsOrdered().Select(cut => Sum(cut, forces, frameList.Count)).ToArray()).ToArray();
+                var of = ready[readyAt[(c, s)]];
                 if (!modes && shears is not null) shears[(cases[c], s)] = of[3];
                 if (modes || count == 1) { var key = (c, modes ? "Mode" : "", modes ? (s + 1).ToString(CultureInfo.InvariantCulture) : ""); order.Add(key); values[key] = of; continue; }
                 if (steps is not null) { var key = (c, StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture)); order.Add(key); values[key] = of; }

@@ -139,7 +139,7 @@ public static class LateralLoads
                 if (story > 0 && story < Stories.Length && points.TryGetValue(point, out var p)) Stories[story].Joints.TryAdd(point, (p.X, p.Y));
             }
             foreach (var a in m.LineAssigns)
-                if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s and >= 0) { Joint(l.PointJ, s); Joint(l.PointI, s - l.StoriesBelowI); }
+                if (lines.TryGetValue(a.Label, out var l) && m.StoryIndex(a.Story) is var s and >= 0) { Joint(l.PointJ, s - l.BelowJ); Joint(l.PointI, s - l.BelowI); }
             foreach (var a in m.AreaAssigns)
                 if (areas.TryGetValue(a.Label, out var ar) && m.StoryIndex(a.Story) is var s and >= 0)
                     for (var i = 0; i < ar.PointNames.Count; i++) Joint(ar.PointNames[i], s - (i < ar.StoriesBelow.Count ? ar.StoriesBelow[i] : 0));
