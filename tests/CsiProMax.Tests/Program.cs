@@ -1508,6 +1508,7 @@ foreach (var (name, body) in BeamSlabTests.All()) Test(name, body);
 foreach (var (name, body) in SiteTests.All()) Test(name, body);
 foreach (var (name, body) in HistorySpectraTests.All()) Test(name, body);
 foreach (var (name, body) in SolvedStepsTests.All()) Test(name, body);
+foreach (var (name, body) in SolvedCutsTests.All()) Test(name, body);
 foreach (var (name, body) in SlabLayoutTests.All()) Test(name, body);
 foreach (var (name, body) in NumberBoxTests.All()) Test(name, body);
 foreach (var (name, body) in WindowsFollowTests.All()) Test(name, body);

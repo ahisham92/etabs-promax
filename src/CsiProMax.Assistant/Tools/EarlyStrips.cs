@@ -11,8 +11,9 @@ namespace CsiProMax.Assistant.Tools;
 /// lines), added up with what each element has where the line meets its edges: the axial force and the moment of those along the strip, the shear out of
 /// the floor, and twice the twisting moment. Where the strip's edge ends the line inside an element, the value there is the one between those two edges;
 /// and when the station lies on an edge of the element's, it is that edge's own. All 3,264 values of four load cases are ETABS 23.2's to the last digit it
-/// shows (strips.zip, a floor of an uneven mesh and an even one, 2026-12-31). The strips of that model have no axial force and run along X: the others
-/// are made the same way, and are held against the program's own table after the Run as every made table is.
+/// shows (strips.zip, a floor of an uneven mesh and an even one, 2026-12-31), and so are those of a mat and a floor with strips along X and Y, axial forces,
+/// spectra and an envelope (RS3, 2027-01-01). In a spectrum, a stepped load's envelope and an envelope combination the floor's largest forces at each
+/// corner are added up, not the strip's own of each mode or load case. Every made table is held against the program's own after the Run.
 /// </summary>
 internal static class EarlyStrips
 {
