@@ -72,7 +72,7 @@ public static class EdbSectionCuts
         if (c.Design)
             return [head + $" CUTFOR \"{c.Axes} Design\"" + (c.At is { } at ? $" X {N(at.X)} Y {N(at.Y)} Z {N(at.Z)}" : "") + $" DESIGNANGLE {N(c.Angle)} CUTSIDE \"{Side(c)}\""];
         if (c.Quad is null) return [head + " CUTFOR \"Analysis\"" + (c.At is { } p ? $" X {N(p.X)} Y {N(p.Y)} Z {N(p.Z)}" : "") + $" ROTABOUTZ {N(c.TurnZ)} ROTABOUTYY {N(c.TurnY)} ROTABOUTXXX {N(c.TurnX)}"];
-        var lines = new List<string> { head + " CUTFOR \"Analysis\"" + (c.At is { } u ? $" X {N(u.X)} Y {N(u.Y)} Z {N(u.Z)}" : "") + $" ROTABOUTZ {N(c.TurnZ)} ROTABOUTYY 0 ROTABOUTXXX 0 CUTSIDE \"{(c.Negative ? "Negative" : "Positive")} 3 Axis\"" };
+        var lines = new List<string> { head + " CUTFOR \"Analysis\"" + (c.At is { } u ? $" X {N(u.X)} Y {N(u.Y)} Z {N(u.Z)}" : "") + $" ROTABOUTZ {N(c.TurnZ)} ROTABOUTYY {N(c.TurnY)} ROTABOUTXXX {N(c.TurnX)} CUTSIDE \"{(c.Negative ? "Negative" : "Positive")} 3 Axis\"" };
         for (var i = 0; i < 4; i++) lines.Add($"SECTIONCUT {E2kText.Quote(c.Name)} QUADPOINT {i + 1} QUADX {N(c.Quad[i][0])} QUADY {N(c.Quad[i][1])} QUADZ {N(c.Quad[i][2])}");
         return lines;
     }
@@ -103,7 +103,7 @@ public static class EdbSectionCuts
             return new Cut(f[1].Text, group, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
         if (definedBy == 1 && type == 1 && angle == 0 && side == 0 && quads is null && byDefault == 0 && Fits())
             return new Cut(f[1].Text, group, At: at, TurnY: turnY, TurnX: turnX, TurnZ: turnZ);
-        if (turnY != 0 || turnX != 0 || turnZ != 0 && definedBy != 257) return null;
+        if ((turnY != 0 || turnX != 0 || turnZ != 0) && definedBy != 257) return null;
         if (definedBy == 1 && type == 2 && side == 0 && quads is null && f[21].Items is { Count: 9 } axes && (Zero(f[21]) || Same(axes, Axes(angle))) && (byDefault == 1 ? at == (0, 0, 0) : byDefault == 0))
             return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null, Negative: f[7].Number == 1);
         // Spandrel or Slab at the default place, angle 0 (W02, W03), and at an angle or a user place (GP10a).
@@ -111,7 +111,7 @@ public static class EdbSectionCuts
             return new Cut(f[1].Text, group, true, angle, byDefault == 0 ? at : null, Axes: DesignTypes[type], Negative: f[7].Number == 1);
         if (definedBy == 257 && type == 1 && angle == 0 && side == 1 && quads is [{ Class: "SectionCutQuad", Items: [{ Items: { Count: 4 } x }, { Items: { Count: 4 } y }, { Items: { Count: 4 } z }] }]
             && (byDefault == 1 ? Fits() : byDefault == 0 && f[21].Items is { Count: 9 } turned && turned.Zip(Turned(f[15].Double)).All(v => Math.Abs(v.First.Double - v.Second) < 1e-6)))
-            return new Cut(f[1].Text, group, At: byDefault == 0 ? at : null, TurnZ: f[15].Double, Negative: f[7].Number == 1, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
+            return new Cut(f[1].Text, group, At: byDefault == 0 ? at : null, TurnZ: f[15].Double, TurnY: turnY, TurnX: turnX, Negative: f[7].Number == 1, Quad: Enumerable.Range(0, 4).Select(i => new[] { x[i].Double, y[i].Double, z[i].Double }).ToArray());
         return null;
     }
 

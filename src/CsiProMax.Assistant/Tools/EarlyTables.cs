@@ -287,7 +287,11 @@ internal static class EarlyTables
             // ETABS's "Story Max Over Avg Displacements": every joint on a floor with a diaphragm whose label, its place in plan, is at the base too. All
             // 190 rows of the large building's dead load and 12 modes are found this way, and no other rule tried gave them all (2026-12-31).
             var atBase = own.Where(j => j.Level == stories.Count - 1).Select(j => PlanKey(j.Joint, length)).ToHashSet();
-            var stand = diaphragm is null ? [] : own.Where(j => j.Level < stories.Count - 1 && atBase.Contains(PlanKey(j.Joint, length)) && On(j.Joint) is not null).OrderBy(j => j.Level).ToList();
+            // So does one on a member that leans from a joint at the base, which has a label of its own (a pile 4 cm out of plumb at the large building's Tunnel
+            // ROOF: the one row of 168 that was not ETABS's, its Run 12 of 2027-01-01; every row is found with it).
+            var feet = own.Where(j => j.Level == stories.Count - 1).Select(j => j.Joint.Index).ToHashSet();
+            var leans = flat.Where(j => feet.Contains(j.Below.Index)).Select(j => j.Joint.Index).ToHashSet();
+            var stand = diaphragm is null ? [] : own.Where(j => j.Level < stories.Count - 1 && (atBase.Contains(PlanKey(j.Joint, length)) || leans.Contains(j.Joint.Index)) && On(j.Joint) is not null).OrderBy(j => j.Level).ToList();
             var placed = stand.Select((j, n) => (j.Level, At: n)).GroupBy(j => j.Level).Select(g => (Story: g.Key, From: flat.Count + g.First().At, Count: g.Count())).ToList();
             List<(int Story, int Case, int Step, int Direction, string[] Row)> ofFloors = [], ofPlaces = [];
             // One step's rows (Ahmed 2026-12-30, the rule read from ETABS 23.2's own tables of five models): at each story the largest drift each way

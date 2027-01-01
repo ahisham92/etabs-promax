@@ -64,7 +64,7 @@ static class SolvedCutsTests
     private static void Same(string expected, string got) { if (expected != got) throw new Exception($"compared {got}, not {expected}"); }
 
     // The run is SAP2000 26.3's of 2027-01-01 (RS6): blocks of even and uneven solids, a soft stack that sways, and plane areas. Its planes of three joints, which
-    // SAP2000 gives no stresses of, are taken out first: with one of those the whole table is left to the program.
+    // SAP2000 gives no stresses of, are named and have no rows; the others have theirs.
     private static void Solids()
     {
         var folder = Directory.CreateTempSubdirectory("cpm-solids").FullName;
@@ -76,10 +76,12 @@ static class SolvedCutsTests
             model.ShowIn(new() { Force = "kN", Length = "m" });
             var cases = model.Model.LoadCases.Select(c => c.Name).ToList();
             var solved = SolvedResults.Early(file, folder, cases, model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why) ?? throw new Exception(why);
-            if (EarlyResults.Cuts(solved, model, CsiProgram.Sap2000, []).Any(t => t.Name == EarlyPlanes.Stresses)) throw new Exception("a plane of three joints is the program's own");
-            solved.Members.Planes.RemoveAll(p => p.Joints.Length != 4);
+            var three = solved.Members.Planes.Where(p => p.Joints.Length == 3).Select(p => p.Name).ToList();
+            if (three.Count == 0 || !three.TrueForAll(EarlyPlanes.Without(solved, CsiProgram.Sap2000).Contains)) throw new Exception("the planes of three joints are not named");
             var made = new MadeTables();
-            made.Add(EarlyResults.Cuts(solved, model, CsiProgram.Sap2000, []), "");
+            var given = EarlyResults.Cuts(solved, model, CsiProgram.Sap2000, []);
+            if (given.First(t => t.Name == EarlyPlanes.Stresses).Data.Rows.Any(r => three.Contains(r[1]))) throw new Exception("a plane of three joints has rows");
+            made.Add(given, "");
             var own = new JsonObject();
             foreach (var table in Directory.GetFiles(folder, "Element *.txt"))
             {

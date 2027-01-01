@@ -1567,6 +1567,7 @@ foreach (var (name, body) in SdbCircularColumnRebarTests.All()) Test(name, body)
 foreach (var (name, body) in SdbP15gDeleteTests.All()) Test(name, body);
 foreach (var (name, body) in SdbMatchedHistoryTests.All()) Test(name, body);
 foreach (var (name, body) in SteppedResultsTests.All()) Test(name, body);
+foreach (var (name, body) in SapRunTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP19aLinkTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP20aLinkChangeTests.All()) Test(name, body);
 foreach (var (name, body) in SdbP18MovingDeleteTests.All()) Test(name, body);
