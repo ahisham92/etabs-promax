@@ -969,6 +969,7 @@ static class RunMonitorTests
             var look = window[window.IndexOf("private void Look()", StringComparison.Ordinal)..window.IndexOf("private bool PointedAt(", StringComparison.Ordinal)];
             Check(look.IndexOf("AttachThreadInput(mine, other, true)", StringComparison.Ordinal) is > 0 and var both && look.IndexOf("BringWindowToTop(_before)", StringComparison.Ordinal) > both, "the front is asked back without the input of both windows");
             Check(look.Contains("if (front == _before || front != _main && !_its((int)of)) { _before = front;", StringComparison.Ordinal), "a window of the program is taken for the engineer's");
+            Check(look.Contains("else SetWindowPos(front, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, 0x4213);", StringComparison.Ordinal), "a splash goes behind, asked and not waited for");
             Check(window.Contains("_focus = ScratchDialogs.KeepFocus(", StringComparison.Ordinal) && window.Contains("scratch.LetFocus();", StringComparison.Ordinal), "the focus is not kept while the program starts (fault 13 of the test of 0.5.2)");
             Check(look.Contains("== \"#32770\") return;", StringComparison.Ordinal), "a box that asks something at the start is put behind");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
