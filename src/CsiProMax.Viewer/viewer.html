@@ -2806,10 +2806,12 @@ function sapInteraction(sec, code, row, val) {
     const g = q(d, "#iaG").getContext("2d"), m = p => Math.hypot(p[1], p[2]), top = Math.max(...c.map(p => Math.abs(p[0]))), wide = Math.max(...c.map(m)) || 1, line = (x0, y0, x1, y1, ink, w) => { g.strokeStyle = ink; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
     g.clearRect(0, 0, 160, 160); for (let i = 0; i <= 20; i++) line(i * 8 + .5, 0, i * 8 + .5, 160, "#d0d0d0", 1), line(0, i * 8 + .5, 160, i * 8 + .5, "#d0d0d0", 1); for (let i = 0; i <= 4; i++) line(i * 40 + .5, 0, i * 40 + .5, 160, i === 1 ? "#ff0000" : "#000", 1), line(0, i * 40 + .5, 160, i * 40 + .5, i === 2 ? "#ff0000" : "#000", 1);
     g.strokeStyle = "#00ff00"; g.lineWidth = 2.5; g.beginPath(); c.forEach((p, i) => g[i ? "lineTo" : "moveTo"](40 + m(p) / wide * 104, 80 + p[0] / top * 72)); g.stroke();
-    const v = q(d, "#iaV").getContext("2d"), a = (+q(d, "#iaP").value || 0) * Math.PI / 180, e = (+q(d, "#iaL").value || 0) * Math.PI / 180, big = Math.max(...all.flat().map(m)) || 1, ps = all.flat().map(p => p[0]), lo = Math.min(...ps), hi = Math.max(...ps);
-    const to = (z, x, y) => { const X = x / big * 62, Y = y / big * 62, Z = ((lo + hi) / 2 - z) / (hi - lo || 1) * 74, near = X * Math.sin(a) + Y * Math.cos(a); return [80 + X * Math.cos(a) - Y * Math.sin(a), 92 - Z * Math.cos(e) - near * Math.sin(e)]; };
+    const v = q(d, "#iaV").getContext("2d"), a = (+q(d, "#iaP").value || 0) * Math.PI / 180, e0 = (+q(d, "#iaL").value || 0) * Math.PI / 180, e = e0 + 0.522 * Math.sin(2 * e0), big = Math.max(...all.flat().map(m)) || 1, ps = all.flat().map(p => p[0]), lo = Math.min(...ps), hi = Math.max(...ps);
+    // In perspective, fitted to SAP2000's picture at 315 and 35 (c11-column-interaction: tips, widest point and outline within 2 dots, the right edge 4). There the eye stands at 63 degrees; how it goes from side view at 0 to top view at 90 between is assumed.
+    const to = (z, x, y) => { const X = x / big * 61.75, Y = y / big * 61.75, Z = (((lo + hi) / 2 - z) / (hi - lo || 1) - 0.098) * 138.9, near = X * Math.sin(a) + Y * Math.cos(a), f = 1 / (1 + (near * Math.cos(e) - Z * Math.sin(e)) / 250); return [80 + (X * Math.cos(a) - Y * Math.sin(a)) * f, 79.5 - (Z * Math.cos(e) + near * Math.sin(e)) * f]; };
     const path = (l, ink, w) => { v.strokeStyle = ink; v.lineWidth = w; v.beginPath(); l.forEach((p, i) => v[i ? "lineTo" : "moveTo"](...to(...p))); v.stroke(); };
-    v.clearRect(0, 0, 160, 160); for (const [x, y] of [[0, 0], [big, 0], [-big, 0], [0, big], [0, -big]]) path([[lo - (hi - lo), x, y], [hi, x, y]], "#00ffff", 1);
+    // The blue lines run from the surface's foot up to the picture's top and come together there, as far as SAP2000's are seen to.
+    v.clearRect(0, 0, 160, 160); v.strokeStyle = "#00ffff"; v.lineWidth = 1; for (const [x, y] of [[0, 0], [big, 0], [-big, 0], [0, big], [0, -big]]) { const q = to(hi, x, y); v.beginPath(); v.moveTo(...q); v.lineTo(80 + (q[0] - 80) * 0.45, 0); v.stroke(); }
     all.forEach(l => path(l, "#00ff00", .7)); for (let p = 1; p < 10; p++) path([...all.map(l => l[p]), all[0][p]], "#00ff00", .7); path(c, "#ff00ff", 1.5);
   };
   d.querySelectorAll("[data-ia]").forEach(b => { b.onclick = () => { at = [0, Math.max(0, at - 1), Math.min(23, at + 1), 23][+b.dataset.ia]; draw2(); }; }); d.querySelectorAll("[name=iaS],#iaP,#iaL").forEach(x => { x.oninput = draw2; });
@@ -3007,7 +3009,7 @@ function readMarks() {
     const o = $("colour").querySelector(`[value=${k}]`); o.disabled = marks[k].length === 0 && !(k === "soil" && soilLacks.length);
     if (o.disabled && $("colour").value === k) $("colour").value = "kind";
   }
-  if (program === "safe" && marks.punching.length && $("colour").value === "kind") $("colour").value = "punching";
+  if (program === "safe" && !window.cpmLive && marks.punching.length && $("colour").value === "kind") $("colour").value = "punching";
 }
 // The steps a run put beside its tables ("Story Drifts (Step by Step)"), of its linear static load cases of several steps (a wind of 12
 // directions; Ahmed 2026-12-31): each is a case of its own in every view, "Wind · Step 3". The steps of a history or a pushover are not:
@@ -4631,7 +4633,7 @@ function buildColours() {
     else if (mode === "story") { const st = o.story || ""; label = st || "(none)"; c = own("story", st) || palette[Math.max(0, stories.findIndex(x => x.name === st)) % palette.length]; }
     else if (mode === "ratio") { const r = ratio.get(o.id); c = ratioColour(r) || (o.type === "a" ? (o.kind === "wall" ? T.wall : T.floor) : T.dark ? "#59636a" : "#b4bcc1"); label = o.type === "a" && r === undefined ? null : ratioLabel(r); }
     else { c = o.type === "a" ? (o.kind === "wall" ? T.wall : o.kind === "opening" && T.opening || T.floor) : !o.other && T.none && /^(none)?$/i.test(o.section || "") ? T.none : T[o.kind] || T.other; label = kindName[o.kind] || o.kind; }
-    const ec = etrFrameContour(o) || etrEnergyColour(o); if (ec) { c = ec; label = null; }
+    const ec = etrEnergyColour(o); if (ec) { c = ec; label = null; }
     put(o.id, c); if (label && (label !== said || c !== saidAs)) { legend.set(label, c); said = label; saidAs = c; }
   }
   baseColour = out; colourDirty = false; panes.forEach(p => p.sig = "");
@@ -4798,7 +4800,7 @@ function uploadPoints() {
   const curve = bendWanted() && disp.get(res.case) ? bentRows(disp.get(res.case), n) : null, rows = Math.max(1, Math.ceil((n + (curve ? curve.moves.length : 0) + 1) / TEXW)), data = new Float32Array(TEXW * rows * 4);
   bent.on = !!curve; bent.lines = curve ? curve.lines : null; if (curve) { bent.buf = makeLines(curve.rows, bent.buf); curve.moves.forEach((u, i) => data.set([u[0], u[1], u[2], -1e30], (n + i) * 4)); } else if (bent.buf) { dropBuf(bent.buf); bent.buf = null; }
   contour = contourOf(); if (curve && contour && contour.val) curve.moves.forEach((u, i) => { data[(n + i) * 4 + 3] = contour.val(u); });
-  const dm = (res.mode === "deformed" || res.mode === "contour" || etrShellDeformed()) && disp.get(res.case);
+  const dm = (res.mode === "deformed" || res.mode === "contour" || etrShellDeformed() || sapR.shellDef && program === "sap2000" && res.mode === "shell") && disp.get(res.case);
   for (let i = 0; i < n; i++) {
     const pn = i < points.length ? String(points[i][0]) : i < n0 ? meshList[i - points.length] : corners[i - n0].pn;
     const d = dm && dm.get(pn);
@@ -4930,7 +4932,9 @@ function diagram(p, M) {
   const low = stress ? ofS[1] : sap ? sapLowest(res.case) : !isLoad && envOf(res.case).part === "Max and Min" ? sapLowest(envOf(res.case).base) : null, maps = low ? [map, low] : [map];
   let max = 0, a0 = 1e30, b0 = -1e30; for (const m of maps) m.forEach(a => a.forEach(o => { const v = o[comp]; max = Math.max(max, Math.abs(v)); a0 = Math.min(a0, v); b0 = Math.max(b0, v); }));
   if (!(max > 0)) return null;
-  const along = stress && sapR.plot === "cont", bandEnds = sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(rgb) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
+  // ETABS's Show Contours: the diagram in the colours of the values along it, without a line round it; with Extrude the sections themselves stand in them and no diagram (displays-0102/b1, 2027-01-01).
+  const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
+  const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...mul(rgb(c), 0.53), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
   const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
@@ -4958,6 +4962,7 @@ function diagram(p, M) {
       if (seen < 0.35) dir = dot(inPlane, dir) < 0 && dot(inPlane, M.up) < 0 ? mul(inPlane, -1) : inPlane;
     }
     const sign = moment ? -1 : 1, k0 = k * sign;
+    const skin = etc && res.fExtrude && opt.extrude && opt.sections && shapeOf(f.section), drop = skin ? beamDrop(f, skin) : 0;
     const base = rows.map(o => { const s = Math.max(0, Math.min(ax.len, o.s)); return add(f.a, mul(ax.a, s)); });
     const tip = rows.map((o, i) => add(base[i], mul(dir, o[comp] * k * sign)));
     for (let i = 0; i + 1 < rows.length; i++) {
@@ -4965,7 +4970,9 @@ function diagram(p, M) {
       if (bandEnds) { // Fill Diagram Contours: each colour over the part of the member whose value lies in it
         const nb = bandRgb.length, st = (bandEnds[1] - bandEnds[0]) / nb, cut = [0, 1]; if (v1 !== v0) for (let b = 1; b < nb; b++) { const t = (bandEnds[0] + st * b - v0) / (v1 - v0); if (t > 0 && t < 1) cut.push(t); }
         cut.sort((x, y) => x - y); const at = (L0, L1, t) => add(L0, mul(sub(L1, L0), t));
-        for (let q = 0; q + 1 < cut.length; q++) { const v = v0 + (v1 - v0) * (cut[q] + cut[q + 1]) / 2, c = bandRgb[Math.max(0, Math.min(nb - 1, Math.floor((v - bandEnds[0]) / st)))], A = at(base[i], base[i + 1], cut[q]), B = at(tip[i], tip[i + 1], cut[q]), C = at(tip[i], tip[i + 1], cut[q + 1]), D = at(base[i], base[i + 1], cut[q + 1]); V(tris, A, c); V(tris, B, c); V(tris, C, c); V(tris, A, c); V(tris, C, c); V(tris, D, c); }
+        for (let q = 0; q + 1 < cut.length; q++) { const v = v0 + (v1 - v0) * (cut[q] + cut[q + 1]) / 2, c = bandRgb[Math.max(0, Math.min(nb - 1, Math.floor((v - bandEnds[0]) / st)))], A = at(base[i], base[i + 1], cut[q]), D = at(base[i], base[i + 1], cut[q + 1]);
+          if (skin) { const on = (o, k) => add(o, add(mul(ax.e2, skin.pts[k][0] - drop), mul(ax.e3, skin.pts[k][1]))); skin.pts.forEach((_, k) => { const n = skin.next[k], a = on(A, k), b = on(A, n), e = on(D, n), h = on(D, k); for (const x of [a, b, e, a, e, h]) V(tris, x, c); }); continue; }
+          const B = at(tip[i], tip[i + 1], cut[q]), C = at(tip[i], tip[i + 1], cut[q + 1]); V(tris, A, c); V(tris, B, c); V(tris, C, c); V(tris, A, c); V(tris, C, c); V(tris, D, c); }
         if (sap) { const e = [0, 0, 1, 1]; V(outl, tip[i], e); V(outl, tip[i + 1], e); V(outl, base[i], e); V(outl, base[i + 1], e); } // blue round the colours (a8-fill-contours)
       } else if (v0 * v1 < 0 && fill) { // the sign changes inside the step: split where it crosses zero
         const t = v0 / (v0 - v1), bz = add(base[i], mul(sub(base[i + 1], base[i]), t));
@@ -4987,7 +4994,7 @@ function diagram(p, M) {
       V(outl, tp, e); V(outl, b, e); V(outl, b, e); V(outl, add(add(b, head), side), e); V(outl, b, e); V(outl, sub(add(b, head), side), e);
     }
     if (values && sap) { rows.forEach((o, i) => { const v = o[comp]; V(outl, base[i], v >= 0 ? pe : ne); V(outl, tip[i], v >= 0 ? pe : ne); if (Math.abs(v) > max * 1e-6) labels.push({at: tip[i], base: base[i], v, ink: ink || (v >= 0 ? "#0000ff" : "#ff0000")}); }); continue; }
-    if (values && (shownCount <= 400 || sel.has(f.id) || hover === f.id)) {
+    if (values && !skin && (shownCount <= 400 || sel.has(f.id) || hover === f.id)) {
       let m = 0; rows.forEach((o, i) => { if (Math.abs(o[comp]) > Math.abs(rows[m][comp])) m = i; });
       if (Math.abs(rows[m][comp]) > max * 0.015) labels.push({at: tip[m], base: base[m], v: rows[m][comp]});
       if (shownCount <= 60) for (const i of [0, rows.length - 1]) if (i !== m && Math.abs(rows[i][comp]) > max * 0.05) labels.push({at: tip[i], base: base[i], v: rows[i][comp], small: true});
@@ -5349,7 +5356,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
-    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
+    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
       const d = dSig ? diagram(p, M) : null;
       if (p.diag) { for (const b of [p.diag.tris, p.diag.outl]) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } }
@@ -5517,7 +5524,7 @@ function overlay(p, g, M, T, w, h) {
   }
   if (hingeDots() && res.mode === "deformed") hingeDraw(p, g, to, T, w, h);
   else if ((res.mode === "contour" || res.mode === "shell") && contour) { const nb = bandSet().length, by = contour.by || 1, step = (contour.hi - contour.lo) * by / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(Math.abs(step) || 1)) + 1)); program === "sap2000" ? sapBar(g, T, w, h, contour.lo, contour.hi) : hScale(g, T, w, h, contour.title + " · " + res.case, bandSet(), k => (contour.lo * by + step * k).toFixed(dec)); }
-  else if (res.mode === "forces" && etrOn() && res.fContour && etrFrameContour.c) { const [lo, hi] = etrFrameContour.c.rg, nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
+  else if (res.mode === "forces" && etrOn() && res.fContour && p.diag && p.diag.ends) { const [lo, hi] = p.diag.ends, nb = bandSet().length, st = (hi - lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(st || 1)) + 1)); hScale(g, T, w, h, "", bandSet(), k => (lo + st * k).toFixed(dec)); }
   else if (res.mode === "reactions" && etrOn() && res.etrR) hScale(g, T, w, h, "", bandSet(), etrReactLegend());
   else if (res.mode === "energy" && program === "sap2000" && etrEnergy && etrEnergy.by.size) sapBar(g, T, w, h, ...energyEnds());
   else if (res.mode === "energy" && etrOn() && etrEnergy && etrEnergy.by.size) { const [lo, hi] = energyEnds(), nb = bandSet().length; hScale(g, T, w, h, "", bandSet(), k => String(+(lo + (hi - lo) * k / nb).toPrecision(6))); }
@@ -9179,19 +9186,6 @@ function etrFrameShown(f) {
   // Include: Frames and Links (ETABS draws link force diagrams on the link objects).
   const inc = res.fInc; if (!inc || !etrOn()) return true;
   return f.kind === "link" ? inc.links : inc.frames;
-}
-function etrFrameContour(o) {
-  // Frame Contours > Show Contours: each frame coloured by its largest value of the component along it.
-  if (!(res.mode === "forces" && res.fContour && etrOn() && o.type === "f")) return null;
-  const map = forces.get(res.case); if (!map) return null;
-  if (!etrFrameContour.c || etrFrameContour.c.sig !== res.case + "|" + res.comp + "|" + res.fRange) {
-    let a = 1e30, b = -1e30; const big = new Map();
-    map.forEach((rows, name) => { let m = 0; rows.forEach(r => { if (Math.abs(r[res.comp]) > Math.abs(m)) m = r[res.comp]; }); big.set(name, m); a = Math.min(a, m); b = Math.max(b, m); });
-    const own = etrRange(...(res.fRange || [0, 0])), rg = contourEnds(...(own || (b >= a ? [a, b] : [0, 0])), bandSet().length, !!own); etrFrameContour.c = {sig: res.case + "|" + res.comp + "|" + res.fRange, big, rg};
-  }
-  const {big, rg} = etrFrameContour.c, v = big.get(o.name); if (v === undefined) return null;
-  const bands = bandSet(), t = rg[1] > rg[0] ? (v - rg[0]) / (rg[1] - rg[0]) : 0.5;
-  return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))];
 }
 function etrDrawWallForces(p, g, to, T) {
   // Piers, spandrels and links ticked in Include: the component at the top and bottom of each pier or spandrel
