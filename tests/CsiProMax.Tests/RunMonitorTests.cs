@@ -605,6 +605,8 @@ static class RunMonitorTests
             Check(run.Contains("if (now is not null && now == was)"), "a save of the model that ran keeps its results");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (!engine.res) { engineAskSaved(pack); return pack; }") && page.Contains("enginePost({saved: true})"), "the page asks for the kept results when the model has none on it");
+            // The Engine's menus were grey after a large Run: the model's own manifest stood in place of the run's list (PC, 2027-01-01, faults 15 and 16).
+            Check(page.Contains("deferred: (engine.res.manifest || {}).deferred"), "the results read when they are shown are named on the model too");
             Check(page.Contains("enginePost({changed: true}).then(j => {") && page.Contains("if (!(j && j.kept)) return gone();"), "the page keeps them when the model is still the one that ran");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs")).Contains("EngineRun.Saved(model,"), "the window answers it");
         });

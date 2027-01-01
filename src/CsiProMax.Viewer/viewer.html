@@ -1789,7 +1789,7 @@ function engineWith(pack, keep) {
   }
   engine.base = pack;
   if (!engine.res) { engineAskSaved(pack); return pack; }
-  const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from}), engine: true});
+  const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from, deferred: (engine.res.manifest || {}).deferred}), engine: true});
   // Results from a run in other units read in the units the model is shown in (the units control at the bottom right).
   const ru = (engine.res.manifest || {}).units, mu = (pack.manifest || {}).units, rt = ru && mu ? convertTables(engine.res.tables || {}, ru, mu) : engine.res.tables || {};
   for (const [n, t] of Object.entries(rt)) if (engineKinds(t) || !out.tables[n]) out.tables[n] = t;
@@ -4814,19 +4814,28 @@ function shellSpread(k, comp) {
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
 const swings = () => res.mode === "deformed" || res.mode === "contour" && res.defContour && program === "sap2000";
-// ETABS's own size of the largest movement and of the highest diagram, in the model's length: about a tenth of the root of the plan's area in 3-D. Measured
-// on its pictures (displays-0102, 2027-01-01): plan 36 x 10 m 2.0 to 2.2 m, 38 x 12 m 2.1 to 2.2 m, 15 x 10 m under 62 m of height 1.3 m; on that tower's elevation 2.3 m.
-// A building with no width in one direction: a twentieth of its largest side.
-function etrDrawnSize(elev) {
-  const [w, d, h] = [0, 1, 2].map(i => Math.max(hi[i] - lo[i], 0)), plan = Math.max(w, d), low = Math.min(w, d);
-  return (elev ? 0.075 * Math.sqrt(plan * h) : 0.105 * Math.sqrt(plan * low)) || 0.05 * size;
+// ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
+// 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
+// The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
+// view its height and 0.407 of the longer side.
+function etrAutoK(p, top) {
+  if (!(top > 0)) return 0; let high = 0;
+  if (p.mode === "3d" || !p.mode) high = 0.83 * (hi[2] - lo[2]) + 0.53 * (hi[0] - lo[0] + hi[1] - lo[1]);
+  else {
+    const sig = [geometryStamp, p.visSig, p.mode, p.story, p.line ? p.line.dir + p.line.label : ""].join("|");
+    if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of visiblePoints(p)) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = Math.max(h + 0.407 * Math.max(h, w), 0.82 * w); p.fitSig = sig; }
+    high = p.fitHigh;
+  }
+  const story = etrStoryHigh(), x = Math.min(0.075 * (high || size), story ? 0.75 * story : 1e30) / top; if (!(x > 0)) return 0;
+  const e = Math.pow(10, Math.floor(Math.log10(x) + 1e-9)); return Math.floor(x / e + 1e-9) * e;
 }
-function deformK() {
+function deformK(p = panes[active]) {
   if (!(res.mode === "deformed" || res.mode === "contour" && res.defContour && (etrOn() || program === "sap2000") || sapR.shellDef && program === "sap2000" && res.mode === "shell" || etrShellDeformed()) || !disp.has(res.case)) return 0;
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
-  (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, etrOn() ? Math.max(Math.abs(d[0]), Math.abs(d[1]), Math.abs(d[2])) : Math.hypot(...d)));
-  return max > 0 ? (etrOn() ? etrDrawnSize() : size * 0.07) * Math.pow(res.scale / 50, 2) / max : 0;
+  (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
+  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bent.on && !(res.anim && etrWalks()) ? bent.top : 0)) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
+  return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
 // of every joint and mesh joint that lies on it. An end released for a moment turns as the moment leaves it free to, not as its joint does.
@@ -4853,15 +4862,46 @@ function bentCurve(ax, nodes, free, parts) {
       out.push([s0 + h * t, [0, 1, 2].map(k => ax.a[k] * g + ax.e2[k] * v[0] + ax.e3[k] * v[1])]); } }
   return out;
 }
+// ETABS draws how a member bends under its own loads between its joints, with released ends too (AS3's beams of 12 m, 2027-01-01): the moments of the case over
+// the section's EI, as the Member Diagram's deflection. EI is the model's own, so it is there when the model is open in the Engine; until then, and in a case
+// without forces read, a member bends by the movements of its joints alone.
+const bendEI = {of: null, sig: "", by: null, busy: false};
+function bendForces() {
+  if (!etrOn() || !window.cpmLive || envOf(res.case).part) return null;
+  const go = () => { pointsDirty = true; panes.forEach(p => p.sig = ""); draw(); };
+  if (!forces.has(res.case)) { const n = laterFor("forces"), key = res.case; if (n.length && bendEI.asked !== key) { bendEI.asked = key; laterAsk(n, casePart(key).base, go, true); } return null; }
+  if (bendEI.of !== frames || bendEI.sig !== geometryStamp) { if (!bendEI.busy) readBendEI(frames, geometryStamp).then(go).catch(() => { bendEI.busy = false; }); return null; }
+  return bendEI.by && bendEI.by.size ? forces.get(res.case) : null;
+}
+async function readBendEI(of, sig) {
+  bendEI.busy = true; const by = new Map(), U = etrUnits(), mu = hmU();
+  if (U.f.toLowerCase() === mu.f.toLowerCase() && U.l.toLowerCase() === mu.l) {
+    const pd = ((await hmPost({tool: "property_definitions", args: {objects: of.map(o => o.name)}}).catch(() => null)) || {}).result, defs = pd && await hmDefs();
+    if (pd) { const mats = new Map((defs.materials || []).map(x => [x.name, x])), own = new Map((pd.objects || []).map(x => [x.name, x])), secs = new Map((pd.frame_sections || []).map(x => [x.name, x])), one = (x, k) => { const v = +(((x || {}).modifiers || {})[k] ?? 1); return isFinite(v) ? v : 1; }, props = new Map();
+      for (const f of of) { const o = own.get(f.name) || {}, s = secs.get(o.section || f.section), m = s && mats.get(s.material), E = +(m || {}).elastic_modulus; if (!(E > 0) || !Object.keys(s.dims || {}).length) continue;
+        if (!props.has(s.name)) { const j = await hmRun("section_properties", {shape: s.shape, dims: s.dims}, true); props.set(s.name, j.ok ? j.result : null); } const q = props.get(s.name); if (!q) continue;
+        by.set(f.name, [["I33", "I3MOD"], ["I22", "I2MOD"]].map(([i, k]) => E * (+q[i] || 0) * one(s, k) * one(o, k))); } }
+  }
+  Object.assign(bendEI, {of, sig, by, busy: false});
+}
+// The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there by the bending, u'' = M / EI along the axis the moment bends it towards.
+function loadedCurve(ax, nodes, rows, EI, parts) {
+  const out = [], at = (s, m) => { let i = 1; while (i + 1 < rows.length && rows[i].s < s) i++; const a = rows[i - 1], b = rows[i], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0; return a[m] + (b[m] - a[m]) * t; };
+  for (let i = 0; i + 1 < nodes.length; i++) { const [s0, u0] = nodes[i], [s1, u1] = nodes[i + 1], h = (s1 - s0) / parts;
+    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } return v.map((x, j) => x - v[parts] * j / parts); });
+    for (let j = i ? 1 : 0; j <= parts; j++) { const t = j / parts; out.push([s0 + h * j, [0, 1, 2].map(c => u0[c] + (u1[c] - u0[c]) * t + (way[0] ? ax.e2[c] * way[0][j] : 0) + (way[1] ? ax.e3[c] * way[1][j] : 0))]); } }
+  return out;
+}
 // The lines of every member in pieces, whose places go behind the joints' own in the texture of movements: from is the first free one there.
 function bentRows(dm, from) {
-  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8; let at = from;
+  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8, F = bendForces(); let at = from; bent.top = 0;
   for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = f.ia >= 0 && dm.get(String(points[f.ia][0])), u1 = f.ib >= 0 && dm.get(String(points[f.ib][0]));
     const put = (A, B, i, j) => { rows.need(LROW); rows.a.set([...A, ...B, i, j, w, f.id], rows.n); rows.n += LROW; }, ax = memberAxes(f);
     if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, g.ia, g.ib); continue; }
     const on = (nodes.get(f.id) || []).filter(([, n]) => (dm.get(n) || {}).turn).map(([s, n]) => [s, dm.get(n)]), t = (assign.f || {})[f.name] || {};
-    const line = bentCurve(ax, [[0, u0], ...on, [ax.len, u1]], [String(t.rel_i || ""), String(t.rel_j || "")], on.length > 3 ? Math.max(1, parts >> 2) : parts);
-    lines.set(f.id, line); line.forEach(([s, u], i) => { moves.push(u); if (i) put(add(f.a, mul(ax.a, line[i - 1][0])), add(f.a, mul(ax.a, s)), at + i - 1, at + i); }); at += line.length; }
+    const fr = F && F.get(f.name), EI = fr && fr.length > 1 && bendEI.by.get(f.name), n = on.length > 3 ? Math.max(1, parts >> 2) : parts;
+    const line = EI ? loadedCurve(ax, [[0, u0], ...on, [ax.len, u1]], fr, EI, n) : bentCurve(ax, [[0, u0], ...on, [ax.len, u1]], [String(t.rel_i || ""), String(t.rel_j || "")], n);
+    lines.set(f.id, line); line.forEach(([s, u], i) => { moves.push(u); bent.top = Math.max(bent.top, Math.hypot(...u)); if (i) put(add(f.a, mul(ax.a, line[i - 1][0])), add(f.a, mul(ax.a, s)), at + i - 1, at + i); }); at += line.length; }
   return {rows: rows.out(), moves, lines};
 }
 function uploadPoints() {
@@ -5005,7 +5045,9 @@ function diagram(p, M) {
   const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
   const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...(k => k ? mul(rgb(c), 1 / (k + len(rgb(c)))) : rgb(c))(etrLit({p3d: p.mode === "3d"}, "frame")), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const own = etrOn() && !isLoad, lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
-  const k = res.userScale ? res.userScale : (own ? etrDrawnSize(p.mode === "elev") : typical * 0.42) * (res.scale / 50) / max;
+  // ETABS sizes a diagram by the largest value of the members this window shows (etrAutoK).
+  let top = 0; if (own) for (const m of maps) for (const f of frames) if (p.vis && p.vis[f.id] && m.has(f.name)) for (const o of m.get(f.name)) top = Math.max(top, Math.abs(o[comp]));
+  const k = res.userScale ? res.userScale : (own && etrAutoK(p, top) || typical * 0.42 / max) * (res.scale / 50);
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
   // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
@@ -5423,7 +5465,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   const M = matrices(p, R.w, R.h); p.M = M; p.R = R;
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
-  curDefK = devReal ? 0 : video ? video.k : deformK() * (res.anim && swings() ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
+  curDefK = devReal ? 0 : video ? video.k : deformK(p) * (res.anim && swings() ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
   const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) : ""].join("|");
   if (gl) {
     visOf(p);
@@ -6394,7 +6436,7 @@ function pickNowNow(p) {
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, pickFb);
   uploadObjects(p); scissor(R); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  curDefK = devReal ? 0 : deformK();
+  curDefK = devReal ? 0 : deformK(p);
   drawScene(p, p.M, R, dpr, 1);
   const data = new Uint8Array(R.W * R.H * 4);
   gl.readPixels(R.X, R.Y, R.W, R.H, gl.RGBA, gl.UNSIGNED_BYTE, data);
