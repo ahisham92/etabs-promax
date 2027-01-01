@@ -2710,7 +2710,7 @@ const sapDesignNum = v => v === 0 ? "0" : Math.abs(v) < 1e-3 ? v.toExponential(3
 function sapDesignPaint(fam, show, byObj, labels) {
   const mid = it => it.objs.length === 1 && it.objs[0].type === "f" ? mul(add(it.objs[0].a, it.objs[0].b), 0.5) : null, said = {txt: [], sel: []}; byObj.clear();
   const words = it => it.rows.flatMap(r => r.fields.map((f, i) => /msg|status/i.test(f) ? String(r.raw[i] ?? "") : "")).filter(x => x && !/^no message/i.test(x)).join(" "), high = (it, names) => { let b; for (const r of it.rows) for (const n of names || []) { const v = r.vals[n]; if (v !== undefined && (b === undefined || v > b)) b = v; } return b; };
-  const conc = fam.key === "concrete" && !show.input, one = conc || fam.key !== "concrete"; if (one) labels.length = 0; else for (const l of labels) if (l.v !== undefined) { l.text = sapDesignNum(l.v); l.over = false; }
+  const conc = fam.key === "concrete" && !show.input, one = conc || !!show.input || fam.key !== "concrete"; if (one) labels.length = 0; else for (const l of labels) if (l.v !== undefined) { l.text = sapDesignNum(l.v); l.over = false; }
   for (const it of fam.list) {
     const at = mid(it); if (!at) continue; it.fam = fam.key; if (fam.key !== "concrete" && !show.input) { sapSteelLabels(it, show, byObj, labels, said, high); continue; } const bad = /o\/s|failure|capacity exceeded|overstress/i.test(words(it)), own = conc ? sapConcreteLabels(it, show, labels, said, bad) : it.ratio ?? (bad ? 2 : undefined);
     if (show.input && fam.key !== "concrete") { const e = sapErr(it), v = e && !/^section overstressed/i.test(e) ? 2 : it.ratio; if (v !== undefined) for (const o of it.objs) byObj.set(o.id, v); }
@@ -2755,7 +2755,7 @@ function sapConcreteLabels(it, show, labels, said, bad) {
 // A right click on a designed member: "Steel Stress Check Information (AISC 360-16)", "Concrete Beam Design Information (ACI 318-19)" and the column's, with their list and
 // the sheets behind their buttons (SAP2000 26.3, pictures of 2026-12-31 and 2027-01-01). SAP2000 lists every combination at every station there; its tables hold the
 // governing one, so that is what the list has, and a value no table gives stands as "-" on the sheet: nothing is worked out here.
-const sapVal = v => v === undefined || v === "" ? "-" : !isNum(v) ? String(v) : (x => x === 0 ? "0." : Math.abs(x) < 1e-3 ? x.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : Math.abs(x) >= 1e9 ? x.toExponential(3).toUpperCase() : (t => t.includes(".") ? t : t + ".")(String(+x.toFixed(3))))(+v);
+const sapVal = v => v === undefined || v === null || v === "" ? "-" : !isNum(v) ? String(v) : (x => x === 0 ? "0." : Math.abs(x) < 1e-3 ? x.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : Math.abs(x) >= 1e9 ? x.toExponential(3).toUpperCase() : (t => t.includes(".") ? t : t + ".")(String(+x.toFixed(3))))(+v);
 function sapDesignInfo(o) {
   const it = o && o.type === "f" && designOf(o).find(x => x.fam === res.dfam && frameFam(x.fam)) || o && designOf(o).find(x => x.fam === "concrete" && res.dfam === "concrete"); if (!it) return false;
   const fam = design.find(f => f.key === it.fam), code = designCode(fam), steel = it.fam !== "concrete", val = (r, ...names) => { for (const n of names) { const i = r.fields.findIndex(f => norm(f) === n); if (i >= 0 && String(r.raw[i] ?? "") !== "") return String(r.raw[i]); } return ""; };
@@ -2772,10 +2772,10 @@ function sapDesignInfo(o) {
     <div style="display:grid;grid-template-columns:152px 1fr 152px;gap:8px;margin-top:8px;white-space:nowrap"><fieldset style="text-align:center"><legend>Modify/Show Overwrites</legend><button type="button" id="siO" ${live ? "" : "disabled"}>Overwrites</button></fieldset>
       <fieldset style="text-align:center"><legend>Display Details for Selected Item</legend><div style="display:grid;grid-template-columns:repeat(${Math.min(3, sheets.length)},auto);gap:5px;justify-content:center">${sheets.map(([l, w], i) => `<button type="button" data-sh="${i}" ${w === null ? 'disabled title="SAP2000 gives the interaction surface in none of its tables"' : ""}>${l}</button>`).join("")}</div></fieldset>
       <fieldset style="text-align:center"><legend>Display Complete Details</legend><button type="button" id="siT">Tabular Data</button></fieldset></div>
-    <div style="display:flex;gap:16px;margin-top:10px;align-items:center" class="kv"><label><input type="radio" checked disabled> Strength</label><label><input type="radio" disabled> Deflection</label><div style="margin:0 0 -42px auto;width:150px;text-align:center;color:#000;position:relative;z-index:1">Stylesheet: Default<br><button type="button" id="siF" style="margin-top:3px">Table Format File</button></div></div>`, [["OK"], ["Cancel"]], {width: steel || !beam ? 600 : 580, float: true});
+    <div style="display:flex;gap:16px;margin-top:10px;align-items:center" class="kv"><label><input type="radio" checked disabled> Strength</label><label><input type="radio" disabled> Deflection</label><div id="siW" style="position:absolute;right:14px;bottom:8px;width:150px;text-align:center;color:#000">Stylesheet: Default<br><button type="button" id="siF" style="margin-top:3px">Table Format File</button></div></div>`, [["OK"], ["Cancel"]], {width: steel || !beam ? 600 : 580, float: true});
   const L = q(d, "#siL"); let most = 0; list.forEach((r, i) => { const n = x => Math.max(...["totalratio", "ratio", "pmmarea", "ftoparea", "fbotarea"].map(k => +val(x, k) || 0)); if (n(r) > n(list[most])) most = i; }); L.value = String(most);
   const open = i => sapDesignSheet(it, o, list[+L.value || 0], sheets[i][1], {code, beam, steel, sec, val, first, type, shears}); d.querySelectorAll("[data-sh]").forEach(b => { b.onclick = () => open(+b.dataset.sh); }); if (steel) L.ondblclick = () => open(0);
-  q(d, "#siF").onclick = () => hmSay("The data is shown in the default format; another table format file is used by SAP2000 only.");
+  d.append(q(d, "#siW")); d.querySelector("#siF").onclick = () => hmSay("The data is shown in the default format; another table format file is used by SAP2000 only.");
   q(d, "#siO").onclick = () => { sel.clear(); selJ.clear(); sel.add(o.id); selChanged(); d.close(); act("m:over:" + ({coldformed: "cold_formed"}[it.fam] || it.fam)); };
   q(d, "#siT").onclick = () => dialog(`${word} Data\u00a0 ${code}`, `<div style="max-height:60vh;overflow:auto">${designHtml(o)}</div>`, [["OK"]], {width: 760});
   return true;
@@ -3319,7 +3319,7 @@ function readMesh() {
 const meshIdx = new Map();
 function meshIndex() { meshIdx.clear(); meshList.forEach((n, i) => meshIdx.set(n, points.length + i)); }
 let meshDrawn = false;
-const meshWanted = () => (res.mode === "shell" || opt.amesh) && meshOf.size > 0;
+const meshWanted = () => (res.mode === "shell" || res.mode === "contour" && program === "sap2000" || opt.amesh) && meshOf.size > 0;
 function readShells(only) {
   // The force or stress at each joint of each shell, averaged over the shells that meet at the joint, as the programs
   // draw their shell contours.
@@ -9578,9 +9578,10 @@ function sapHover(p, x, y) {
 // The name the results use for a joint of the view (one of the model may go by its place alone).
 // A right click on a joint while reactions are shown (a11-right-click): its three forces and three moments along its own axes, four decimals.
 function sapReactWindow(j) {
+  const named = String(j).replace(/@Story\d+$/, ""); // the Engine's own "1@Story0" is SAP2000's "1"
   const [max, min] = stepRows(n => n === "jointreactions", String(j), res.case, (t, r) => [["F1", "FX", "U1"], ["F2", "FY", "U2"], ["F3", "FZ", "U3"], ["M1", "MX", "R1"], ["M2", "MY", "R2"], ["M3", "MZ", "R3"]].map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; })); if (!max.length) return false;
   const v = max[0].map((x, i) => min && Math.abs(min[0][i]) > Math.abs(x) ? min[0][i] : x), say = x => !isFinite(x) ? "" : !x ? "0" : Math.abs(x) < 5e-5 ? sapVal(x) : x.toFixed(4), tr = (w, c, b) => `<tr><td>${w}</td>${c.map(x => `<td style="text-align:right;padding:1px 6px${b ? ";font-weight:bold" : ""}">${x}</td>`).join("")}</tr>`;
-  return dialog("Joint Reactions in Joint Local CoordSys", `<fieldset style="margin:0"><div style="display:grid;grid-template-columns:1fr 1fr;padding:2px 4px"><span>Joint &nbsp;Object &nbsp; <b>${esc(j)}</b></span><span>Joint Element &nbsp; <b>${esc(j)}</b></span></div><table style="width:100%;table-layout:fixed;user-select:text">${tr("", [1, 2, 3])}${tr("Force", v.slice(0, 3).map(say), true)}${tr("Moment", v.slice(3).map(say), true)}</table></fieldset>`, [], {width: 340});
+  return dialog("Joint Reactions in Joint Local CoordSys", `<fieldset style="margin:0"><div style="display:grid;grid-template-columns:1fr 1fr;padding:2px 4px"><span>Joint &nbsp;Object &nbsp; <b>${esc(named)}</b></span><span>Joint Element &nbsp; <b>${esc(named)}</b></span></div><table style="width:100%;table-layout:fixed;user-select:text">${tr("", [1, 2, 3])}${tr("Force", v.slice(0, 3).map(say), true)}${tr("Moment", v.slice(3).map(say), true)}</table></fieldset>`, [], {width: 340});
 }
 function jointNamed(p, j) { if (!j || (disp.get(res.case) || new Map()).has(String(j))) return j; const k = jointsIn(p).find(q => q.name === j), n = k && pointAt.get(key(...k.at)); return n === undefined || n === false ? j : n; }
 // A joint's three displacements and three rotations of the case shown, from SAP2000's table.
