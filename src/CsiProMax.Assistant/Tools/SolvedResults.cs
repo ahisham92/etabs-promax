@@ -842,7 +842,9 @@ internal sealed partial class SolvedResults
             else if (_early && !Enumerable.Range(0, _cases.Count).Any(i => NumericResults.InFolder(_folder, call, i))) OwnLayout(call, l);
             else
             {
-                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => KindOf(call, _cases[i]) == Plain && NumericResults.InFolder(_folder, call, i), -1);
+                // Only a linear static case of one step is plain. A nonlinear case's own kind asks for this layout, round and round, and that closed the program
+                // after a Run of a model whose first such case came before a plain one (RMEC on the PC, 2027-01-01).
+                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => OneStep(_cases[i]) && NumericResults.InFolder(_folder, call, i) && KindOf(call, _cases[i]) == Plain, -1);
                 if (plain < 0) throw new IOException($"the program's own rows of {call} are not in the results folder");
                 var api = NumericResults.Load(_folder, call, plain);
                 string[] T(string n) => api.Texts.FirstOrDefault(t => t.Name == n).Values ?? [];
