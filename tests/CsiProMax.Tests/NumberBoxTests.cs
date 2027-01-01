@@ -33,6 +33,30 @@ static class NumberBoxTests
             }
             finally { File.Delete(file); }
         });
+        yield return ("number box: the CSI Calculator has ETABS 23.2's functions, and each works out its own example (pictures P4, 2027-01-01)", () =>
+        {
+            int a = page.IndexOf("let csiCalcRad = false; const csiCalcMem", StringComparison.Ordinal), b = page.IndexOf("function csiCalculator(box)", StringComparison.Ordinal);
+            Check(a > 0 && b > a, "the calculator is gone");
+            var file = Path.Combine(Path.GetTempPath(), "cpm-calc-" + Guid.NewGuid().ToString("N")[..8] + ".js");
+            File.WriteAllText(file, page[a..b] + """
+
+                const names = csiCalcTypes["Basic Math"].map(x => x[0].replace(/[( )]/g, "")).join(" ");
+                if (names !== "ABS EVEN EXP FACT LOG10 LN M1 M2 MOD ODD PI RNDDN RNDUP SQR TRUNC") throw new Error(names);
+                for (const g in csiCalcTypes) for (const [, , x] of csiCalcTypes[g]) { const m = /^(.*) = ([-\d.]+)/.exec(x); if (m && !(Math.abs(csiCalcValue(m[1]) - m[2]) < 1e-4)) throw new Error(x + ", not " + csiCalcValue(m[1])); }
+                csiCalcMem[0] = "7"; if (csiCalcValue("M1()*2^3") !== 56) throw new Error("memory");
+                for (const t of ["alert(1)", "constructor", "3.4e", "", "1/0"]) if (!Number.isNaN(csiCalcValue(t))) throw new Error(t + " was read as a number");
+                const f = csiCalcText(4321.5, "Scientific", "2") + " " + csiCalcText(4321.5, "Number", "1", true) + " " + csiCalcText(0.0689, "Percentage", "2"); if (f !== "4.32E+03 4,321.5 6.89%") throw new Error(f);
+                """);
+            try
+            {
+                Process? node;
+                try { node = Process.Start(new ProcessStartInfo("node", $"\"{file}\"") { RedirectStandardError = true, UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { return; } // no node here
+                var error = node!.StandardError.ReadToEnd(); node.WaitForExit();
+                Check(node.ExitCode == 0, error);
+            }
+            finally { File.Delete(file); }
+        });
         yield return ("number box: a name's box is left alone, and a unit the form does not show is refused", () =>
         {
             Check(page.Contains("!boxNotNumber.test(boxLabel(b)", StringComparison.Ordinal), "a box for a name may be read as a formula");
