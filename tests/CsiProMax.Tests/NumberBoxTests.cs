@@ -38,12 +38,13 @@ static class NumberBoxTests
             string Line(string start) { int i = page.IndexOf(start, StringComparison.Ordinal); Check(i > 0, start + " is gone"); return page[i..page.IndexOf('\n', i)]; }
             int a = page.IndexOf("function sapLayerTable(", StringComparison.Ordinal), b = page.IndexOf("function sapLayer(type", StringComparison.Ordinal); Check(a > 0 && b > a, "the layers' table is gone");
             var file = Path.Combine(Path.GetTempPath(), "cpm-layer-" + Guid.NewGuid().ToString("N")[..8] + ".js");
-            File.WriteAllText(file, "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, n) => f.indexOf(n);\n" + Line("const isShellTable = ") + "\n" + page[a..b] + """
+            File.WriteAllText(file, "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, n) => f.indexOf(n), stepCol = f => f.indexOf('StepType'), isNum = v => v !== '' && !isNaN(v), geoGen = 1, areas = [{name: '1', section: 'L3'}, {name: '2', section: 'L2'}], runName = (k, n) => n;\n" + Line("const sapVal = ") + "\n" + Line("const isShellTable = ") + "\n" + page[a..b] + """
 
-                const t = {name: "Element Stresses - Area Shell Layers", fields: ["Area", "LayerName", "IntPtNum", "IntPtLoc", "Joint", "OutputCase", "S11"], rows: [["1", "A", "1", "-0.57735", "5", "DEAD", "-7.93"], ["1", "A", "2", "0.57735", "5", "DEAD", "1.34"], ["1", "B", "1", "0", "5", "DEAD", "9"]]};
+                const t = {name: "Element Stresses - Area Shell Layers", fields: ["Area", "LayerName", "IntPtNum", "IntPtLoc", "Joint", "OutputCase", "S11", "S22", "S12", "SMax", "SVM"], rows: [["1", "A", "1", "-0.5", "5", "DEAD", "-10", "0", "0", "0", "10"], ["1", "A", "2", "0.5", "5", "DEAD", "10", "0", "0", "10", "10"], ["1", "B", "1", "0", "5", "DEAD", "9", "0", "0", "9", "9"], ["2", "A", "1", "-0.5", "6", "DEAD", "4", "0", "0", "4", "4"]]};
                 if (isShellTable(norm(t.name)) || !isShellTable(norm("Element Stresses - Area Shells"))) throw new Error("the layers are read as plain shells");
-                const x = sapLayerTable(t, "A", "2"); if (JSON.stringify(x.rows) !== '[["1","5","DEAD","1.34"]]' || x.fields.join() !== "Area,Joint,OutputCase,S11" || !isShellTable(norm(x.name))) throw new Error(JSON.stringify(x));
-                if (JSON.stringify([...sapLayers(t)]) !== '[["A",["1","2"]],["B",["1"]]]') throw new Error("layers");
+                const own = sapLayerTable(t, {section: "L3", layer: "A", at: "0.5"}); if (JSON.stringify(own.rows) !== '[["1","5","DEAD","10","0","0","10","10"]]' || own.name !== "Element Stresses - Area Shells, Layer L3, A, 0.5" || !isShellTable(norm(own.name))) throw new Error(JSON.stringify(own));
+                const top = sapLayerTable(t, {section: "", layer: "A", at: "1"}); if (JSON.stringify(top.rows) !== '[["1","5","DEAD","20","0","0","20","20"],["2","6","DEAD","4","0","0","4","4"]]' || !top.name.endsWith(", Layer A, 1.")) throw new Error(JSON.stringify(top));
+                if (JSON.stringify([...sapLayers(t, "L3")]) !== '[["A",[1,0.5,-0.5,-1]],["B",[1,0,-1]]]') throw new Error("layers");
                 """);
             try
             {
