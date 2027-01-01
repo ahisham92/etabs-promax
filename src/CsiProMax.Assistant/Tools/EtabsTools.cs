@@ -76,7 +76,7 @@ public static class EtabsTools
             {"type":"object","required":["outlines","section"],"properties":{
               "outlines":{"type":"array","description":"Each outline as [[x, y], [x, y], ...], three points or more, in order.","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},
               "stories":{"type":"array","items":{"type":"string"},"description":"Story names. Default: every story."},
-              "section":{"type":"string","description":"A slab section name."}}}
+              "section":{"type":"string","description":"A slab section name, or in ETABS None for an area with no section."}}}
             """, Ask.Changes, AddSlabs, a => $"Add slabs ({a.Text("section")}), {Count(a, "outlines")} per story"),
 
         new("add_walls",
@@ -465,6 +465,9 @@ public static class EtabsTools
             ?? throw new ToolInputException($"There is no {what} section '{section}'. The model has: {string.Join(", ", known)}.");
     }
 
+    /// <summary>Property None of ETABS's Draw Floor: a level area with no section, its null area (F6 of refused-3, 2026-12-31).</summary>
+    internal static bool NoSection(JsonElement a, ICsiLink e) => (e is OfflineEtabs own ? own.Model.Target is "" or "etabs" : e.Program.Key == CsiProgram.Etabs.Key) && string.Equals(a.Text("section"), "None", StringComparison.OrdinalIgnoreCase);
+
     private static (double X1, double Y1, double X2, double Y2) Line(JsonElement l)
     {
         if (l.ValueKind != JsonValueKind.Array || l.GetArrayLength() < 4) throw new ToolInputException("A line is [x1, y1, x2, y2].");
@@ -502,7 +505,7 @@ public static class EtabsTools
 
     private static JsonNode AddSlabs(JsonElement a, ICsiLink e)
     {
-        var section = Section(a, e.AreaSections(), "slab");
+        var section = NoSection(a, e) ? "None" : Section(a, e.AreaSections(), "slab");
         var outlines = a.Items("outlines").Select(o => o.EnumerateArray().Select(p => p.Point()).ToList()).ToList();
         if (outlines.Any(o => o.Count < 3)) throw new ToolInputException("A slab outline needs three points or more.");
         var names = new List<string>();
