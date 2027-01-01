@@ -16,7 +16,7 @@ namespace CsiProMax.Assistant.Tools;
 /// </summary>
 internal static class EarlyCuts
 {
-    internal const string Name = "Section Cut Forces - Analysis";
+    internal const string Name = "Section Cut Forces - Analysis", Design = "Section Cut Forces - Design";
 
     internal sealed record Def(string Name, string Group, (double X, double Y, double Z)? At)
     {
@@ -29,12 +29,14 @@ internal static class EarlyCuts
     }
 
     /// <summary>The cuts that can be made, and how many of the model's cannot.</summary>
-    internal static (List<Def> Cuts, int Left) Defs(StructuralModel m)
+    /// <param name="design">The cuts for design instead, of SAP2000: those
+    /// as a wall at no angle, which are all that was held against its own table (SGD of RS8, 2027-01-01).</param>
+    internal static (List<Def> Cuts, int Left) Defs(StructuralModel m, bool design = false)
     {
         static double N(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
         var cuts = new List<Def>(); var left = 0;
         var all = m.Passthrough.Where(r => r.Heading == "SECTION CUTS").SelectMany(r => r.Lines).Select(E2kText.Tokenize).Where(t => t.Count > 3 && t[0] == "SECTIONCUT").ToList();
-        foreach (var t in all.Where(t => t[2] == "DEFINEDBY"))
+        foreach (var t in design ? [] : all.Where(t => t[2] == "DEFINEDBY"))
         {
             string? V(string key) => t.IndexOf(key) is >= 2 and var i && i + 1 < t.Count ? E2kText.Unquote(t[i + 1]) : null;
             if (V("CUTFOR") is not "Analysis") continue; // the design cuts have a table of their own
@@ -52,10 +54,11 @@ internal static class EarlyCuts
         foreach (var r in m.DefinitionTables?.GetValueOrDefault(StructureExtras.CutTable) ?? [])
         {
             string? V(string key) => r.GetValueOrDefault(key);
-            if (V("ResultType") != "Analysis") continue;
+            if (V("ResultType") != (design ? "Design" : "Analysis")) continue;
             if (V("Name") is not { } name || cuts.Any(c => c.Name == name)) continue;
             // anything it says beyond these (axes of its own) is left to the program
-            string[] plain = ["Name", "ResultType", "ResultLoc", "LocX", "LocY", "LocZ", "RotAboutZ", "RotAboutY", "RotAboutX", "DefinedBy", "Quads", "ElemSide"];
+            string[] plain = ["Name", "ResultType", "ResultLoc", "LocX", "LocY", "LocZ", "RotAboutZ", "RotAboutY", "RotAboutX", "DefinedBy", "Quads", "ElemSide", .. design ? new[] { "DesignType", "DesignAngle" } : []];
+            if (design && (V("DesignType") != "Wall" || N(V("DesignAngle")) != 0 || N(V("RotAboutZ")) != 0 || N(V("RotAboutY")) != 0 || N(V("RotAboutX")) != 0)) { left++; continue; }
             bool Said(string k) => V(k) is { Length: > 0 } v && !(k == "AdvanceAxes" && v == "No");
             var drawn = V("DefinedBy") is { } by && by.StartsWith("Quad", StringComparison.Ordinal);
             double[][][]? quads = drawn ? [.. (V("Quads") ?? "").Split('|').Select(q => q.Split(';').Select(p => p.Split(',').Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray()).ToArray())] : null;
@@ -68,10 +71,10 @@ internal static class EarlyCuts
 
     /// <summary>The table, of each load case whose member forces the files give (<see cref="SolvedResults.HasEndForces"/>); null when no cut can be made.</summary>
     /// <param name="each">Given the rows of each step of the load cases of several (<see cref="StepRows"/>), of an ETABS model.</param>
-    internal static TableData? Make(SolvedResults solved, OfflineEtabs model, CsiProgram program, IReadOnlyList<string> cases, IReadOnlySet<string> ritz, Func<bool>? stop = null, Dictionary<string, List<string[]>>? each = null)
+    internal static TableData? Make(SolvedResults solved, OfflineEtabs model, CsiProgram program, IReadOnlyList<string> cases, IReadOnlySet<string> ritz, Func<bool>? stop = null, Dictionary<string, List<string[]>>? each = null, bool design = false)
     {
         var m = model.Model;
-        var defs = Defs(m).Cuts;
+        var defs = Defs(m, design).Cuts;
         if (defs.Count == 0) return null;
         var (unit, xyz) = (solved.LengthScale, solved.Members.Xyz);
         var near = Math.Max(1e-3 * Math.Max(1, unit < 0.1 ? 1 : unit), 2e-6 * Enumerable.Range(0, xyz.Length / 3).Max(i => Math.Abs(xyz[3 * i + 2] * unit)));
@@ -372,11 +375,12 @@ internal static class EarlyCuts
                 v[0] += fx; v[1] += fy; v[2] += fz;
                 v[3] += mx + arm[1] * fz - arm[2] * fy; v[4] += my + arm[2] * fx - arm[0] * fz; v[5] += mz + arm[0] * fy - arm[1] * fx;
             }
+            if (design) return [v[2], v[0], v[1], v[5], -v[3], v[4]]; // a wall's: P upright, V2 along X, V3 along Y, and the moments about them by its signs
             return made[i].Def.Turn is [0, 0, 0] ? v : Turned(v, made[i].Def.Turn);
         }
         var all = rows.Where((_, i) => whole2[i]).SelectMany(r => r).ToList();
         if (each is not null && all.Where(r => r[3] == StepRows.Type).ToList() is { Count: > 0 } some) { each[Name] = some; all = all.Where(r => r[3] != StepRows.Type).ToList(); }
-        return all.Count == 0 ? null : new(["SectionCut", "OutputCase", "CaseType", "StepType", etabs ? "StepNumber" : "StepNum", "F1", "F2", "F3", "M1", "M2", "M3", .. etabs ? new[] { "X", "Y", "Z" } : ["GlobalX", "GlobalY", "GlobalZ"]], all);
+        return all.Count == 0 ? null : new(["SectionCut", "OutputCase", "CaseType", "StepType", etabs ? "StepNumber" : "StepNum", .. design ? new[] { "P", "V2", "V3", "T", "M2", "M3" } : ["F1", "F2", "F3", "M1", "M2", "M3"], .. etabs ? new[] { "X", "Y", "Z" } : ["GlobalX", "GlobalY", "GlobalZ"]], all);
     }
 
     /// <summary>

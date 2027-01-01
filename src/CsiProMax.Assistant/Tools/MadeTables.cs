@@ -98,8 +98,8 @@ internal sealed class MadeTables
     {
         if (_cuts is not null || _stop) return;
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
-        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model) && !EarlyLinks.Any(model.Model))) return;
-        var what = etabs ? "pier, wall and story forces" : EarlyLinks.Any(model.Model) ? "section cuts', solids', planes' and links' results" : EarlySolids.Any(model.Model) ? "section cuts', solids' and planes' results" : "section cuts' forces";
+        if (!etabs && program.Key != CsiProgram.Sap2000.Key) return;
+        var what = etabs ? "pier, wall and story forces" : EarlyLinks.Any(model.Model) ? "section cuts', solids', planes', links' and joints' results" : EarlySolids.Any(model.Model) ? "section cuts', solids', planes' and joints' results" : "section cuts' and joints' results";
         _cuts = new Thread(() =>
         {
             try
@@ -148,7 +148,7 @@ internal sealed class MadeTables
                 if (own[name] is not JsonObject table || table["said"] is not null || table["rows"] is not JsonArray rows) continue;
                 var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
                 var mine = t.Data.Fields.ToList();
-                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX");
+                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX" or "U1" or "UX" or "Static" or "DampRatio" or "Pressure");
                 var forces = first >= 0 && mine[first] is "P" or "FX" or "F1";
                 // a model without steps has no columns for them in the program's table
                 var at = mine.Select(f => fields.IndexOf(f)).ToList();

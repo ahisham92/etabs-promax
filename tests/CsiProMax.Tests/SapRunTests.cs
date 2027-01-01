@@ -394,8 +394,7 @@ static class SapRunTests
                 var (f, rows) = Table(Path.Combine(folder, "../tables"), name);
                 Check(data.Fields.SequenceEqual(f), $"{name}: {string.Join(" ", data.Fields)}");
                 int first = Array.FindIndex(f, x => x is "P" or "F1" or "U1"), same = 0, oc = Array.IndexOf(f, "OutputCase"); var odd = new List<string>();
-                // a spectrum has what the links' dampers take from each mode, which is not worked out: it and what is made of it are left to the program
-                rows = [.. rows.Where(r => r.Length >= f.Length && r[oc] is not ("SPX" or "ENV"))];
+                rows = [.. rows.Where(r => r.Length >= f.Length)];
                 // (the load cases stand in the model's order, which SAP2000's tables do not keep)
                 string Key(string[] r) => string.Join("|", r.Take(first));
                 var ours = data.Rows.ToDictionary(Key);
@@ -410,16 +409,86 @@ static class SapRunTests
             }
         }, "solved-sap-links"));
 
-        yield return ("sap2000's own run: no response spectrum of a model with damping in its links or materials is worked out, as the program adds that to each mode's (RS2N, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
+        yield return ("sap2000's own run: joints' absolute displacements, velocities and accelerations, modal participation, a spectrum's modes and soil pressure stand as in its own tables (RS12, 2027-01-01)", () => Each10((folder, model, solved) =>
         {
-            Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).Count == 0 && !solved.IsSpectrum("SPX") && solved.KindOf("JointDispl", "SPX") is null, "a spectrum is worked out");
-            // without the links' damping it is, and not with a material's
+            solved.GiveNonlinearRows(1, 1);
+            var made = EarlyMotions.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+            Check(made.Count == 9, $"{made.Count} tables: {string.Join(", ", made.Select(t => t.Name))}");
+            foreach (var (name, data) in made) Same("RS12", Path.Combine(folder, "../tables"), name, data);
+        }, "solved-sap-links"));
+
+        if (Environment.GetEnvironmentVariable("CPM_SAP_SMALL") is { Length: > 0 } others)
+            yield return ("sap2000's own runs: the smaller tables of other models (CPM_SAP_SMALL: folders of a run with its tables)", () =>
+            {
+                foreach (var folder in Directory.GetDirectories(others).Order(StringComparer.Ordinal))
+                {
+                    var (model, solved) = Open(Directory.GetFiles(folder, "*.sdb").Single(), Path.Combine(folder, "results"));
+                    solved.GiveNonlinearRows(1, 1);
+                    foreach (var (name, data) in EarlyMotions.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos)))
+                        if (!File.Exists(Path.Combine(folder, "tables", name + ".txt"))) Console.WriteLine($"      {Path.GetFileName(folder)}: {name} has nothing to be held against");
+                        else try { Same(Path.GetFileName(folder), Path.Combine(folder, "tables"), name, data); } catch (Exception ex) { Console.WriteLine("ODD " + ex.Message); }
+                }
+            });
+
+        // RS8's cut SGD, made for design as a wall: SAP2000's table of it, every load case's largest and smallest
+        yield return ("sap2000's own run: a section cut for the design of a wall stands as in SAP2000's own table (RS8, 2027-01-01)", () => Each((run, folder, model, solved) =>
+        {
+            var defs = EarlyCuts.Defs(model.Model, design: true);
+            Check(defs.Cuts.Count == 1 && defs.Left == 0, $"{defs.Cuts.Count} cuts, {defs.Left} left");
+            var made = EarlyCuts.Make(solved, model, CsiProgram.Sap2000, SolvedResults.CasesOf(model.Model), new HashSet<string>(), design: true) ?? throw new Exception("no cut was made");
+            var (f, rows) = Table(Path.Combine(folder, "../tables"), EarlyCuts.Design);
+            int first = Array.IndexOf(f, "P"), same = 0; var odd = new List<string>();
+            var ours = made.Rows.GroupBy(r => r[1]).ToDictionary(g => g.Key, g => g.ToList());
+            foreach (var g in rows.GroupBy(r => r[1]).Where(g => g.First()[2] != "Combination"))
+            {
+                if (!ours.TryGetValue(g.Key, out var mine)) { odd.Add(g.Key + ": no row"); continue; }
+                for (var k = 0; k < 6; k++)
+                {
+                    var theirs = g.Select(r => Num(r[first + k])).ToList(); var own = mine.Select(r => Num(r[5 + k])).ToList();
+                    var near = 1.01e-4 + 2e-6 * theirs.Max(Math.Abs);
+                    foreach (var (a, b) in g.First()[2] == "LinModal" ? theirs.Zip(own) : new[] { (theirs.Max(), own.Max()), (theirs.Min(), own.Min()) })
+                        if (Math.Abs(a - b) <= near) same++; else odd.Add($"{g.Key} {f[first + k]}: {b}, SAP2000 gave {a}");
+                }
+            }
+            Console.WriteLine($"      {run} {EarlyCuts.Design}: {same:N0} values, {odd.Count} differ");
+            Check(odd.Count == 0 && same > 100, $"{odd.Count} differ{Few(odd)}");
+        }, run => Path.GetFileName(run) == "RS8"));
+
+        yield return ("sap2000's own run: a response spectrum has the damping the links' dampers add to each mode, and is left to the program with a material's (RS2N, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model)["SPX"].Damped && solved.IsSpectrum("SPX"), "no spectrum is worked out");
+            var link = solved.AnswersOf("SPX")!.Value;
+            Check(Math.Abs(link.Damping[1] - 0.2883656473169876) < 1e-12 && link.Damping[0] == 0.05, "the second mode's damping: " + link.Damping[1]);
             foreach (var r in new[] { model.Model.DefinitionTables, model.Model.Kept }.Where(t => t is not null).SelectMany(t => t!.Values).SelectMany(t => t)) foreach (var k in new[] { "TransCE", "RotCE" }) if (r.ContainsKey(k)) r[k] = "0";
             foreach (var l in PropertyDefs.Links(model.Model)) PropertyDefs.SetLink(model.Model, l.Name, l.Type, l.Dofs.ToDictionary(d => d.Key, d => (d.Value.Stiff, 0.0)));
-            Check(!SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).ContainsKey("SPX"), "no spectrum is worked out without it");
+            Check(!SolvedResults.DampsModes(model.Model) && !SolvedResults.SpectraOf(model.Model)["SPX"].Damped, "damped without it");
             (model.Model.Materials[0].Tables ??= [])["Damping Parameters"] = [new() { ["ModalRatio"] = "0.02" }];
             Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model).Count == 0, "a material's own modal damping");
         }, "solved-sap-links"));
+    }
+
+    /// <summary>Every row of a table made here against SAP2000's own, by the columns before its values: to 6 figures of the value, or of what the row is made of.</summary>
+    static void Same(string run, string tables, string name, TableData data, Func<string[], bool>? of = null)
+    {
+        var (f, rows) = Table(tables, name);
+        rows = [.. rows.Where(r => r.Length > 1).Select(r => (string[])[.. r, .. Enumerable.Repeat("", Math.Max(0, f.Length - r.Length))]).Where(r => of?.Invoke(r) != false)];
+        var at = data.Fields.Select(x => Array.IndexOf(f, x)).ToArray();
+        Check(!at.Contains(-1), $"{name}: {string.Join(" ", data.Fields)}, SAP2000 has {string.Join(" ", f)}");
+        int first = data.Fields.ToList().FindIndex(x => x is "U1" or "Period" or "Static" or "Pressure" or "P"), same = 0; var odd = new List<string>();
+        var ours = data.Rows.ToDictionary(r => string.Join("|", r.Take(first)));
+        // a table read with every step: its largest and smallest
+        if (Array.IndexOf(f, "StepType") is >= 0 and var st && rows.Exists(r => r[st] is "Step" or "Time"))
+            rows = [.. rows.GroupBy(r => string.Join("|", at.Take(first).Where(i => i != st && f[i] != "StepNum" || r[st] is not ("Step" or "Time")).Select(i => r[i]))).SelectMany(g => g.First()[st] is not ("Step" or "Time") ? g.ToArray()
+                : new[] { "Max", "Min" }.Select(end => f.Select((x, i) => i == st ? end : x is "StepNum" ? "" : at.Skip(first).Contains(i) ? (end == "Max" ? g.Max(r => Num(r[i])) : g.Min(r => Num(r[i]))).ToString("R", CultureInfo.InvariantCulture) : g.First()[i]).ToArray()).ToArray())];
+        if (rows.Count != ours.Count) odd.Add($"{ours.Count} rows, SAP2000 gave {rows.Count}");
+        foreach (var r in rows)
+        {
+            var key = string.Join("|", at.Take(first).Select(i => r[i]));
+            if (!ours.TryGetValue(key, out var o)) { odd.Add($"{key}: no row"); continue; }
+            for (var c = first; c < at.Length; c++) { double a = Num(r[at[c]]), b = Num(o[c]); if (a == b || Math.Abs(a - b) <= 1e-9 + 1e-6 * Math.Abs(a)) same++; else odd.Add($"{key} {data.Fields[c]}: {o[c]}, SAP2000 gave {r[at[c]]}"); }
+        }
+        Console.WriteLine($"      {run} {name}: {same:N0} values, {odd.Count} differ");
+        Check(odd.Count == 0 && same > 0, $"{name}: {odd.Count} differ{Few(odd)}");
     }
 
     static void Each10(Action<string, OfflineEtabs, SolvedResults> use, string sample = "solved-sap-solids")

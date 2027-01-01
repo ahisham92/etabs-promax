@@ -17,7 +17,11 @@ internal sealed partial class SolvedResults
     internal const string Spectral = "response spectrum";
 
     /// <summary>What a response spectrum case asks for: its modes, how they and its directions are put together, and each direction's (0 to 2) function, factor (its length in metres) and angle.</summary>
-    internal sealed record Spectrum(string Modal, double Damping, string Modes, string Ways, IReadOnlyList<(int Direction, string Function, double Factor, double Angle)> Loads);
+    internal sealed record Spectrum(string Modal, double Damping, string Modes, string Ways, IReadOnlyList<(int Direction, string Function, double Factor, double Angle)> Loads)
+    {
+        /// <summary>Links of the model have dampers, which add to each mode's damping (<see cref="RunResults.AddedDamping"/>).</summary>
+        public bool Damped { get; init; }
+    }
 
     private readonly Dictionary<string, Spectrum> _spectra = new(StringComparer.Ordinal);
 
@@ -28,7 +32,8 @@ internal sealed partial class SolvedResults
     internal static Dictionary<string, Spectrum> SpectraOf(StructuralModel model)
     {
         var made = new Dictionary<string, Spectrum>(StringComparer.Ordinal);
-        if (DampsModes(model)) return made;
+        if (MaterialDamps(model)) return made;
+        var damped = DampsModes(model);
         Dictionary<string, FunctionDef>? functions = null;
         if (Size(new CsiProMax.Assistant.Etabs.OfflineEtabs(model).Info().Length, Lengths) is not { } metres) return made;
         foreach (var c in model.LoadCases.Where(c => c.Name.Length > 0 && AnalysisDefs.CaseType(c).Equals("Response Spectrum", StringComparison.OrdinalIgnoreCase)))
@@ -39,27 +44,32 @@ internal sealed partial class SolvedResults
             var loads = d.Loads.Select(l => (Direction: l.Kind == "accel" ? Array.IndexOf(["U1", "U2", "U3"], l.Name.ToUpperInvariant()) : -1, Function: l.Function is { } f ? E2kText.Unquote(f) : "", Factor: l.Factor * metres, l.Angle)).ToList();
             if (loads.Any(l => l.Direction < 0 || l.Function.Length == 0) || loads.DistinctBy(l => l.Direction).Count() < loads.Count) continue;
             if (loads.Any(l => functions.TryGetValue(l.Function, out var f) && Math.Abs(f.Damping - d.Damping) > 1e-9)) continue;
-            made[c.Name] = new(E2kText.Unquote(d.ModalCase), d.Damping, d.ModalCombo, d.DirCombo, loads);
+            made[c.Name] = new(E2kText.Unquote(d.ModalCase), d.Damping, d.ModalCombo, d.DirCombo, loads) { Damped = damped };
         }
         return made;
     }
 
+    /// <summary>Whether a material of the model has modal damping of its own.</summary>
+    private static bool MaterialDamps(StructuralModel model) => model.Materials.Any(m => m.Number("MODALRATIO") is { } ratio && ratio != 0 || m.Tables?.Any(t => t.Value.Any(r => Some(r, "ModalRatio"))) == true) || TablesOf(model, "MATERIAL PROPERTIES").Any(r => Some(r, "ModalRatio"));
+
+    private static bool Some(Dictionary<string, string> row, params string[] names) => names.Any(n => row.TryGetValue(n, out var v) && E2kText.TryNumber(v, out var d) && d != 0);
+
+    private static IEnumerable<Dictionary<string, string>> TablesOf(StructuralModel model, string start) => new[] { model.DefinitionTables, model.Kept }.Where(t => t is not null)
+        .SelectMany(t => t!).Where(t => t.Key[(t.Key.IndexOf('|', StringComparison.Ordinal) + 1)..].StartsWith(start, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value);
+
     /// <summary>
     /// Whether the model has damping of its own beside a spectrum case's: the effective damping of a link type it uses, or a material's modal damping. The program adds
     /// it to each mode's, which takes the answer down: SAP2000 26.3 gave 61.8 kN at the base of model RS2N where 87.7 was made without it
-    /// (2027-01-01). How it is shared out over the modes is not worked out here yet, so the spectra of such a model are the program's own.
+    /// (2027-01-01). What the links add to each mode is in the files (<see cref="RunResults.AddedDamping"/>); with a material's, the spectra are the program's own.
     /// </summary>
     internal static bool DampsModes(StructuralModel model)
     {
-        static bool Some(Dictionary<string, string> row, params string[] names) => names.Any(n => row.TryGetValue(n, out var v) && E2kText.TryNumber(v, out var d) && d != 0);
-        IEnumerable<Dictionary<string, string>> Rows(string start) => new[] { model.DefinitionTables, model.Kept }.Where(t => t is not null)
-            .SelectMany(t => t!).Where(t => t.Key[(t.Key.IndexOf('|', StringComparison.Ordinal) + 1)..].StartsWith(start, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value);
-        if (model.Materials.Any(m => m.Number("MODALRATIO") is { } ratio && ratio != 0 || m.Tables?.Any(t => t.Value.Any(r => Some(r, "ModalRatio"))) == true) || Rows("MATERIAL PROPERTIES").Any(r => Some(r, "ModalRatio"))) return true;
+        if (MaterialDamps(model)) return true;
         var damped = PropertyDefs.Links(model).Where(l => l.Dofs.Values.Any(d => d.Damp != 0)).Select(l => l.Name)
-            .Concat(Rows("LINK PROPERTY DEFINITIONS").Where(r => Some(r, "TransCE", "RotCE")).Select(r => r.GetValueOrDefault("Link") ?? r.GetValueOrDefault("Name") ?? "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Concat(TablesOf(model, "LINK PROPERTY DEFINITIONS").Where(r => Some(r, "TransCE", "RotCE")).Select(r => r.GetValueOrDefault("Link") ?? r.GetValueOrDefault("Name") ?? "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // one that no link, spring or panel zone has adds nothing (RS10 and RS3 have such ones, and their spectra are the programs' own)
         return damped.Count > 0 && (model.Links?.Any(l => l.Property is { } of && damped.Contains(of)) == true
-            || Rows("").Any(r => r.Any(v => v.Key.Replace(" ", "", StringComparison.Ordinal).Contains("LinkProp", StringComparison.OrdinalIgnoreCase) && damped.Contains(v.Value)))
+            || TablesOf(model, "").Any(r => r.Any(v => v.Key.Replace(" ", "", StringComparison.Ordinal).Contains("LinkProp", StringComparison.OrdinalIgnoreCase) && damped.Contains(v.Value)))
             || model.Passthrough.SelectMany(s => s.Lines).Select(E2kText.Tokenize).Any(t => t.IndexOf("LINKPROP") is > 0 and var at && at + 1 < t.Count && damped.Contains(E2kText.Unquote(t[at + 1]))));
     }
 
@@ -316,13 +326,13 @@ internal sealed partial class SolvedResults
 
     private JsonObject SpectraJson() => new(_spectra.Select(s => KeyValuePair.Create(s.Key, (JsonNode?)new JsonObject
     {
-        ["modal"] = s.Value.Modal, ["damping"] = s.Value.Damping, ["modes"] = s.Value.Modes, ["ways"] = s.Value.Ways,
+        ["modal"] = s.Value.Modal, ["damping"] = s.Value.Damping, ["modes"] = s.Value.Modes, ["ways"] = s.Value.Ways, ["damped"] = s.Value.Damped,
         ["loads"] = new JsonArray(s.Value.Loads.Select(l => (JsonNode)new JsonArray(l.Direction, l.Function, l.Factor, l.Angle)).ToArray()),
     })));
 
     private static Dictionary<string, Spectrum> SpectraFrom(JsonObject? o) => (o ?? []).ToDictionary(s => s.Key, s => new Spectrum(s.Value!["modal"]!.GetValue<string>(), s.Value["damping"]!.GetValue<double>(),
         s.Value["modes"]!.GetValue<string>(), s.Value["ways"]!.GetValue<string>(),
-        ((JsonArray)s.Value["loads"]!).Select(l => (l![0]!.GetValue<int>(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>())).ToList()), StringComparer.Ordinal);
+        ((JsonArray)s.Value["loads"]!).Select(l => (l![0]!.GetValue<int>(), l[1]!.GetValue<string>(), l[2]!.GetValue<double>(), l[3]!.GetValue<double>())).ToList()) { Damped = s.Value["damped"]?.GetValue<bool>() == true }, StringComparer.Ordinal);
 
     /// <summary>Whether a load case is a response spectrum that is worked out here.</summary>
     internal bool IsSpectrum(string loadCase) => Parts(loadCase) is not null;
@@ -335,7 +345,12 @@ internal sealed partial class SolvedResults
     /// each part. The parts of one group are put together by the root of the sum of their squares (or, with <paramref name="Add"/>, by
     /// adding their sizes), and so are the groups, one to a direction (with <paramref name="AddWays"/>, their sizes are added).
     /// </summary>
-    internal sealed record Shares(RunCase Modal, bool Add, bool AddWays, List<List<double[]>> Groups, List<double[]> Ways);
+    internal sealed record Shares(RunCase Modal, bool Add, bool AddWays, List<List<double[]>> Groups, List<double[]> Ways)
+    {
+        /// <summary>Each mode's damping, and the function's value at each mode for each of the case's loads, in the file's units of length.</summary>
+        public double[] Damping { get; init; } = [];
+        public List<double[]> Answers { get; init; } = [];
+    }
 
     private readonly Dictionary<string, Shares?> _shares = new(StringComparer.Ordinal);
 
@@ -356,16 +371,27 @@ internal sealed partial class SolvedResults
         var modes = own.Modes;
         if (modes.Count != modal.Steps || modes.Any(m => !(m.Eigenvalue > 0))) return null;
         var n = modes.Count;
+        // each mode's damping: the case's own and what the links' dampers add. Only SAP2000's has been held against its own numbers (RS2N, 2027-01-01) // SAP2000 itself
+        double[] damping = [.. Enumerable.Repeat(s.Damping, n)];
+        if (s.Damped)
+        {
+            if (!IsSap(y.BasePath + ".LOG") || y.AddedDamping(modal) is not { } added || added.All(z => z == 0)) return null;
+            for (var m = 0; m < n; m++) damping[m] += added[m];
+        }
+        // the function is at the case's damping: a mode with more of it is given less, by Newmark and Hall's rule as the program has it
+        double Less(int m) => damping[m] == s.Damping ? 1 : (2.31 - 0.41 * Math.Log(100 * damping[m])) / (2.31 - 0.41 * Math.Log(100 * s.Damping));
+        var answers = new List<double[]>();
         // how much each mode answers with in each direction
         var ways = new List<double[]>();
         foreach (var (direction, function, factor, angle) in s.Loads)
         {
             if (y.FunctionPoints(function) is not { Times.Length: > 0 } points) return null;
             double cos = Math.Cos(angle * Math.PI / 180), sin = Math.Sin(angle * Math.PI / 180);
-            ways.Add([.. modes.Select(m =>
+            answers.Add([.. modes.Select((m, k) => At(points.Times, points.Values, 2 * Math.PI / Math.Sqrt(m.Eigenvalue)) * factor / metres * Less(k))]);
+            ways.Add([.. modes.Select((m, k) =>
             {
                 var part = direction switch { 0 => cos * m.Factor[0] + sin * m.Factor[1], 1 => cos * m.Factor[1] - sin * m.Factor[0], _ => m.Factor[2] };
-                return At(points.Times, points.Values, 2 * Math.PI / Math.Sqrt(m.Eigenvalue)) * factor / metres * part / m.Eigenvalue;
+                return answers[^1][k] * part / m.Eigenvalue;
             })]);
         }
         List<List<double[]>> groups;
@@ -373,12 +399,12 @@ internal sealed partial class SolvedResults
         else
         {
             var w = modes.Select(m => Math.Sqrt(m.Eigenvalue)).ToArray();
-            double Tie(int i, int j) { double r = w[j] / w[i], z = s.Damping, u = 1 - r * r; return i == j ? 1 : 8 * z * z * (1 + r) * r * Math.Sqrt(r) / (u * u + 4 * z * z * r * (1 + r) * (1 + r)); }
+            double Tie(int i, int j) { double r = w[j] / w[i], a = damping[i], b = damping[j], u = 1 - r * r; return i == j ? 1 : 8 * Math.Sqrt(a * b) * (a + r * b) * r * Math.Sqrt(r) / (u * u + 4 * a * b * r * (1 + r * r) + 4 * (a * a + b * b) * r * r); }
             // the directions put together by their squares too are one sum
             var sums = s.Ways == "SRSS" ? [ways] : ways.Select(a => new List<double[]> { a }).ToList();
             groups = [.. sums.Select(of => Roots(n, (i, j) => of.Sum(a => a[i] * a[j]) * Tie(i, j)))];
         }
-        return new(modal, s.Modes == "ABS", s.Ways == "ABS", groups, ways);
+        return new(modal, s.Modes == "ABS", s.Ways == "ABS", groups, ways) { Damping = damping, Answers = answers };
     }
 
     /// <summary>A sum of products of the modes as a sum of squares (Cholesky): each square's factor of every mode.</summary>
