@@ -232,7 +232,7 @@ public static partial class ModelUnits
         foreach (var a in m.PointAssigns.Cast<Assign>().Concat(m.LineAssigns).Concat(m.AreaAssigns))
         {
             // A further frame on the same line has its own lengths (its longest station spacing, its end offsets).
-            foreach (var line in a.Extra.Concat((a as LineAssign)?.Seconds?.SelectMany(f => f.Extra) ?? [])) Tokens(line, k => k.Equals("LENGTHOFFI", StringComparison.OrdinalIgnoreCase) || k.Equals("LENGTHOFFJ", StringComparison.OrdinalIgnoreCase) || k.Equals("MAXSTASPC", StringComparison.OrdinalIgnoreCase) || k.ToUpperInvariant() is "RBSA" or "RBSB" or "RBSC" ? Dim.Len : Dim.None, K);
+            foreach (var line in a.Extra.Concat((a as LineAssign)?.Seconds?.SelectMany(f => f.Extra) ?? [])) Tokens(line, k => TableUnits.AssignWord(a, k.ToUpperInvariant()), K);
             Tables(a.Tables, K);
         }
         foreach (var l in m.PointLoads) Tokens(l.Tokens, k => PointLoadDim(l.Tokens, k), K);
@@ -247,9 +247,9 @@ public static partial class ModelUnits
             if (p.Auto is { } auto)
                 auto.Forces = auto.Forces.Select(f => new Lateral.StoryForce(f.Story, S(f.Elevation, Dim.Len), S(f.Weight, Dim.Force), S(f.Fx, Dim.Force), S(f.Fy, Dim.Force), S(f.Mz, Dim.Moment))).ToList();
         var steel = m.Passthrough.Exists(r => r.Heading == "STEEL DESIGN OVERWRITES") ? ProgramForms.Code(m, "steel") : "";
-        foreach (var r in m.Passthrough) r.Lines = r.Lines.Select(l => RawLine(l, r.Heading, K, steel)).ToList();
+        foreach (var r in m.Passthrough) r.Lines = TableUnits.Has(r.Heading) ? TableUnits.Lines(r.Heading, r.Lines, K, Text) : r.Lines.Select(l => RawLine(l, r.Heading, K, steel)).ToList();
         m.TendonSupportPoints = m.TendonSupportPoints?.Select(l => RawLine(l, SlabDefs.TendonSupports, K, steel)).ToList();
-        foreach (var (heading, lines) in m.UnparsedLines.ToList()) m.UnparsedLines[heading] = lines.Select(l => RawLine(l, heading, K)).ToList();
+        foreach (var (heading, lines) in m.UnparsedLines.ToList()) m.UnparsedLines[heading] = TableUnits.Has(heading) ? TableUnits.Lines(heading, lines, K, Text) : lines.Select(l => RawLine(l, heading, K)).ToList();
         m.Controls = m.Controls.Select(l => RawLine(l, "CONTROLS", K)).ToList();
         Tables(m.DefinitionTables, K);
         Tables(m.Kept, K);
@@ -380,13 +380,20 @@ public static partial class ModelUnits
         // SAP2000's tables of areas name the area in their Area field: area 9671 came back from ft as 9671.000000000025 (2026-12-30).
         key == "Area" && table[(table.IndexOf('|') + 1)..] is var t && (t.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase) || t.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) && !t.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) ? Dim.None
         : table.Equals(MomentBeam.Table, StringComparison.OrdinalIgnoreCase) ? key is "a" or "b" or "c" ? Dim.Len : Dim.None
-        : SafeKept.Has(table) ? SafeKept.DimOf(key) : SoilText.DimOf(table, key) ?? ProgramFiles.WallAcceptance.DimOf(table, key) ?? SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row) ?? FieldDim(key);
+        : SafeKept.Has(table) ? SafeKept.DimOf(key) : FieldOf(table, key, row);
+
+    private static Dim FieldOf(string table, string key, Dictionary<string, string> row)
+    {
+        var own = SoilText.DimOf(table, key) ?? ProgramFiles.WallAcceptance.DimOf(table, key) ?? SapDim(table, key) ?? DesignUnits.FieldDim(table, key) ?? EtabsLoadTables.FieldDim(table, key) ?? FrameTableShapes.FieldDim(key, row);
+        // Every other field of the programs' tables by their own lists of them (2026-12-31); a table they do not have by the field's name alone.
+        return own is { IsNone: false } known ? known : TableUnits.Of(table, key) ?? own ?? FieldDim(key);
+    }
 
     /// <summary>The kind of value after a keyword of a definition, an assignment or a load, as <see cref="Convert"/> takes it.</summary>
     internal static Dim DefinitionDim(string key) => NotInDefinitions.Contains(key) ? Dim.None : KeywordDim(key);
-    internal static Dim AssignDim(string key) => key is "LENGTHOFFI" or "LENGTHOFFJ" or "MAXSTASPC" ? Dim.Len : Dim.None;
+    internal static Dim AssignDim(string key) => TableUnits.AssignWord(new LineAssign(), key);
     internal static Dim LoadDim(ObjectLoad load, string key) => load switch { PointLoad => PointLoadDim(load.Tokens, key), LineLoad => LineLoadDim(load.Tokens, key), _ => AreaLoadDim(load.Tokens, key) };
-    internal static Dim LineDim(string heading, string key) => heading.StartsWith("TENDON ", StringComparison.Ordinal) && TendonLengths.Contains(key) || heading.StartsWith("CONCRETE SLAB DESIGN PUNCHING OVERWRITES", StringComparison.Ordinal) && PunchingLengths.Contains(key)
+    internal static Dim LineDim(string heading, string key) => TableUnits.Has(heading) ? TableUnits.Word(heading, key) : heading.StartsWith("TENDON ", StringComparison.Ordinal) && TendonLengths.Contains(key) || heading.StartsWith("CONCRETE SLAB DESIGN PUNCHING OVERWRITES", StringComparison.Ordinal) && PunchingLengths.Contains(key)
         || heading == SectionDesigner.Heading && key is "D" or "B" or "T" or "XC" or "YC" && heading == SectionDesigner.Heading ? Dim.Len : key.Length < 2 ? Dim.None : KeywordDim(key);
 
     /// <summary>The unit of a kind of value in the model's units, as it is read ("kN/m²"); "" for a number with none.</summary>
@@ -418,7 +425,7 @@ public static partial class ModelUnits
                     }
                     var d = RowDim(table, row, key);
                     if (d.IsNone || !double.TryParse(row[key], NumberStyles.Float, Inv, out var v)) continue;
-                    row[key] = Text(v * k(d));
+                    row[key] = Text(v * (TableUnits.DampingFactor(table, key, row, k) ?? k(d)));
                 }
     }
 }

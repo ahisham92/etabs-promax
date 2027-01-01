@@ -50,6 +50,7 @@
     <EmbeddedResource Include="Seeds/drawn-sap2000.txt" LogicalName="drawn-sap2000.txt" />
     <EmbeddedResource Include="Seeds/layouts-safe.txt" LogicalName="layouts-safe.txt" />
     <EmbeddedResource Include="Seeds/table-fields-etabs.txt" LogicalName="table-fields-etabs.txt" />
+    <EmbeddedResource Include="Seeds/table-units.txt" LogicalName="table-units.txt" />
     <!-- The Engine's empty new model as each program saved it, so a new model saves as its program's file (BlankFiles). -->
     <EmbeddedResource Include="Seeds/blank-etabs.edb" LogicalName="blank-etabs.edb" Condition="Exists('Seeds/blank-etabs.edb')" />
     <EmbeddedResource Include="Seeds/blank-sap2000.sdb" LogicalName="blank-sap2000.sdb" Condition="Exists('Seeds/blank-sap2000.sdb')" />
