@@ -246,6 +246,29 @@ public sealed partial class EdbEdits
         return WarpingTorsion(points, elements, cx, cy);
     }
 
+    /// <summary>The torsion constant of a grid clipped to an outline's half planes, where no cell is cut to five corners (SAP2000's trapezoid,
+    /// SdbSave.SapTrapezoidTorsion).</summary>
+    internal static double ClippedGridTorsion(double[] xs, double[] ys, (double A, double C, double E)[] planes, double h, double cx, double cy)
+    {
+        var tolerance = 1e-7 * h;
+        var points = new List<(double X, double Y)>();
+        var near = new Dictionary<(long, long), int>();
+        var elements = new List<int[]>();
+        int Node((double X, double Y) p)
+        {
+            var (kx, ky) = ((long)Math.Round(p.X / h * 1e5), (long)Math.Round(p.Y / h * 1e5));
+            for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) if (near.TryGetValue((kx + i, ky + j), out var there)) return there;
+            near[(kx, ky)] = points.Count; points.Add(p); return points.Count - 1;
+        }
+        for (var i = 0; i + 1 < xs.Length; i++)
+            for (var j = 0; j + 1 < ys.Length; j++)
+            {
+                var piece = ClipPiece([(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])], planes, tolerance);
+                if (piece.Count is 3 or 4 && PieceArea(piece) > 1e-9 * h * h) elements.Add(piece.Select(Node).ToArray());
+            }
+        return WarpingTorsion(points, elements, cx, cy);
+    }
+
     // Part of a cell inside the half planes a x + c y + e >= 0.
     static List<(double X, double Y)> ClipPiece(List<(double X, double Y)> poly, IEnumerable<(double A, double C, double E)> planes, double tolerance)
     {
@@ -352,11 +375,14 @@ public sealed partial class EdbEdits
         // The warping function is free to within a constant: hold node 0 and solve the rest by Cholesky.
         int m = n - 1;
         var l = new double[m, m];
+        // What stands before a row's first number stays nothing: left out, so a mesh of a thousand points takes no second (2027-01-01).
+        var first = new int[m];
+        for (var r = 0; r < m; r++) { while (first[r] < r && k2[r + 1, first[r] + 1] == 0) first[r]++; }
         for (var r = 0; r < m; r++)
-            for (var c = 0; c <= r; c++)
+            for (var c = first[r]; c <= r; c++)
             {
                 var sum = k2[r + 1, c + 1];
-                for (var t = 0; t < c; t++) sum -= l[r, t] * l[c, t];
+                for (var t = Math.Max(first[r], first[c]); t < c; t++) sum -= l[r, t] * l[c, t];
                 l[r, c] = r == c ? Math.Sqrt(sum) : sum / l[c, c];
             }
         var z = new double[m];
