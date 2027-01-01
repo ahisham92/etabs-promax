@@ -204,6 +204,8 @@ internal sealed class EarlyResults : IDisposable
             foreach (var gone in listed.Where(c => c is not null && left.Contains(c.ToString())).ToList()) listed.Remove(gone);
         // The building's own first tables; without them the joint and member results are still shown.
         if (files is not null) foreach (var (name, data) in First(model, program, files, designing)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program));
+        // A mode's view has its period in full, the table to three places (ETABS, RS1N, 2027-01-01). // ETABS itself
+        if (files is not null && pack["tables"]?["Modal Periods And Frequencies"] is JsonObject modes) modes["full"] = EarlyTables.Periods(files, SolvedResults.CasesOf(model.Model));
         return pack;
     }
 

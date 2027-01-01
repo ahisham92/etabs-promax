@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Model;
 
@@ -561,6 +562,16 @@ internal static class EarlyTables
             return low is { } l && spots.TryGetValue(Spot(l.X / length, l.Y / length, l.Z / length), out var end) ? end : null;
         }
         return (own, own.Select(j => (j.Joint, j.Level, Below: Under(j.Joint, j.Level)!)).Where(j => j.Below is not null).GroupBy(j => j.Level).OrderBy(g => g.Key).Select(g => (Story: g.Key, Joints: g.ToList())).ToList());
+    }
+
+    /// <summary>Each modal case's periods in full, mode by mode, by the model's own name of the case; empty where the files have none.</summary>
+    internal static JsonObject Periods(string edb, IReadOnlyList<string> cases)
+    {
+        var all = new JsonObject();
+        using var y = YJointResults.Open(edb, out _);
+        foreach (var name in cases)
+            if (y?.Case(name) is { HasResults: true, Kind: CsiProMax.ProgramFiles.RunCaseKind.Modal } c && y.GetModal(c) is { } modal && modal.Modes.All(m => double.IsFinite(m.Period))) all[name] = new JsonArray(modal.Modes.Select(m => (JsonNode)m.Period).ToArray());
+        return all;
     }
 
     /// <summary>

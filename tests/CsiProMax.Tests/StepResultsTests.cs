@@ -41,6 +41,10 @@ static class StepResultsTests
             console.log([go("PUSHX · Step 2", 1), go("PUSHX · Step 1", -1), go("PUSHX · Step 0", 1), go("PUSHX · Step 0", -1), go("FNA · Step 2", 1), go("FNA · Step 0", -1), go("ADD", 1), e, go("ENV · Absolute Max", 1)].join("|"));
             """, "Live|PUSHX · Step 1|ADD|Modal · Mode 12|Modal · Mode 12|PUSHX · Step 2\nDead|Live|PUSHX · Step 1|Live|FNA · Step 0|FNA · Step 2|ENV · Absolute Max|ENV · Max and Min|ADD"));
 
+        yield return ("step buttons: the kind of a case comes from the model where the results name none, as after an Engine Run", () => Same(Cut(html, "const caseWord = ", "const sapStatic = ") + """
+            console.log(["Linear Static", "Nonlinear Static", "Response Spectrum", "Linear Modal History", "Nonlinear Modal History (FNA)", "Nonlinear Direct History", "Modal - Eigen", ""].map(caseWord).join());
+            """, "LinStatic,NonStatic,LinRespSpec,LinModHist,NonModHist,NonDirHist,LinModal,"));
+
         // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
         yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
         {
