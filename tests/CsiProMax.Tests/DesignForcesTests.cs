@@ -81,10 +81,10 @@ static class DesignForcesTests
             {
                 m.LoadPatterns.Add(new LoadPattern { Name = c, Type = type?.Invoke(c) ?? (c switch { "Dead" => "Dead", "SDL" => "Super Dead", "LIV" => "Live", "LRF" => "Roof Live", "LI2" => "Reducible Live", "EQ" => "Seismic", "WA" => "Wind", _ => "Other" }) });
                 var lines = c.StartsWith("SP", StringComparison.Ordinal) ? new List<List<string>> { new() { "TYPE", "\"Response Spectrum\"" }, new() { "ACCEL", "\"U1\"", "FUNC", "\"F\"", "SF", "1" } }
-                    : [["TYPE", "\"Linear Static\""], ["LOADPAT", $"\"{c}\"", "SF", "1"]];
+                    : [["TYPE", c.StartsWith("NG", StringComparison.Ordinal) ? "\"Nonlinear Static\"" : "\"Linear Static\""], ["LOADPAT", $"\"{c}\"", "SF", "1"]];
                 m.LoadCases.Add(new LoadCase { Name = c, Lines = lines });
             }
-            foreach (var (n, _) in Defs) m.Combos.Add(new LoadCombo { Name = n, Lines = n[0] == 'U' ? [["TYPE", "\"Linear Add\""], ["DESIGN", "\"Steel\"", "COMBOTYPE", "\"Strength\""], ["DESIGN", "\"Concrete\"", "COMBOTYPE", "\"Strength\""]] : [["TYPE", "\"Linear Add\""]] });
+            foreach (var (n, _) in Defs) m.Combos.Add(new LoadCombo { Name = n, Lines = n[0] == 'U' ? [["TYPE", "\"Linear Add\""], ["DESIGN", "\"Steel\"", "COMBOTYPE", "\"Strength\""], ["DESIGN", "\"Composite\"", "COMBOTYPE", "\"Strength\""], ["DESIGN", "\"Concrete\"", "COMBOTYPE", "\"Strength\""]] : [["TYPE", "\"Linear Add\""]] });
             return m;
         }
     }
@@ -95,6 +95,7 @@ static class DesignForcesTests
     static JsonObject Content(Sample s, string method = "Step-by-Step - All")
     {
         static JsonObject T(string[] fields, IEnumerable<string[]> rows) => new() { ["fields"] = new JsonArray(fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonArray(r.Select(x => (JsonNode)x).ToArray())).ToArray()) };
+        var composite = s.Members.Where(m => m[2].StartsWith("CB", StringComparison.Ordinal)).ToList();
         var steel = s.Members.Where(m => m[2][^1] % 2 == 0 && m[3] != "Columns" || m[3] == "Braces").ToList(); // the columns are concrete, as in the program
         return new()
         {
@@ -105,8 +106,9 @@ static class DesignForcesTests
                 ["Frame Assignments - Summary"] = T(["Story", "Label", "UniqueName", "Type"], s.Members.Select(m => new[] { m[0], m[1], m[2], m[3].TrimEnd('s') })),
                 // some of them one design, some the other: a design's table has a row for each station
                 ["Steel Frame Design Summary - AISC 360-16"] = T(["Story", "Label", "UniqueName", "DesignSect"], steel.Select(m => new[] { m[0], m[1], m[2], "S" })),
-                ["Concrete Beam Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Where(m => m[3] == "Beams").SelectMany(m => new[] { new[] { m[0], m[1], m[2], "0" }, [m[0], m[1], m[2], "1"] })),
-                ["Concrete Column Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Where(m => m[3] == "Columns").Select(m => new[] { m[0], m[1], m[2], "0" })),
+                ["Composite Beam Design Summary - AISC 360-16"] = T(["Story", "Label", "UniqueName", "DesignSect"], composite.Select(m => new[] { m[0], m[1], m[2], "S" })),
+                ["Concrete Beam Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Except(composite).Where(m => m[3] == "Beams").SelectMany(m => new[] { new[] { m[0], m[1], m[2], "0" }, [m[0], m[1], m[2], "1"] })),
+                ["Concrete Column Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Except(composite).Where(m => m[3] == "Columns").Select(m => new[] { m[0], m[1], m[2], "0" })),
                 ["Tributary Area and LLRF"] = T(["Story", "Label", "UniqueName", "Type", "TribArea", "LLRF"], s.Factors.Select(f => new[] { "", "", f[0], f[1], "0", f[2] })),
                 ["Steel Frame Design Preferences - AISC 360-16"] = T(["MultiMethod", "PatLLF"], [[method, "0.75"]]),
                 ["Concrete Frame Design Preferences - ACI 318-19"] = T(["MultiMethod", "PatLLF"], [[method, "0.75"]]),
@@ -133,21 +135,19 @@ static class DesignForcesTests
         DesignForces.Make(new Link(new OfflineEtabs(), s.Members.ToDictionary(m => m[2], m => (m[3] == "Columns" ? "brace" : m[3].TrimEnd('s').ToLowerInvariant(), D(m[4])))), content, folder, new HashSet<string> { "FrameForce" }, model ?? s.Model(), s.Defs);
 
     /// <summary>Every row of the program's against ours: member, set, station and the six forces, to the table's four decimals.</summary>
-    static int Same(Sample s, string folder, List<string> cases, double close = 1.01e-4, List<string>? parted = null)
+    static int Same(Sample s, string folder, List<string> cases, double close = 1.01e-4)
     {
         var (rows, off) = (0, new List<string>());
-        foreach (var name in Names)
+        foreach (var name in Names.Where(n => s.Members.Exists(m => n.EndsWith(m[3], StringComparison.Ordinal))))
             foreach (var c in s.Designed)
             {
                 var reduced = s.Defs[c].Parts.Any(p => p.Name is "LT"); // the program's table gives a factor to six decimals, its own axial force has all of it
                 var (notes, served) = (new List<string>(), new List<string>());
                 var t = DesignForces.Table(folder, "S", cases, name, [c], notes, served, false, s.Defs, s.Steps);
-                if (notes is [var only] && parted is not null && only.Contains("bends it upwards the most between its ends", StringComparison.Ordinal)) { parted.Add(only); notes.Clear(); }
                 Check(served.SequenceEqual([c]) && notes.Count == 0, $"{name} {c}: {string.Join(" / ", notes)}");
                 Check(t["fields"]!.AsArray()[1]!.ToString() == name["Design Forces - ".Length..^1], "the second field is the member's");
                 var mine = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
                 var theirs = s.Rows.Where(r => r[0] == name["Design Forces - ".Length..] && r[4][..r[4].LastIndexOf('-')] == c).Select(r => r[1..]).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
-                if (parted?.Count > 0 && parted[^1].StartsWith($"{name} for {c} is", StringComparison.Ordinal)) foreach (var gone in theirs.Keys.Except(mine.Keys).ToList()) theirs.Remove(gone);
                 Check(mine.Count == theirs.Count, $"{name} {c}: {mine.Count} members, not {theirs.Count}");
                 foreach (var (m, want) in theirs)
                 {
@@ -199,11 +199,11 @@ static class DesignForcesTests
 
         yield return ("design forces whose rule is not known are named and not given: a live load that is reduced, steps taken another way", () => With(Small, (s, folder, cases) =>
         {
-            Make(s, folder, Content(s, "Last Step"), s.Model(c => c == "LRF" ? "Reducible Live" : c == "PU" ? "Snow" : null!));
+            Make(s, folder, Content(s, "Another Way"), s.Model(c => c == "LRF" ? "Reducible Live" : c == "PU" ? "Snow" : null!));
             List<string> Notes(string c, int served, string? table = null) { var (n, g) = (new List<string>(), new List<string>()); DesignForces.Table(folder, "S", cases, table ?? Names[0], [c], n, g, false, s.Defs, s.Steps); Check(g.Count == served, c + ": " + string.Join(" / ", n)); return n; }
             Check(Notes("U03", 1).Count == 0, "beams whose factor is 1");
             Check(Notes("U03", 1, Names[1]).Count == 0, "live loads beside each other, one of them reduced, in no combination of their own (known since REF6, 2027-01-01)");
-            Check(Notes("U10", 0).Single().Contains("\"Last Step\"", StringComparison.Ordinal), "steps");
+            Check(Notes("U10", 0).Single().Contains("\"Another Way\"", StringComparison.Ordinal), "steps");
             Check(Notes("U04", 1).Count == 0, "a snow load beside live load (known since RX2, 2027-01-01)");
             Check(Notes("U01", 1).Count == 0, "and the others are given");
 
@@ -228,19 +228,26 @@ static class DesignForcesTests
             yield return ($"design forces with a live load that is reduced on columns and beams of concrete and steel, steps taken by {method}", () => With(Path.Combine(Path.GetDirectoryName(Small)!, file), (s, folder, cases) =>
             {
                 Make(s, folder, Content(s, method));
-                var parted = new List<string>();
-                Check(Same(s, folder, cases, 2e-3, parted) > 300 && parted.Count(p => p.StartsWith("Design Forces - Beams for UV15 is without frame QB3", StringComparison.Ordinal)) == 1 && parted.Count < 6, "every row was compared, and the one not known is named: " + string.Join(" / ", parted));
+                Check(Same(s, folder, cases, 2e-3) > 300, "every row was compared");
             }));
         // RX2 of ETABS 23.2 (2027-01-01): snow beside a live load leaves the turns out, temperature and other loads do not; a combination in the combination that holds a live
         // load is live load as a whole, and one two deep is neither that nor reduced. The load cases' forces are the program's own, to four decimals.
-        yield return ("design forces with snow, temperature, other loads and combinations in combinations two deep", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-kinds.tsv"), (s, folder, cases) =>
+        yield return ("design forces with snow, temperature, other loads, combinations in combinations two deep, and beams and columns the live load bends up between their ends", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-kinds.tsv"), (s, folder, cases) =>
         {
-            Make(s, folder, Content(s), s.Model(c => c switch { "SN" => "Snow", "TE" => "Temperature", _ => null! }));
+            Make(s, folder, Content(s), s.Model(c => c switch { "SN" => "Snow", "TE" => "Temperature", "LUP" => "Live", _ => null! }));
             Check(Same(s, folder, cases, 2e-3) > 500, "every row was compared");
         }));
+        // RX5 and RX6 of ETABS 23.2 (2027-01-01): a composite beam's eight sets leave a nonlinear case out, its sets for each step have it; by Last Step a nonlinear case counts
+        // with its last step and a wind or earthquake of several steps with nothing.
+        foreach (var (method, file) in new[] { ("Step-by-Step - All", "design-forces-nonlinear.tsv"), ("Last Step", "design-forces-last-step.tsv") })
+            yield return ($"design forces with a nonlinear case of a concrete beam and a composite beam, steps taken by {method}", () => With(Path.Combine(Path.GetDirectoryName(Small)!, file), (s, folder, cases) =>
+            {
+                Make(s, folder, Content(s, method));
+                Check(Same(s, folder, cases, 2e-3) > 300, "every row was compared");
+            }));
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES6") is { Length: > 0 } whole)
             foreach (var (method, file) in new[] { ("Step-by-Step - All", "f1.tsv"), ("Envelopes - All", "f2.tsv") })
-                yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); var parted = new List<string>(); Console.WriteLine($"  {Same(s, folder, cases, 2e-3, parted)} rows; {string.Join(" / ", parted)}"); }));
+                yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); Console.WriteLine($"  {Same(s, folder, cases, 2e-3)} rows"); }));
 
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES") is { Length: > 0 } real)
             yield return ("design forces of the whole model, row for row", () => With(real, (s, folder, cases) => { Make(s, folder, Content(s)); Console.WriteLine($"  {Same(s, folder, cases)} rows"); }));

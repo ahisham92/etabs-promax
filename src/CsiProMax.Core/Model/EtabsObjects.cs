@@ -598,37 +598,80 @@ public static class EtabsObjects
     }
 
     /// <summary>
-    /// A spline or Bezier curve as the multilinear curve ETABS 23.2 makes of it when its frame is divided: the curve taken at every 32nd of each
-    /// span, and of those the ones <paramref name="foot"/> (1 ft) or more from the one before, with the curve's own points (B17 of DIV1, all of
-    /// its 15 points, 2027-01-01). A Bezier curve is taken the same way, as one span; no save of ETABS has one divided.
+    /// A spline or Bezier curve cut at shares of its length (0 to 1, ends left out), as ETABS 23.2 makes it when its frame is divided: a multilinear curve
+    /// for each part. ETABS draws the curve as Windows draws one (each span in even steps, halved or doubled as it bends, every point on a sixteenth of a
+    /// mm) and keeps of those points the ones 1 ft or more from the one before, with the curve's own. Each cut lies on a rougher drawing of the same curve,
+    /// and ETABS measures it from the wrong end of the step it falls in: its halves of a 4.3 m curve meet 140 mm past the middle, and the second may start by
+    /// going back to a point it has passed. Copied as it is, so that the model is the one ETABS would make (B17 of DIV1 and of CUR-T5, CUR-3 and CUR-BEZ:
+    /// every point within 0.03 mm; of CUR-UNEVEN the cut within 0.2 mm, and 2 of its 15 points half a step further along the curve; 2027-01-01).
     /// </summary>
-    public static CurveData Flat(CurveData c, double foot)
+    /// <param name="mm">What a millimetre is in the model's unit.</param>
+    public static List<CurveData> Cut(CurveData c, IReadOnlyList<double> at, double mm)
     {
-        if (c.Type is not ("Spline Curve" or "Bezier Curve") || c.Points.Count < 2) return c;
         static double Far(double[] a, double[] b) => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => (a[d] - b[d]) * (a[d] - b[d])));
-        var made = new List<double[]> { c.Points[0] };
-        var spans = c.Type == "Bezier Curve" ? 1 : c.Points.Count - 1;
-        for (var s = 0; s < spans; s++)
+        static List<double> Lengths(List<double[]> p) { var l = new List<double> { 0 }; for (var i = 1; i < p.Count; i++) l.Add(l[^1] + Far(p[i], p[i - 1])); return l; }
+        var spans = Spans(c).Select(s => s.Select(p => p.Select(v => Math.Ceiling(v / mm * 16 - 1e-6) / 16).ToArray()).ToArray()).ToList();
+        var (fine, rough, own) = (Drawn(spans, 3.8, 3.8), Drawn(spans, 12, 11), c.Points.Select(p => p.Select(v => v / mm).ToArray()).ToList());
+        var kept = new List<double[]> { own[0] };
+        foreach (var (p, last, span) in fine.Skip(1))
+            if (last && span < spans.Count - 1 && Far(p, own[span + 1]) < 0.1 && own[span + 1].All(v => Math.Abs(v * 16 - Math.Round(v * 16)) < 1e-6)) kept.Add(own[span + 1]);
+            else if (last) kept.Add(span == spans.Count - 1 ? own[^1] : p);
+            else if (Far(p, kept[^1]) >= 304.8) kept.Add(p);
+        var line = rough.Select(r => r.At).ToList();
+        var (along, far) = (Lengths(kept), Lengths(line));
+        var ends = at.Select(t =>
         {
-            for (var k = 1; k < 32; k++) if (On(c, s, k / 32.0) is var q && Far(q, made[^1]) >= foot) made.Add(q);
-            made.Add(c.Type == "Bezier Curve" ? c.Points[^1] : c.Points[s + 1]);
+            var want = t * far[^1]; var k = Math.Min(far.FindLastIndex(l => l <= want), line.Count - 2);
+            var f = 1 - (want - far[k]) / (far[k + 1] - far[k]);
+            return Enumerable.Range(0, 3).Select(d => line[k][d] + f * (line[k + 1][d] - line[k][d])).ToArray();
+        }).ToList();
+        var made = new List<CurveData>();
+        for (var k = 0; k <= at.Count; k++)
+        {
+            var (t0, t1) = (k == 0 ? 0 : at[k - 1], k == at.Count ? 1 : at[k]);
+            List<double[]> pts = [k == 0 ? kept[0] : ends[k - 1], .. kept.Where((_, i) => i > 0 && i < kept.Count - 1 && along[i] >= t0 * along[^1] && along[i] < t1 * along[^1]), k == at.Count ? kept[^1] : ends[k]];
+            made.Add(new CurveData { Kind = c.Kind, Label = c.Label, Story = c.Story, Edge = c.Edge, Type = "Multilinear Curve", Points = [.. pts.Select(p => p.Select(v => v * mm).ToArray())] });
         }
-        return new CurveData { Kind = c.Kind, Label = c.Label, Story = c.Story, Edge = c.Edge, Type = "Multilinear Curve", Points = made };
+        return made;
     }
 
-    /// <summary>The place <paramref name="u"/> (0 to 1) of the way along a span of a spline curve, or along a Bezier curve.</summary>
-    private static double[] On(CurveData c, int s, double u)
+    /// <summary>The spans of a spline (through its points) or a Bezier curve, each as the four points of a Bezier span.</summary>
+    private static List<double[][]> Spans(CurveData c)
     {
-        var pts = c.Points;
-        if (c.Type == "Bezier Curve")
+        var p = c.Points;
+        if (c.Type == "Bezier Curve") return [[.. p]];
+        double[] Near(int i, int from, int to, double by) => [.. Enumerable.Range(0, 3).Select(d => p[i][d] + by * (p[Math.Min(p.Count - 1, to)][d] - p[Math.Max(0, from)][d]) / 6)];
+        return [.. Enumerable.Range(0, p.Count - 1).Select(s => new[] { p[s], Near(s, s - 1, s + 1, 1), Near(s + 1, s, s + 2, -1), p[s + 1] })];
+    }
+
+    /// <summary>
+    /// The points Windows draws a curve of Bezier spans through (its stepping by differences, which halves the step where the curve bends by more than
+    /// <paramref name="most"/> and doubles it where twice the step still bends by no more than <paramref name="least"/>), each on a sixteenth, with whether it ends a span, and which.
+    /// </summary>
+    private static List<(double[] At, bool Last, int Span)> Drawn(List<double[][]> spans, double most, double least)
+    {
+        var made = new List<(double[], bool, int)> { (spans[0][0], false, 0) };
+        for (var s = 0; s < spans.Count; s++)
         {
-            var q = pts.Select(p => (double[])p.Clone()).ToList();
-            for (var r = q.Count - 1; r > 0; r--)
-                for (var a = 0; a < r; a++) q[a] = [.. Enumerable.Range(0, 3).Select(d => q[a][d] + u * (q[a + 1][d] - q[a][d]))];
-            return q[0];
+            var q = spans[s];
+            // the place, its step, and how the step changes at the step's far and near end, for x, y and z
+            var e = Enumerable.Range(0, 3).Select(d => new[] { q[0][d], q[3][d] - q[0][d], 6 * (q[1][d] - 2 * q[2][d] + q[3][d]), 6 * (q[0][d] - 2 * q[1][d] + q[2][d]) }).ToArray();
+            double Bend() => e.Max(x => Math.Max(Math.Abs(x[2]), Math.Abs(x[3])));
+            double Twice() => 4 * e.Max(x => Math.Max(Math.Abs(x[3]), Math.Abs(2 * x[2] - x[3])));
+            var left = 1;
+            void Halve() { foreach (var x in e) { var far = (x[2] + x[3]) / 8; x[3] /= 4; x[1] = (x[1] - far) / 2; x[2] = far; } left *= 2; }
+            void Step() { foreach (var x in e) { x[0] += x[1]; var far = x[2]; x[1] += far; x[2] += far - x[3]; x[3] = far; } left--; }
+            while (Bend() > most && left < 4096) Halve();
+            while (true)
+            {
+                Step();
+                made.Add(([.. e.Select(x => Math.Floor(x[0] * 16 + 0.5) / 16)], left == 0, s));
+                if (left == 0) break;
+                if (Bend() > most && left < 4096) Halve();
+                while (left % 2 == 0 && Twice() <= least) { foreach (var x in e) { x[1] += x[1] + x[2]; x[3] *= 4; x[2] = x[2] * 8 - x[3]; } left /= 2; }
+            }
         }
-        var (p0, p1, p2, p3) = (pts[Math.Max(0, s - 1)], pts[s], pts[s + 1], pts[Math.Min(pts.Count - 1, s + 2)]);
-        return [.. Enumerable.Range(0, 3).Select(d => 0.5 * (2 * p1[d] + (-p0[d] + p2[d]) * u + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * u * u + (-p0[d] + 3 * p1[d] - 3 * p2[d] + p3[d]) * u * u * u))];
+        return made;
     }
 
     /// <summary>The curve's length, along its drawn polyline.</summary>

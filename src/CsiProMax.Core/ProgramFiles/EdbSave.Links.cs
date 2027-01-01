@@ -356,10 +356,10 @@ public static partial class EdbSave
             "DEGRADINGENERFACTYIELDCOMP", "DEGRADINGENERFACTMODDEFCOMP", "DEGRADINGENERFACTMAXDEFCOMP", "DEGRADINGMODDEFLEVELCOMP", "DEGRADINGMAXDEFLEVELCOMP", "DEGRADINGACCDEFWTFACTCOMP", "DEGRADINGSTIFFWTFACT", "DEGRADINGLARGESMALLWTFACT"],
     ];
 
-    /// <summary>A multilinear plastic link's hysteresis in a direction as ETABS's .e2k says it; an isotropic one is left unsaid, as in a hinge.</summary>
+    /// <summary>A multilinear plastic link's hysteresis in a direction as ETABS's .e2k says it, "Isotropic" too (ISO2, 2027-01-01; ETABS's own import reads that word as Kinematic).</summary>
     internal static List<string> LinkHysteresisWords(List<Value> link, int dof)
     {
-        if (EdbEdits.HysteresisOf(link, dof) is not { } own || own[0] == 0) return [];
+        if (EdbEdits.HysteresisOf(link, dof) is not { } own) return [];
         var words = new List<string> { "HYSTYPE", E2kText.Quote(Hysteresis[(int)own[0]].Word) };
         foreach (var (key, value) in HysteresisRow(own).Skip(1))
             words.AddRange([HysteresisWords[(int)own[0]][Array.IndexOf(Hysteresis[(int)own[0]].Keys, key)], key.EndsWith("Sym", StringComparison.Ordinal) ? E2kText.Quote(value) : value]);

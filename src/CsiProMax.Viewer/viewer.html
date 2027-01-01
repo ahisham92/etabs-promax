@@ -3501,7 +3501,7 @@ function drawXYPlot(p, g, T, w, h) {
   series.forEach((s, n) => {
     const k = look[s.name] || {}; g.strokeStyle = g.fillStyle = k.color || colours[n % colours.length]; g.lineWidth = k.width || 1.6; g.setLineDash(plotDash[k.line] || []);
     g.save(); g.beginPath(); g.rect(L, Tm, w - R - L, h - B - Tm); g.clip(); g.beginPath();
-    s.pts.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))); if (k.line !== "None") g.stroke(); g.setLineDash([]);
+    s.pts.forEach((q, i) => i ? g.lineTo(X(q[0]), Y(q[1])) : g.moveTo(X(q[0]), Y(q[1]))); g.stroke(); g.setLineDash([]);
     if (ax.marks ?? s.pts.length <= 60) for (const q of s.pts) { g.beginPath(); g.arc(X(q[0]), Y(q[1]), 2.4, 0, 7); g.fill(); }
     g.restore();
     const top = s.pts.reduce((b, q) => Math.abs(q[1]) > Math.abs(b[1]) ? q : b, s.pts[0] || [0, 0]);
@@ -3513,7 +3513,8 @@ function drawXYPlot(p, g, T, w, h) {
 // Set Vertical Plot Functions and Quick Plot Function Display Settings, laid out as ETABS 23.2's (pictures FORMS336, 2027-01-01): which columns
 // are drawn up the page, and each one's line, colour and scale factor. The values stay the program's table's own; a scale factor is told beside
 // the line's name. The ranges, grid and points of the plot are the Engine's own form (Plot Axes and Grid).
-const plotDash = {Dashed: [7, 4], Dotted: [2, 3], "Dash Dot": [7, 3, 2, 3]};
+// The line types and widths are ETABS 23.2's own lists (open-lines-0101, P1, 2027-01-01), the same in every plot of it.
+const plotDash = {Dash: [7, 4], Dot: [2, 3], DashDot: [7, 3, 2, 3], DashDotDot: [7, 3, 2, 3, 2, 3]}, etLineT = ["Solid", ...Object.keys(plotDash)];
 function plotLooked(spec, series) {
   const look = spec.look || {};
   return series.map(s => { const k = +((look[s.name] || {}).scale ?? 1); return k === 1 ? s : {...s, pts: s.pts.map(q => [q[0], q[1] * k])}; });
@@ -3528,11 +3529,11 @@ function openVerticalFunctions() {
   const add = () => { on.push(...picked("#pvA")); fill(); }, off = () => { for (const n of picked("#pvS")) on.splice(on.indexOf(n), 1); fill(); };
   q(d, "#pvR").onclick = q(d, "#pvA").ondblclick = add; q(d, "#pvL").onclick = q(d, "#pvS").ondblclick = off; fill();
 }
-const plotColours = ["#ff0000", "#0000ff", "#008000", "#ff7f0e", "#9b59b6", "#16a085", "#e67e22", "#7f8c8d"], plotWidths = ["1 Pixel (Regular)", "2 Pixels", "3 Pixels"];
+const plotColours = ["#ff0000", "#0000ff", "#008000", "#ff7f0e", "#9b59b6", "#16a085", "#e67e22", "#7f8c8d"], plotWidths = ["1 Pixel (Regular)", "2 Pixels", "3 Pixels", "4 Pixels", "5 Pixels (Extra Wide)"], etLineW = plotWidths.map((w, i) => [String(i + 1), w]);
 function openPlotSettings() {
   const spec = plotXY(); if (!spec) return;
   const look = spec.look || {}, box = "width:100%;box-sizing:border-box";
-  dialog("Quick Plot Function Display Settings", `<div class="scroll" style="height:190px"><table class="list" style="width:100%"><tr><th>Function Name</th><th>Function Type</th><th>Line Type</th><th>Line Width</th><th>Line Color</th><th>Scale Factor</th></tr>${spec.ys.map((n, i) => { const k = look[n] || {}; return `<tr data-n="${esc(n)}"><td>${esc(n)}</td><td class="grey">${esc(spec.table)}</td><td><select class="l" style="${box}">${opts(["Solid", ...Object.keys(plotDash), "None"], k.line || "Solid")}</select></td><td><select class="w" style="${box}">${opts(plotWidths.map((w, i) => [i + 1, w]), k.width || 1)}</select></td><td><input class="c" type="color" style="${box}" value="${esc(k.color || plotColours[i % plotColours.length])}"></td><td><input class="s" type="number" step="any" style="${box}" value="${esc(k.scale ?? 1)}"></td></tr>`; }).join("")}</table></div>`,
+  dialog("Quick Plot Function Display Settings", `<div class="scroll" style="height:190px"><table class="list" style="width:100%"><tr><th>Function Name</th><th>Function Type</th><th>Line Type</th><th>Line Width</th><th>Line Color</th><th>Scale Factor</th></tr>${spec.ys.map((n, i) => { const k = look[n] || {}; return `<tr data-n="${esc(n)}"><td>${esc(n)}</td><td class="grey">${esc(spec.table)}</td><td><select class="l" style="${box}">${opts(etLineT, k.line || "Solid")}</select></td><td><select class="w" style="${box}">${opts(plotWidths.map((w, i) => [i + 1, w]), k.width || 1)}</select></td><td><input class="c" type="color" style="${box}" value="${esc(k.color || plotColours[i % plotColours.length])}"></td><td><input class="s" type="number" step="any" style="${box}" value="${esc(k.scale ?? 1)}"></td></tr>`; }).join("")}</table></div>`,
     [["OK", d => applyPlotSettings(d)], ["Cancel"]], {width: 740});
 }
 function applyPlotSettings(d) {
@@ -4097,7 +4098,9 @@ function buildGeometry() {
     }
     F.n = n;
   };
-  const edge = (p, pi, q, qi, id) => { edges.need(10); const a = edges.a, n = edges.n; a[n] = p[0]; a[n + 1] = p[1]; a[n + 2] = p[2]; a[n + 3] = pi; a[n + 4] = id; a[n + 5] = q[0]; a[n + 6] = q[1]; a[n + 7] = q[2]; a[n + 8] = qi; a[n + 9] = id; edges.n = n + 10; };
+  // SAP2000 draws an extruded I section's edges in the member's own colour and every other shape's black, Show Edges ticked or not (RS2U and its six shapes, 2027-01-01).
+  const sapEdges = {own: new FL(1024), black: new FL(1024)}; let edgesIn = edges;
+  const edge = (p, pi, q, qi, id) => { const edges = edgesIn; edges.need(10); const a = edges.a, n = edges.n; a[n] = p[0]; a[n + 1] = p[1]; a[n + 2] = p[2]; a[n + 3] = pi; a[n + 4] = id; a[n + 5] = q[0]; a[n + 6] = q[1]; a[n + 7] = q[2]; a[n + 8] = qi; a[n + 9] = id; edges.n = n + 10; };
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
   // SAP2000's View Type Offset: a frame drawn between its end length offsets.
   const offsetOf = f => { const o = opt.offsetView && (assign.f[f.name] || {}).off; if (!o) return f; const l = len(sub(f.b, f.a)), [i, j] = [Math.max(0, o[0]), Math.max(0, o[1])]; return !(i + j > 0) || i + j >= l ? f : Object.assign(Object.create(f), {a: add(f.a, mul(sub(f.b, f.a), i / l)), b: add(f.b, mul(sub(f.a, f.b), j / l))}); };
@@ -4108,6 +4111,7 @@ function buildGeometry() {
     if (!extrude) continue;
     // A member whose section size the pack does not give is drawn as a line, even among extruded ones.
     const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, width(f), 0, bare); continue; }
+    if (program === "sap2000") edgesIn = sh.kind === "i" ? sapEdges.own : sapEdges.black;
     const ax = memberAxes(f), drop = beamDrop(f, sh);
     const at = (end, o) => { const q = end ? f.b : f.a; return [q[0] + ax.e2[0] * (o[0] - drop) + ax.e3[0] * o[1], q[1] + ax.e2[1] * (o[0] - drop) + ax.e3[1] * o[1], q[2] + ax.e2[2] * (o[0] - drop) + ax.e3[2] * o[1]]; };
     const piA = [f.ia, -1, -1, -1], piB = [f.ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
@@ -4134,6 +4138,7 @@ function buildGeometry() {
     for (const t of sh.tris) { for (const k of t) tri(solidF, A[k], na, f.id, piA, W); for (const k of [t[0], t[2], t[1]]) tri(solidF, B[k], ax.a, f.id, piB, W); }
     for (const k of sh.long) edge(A[k], f.ia, B[k], f.ib, f.id);
   }
+  edgesIn = edges;
   // Shading within Element: "a shading effect is added to the fill" (ETABS's help): the light falls on each element as on a slightly rounded one.
   let round = null;
   const flatTri = tri, faceTri = (L, p, n, id, pi, pw) => { if (!round || Math.abs(dot(n, round.n)) < 0.9) return flatTri(L, p, n, id, pi, pw); const off = mul(sub(p, round.c), 0.6 / round.r); flatTri(L, p, unitv(add(n, off)), id, pi, pw); };
@@ -4208,6 +4213,7 @@ function buildGeometry() {
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
   bufs.lines = makeLines(lines.out(), bufs.lines);
+  for (const k of ["own", "black"]) bufs["sapE" + k] = makeBuf(prog.edge, sapEdges[k].out(), EDGE_L, bufs["sapE" + k]);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
   bufs.wide = makeBuf(prog.line, wide.out(), LINE_L, bufs.wide); // the edges of floors, walls and openings given a thickness
   // The object texture is sized for the model once; each window fills it with its own colours and visibility.
@@ -4784,7 +4790,7 @@ function drawScene(p, M, R, dpr, mode) {
   // In plan and elevation the floors and walls lie under the members, faint, so every beam stays readable.
   const under = see && !contourOn && p.mode !== "3d";
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : look.ink.floor ? 0.5 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
-  // SAP2000 fills an extruded frame half see-through and unshaded, its own colour along every edge (pictured 2026-12-31).
+  // SAP2000 fills an extruded frame half see-through and unshaded (pictured 2026-12-31).
   const sapFill = extrude && program === "sap2000";
   if (sapFill) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidF, 0.5, true, undefined, true); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (extrude) solids(bufs.solidF, 1, true);
@@ -4798,6 +4804,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (!extrude) thick(bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   // White edges are drawn once: over the see-through faces below, where those are drawn.
   const overFaces = see && !contourOn && !under && !extrude && !T.dark;
+  if (sapFill) { thin(bufs.sapEown, 1); thin(bufs.sapEblack, 1, T.dark ? undefined : [0, 0, 0]); }
   if (opt.edges && !overFaces) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
   if (see && !contourOn && !under) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -6034,12 +6041,14 @@ function jointDisplForm(name) {
   const c = res.case, sap = program === "sap2000", at = name.lastIndexOf("@"), xyz = pointXyz.get(name) || [0, 0, 0], st = stories.slice().reverse().find(s => Math.abs(s.elevation - xyz[2]) <= tol() * 10), D = displUnit();
   const ax = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"], ["Rx", "RX", "R1"], ["Ry", "RY", "R2"], ["Rz", "RZ", "R3"]], read = keys => (t, r) => keys.map(k => { const i = col(t.fields, ...k); return i >= 0 ? parseFloat(r[i]) : NaN; });
   const [max, min] = stepRows(n => n === "jointdisplacements", String(name), c, read(ax)), dr = sap ? [[], null] : stepRows(n => n === "jointdrifts", String(name), c, read([["DriftX", "Drift X"], ["DriftY", "Drift Y"]]));
-  // One line for each of an envelope's Max and Min; the steps of a history one at a time.
-  const all = max.length ? min ? [["Max", max[0]], ["Min", min[0]]] : bySteps(max).map(([k, r]) => ["Step " + k, r[0]]) : [["", disp.get(c).get(String(name)).concat([NaN, NaN, NaN])]];
-  // SAP2000's own small form: the joint and its element, then Trans and Rotn along the joint's axes 1, 2 and 3, in the units shown.
+  // One line for each of an envelope's Max and Min (SAP2000 shows one value a direction, the larger of the two: ENV of RS2U, 2027-01-01); the steps of a history one at a time.
+  const all = max.length ? min && sap ? [["", ax.map((_, k) => Math.abs(min[0][k]) > Math.abs(max[0][k]) ? min[0][k] : max[0][k])]] : min ? [["Max", max[0]], ["Min", min[0]]] : bySteps(max).map(([k, r]) => ["Step " + k, r[0]]) : [["", disp.get(c).get(String(name)).concat([NaN, NaN, NaN])]];
+  // SAP2000 26.3's own small form (pictured on RS2U, 2027-01-01): the joint and its element, then Trans and Rotn along 1, 2 and 3 in the units shown,
+  // five decimals, a smaller number with its power of ten, nothing as 0.
   if (sap) {
-    const S = etDU("displ"), many = all.length > 1, e = dialog("Joint Displacements", `<div style="display:flex;gap:22px;margin:2px 4px 8px"><span>Joint Object &nbsp; ${esc(name)}</span><span>Joint Element &nbsp; ${esc(name)}</span></div>${many ? `<select id="jdS" style="margin:0 4px 6px">${opts(all.map((x, i) => [i, x[0]]), 0)}</select>` : ""}<table id="jdT" style="width:100%;user-select:text"></table><div class="kv" style="margin:6px 4px 0">${esc(c)}, ${esc(S.label)}, rad</div>`, [], {width: 330});
-    const put = () => { const r = all[many ? +q(e, "#jdS").value : 0][1], f = x => `<td style="text-align:right;padding:2px 6px">${isFinite(x) ? (+x).toFixed(5) : ""}</td>`; q(e, "#jdT").innerHTML = `<tr><td></td>${[1, 2, 3].map(x => `<td style="text-align:right;padding:2px 6px">${x}</td>`).join("")}</tr><tr><td>Trans</td>${[0, 1, 2].map(k => f(S.show(r[k]))).join("")}</tr><tr><td>Rotn</td>${[3, 4, 5].map(k => f(r[k])).join("")}</tr>`; };
+    const S = etDU("displ"), many = all.length > 1, say = x => !isFinite(x) ? "" : !x ? "0" : Math.abs(x) < 5e-6 ? x.toExponential(3).replace(/e([+-])(\d)$/, "e$10$2").toUpperCase() : x.toFixed(5), tr = (w, c, b) => `<tr><td>${w}</td>${c.map(x => `<td style="text-align:right;padding:1px 6px${b ? ";font-weight:bold" : ""}">${x}</td>`).join("")}</tr>`;
+    const e = dialog("Joint Displacements", `<fieldset style="margin:0"><div style="display:grid;grid-template-columns:1fr 1fr;padding:2px 4px"><span>Joint &nbsp;Object &nbsp; <b>${esc(name)}</b></span><span>Joint Element &nbsp; <b>${esc(name)}</b></span></div>${many ? `<select id="jdS" style="margin:2px 4px">${opts(all.map((x, i) => [i, x[0]]), 0)}</select>` : ""}<table id="jdT" style="width:100%;table-layout:fixed;user-select:text"></table></fieldset>`, [], {width: 340});
+    const put = () => { const r = all[many ? +q(e, "#jdS").value : 0][1]; q(e, "#jdT").innerHTML = tr("", [1, 2, 3]) + tr("Trans", [0, 1, 2].map(k => say(S.show(r[k]))), true) + tr("Rotn", [3, 4, 5].map(k => say(+r[k])), true); };
     if (many) q(e, "#jdS").onchange = put; put(); return e;
   }
   const own = (max[0] || {}).own, label = at > 0 ? name.slice(0, at) : name, v = (x, n) => isFinite(x) ? (+x).toFixed(n) : "", cell = t => `<td style="text-align:right;padding:2px 6px">${t}</td>`, steps = all.length > 1;
@@ -8679,6 +8688,8 @@ function etrDrawShellValues(p, g, to, T) {
 // member by member, from ETABS's own Beam/Column/Brace/Wall/Floor Energy Virtual Work tables (CaseForce, CaseDisp,
 // Energy); where the pack has no row for the pair, from the member end forces and joint displacements.
 let etrEnergy = null;
+// Show Unformatted as last ticked for the tables shown: SAP2000 remembers it, and its Advanced Report Writer, whose form has no such box, writes its numbers in full then (C12.rtf) and formatted otherwise (SF1d.rtf).
+let etrUnf = false;
 function etrEnergyDialog() {
   if (program === "sap2000") return sapShowVirtualWork();
   const vw = rwTables(rwRe.vw).flatMap(t => ["CaseForce", "CaseDisp"].map(n => col(t.fields, n)).filter(i => i >= 0).flatMap(i => t.rows.map(r => String(r[i])))); // a table file brings the pairs the program worked out
@@ -8731,7 +8742,8 @@ function etrDrawEnergy(p, g, to, T) {
   g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
   // SAP2000 writes four places after the point and no more (0.0009, 0.0002, 0: VW-absolute-DEAD-DEAD, 2026-12-31).
   const said = program === "sap2000" ? v => String(+(+v).toFixed(4)) : fmt;
-  for (const o of frames.concat(areas)) {
+  // SAP2000 colours an area by the scale and writes no number on it, Show Values ticked or not (RS2U, 2027-01-01).
+  for (const o of program === "sap2000" ? frames : frames.concat(areas)) {
     if (p.vis && !p.vis[o.id]) continue; const v = etrEnergy.by.get(o.name); if (v === undefined) continue;
     const c = o.type === "f" ? mul(add(o.a, o.b), 0.5) : [0, 1, 2].map(k => o.pts.reduce((s, q) => s + q[k], 0) / o.pts.length), s = to(c); if (!s[3]) continue;
     g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(said(v), s[0], s[1]); g.fillStyle = T.text; g.fillText(said(v), s[0], s[1]);
@@ -9048,7 +9060,7 @@ function rwnN2(c0, o) {
   const c = c0.map(([d, v]) => [d / o.gamma, v / o.gamma]);
   const demand = (t, fy) => { const se = o.se(t), det = se * Math.pow(t / (2 * Math.PI), 2), q = se * o.m / fy; let dt = det;
     if (t < o.tc && q > 1) dt = Math.max(det, det / q * (1 + (q - 1) * o.tc / t)); if (!o.italian) dt = Math.min(dt, 3 * det); return {se, det, q, dt}; };
-  let fy, dy, dm, past = false;
+  let fy, dy, dm, past = false, found = true;
   if (o.italian) {
     // The elastic line through 0.6 Fbu*, equal areas up to the displacement where the strength has dropped by 15% at most.
     const top = Math.max(...c.map(p => p[1])), at = c.findIndex(p => p[1] === top); dm = c[c.length - 1][0];
@@ -9058,12 +9070,14 @@ function rwnN2(c0, o) {
     // B.3: Fy* the strength at the plastic mechanism, taken at the largest shear; dy* = 2 (dm* - Em*/Fy*). B.5 allows the iteration.
     const top = Math.max(...c.map(p => p[1])); dm = c.find(p => p[1] === top)[0];
     // A target past the mechanism: ETABS 23.2 goes on along a flat line at the largest shear and keeps the energy up to there (RS1P at 5 g, 8.05 m on a
-    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31).
-    const peak = dm, set = () => { past = o.iterate && dm > peak * (1 + 1e-9); const at = Math.min(dm, peak); fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
-    if (o.iterate) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0) || t > 1e4 * peak) break; dm = t; set(); }
+    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31). Between the largest shear and the last step it goes by the curve itself, and where the steps of the
+    // iteration come round again without an end it says that no target was found (RS1P, 3.5 g, Type 2, ground B, 2027-01-01).
+    const peak = dm, end = c[c.length - 1][0], set = () => { past = o.iterate && dm > end * (1 + 1e-9); const at = past ? peak : dm; fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
+    if (o.iterate) { found = false; for (let i = 0; i < 49 && !found; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (!(t > 0) || t > 1e4 * peak) break; if (Math.abs(t - dm) < 1e-6 * dm) found = true; dm = t; set(); }
+      if (found) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0)) break; dm = t; set(); } }
   }
   const t = o.t || 2 * Math.PI * Math.sqrt(o.m * dy / fy), r = demand(t, fy), d = r.dt * o.gamma;
-  return {fy, dy, dm, t, past, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
+  return {fy, dy, dm, t, past, found, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
 }
 // The EC 8 spectrum as the program's pushover window has it: straight between points, six steps from TC to TD and six from TD to 10 s (from its picture and
 // target at 5 g, RS1P, 2026-12-31: six steps after TD give its target to 0.01 mm; those before TD are read from the drawn line).
@@ -9492,9 +9506,9 @@ function etHysteresis(L) {
     const every = fnPairs(fnValues({table: L.u.name, id: id(u), comp: dk}, S.case), fnValues({table: L.f.name, id: id(f, S.loc), comp: fk}, S.case)), t0 = every.length ? every[0][2] : 0, t1 = every.length ? every[every.length - 1][2] : 0, user = S.ext !== "All", pts = user ? every.filter(p => p[2] >= (S.a === "" ? t0 : +S.a) - 1e-9 && p[2] <= (S.b === "" ? t1 : +S.b) + 1e-9) : every;
     n = pts.length; S.at = Math.max(0, Math.min(n - 1, S.at)); const turn = /^R/.test(dk), du = turn ? "rad" : U.l, fu = /^[TM]/.test(fk) ? `${U.f}-${U.l}` : U.f, un = hist ? " (sec)" : "", w0 = hist ? "Time" : "Step", R = (k, l, v, o, off) => `<tr${off ? ' class="off"' : ""}><td>${esc(l)}</td><td>${o ? `<select data-k="${k}">${opts(o, v)}</select>` : `<input data-k="${k}" value="${esc(v)}" ${off ? "disabled" : ""}>`}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`;
     q(d, "#lhG").innerHTML = hd("Name") + R("name", "Name", S.name) + hd("Plot Definition") + R("case", "Load Case", S.case, cases) + R("link", "Link name", S.link, links) + R("loc", "Location", S.loc, locs.map(x => [x, x.replace(/^([IJ])-End$/i, (_, a) => a.toUpperCase() + "-end")])) + R("comp", "Component", S.comp, comp.map(c => c[0])) + hd("Response Recovery") + R("ext", "Recovery Extent", S.ext, ["All", "User Specified"]) + R("a", "Start " + w0 + un, user && S.a !== "" ? S.a : t0, null, !user) + R("b", "End " + w0 + un, user && S.b !== "" ? S.b : t1, null, !user)
-      + hd("Display Settings") + R("t", "Line Type", S.t, ["Solid", "Dash", "Dot"]) + R("w", "Line Width", S.w, [["1", "1 Pixel (Regular)"], ["2", "2 Pixels"], ["3", "3 Pixels"], ["4", "4 Pixels"]]) + `<tr><td>Line Color</td><td><input type="color" data-k="ink" value="${S.ink}" style="height:18px;padding:0"></td></tr>`;
+      + hd("Display Settings") + R("t", "Line Type", S.t, etLineT) + R("w", "Line Width", S.w, etLineW) + `<tr><td>Line Color</td><td><input type="color" data-k="ink" value="${S.ink}" style="height:18px;padding:0"></td></tr>`;
     q(d, "#lhW").textContent = hist ? "Time, sec" : "Step"; q(d, "#lhN").value = n ? pts[S.at][2] : "";
-    q(d, "#lhM").textContent = etPlotSaid(q(d, "#lhC"), {xl: `Deformation ${dk}, ${du}`, yl: `${word}, ${fu}`, series: [{pts, ink: S.ink, w: +S.w, dash: ({Dash: [7, 4], Dot: [2, 3]})[S.t]}], marks: n ? [{x: pts[S.at][0], y: pts[S.at][1], ink: "#ff0000", round: true}] : [], none: "This load case has no steps for the link."});
+    q(d, "#lhM").textContent = etPlotSaid(q(d, "#lhC"), {xl: `Deformation ${dk}, ${du}`, yl: `${word}, ${fu}`, series: [{pts, ink: S.ink, w: +S.w, dash: plotDash[S.t]}], marks: n ? [{x: pts[S.at][0], y: pts[S.at][1], ink: "#ff0000", round: true}] : [], none: "This load case has no steps for the link."});
     now = {table: {title: "Link Object Hysteresis", heads: ["Point", hist ? "Time sec" : "Step", `${dk} ${du}`, `${fk} ${fu}`], rows: pts.map((p, i) => [i + 1, p[2], p[0], p[1]])}};
     d.querySelectorAll("#lhG [data-k]").forEach(x => { const k = x.dataset.k; x.onfocus = () => { const h = help[k]; if (h) q(d, "#lhH").innerHTML = `<b>${h[0]}</b><br>${h[1]}`; }; x.onchange = () => { S[k] = x.value; if (k !== "name" && k !== "t" && k !== "w" && k !== "ink") S.at = 0; show(); }; });
   };
@@ -9504,7 +9518,7 @@ function etHysteresis(L) {
 }
 // ---- ETABS's Time History Plot window, its Plot Functions form and its Set Vertical Plot Functions form as pictured (RS1N, 2027-01-01). A function
 // is read from the program's own table of its kind; the kinds listed are the ones whose table the results hold at every step. Acceptance
-// Criteria D/C Ratios and Input Load are in no table at every step, so they are not offered. ----
+// Criteria D/C Ratios are in no table at every step, so they are not offered. ----
 const etfForces = [["Axial Force", "P"], ["Shear 2-2", "V2"], ["Shear 3-3", "V3"], ["Torsion", "T"], ["Moment 2-2", "M2"], ["Moment 3-3", "M3"]], etfDofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"].map(x => [x, x.toUpperCase()]), etfFm = a => a.map(x => [x[0] + x[1].toLowerCase(), x]);
 const etfWays = (...w) => w.map(([said, tail]) => [said, tail]);
 // [kind, table (the response type's end of its name left out), its ID rows [label, field...], component row's label, components [said, field...], rows under Response, groups' names, response types]
@@ -9526,7 +9540,16 @@ const etfKinds = [
   ["Base Force", /^basereactions$/, [], "Base Force Type", [["Base shear X", "FX"], ["Base shear Y", "FY"], ["Base force Z", "FZ"], ["Base moment X", "MX"], ["Base moment Y", "MY"], ["Base moment Z", "MZ"]], "Degree of Freedom"],
   ["Section Cut Force", /^sectioncutforcesanalysis$/, [["Section Cut", "SectionCut"]], "Component", ["F1", "F2", "F3", "M1", "M2", "M3"].map(x => [x, x]), "Response"], null,
   ["Energy", /^totalenergycomponents$/, [], "Energy Type", [["Input", "Input"], ["Kinetic", "Kinetic"], ["Potential", "Potential"], ["Global Damping", "GlobalDamp"], ["Nonlinear Viscous Damping", "LinkDampers"], ["Nonlinear Hysteretic Damping", "LinkHyst"], ["Error", "EnergyError"]], "Energy Component"],
-  ["Nonlinear Energy by Group", /^elementnonlinearenergybygroup$/, [["Group Name", "Group"]], "Energy Type", [["Nonlinear Viscous Damping", "Damp"], ["Nonlinear Hysteretic Damping", "Hyst"]], "Energy Component", etfWays(["Support", "Support"], ["Internal", "Internal"])]];
+  ["Nonlinear Energy by Group", /^elementnonlinearenergybygroup$/, [["Group Name", "Group"]], "Energy Type", [["Nonlinear Viscous Damping", "Damp"], ["Nonlinear Hysteretic Damping", "Hyst"]], "Energy Component", etfWays(["Support", "Support"], ["Internal", "Internal"])], null,
+  ["Input Load", /^$/, [], "Load Name", null, "Response"]];
+// Input Load: a time history's own load, its function by the scale, time factor and arrival time of the case, at each output time (Ahmed 2027-01-01). Read from the
+// model's load cases when Plot Functions opens. No picture of ETABS's rows for it yet.
+let etfLoads = new Map();
+function etfLoadsOf(tables, fns) {
+  const all = []; for (const [n, t] of Object.entries(tables)) if (/^Load Case Definitions - Time History - /.test(n)) { let was = {}; for (const r of t.rows || []) { const same = !r.Name || r.Name === was.Name, x = {...r, Name: r.Name || was.Name, NumSteps: r.NumSteps || (same ? was.NumSteps : ""), StepSize: r.StepSize || (same ? was.StepSize : "")}; all.push(was = x); } }
+  return sapFnLoadsOf(n => !/^Case - Modal/.test(n) ? [] : / 1 - General$/.test(n) ? all.map(r => ({Case: r.Name, OutSteps: r.NumSteps, StepSize: r.StepSize})) : all.map(r => ({...r, Case: r.Name})), fns, (acc, n) => acc ? "Acceleration " + n : n);
+}
+async function etfLoadsRead() { if (!window.cpmLive) return; const t = await etabsLoadRows().catch(() => null), a = await hmAnalysis(); if (t) etfLoads = etfLoadsOf(t, Object.fromEntries((a.functions || []).filter(f => /hist/i.test(f.kind || "")).map(f => [f.name, f.points || []]))); }
 const etfInks = [["Blue", "#0000ff"], ["Green", "#008000"], ["Magenta", "#ff00ff"], ["Orange", "#ffa500"], ["Cyan", "#00ffff"], ["Black", "#000000"], ["Gray", "#808080"], ["DarkBlue", "#00008b"], ["DarkGreen", "#006400"], ["DarkMagenta", "#8b008b"], ["DarkOrange", "#ff8c00"], ["DarkCyan", "#008b8b"], ["Red", "#ff0000"]];
 const etfKind = n => etfKinds.find(k => k && k[0] === n), etfNorm = n => norm(n).replace(/stepbystep$/, "");
 // The results' table of a function's kind and response type, by the program's own list of tables.
@@ -9534,10 +9557,12 @@ function etfTable(f) {
   const k = etfKind(f.type), way = k[6] && k[0] !== "Nonlinear Energy by Group" ? (k[6].find(w => w[0] === f.way) || k[6][0])[1] : null, own = fnTables().filter(n => k[1].test(etfNorm(n)) || (way === "absolute" && /^jointdisplacementsabsolute$/.test(etfNorm(n)) && k[0] === "Joint Displacement"));
   return (way === null ? own : own.filter(n => k[0] === "Wall Force/Stress/Strain" ? etfNorm(n) === way : way ? etfNorm(n).endsWith(way) : !/absolute$/.test(etfNorm(n)))).sort((a, b) => /step by step/i.test(b) - /step by step/i.test(a))[0] || "";
 }
-const etfHas = k => fnTables().some(n => k[1].test(etfNorm(n)));
+const etfHas = k => k[0] === "Input Load" ? etfLoads.size > 0 : fnTables().some(n => k[1].test(etfNorm(n)));
 // What a function can choose from, its choices put right, and its values: [step, value]. Objects, places and stations are the table's own.
 function etfRead(f, key) {
-  const k = etfKind(f.type), name = etfTable(f), t = P.tables[name], out = {name, ids: [], comps: [], more: [], pts: []}; if (!t || !fnHasSteps(t)) return out;
+  const k = etfKind(f.type), name = etfTable(f), t = P.tables[name], out = {name, ids: [], comps: [], more: [], pts: []};
+  if (f.type === "Input Load") { out.comps = [...etfLoads.keys()].map(n => [n, n]); if (!etfLoads.has(f.comp)) f.comp = (out.comps[0] || [""])[0]; const by = isFinite(+f.sf) && f.sf !== "" ? +f.sf : 1; out.pts = sapFnLoadPts(f.comp, key, etfLoads).map(p => [p[0], p[1] * by]); out.unit = ""; return out; }
+  if (!t || !fnHasSteps(t)) return out;
   const all = [...((fnSteps(t).cases.get(key)) || new Map()).values()], F = t.fields; let left = all; f.id = f.id || {};
   const narrow = (label, i, say = x => x) => { const v = [...new Set(left.map(a => String(a[0][i] ?? "")))]; if (!v.includes(f.id[label])) f.id[label] = v[0] ?? ""; left = left.filter(a => String(a[0][i] ?? "") === f.id[label]); return [label, v.map(x => [x, say(x)])]; };
   for (const [label, ...n] of k[2]) { const i = col(F, ...n); if (i >= 0) out.ids.push(narrow(label, i)); }
@@ -9568,13 +9593,13 @@ function etfWindow() {
     const ts = ys.concat(X || []).flatMap(y => y.pts.map(p => p[0])), t0 = ts.reduce((a, b) => Math.min(a, b), ts.length ? Infinity : 0), t1 = ts.reduce((a, b) => Math.max(a, b), ts.length ? -Infinity : 0), user = S.ext !== "All", lo = user && S.a !== "" ? +S.a : t0, hi = user && S.b !== "" ? +S.b : t1, keep = a => a.filter(p => p[0] >= lo - 1e-9 && p[0] <= hi + 1e-9);
     const R = (k, l, v, o, off) => `<tr${off ? ' class="off"' : ""}><td>${esc(l)}</td><td>${o ? `<select data-k="${k}">${opts(o, v)}</select>` : `<input data-k="${k}" value="${esc(v)}" ${off ? "disabled" : ""}>`}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`;
     q(d, "#tpG").innerHTML = hd("Name") + R("name", "Name", S.name) + hd("Plot Definition") + R("case", "Load Case", S.case, cs) + R("x", "Horizontal Function", S.x, [["", tw], ...S.fs.map(f => [f.name, f.name])]) + `<tr><td>Vertical Functions</td><td><button type="button" data-tb="ys2" style="width:100%;text-align:left;overflow:hidden;white-space:nowrap">${S.ys.length} Item${S.ys.length === 1 ? "" : "s"}: ${esc(S.ys.join(", "))}</button></td></tr>` + hd("Response Recovery") + R("ext", "Recovery Extent", S.ext, ["All", "User Specified"]) + R("a", "Start " + tw + un, lo, null, !user) + R("b", "End " + tw + un, hi, null, !user) + hd("Legend") + R("legend", "Legend Type", S.legend, ["None", "Integrated"]);
-    const series = ys.map(y => ({name: y.f.name + (y.unit ? ", " + y.unit : ""), ink: y.f.ink, w: +y.f.w, dash: ({Dash: [7, 4], Dot: [2, 3]})[y.f.t], steps: keep(y.pts), pts: X ? fnPairs(keep(X.pts), keep(y.pts)) : keep(y.pts)}));
+    const series = ys.map(y => ({name: y.f.name + (y.unit ? ", " + y.unit : ""), ink: y.f.ink, w: +y.f.w, dash: plotDash[y.f.t], steps: keep(y.pts), pts: X ? fnPairs(keep(X.pts), keep(y.pts)) : keep(y.pts)}));
     q(d, "#tpM").textContent = etPlotSaid(q(d, "#tpC"), {xl: X ? X.f.name + (X.unit ? ", " + X.unit : "") : hist ? "Time, sec" : "Step", yl: S.ys.length === 1 && ys[0].unit ? `${S.ys[0]}, ${ys[0].unit}` : S.ys.join("; "), series, legend: S.legend !== "None", marks: series[0] && series[0].pts.length ? [{x: series[0].pts[0][0], y: series[0].pts[0][1], ink: "#ff0000", round: true}] : [], none: S.ys.length ? "This load case has no values at its steps for these functions." : "Pick the functions to plot under Vertical Functions."});
     const m = series.map(s => new Map(s.steps)), mx = X ? new Map(keep(X.pts)) : null, all = [...new Set(series.flatMap(s => s.steps.map(p => p[0])))].sort((a, b) => a - b);
     now = {table: {title: "Time History Plot", heads: [hist ? "Time sec" : "Step", ...(X ? [X.f.name + " " + X.unit] : []), ...ys.map(y => `${y.f.name} ${y.unit}`)], rows: all.map(s => [s, ...(mx ? [mx.get(s) ?? ""] : []), ...m.map(a => a.get(s) ?? "")])}};
     d.querySelectorAll("#tpG [data-k]").forEach(x => { const k = x.dataset.k; x.onfocus = () => { const h = help[k]; if (h) q(d, "#tpH").innerHTML = `<b>${h[0]}</b><br>${h[1]}`; }; x.onchange = () => { S[k] = x.value; show(); if (k === "case") ask(show); }; }); q(d, "[data-tb=ys2]").onclick = () => etfVertical(S, show);
   };
-  d.querySelectorAll(".etrTB [data-tb]").forEach(b => b.onclick = () => { const k = b.dataset.tb, c = q(d, "#tpC"); if (k === "table") rwShowTable(now); else if (k === "fs") etfForm(S, () => { show(); ask(show); }); else if (k === "ys") etfVertical(S, show); else if (k === "grid") { const g = q(d, ".etrPG"); g.style.display = g.style.display === "none" ? "" : "none"; } else if (k === "save") { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = S.name + ".png"; a.click(); } else { const w0 = window.open(""); if (w0) { w0.document.write(`<img src="${c.toDataURL("image/png")}">`); w0.print(); } } });
+  d.querySelectorAll(".etrTB [data-tb]").forEach(b => b.onclick = () => { const k = b.dataset.tb, c = q(d, "#tpC"); if (k === "table") rwShowTable(now); else if (k === "fs") etfLoadsRead().then(() => etfForm(S, () => { show(); ask(show); })); else if (k === "ys") etfVertical(S, show); else if (k === "grid") { const g = q(d, ".etrPG"); g.style.display = g.style.display === "none" ? "" : "none"; } else if (k === "save") { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = S.name + ".png"; a.click(); } else { const w0 = window.open(""); if (w0) { w0.document.write(`<img src="${c.toDataURL("image/png")}">`); w0.print(); } } });
   show(); ask(show); return d;
 }
 function etfVertical(S, done) {
@@ -9591,7 +9616,7 @@ function etfForm(S, done) {
   const show = () => {
     at = Math.min(at, fs.length - 1); q(d, "#pfL").innerHTML = `<tr><th>Function Name</th><th>Function Type</th></tr>` + fs.map((f, i) => `<tr data-i="${i}"${i === at ? ' class="on" style="background:#0078d7;color:#fff"' : ""}><td>${esc(f.name)}</td><td>${esc(f.type)}</td></tr>`).join(""); d.querySelectorAll("#pfL [data-i]").forEach(r => r.onclick = () => { at = +r.dataset.i; show(); });
     const f = fs[at]; if (!f) return q(d, "#pfG").innerHTML = ""; const k = etfKind(f.type), r = etfRead(f, S.case), group = f.type === "Nonlinear Energy by Group", ways = k[6] ? R("way", group ? "Element Type" : f.type.startsWith("Wall") ? "Plot Type" : "Response Type", f.way, k[6].filter(w => group || etfTable({...f, way: w[0]})).map(w => w[0])) : "", comp = R("comp", k[3], f.comp, r.comps.map(c => c[0])), more = r.more.map(([l, key, o]) => key ? R("id:" + key, l, f.id[key], o) : off(l, o)).join("");
-    q(d, "#pfG").innerHTML = hd("Name") + R("name", "Name", f.name) + hd("Function Type") + off("Plot Function Type", f.type) + (r.ids.length ? hd("ID") + r.ids.map(([l, o]) => R("id:" + l, l, f.id[l], o)).join("") + (group ? ways : "") : "") + (f.type === "Story Force" ? more : "") + hd(k[5]) + (group ? "" : ways) + (f.type === "Link Force" ? more + comp : comp + (f.type === "Story Force" ? "" : more)) + hd("Display Settings") + R("t", "Line Type", f.t, ["Solid", "Dash", "Dot"]) + R("w", "Line Width", f.w, [["1", "1 Pixel (Regular)"], ["2", "2 Pixels"], ["3", "3 Pixels"], ["4", "4 Pixels"]]) + R("ink", "Line Color", f.ink, [...etfInks.map(x => [x[1], x[0]]), ...(etfInks.some(x => x[1] === f.ink) ? [] : [[f.ink, f.ink]])]) + R("sf", "Scale Factor", f.sf);
+    q(d, "#pfG").innerHTML = hd("Name") + R("name", "Name", f.name) + hd("Function Type") + off("Plot Function Type", f.type) + (r.ids.length ? hd("ID") + r.ids.map(([l, o]) => R("id:" + l, l, f.id[l], o)).join("") + (group ? ways : "") : "") + (f.type === "Story Force" ? more : "") + hd(k[5]) + (group ? "" : ways) + (f.type === "Link Force" ? more + comp : comp + (f.type === "Story Force" ? "" : more)) + hd("Display Settings") + R("t", "Line Type", f.t, etLineT) + R("w", "Line Width", f.w, etLineW) + R("ink", "Line Color", f.ink, [...etfInks.map(x => [x[1], x[0]]), ...(etfInks.some(x => x[1] === f.ink) ? [] : [[f.ink, f.ink]])]) + R("sf", "Scale Factor", f.sf);
     d.querySelectorAll("#pfG [data-k]").forEach(x => x.onchange = () => { const n = x.dataset.k, v = x.value.trim(); if (n.startsWith("id:")) f.id[n.slice(3)] = x.value; else if (n === "name") { if (!v || fs.some(o => o !== f && o.name === v)) return formError(d, v ? `There is already a function named ${v}.` : "Give the function a name."); f.name = v; } else if (n === "sf") { if (!isNum(v)) return formError(d, "The scale factor is a number."); f.sf = v; } else f[n] = x.value; show(); });
   };
   q(d, "#pfA").onchange = e => { if (e.target.value) { fs.push(etfNew(fs, e.target.value)); at = fs.length - 1; e.target.value = ""; show(); } }; q(d, "#pfC").onclick = () => { if (fs[at]) { const c = {...fs[at], id: {...fs[at].id}, was: null, name: etfNew(fs, fs[at].type).name}; fs.push(c); at = fs.length - 1; show(); } }; q(d, "#pfD").onclick = () => { if (fs.length > 1) { fs.splice(at, 1); show(); } else formError(d, "The plot needs one function."); };
@@ -9652,12 +9677,12 @@ async function etHinges(t) {
     const h = list.get(S.h), D = dofs(h), gen = gens.get(h.g); if (!D.includes(S.dof)) S.dof = D[D.length - 1]; const [kind, dk] = word[S.dof], turn = du(S.dof) === "rad", hist = ty < 0 || t.rows.some(r => String(r[at.c]) === S.case && /hist/i.test(r[ty]));
     steps = t.rows.filter(r => H.key(r) === S.h && String(r[at.c]) === S.case).map(r => [H.step(r), r]).filter(x => isFinite(x[0])).sort((a, b) => a[0] - b[0]); S.at = Math.max(0, Math.min(steps.length - 1, S.at)); pts = steps.map(([, r]) => [H.dof(r, dk) || 0, H.val(r, S.dof) || 0]);
     const run = (i, k) => { let a = 0, b = 0; for (let j = 0; j <= i; j++) { const v = H.dof(steps[j][1], k) || 0; a = Math.min(a, v); b = Math.max(b, v); } return [b, a]; }, row = steps[S.at], mm = row ? run(S.at, dk) : ["", ""], back = gen && D.length === 1 ? rwnBackbone(gen.rows) : null, pw = `Plastic ${dk}`, ink = {B: "#00ff00", C: "#00ffff", D: "#ff00ff", E: "#ff0000", IO: "#00ff00", LS: "#00ffff", CP: "#ff0000"};
-    const R = (k, l, v, o) => `<tr><td>${esc(l)}</td><td>${o ? `<select data-k="${k}">${opts(o, v)}</select>` : `<input data-k="${k}" value="${esc(v)}">`}</td></tr>`, off = (l, v) => `<tr class="off"><td>${esc(l)}</td><td style="opacity:.65">${esc(String(v))}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`, same = a => all.filter(a), lineRows = (a, n) => hd(n) + R(a + "v", "Visible", S[a + "v"], ["Yes", "No"]) + R(a + "t", "Line Type", S[a + "t"], ["Solid", "Dash", "Dot"]) + R(a + "w", "Line Width", S[a + "w"], [["1", "1 Pixel (Regular)"], ["2", "2 Pixels"], ["3", "3 Pixels"], ["4", "4 Pixels"]]) + `<tr><td>Line Color</td><td><input type="color" data-k="${a}i" value="${S[a + "i"]}" style="height:18px;padding:0"></td></tr>`;
+    const R = (k, l, v, o) => `<tr><td>${esc(l)}</td><td>${o ? `<select data-k="${k}">${opts(o, v)}</select>` : `<input data-k="${k}" value="${esc(v)}">`}</td></tr>`, off = (l, v) => `<tr class="off"><td>${esc(l)}</td><td style="opacity:.65">${esc(String(v))}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`, same = a => all.filter(a), lineRows = (a, n) => hd(n) + R(a + "v", "Visible", S[a + "v"], ["Yes", "No"]) + R(a + "t", "Line Type", S[a + "t"], etLineT) + R(a + "w", "Line Width", S[a + "w"], etLineW) + `<tr><td>Line Color</td><td><input type="color" data-k="${a}i" value="${S[a + "i"]}" style="height:18px;padding:0"></td></tr>`;
     const inS = same(x => x.story === h.story && isWall(x) === isWall(h)), inK = inS.filter(x => x.kind === h.kind), of = inK.filter(x => x.lb === h.lb), top = q(d, ".etrPG div").scrollTop;
     q(d, "#hrG").innerHTML = hd("Load Case and DOF") + R("case", "Load Case", S.case, cases) + R("dof", "Hinge DOF", S.dof, D) + hd("Hinge Identification") + R("story", "Story", h.story, uniq(all.map(x => x.story))) + R("type", "Object Type", isWall(h) ? "Wall" : "Frame", uniq(all.map(x => isWall(x) ? "Wall" : "Frame"))) + (isWall(h) ? "" : R("kind", "Frame Type", h.kind, ["Column", "Beam", "Brace"].filter(k => all.some(x => x.kind === k)))) + R("lb", h.kind + " Label", h.lb, uniq(inK.map(x => x.lb))) + R("h", "Hinge", S.h, of.map(x => [x.k, x.said])) + off("Hinge Type", (gen || {}).kind || (D.length > 1 ? "Interacting " + D.join("-") : `${kind} ${S.dof}`)) + off("Relative Distance", h.rd)
       + lineRows("r", "Hinge Response Curve") + lineRows("b", "Backbone Curve") + hd("Legend") + off("Legend Type", "None") + hd("Current Step Data") + (row ? off("Load Step", hist ? S.at : row[0]) + (hist ? off("Time (sec)", row[0]) : "") + off(`${S.dof} (${fu(S.dof)})`, rwSay(pts[S.at][1])) + off(`${pw} (${du(S.dof)})`, rwSay(pts[S.at][0])) + off(`${pw} Max (${du(S.dof)})`, rwSay(mm[0])) + off(`${pw} Min (${du(S.dof)})`, rwSay(mm[1])) + off("Hinge State", le(row[1][at.st])) + off("Hinge Status", le(row[1][at.ss])) : "");
     q(d, ".etrPG div").scrollTop = top; q(d, "#hrW").textContent = hist ? "Time, sec" : "Step"; q(d, "#hrN").value = row ? row[0] : "";
-    const dash = k => ({Dash: [7, 4], Dot: [2, 3]})[S[k]], series = []; if (S.bv === "Yes" && back) series.push({pts: back.line, ink: S.bi, w: +S.bw, dash: dash("bt")}); if (S.rv === "Yes") series.push({pts, ink: S.ri, w: +S.rw, dash: dash("rt")});
+    const dash = k => plotDash[S[k]], series = []; if (S.bv === "Yes" && back) series.push({pts: back.line, ink: S.bi, w: +S.bw, dash: dash("bt")}); if (S.rv === "Yes") series.push({pts, ink: S.ri, w: +S.rw, dash: dash("rt")});
     const marks = S.bv !== "Yes" ? [] : back ? [...back.marks.map(m => ({...m, ink: ink[m.k], bar: true})), ...back.points.map(m => ({...m, ink: ink[m.k]}))] : [{x: 0, y: 0, ink: S.bi}]; if (row) { const k = rwnHinge(row[1][at.ss]) || "", s = rwnHinge(row[1][at.st]) || ""; marks.push({x: pts[S.at][0], y: pts[S.at][1], ink: (k !== "AtoIO" && rwStateInk[k]) || rwStateInk[s] || "#808080", round: true}); }
     const title = "Hinge Response - " + h.said, xl = `Plastic ${turn ? "Rotation" : "Displacement"}, ${du(S.dof)}`; etPlot(q(d, "#hrC"), {title, xl, yl: `${kind} ${S.dof}, ${fu(S.dof)}`, series, marks, legend: false, none: "This load case has no steps for the hinge."});
     const every = series.flatMap(s => s.pts), lo = every.reduce((a, p) => !a || p[1] < a[1] ? p : a, null), hi = every.reduce((a, p) => !a || p[1] > a[1] ? p : a, null), six = v => +v.toFixed(6), five = v => +v.toFixed(5); q(d, "#hrM").textContent = every.length ? `Max: (${five(hi[0])}, ${six(hi[1])});   Min: (${five(lo[0])}, ${six(lo[1])})` : "";
@@ -9790,14 +9815,14 @@ const sapShellC = ["F11", "F22", "F12", "FMAX", "FMIN", "FVM", "M11", "M22", "M1
 // SAP2000's Load Functions (its form, RS4, 2027-01-01): a time history's own load, the function at each output time by its scale factor, time factor and arrival time.
 // rows: the model's rows of a table ("Case - Modal History 2 - Load Assignments"), fns: {name: [[time, value]]}. An acceleration is named as SAP2000's list names it: acc dir 1.
 let sapFnLoads = new Map();
-function sapFnLoadsOf(rows, fns) {
+function sapFnLoadsOf(rows, fns, say) {
   const out = new Map(); for (const kind of ["Direct History", "Modal History"]) for (const r of rows(`Case - ${kind} 2 - Load Assignments`)) {
-    const acc = /^acc/i.test(r.LoadType || ""), id = acc ? "acc dir " + ({X: 1, Y: 2, Z: 3}[String(r.LoadName).slice(-1)] || String(r.LoadName).slice(-1)) : String(r.LoadName), g = rows(`Case - ${kind} 1 - General`).find(x => x.Case === r.Case) || {}, pts = fns[r.Function]; if (!pts || !pts.length || !(+g.OutSteps > 0) || !(+g.StepSize > 0)) continue;
+    const acc = /^acc/i.test(r.LoadType || ""), id = say ? say(acc, String(r.LoadName)) : acc ? "acc dir " + ({X: 1, Y: 2, Z: 3}[String(r.LoadName).slice(-1)] || String(r.LoadName).slice(-1)) : String(r.LoadName), g = rows(`Case - ${kind} 1 - General`).find(x => x.Case === r.Case) || {}, pts = fns[r.Function]; if (!pts || !pts.length || !(+g.OutSteps > 0) || !(+g.StepSize > 0)) continue;
     if (!out.has(id)) out.set(id, new Map()); const m = out.get(id); if (!m.has(r.Case)) m.set(r.Case, {n: +g.OutSteps, dt: +g.StepSize, loads: []}); m.get(r.Case).loads.push({pts, sf: +((acc ? r.TransAccSF ?? r.RotAccSF : r.LoadSF) ?? 1), tf: +(r.TimeFactor ?? 1) || 1, at: +(r.ArrivalTime ?? 0) || 0});
   } return out;
 }
 const sapFnAt = (pts, t) => { if (t < pts[0][0] - 1e-9) return 0; for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [a, b] = [pts[i - 1], pts[i]]; return b[0] > a[0] ? a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]) : b[1]; } return pts[pts.length - 1][1]; };
-const sapFnLoadPts = (id, key) => { const c = (sapFnLoads.get(id) || new Map()).get(key); return !c ? [] : [...Array(c.n + 1).keys()].map(i => { const t = +(i * c.dt).toPrecision(12); return [t, c.loads.reduce((v, l) => v + (t < l.at - 1e-9 ? 0 : l.sf * sapFnAt(l.pts, (t - l.at) / l.tf)), 0)]; }); };
+const sapFnLoadPts = (id, key, of = sapFnLoads) => { const c = (of.get(id) || new Map()).get(key); return !c ? [] : [...Array(c.n + 1).keys()].map(i => { const t = +(i * c.dt).toPrecision(12); return [t, c.loads.reduce((v, l) => v + (t < l.at - 1e-9 ? 0 : l.sf * sapFnAt(l.pts, (t - l.at) / l.tf)), 0)]; }); };
 async function sapFnLoadsRead() { if (!window.cpmLive) return; const t = await sapRows().catch(() => null), a = await hmAnalysis(); if (t) sapFnLoads = sapFnLoadsOf(n => ((t[n] || {}).rows || []), Object.fromEntries((a.functions || []).filter(f => /hist/i.test(f.kind || "")).map(f => [f.name, f.points || []]))); }
 // A shell function's output location: how much each joint of which element counts there. els: {element: [joint]}, at: joint => [x, y, z], ax: the shell's axes, o: the offsets
 // along them from the joint, near: Move Output Location To Closest Joint. null when the place is on none of the shell's elements.
@@ -10104,12 +10129,12 @@ function rwPushSolve(S, D, funcs) {
     if (!(tc > 0)) { out.none = "Give the period Tc where the constant acceleration of the spectrum ends."; return out; }
     // The one-degree system in accelerations: mass 1, its curve the capacity in spectral coordinates.
     out.cap = cap.map(([, a], i) => [c[i][0] / pf1, a]); // its movements by the first step's Gamma, as ETABS 23.2 plots them
-    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
+    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = r.found && isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
     // Past the last step there is no displaced shape: the program takes Gamma as 1 and gives no shear.
-    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the curve's largest shear"]); }
+    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the last step of the curve"]); }
     if (found) out.point = {x: r.dt, y: r.past ? r.fy / g : rwnAt([[0, 0], [r.dy, r.fy / g], [Math.max(r.dm, r.dy), r.fy / g]], r.dt), d, v: r.past ? null : rwnAt(c, d)};
-    out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
-    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, isFinite(d) ? rwSay(d) : ""], ...(r.past ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, Math.min(r.dm, out.cap.find(p => p[1] === Math.max(...out.cap.map(p => p[1])))[0])))]]), [`dy* (${U.l})`, rwSay(r.dy)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
+    if (r.found) out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; else out.said.push(["Note", "No target displacement was found: the iteration does not come to an end"]); out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
+    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, r.found && isFinite(d) ? rwSay(d) : ""], ...(r.past || !r.found ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, r.past ? out.cap.find(p => p[1] === top)[0] : r.dm))]]), [`dy* (${U.l})`, rwSay(r.found ? r.dy : 0)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
   }
   return out;
 }
@@ -10378,7 +10403,7 @@ function etrChooseTables(ed, rw) {
     <div class="etrCTb"><div class="etrTree" id="ctT"></div>
       <div class="etrCTr"><fieldset><legend>Load Patterns (Model Def.)</legend><button id="ctP">Select Load Patterns...</button><div id="ctPn"></div></fieldset>
         ${hasRes ? `<fieldset><legend>Load Cases (Results)</legend><button id="ctC">Select Load Cases...</button><div id="ctCn"></div></fieldset>` : ""}
-        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT || safeT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}<label><input type="checkbox" id="ctUnf">Show Unformatted</label>`}</fieldset>
+        <fieldset><legend>Options</legend><label><input type="checkbox" id="ctSel" ${sel.size || selJ.size ? "" : "disabled"}>Selection Only</label>${ed ? `<label><input type="checkbox" id="ctAll" disabled>Show All Fields</label><label><input type="checkbox" id="ctExp">Expose All Input Tables</label>` : `${sapT || safeT ? `<input type="checkbox" id="ctUsed" checked hidden>` : `<label><input type="checkbox" id="ctUsed">Show if Used in Model</label>`}${rw ? "" : `<label><input type="checkbox" id="ctUnf" ${sapT && etrUnf ? "checked" : ""}>Show Unformatted</label>`}`}</fieldset>
         <fieldset><legend>Named Sets</legend>${sapT ? `<button disabled>Save Named Set...</button>` : ""}<button id="ctNS" ${ed || safeT ? "" : "disabled"}>Show Named Set...</button>${sapT ? `<button disabled>Delete Named Set...</button>` : ""}</fieldset>
         <span></span><div class="etrOkC"><button id="ctOK" class="primary" disabled>OK</button><button id="ctCa">Cancel</button></div></div></div>
     ${ed ? `<div class="etrCTf"><span>Click the OK button to interactively edit the selected tables</span></div>` : sapT ? `<div class="etrCTf"><button id="ctFF">Table Formats File...</button><span id="ctFn">Current Table Formats File:  ${esc(etrFormatFile ? etrFormatFile.name : "Program Default")}</span></div>` : `<div class="etrCTf"><button id="ctFF">Table Format File...</button><span id="ctFn">Current Table Format File:  ${esc(etrFormatFile ? etrFormatFile.name : "None - Program Default")}</span></div>`}</div>`, [], {width: 760});
@@ -10447,7 +10472,7 @@ function etrChooseTables(ed, rw) {
   else if (!ed) { q(d, "#ctFF").onclick = pickFile;
   q(d, "[data-m=edit]").onclick = e => popMenu(e.target, [["Select Load Patterns...", pickPats], ["Set Table Formats File...", pickFile]]); }
   q(d, "#ctCa").onclick = () => d.close();
-  q(d, "#ctOK").onclick = () => { const list = names.filter(n => PK.has(n)); d.close(); if (rw) return rw.done(list, pats.every(p => etrPatSel.has(p)) ? null : pats.filter(p => etrPatSel.has(p))); if (ed) return eteIdbEditor(list, {selOnly: q(d, "#ctSel").checked, allFields: q(d, "#ctAll").checked}); etrShown = list; etrTableViewer(list, {selOnly: q(d, "#ctSel").checked, unformatted: q(d, "#ctUnf").checked}); };
+  q(d, "#ctOK").onclick = () => { const list = names.filter(n => PK.has(n)); d.close(); if (rw) return rw.done(list, pats.every(p => etrPatSel.has(p)) ? null : pats.filter(p => etrPatSel.has(p))); if (ed) return eteIdbEditor(list, {selOnly: q(d, "#ctSel").checked, allFields: q(d, "#ctAll").checked}); etrShown = list; etrUnf = q(d, "#ctUnf").checked; etrTableViewer(list, {selOnly: q(d, "#ctSel").checked, unformatted: q(d, "#ctUnf").checked}); };
   counts(); tree();
   return d;
 }
@@ -11294,7 +11319,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     hole ? null : infoModifiers(now, L.pd.shell_modifiers),
     hole ? null : pr("Local Axis 2 Angle", infoAngle(now.angle || one("Local Axes").Angle), null, {key: "angle", type: "num"}, {unit: "deg"}),
     pr("Cardinal Point", cp[0].toUpperCase() + cp.slice(1).toLowerCase(), null, infoPick("cp", ["Top", "Middle", "Bottom"])),
-    pr("Joint Offsets", offs.length ? "Yes" : "None", o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
+    pr("Joint Offsets", offs.length ? "Yes" : "None", etabs && !offs.length ? [] : o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
     etabs ? pr("Transform Stiffness for Offsets", infoYes(tr) ? "Yes" : "No", null, infoYesNo("tr")) : null,
     etabs ? pr("Thickness Overwrites", thick.length ? "Yes" : "None", [pr("Thickness Type", thick.length ? "User Thickness Overwrites" : "From Section Property", null, null, infoRo),
       thick.length ? pr("Joints", String(thick.length), o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1), n = String(cornerNames[i] || "").replace(/@.*$/, ""); return pr("Joint " + (i + 1) + (n ? ": " + n : ""), infoNum(DS.show(r ? +r.Thickness : 0)) + " " + DS.label, null, null, infoRo); }), null, {form: "aThickness"}) : null].filter(Boolean), null, {form: "aThickness"})
@@ -11304,7 +11329,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     wall && etabs && !hole ? pr("Pier", now.pier || "None", null, labels("pier")) : null, wall && etabs && !hole ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
     hole ? null : pr(wall ? "Wall Meshing Options" : "Floor Meshing Options", meshName, meshKids, null, {form: wall ? "aWallMesh" : "aFloorMesh"}),
     hole ? null : pr("Create Auto Edge Constraints", con === undefined || infoYes(con) ? "Yes" : "No", null, infoYesNo("edgec")),
-    pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
+    pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", etabs && !edge.some(r => freed(r).length) ? [] : o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
     hole ? null : pr("Material Overwrite", one("Material Overwrites").Material || "None", null, infoPick("material", ["None"].concat(mats))),
     infoGroups(now.groups || []),
     wall && etabs && !hole ? pr("Hinge Reinforcement", Object.keys(steel).length ? "User" : "Current design", null, null, {form: "aWallHingeRebar"}) : null,
@@ -14616,25 +14641,73 @@ async function etgSlabOverwrites(names, table) {
 }
 // A strip is drawn over the slab and not picked in the view, so with more than one the form asks which first.
 // What a design form needs first, said in a box as the program says it.
-// The programs' own calculator (picture CSI-Calculator, 2026-12-31): Shift+Enter in a number's box opens it with the box's value; OK
-// puts the result in the box. What its View and Edit menus hold is in no picture (docs/NOT-PROVEN.md).
-let csiCalcRad = false;
+// The programs' own calculator (pictures P4-*, ETABS 23.2, 2027-01-01): Shift+Enter in a number's box opens it with the box's value; OK
+// puts the result in the box. Its menus, groups, lists and the Basic Math functions are as pictured; the functions of the other types, their
+// words and what the unit list does are in no picture (docs/NOT-PROVEN.md).
+let csiCalcRad = false; const csiCalcMem = ["", ""], csiCalcShown = {f: false, n: false, m: false};
+const csiCalcTypes = {
+  "Basic Math": [["ABS( )", "Returns the absolute value of a number.", "ABS(-3.4) = 3.4"], ["EVEN( )", "Rounds a number away from zero to the next even whole number.", "EVEN(3.4) = 4"], ["EXP( )", "Returns e raised to a power.", "EXP(1) = 2.71828"], ["FACT( )", "Returns the factorial of a whole number.", "FACT(4) = 24"],
+    ["LOG10( )", "Returns the base 10 logarithm of a number.", "LOG10(100) = 2"], ["LN( )", "Returns the natural logarithm of a number.", "LN(2.71828) = 1"], ["M1( )", "Returns the value in Memory 1.", "M1()"], ["M2( )", "Returns the value in Memory 2.", "M2()"], ["MOD( )", "Returns the remainder of a division.", "MOD(7,3) = 1"],
+    ["ODD( )", "Rounds a number away from zero to the next odd whole number.", "ODD(3.4) = 5"], ["PI()", "Returns pi.", "PI() = 3.14159"], ["RNDDN( )", "Rounds a number toward zero to a number of decimals.", "RNDDN(3.47,1) = 3.4"], ["RNDUP( )", "Rounds a number away from zero to a number of decimals.", "RNDUP(3.41,1) = 3.5"], ["SQR( )", "Returns the square root of a number.", "SQR(9) = 3"], ["TRUNC( )", "Leaves out the decimals of a number.", "TRUNC(3.9) = 3"]],
+  "Trigonometry": ["SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"].map(n => [n + "( )", `Returns the ${n[0] === "A" ? "inverse " : ""}${{SIN: "sine", COS: "cosine", TAN: "tangent"}[n.replace(/^A/, "")]} of ${n[0] === "A" ? "a number, as an angle" : "an angle"}.`, {SIN: "SIN(30) = 0.5", COS: "COS(60) = 0.5", TAN: "TAN(45) = 1", ASIN: "ASIN(0.5) = 30", ACOS: "ACOS(0.5) = 60", ATAN: "ATAN(1) = 45"}[n] + " in degrees"]),
+  "Length Conversions": [["INTOMM( )", "Turns inches into millimetres.", "INTOMM(1) = 25.4"], ["MMTOIN( )", "Turns millimetres into inches.", "MMTOIN(25.4) = 1"], ["FTTOM( )", "Turns feet into metres.", "FTTOM(1) = 0.3048"], ["MTOFT( )", "Turns metres into feet.", "MTOFT(0.3048) = 1"]],
+  "Force Conversions": [["KIPTOKN( )", "Turns kips into kilonewtons.", "KIPTOKN(1) = 4.44822"], ["KNTOKIP( )", "Turns kilonewtons into kips.", "KNTOKIP(4.44822) = 1"], ["LBTON( )", "Turns pounds into newtons.", "LBTON(1) = 4.44822"], ["NTOLB( )", "Turns newtons into pounds.", "NTOLB(4.44822) = 1"]],
+  "Temp Conversions": [["FTOC( )", "Turns degrees Fahrenheit into Celsius.", "FTOC(212) = 100"], ["CTOF( )", "Turns degrees Celsius into Fahrenheit.", "CTOF(100) = 212"]],
+  "Angle Conversions": [["DEGTORAD( )", "Turns degrees into radians.", "DEGTORAD(180) = 3.14159"], ["RADTODEG( )", "Turns radians into degrees.", "RADTODEG(3.14159265) = 180"]],
+  "Hyperbolic Trigonometry": [["SINH( )", "Returns the hyperbolic sine of a number.", "SINH(1) = 1.1752"], ["COSH( )", "Returns the hyperbolic cosine of a number.", "COSH(0) = 1"], ["TANH( )", "Returns the hyperbolic tangent of a number.", "TANH(1) = 0.76159"]],
+};
 function csiCalcValue(text) {
-  const t = String(text).trim().toLowerCase(), words = {sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, sqrt: 1, abs: 1, exp: 1, ln: 1, log: 1, pi: 1};
-  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (t.match(/[a-z]+/g) || []).some(w => !words[w] && w !== "e") || /\de\D*$|[a-z]\s+[a-z]/.test(t.replace(/\de[-+]?\d/g, "1"))) return NaN;
-  const k = csiCalcRad ? 1 : Math.PI / 180, F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, pi: Math.PI};
-  try { const v = Function(...Object.keys(F), `"use strict"; return (${t.replace(/\^/g, "**")});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
+  const t = String(text).trim().toLowerCase(), k = csiCalcRad ? 1 : Math.PI / 180, away = (x, odd) => { const a = Math.abs(x); let n = Math.ceil(a - 1e-12); if (n % 2 !== odd) n++; return x < 0 ? -n : n; }, mem = i => { const v = csiCalcMem[i].trim(); return v === "" ? 0 : Number(v); };
+  const to = (x, n, f) => { const p = 10 ** (n || 0), v = f(+(Math.abs(x) * p).toPrecision(14)) / p; return x < 0 ? -v : v; }, lb = 4.4482216152605, pi = () => Math.PI;
+  const F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, sqr: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10,
+    even: x => away(x, 0), odd: x => away(x, 1), fact: x => { if (!(Number.isInteger(x) && x >= 0 && x <= 170)) return NaN; let v = 1; for (let i = 2; i <= x; i++) v *= i; return v; }, m1: () => mem(0), m2: () => mem(1), mod: (a, b) => a - b * Math.floor(a / b), rnddn: (x, n) => to(x, n, Math.floor), rndup: (x, n) => to(x, n, Math.ceil), trunc: Math.trunc, pi,
+    intomm: x => x * 25.4, mmtoin: x => x / 25.4, fttom: x => x * 0.3048, mtoft: x => x / 0.3048, kiptokn: x => x * lb, kntokip: x => x / lb, lbton: x => x * lb, ntolb: x => x / lb, ftoc: x => (x - 32) / 1.8, ctof: x => x * 1.8 + 32, degtorad: x => x * Math.PI / 180, radtodeg: x => x * 180 / Math.PI};
+  const words = t.replace(/\b(log10|m1|m2)\b/g, "ln").replace(/\d\.?e[-+]?\d+/g, "1");
+  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (words.match(/[a-z]+/g) || []).some(w => !Object.hasOwn(F, w)) || /[a-z]\s+[a-z]/.test(words)) return NaN;
+  // "2+3" to a power is written with ^; pi alone is pi().
+  const js = t.replace(/\bpi\b(?!\s*\()/g, "pi()").replace(/\^/g, "**");
+  try { const v = Function(...Object.keys(F), `"use strict"; return (${js});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
+}
+// The result as the Result Format group says it.
+function csiCalcText(v, format, decimals, thousands) {
+  if (!Number.isFinite(v)) return ""; const n = Number(decimals), group = t => thousands ? t.replace(/^(-?\d+)/, x => x.replace(/\B(?=(\d{3})+$)/g, ",")) : t;
+  if (/^Number/.test(format)) return group(v.toFixed(n)); if (/^Percentage/.test(format)) return group((v * 100).toFixed(n)) + "%";
+  if (/^Scientific/.test(format)) return v.toExponential(n).toUpperCase().replace(/E([-+])(\d)$/, "E$10$2"); return group(String(+v.toPrecision(12)));
 }
 function csiCalculator(box) {
   const near = box.nextElementSibling && box.nextElementSibling.classList.contains("un") ? box.nextElementSibling.textContent.trim() : "", tr = box.closest("tr"), named = tr ? /,\s*([^,]{1,8})$/.exec((tr.querySelector("td.l") || tr.cells[0] || {}).textContent || "") : null;
-  const unit = near || (named ? named[1].trim() : "");
+  const unit = near || (named ? named[1].trim() : ""), mine = typeof boxUnits !== "undefined" && Object.hasOwn(boxUnits, unit.toLowerCase()) ? boxUnits[unit.toLowerCase()] : null, kind = mine ? mine.f ? "Force" : "Length" : "", units = kind === "Force" ? ["lb", "kip", "N", "kN", "kgf", "tonf"] : kind ? ["in", "ft", "mm", "cm", "m"] : [];
+  if (kind && !units.includes(unit)) units.push(unit);
+  const memory = n => `<button type="button" data-ms="${n}" style="min-width:0">Memory${n ? " 2" : "1"}</button><input data-mv="${n}" value="${esc(csiCalcMem[n])}"><button type="button" data-mr="${n}" style="min-width:0">Recall ${n + 1}</button>`;
   const d = dialog("CSI Calculator", `<div style="display:flex;gap:18px;margin:-4px 0 8px">${["View", "Edit", "Angles", "Close"].map(x => `<span data-cm="${x}" style="cursor:default">${x}</span>`).join("")}</div>
-    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off"><span>Result</span><input id="ccR" readonly></div></fieldset>`,
-    [["OK", x => { const v = csiCalcValue(q(x, "#ccF").value); if (!Number.isFinite(v)) { formError(x, "The formula gives no number."); return false; } box.value = String(+v.toPrecision(12)); ["input", "change"].forEach(e => box.dispatchEvent(new Event(e, {bubbles: true}))); }], ["Cancel"]], {width: 500});
-  const show = () => { q(d, "#ccL").textContent = `Calculate Formula   (${unit ? `Textbox Units: ${unit};   ` : ""}Angles Used in Trig Functions: ${csiCalcRad ? "Radians" : "Degrees"})`; const v = csiCalcValue(q(d, "#ccF").value); q(d, "#ccR").value = Number.isFinite(v) && q(d, "#ccF").value.trim() !== box.value.trim() ? String(+v.toPrecision(12)) : ""; };
-  q(d, "#ccF").oninput = show; q(d, "#ccF").select(); show();
-  d.querySelectorAll("[data-cm]").forEach(b => b.onclick = () => { const m = b.dataset.cm; if (m === "Close") d.close(); else if (m === "Angles") { csiCalcRad = !csiCalcRad; show(); } else hmSay(`What the calculator's ${m} menu holds is not known here yet.`); });
-  return d;
+    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr 46px 78px;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off" ${units.length ? "" : 'style="grid-column:2/5"'}>${units.length ? `<span>${kind}</span><select id="ccU">${opts(units, unit)}</select>` : ""}<span>Result</span><input id="ccR" value="${esc(box.value)}" readonly><button type="button" id="ccC" style="grid-column:3/5">Calculate</button></div></fieldset>
+    <fieldset data-cg="f"><legend>Result Format</legend><div style="display:grid;grid-template-columns:190px 90px 1fr;gap:4px 40px;align-items:center;padding:4px"><span>Format</span><span>Decimal</span><span></span><select id="ccT">${opts(["General", "Number  (e.g., 7.43)", "Percentage  (e.g., 6.89%)", "Scientific  (e.g., 4.32E+03)"])}</select><select id="ccD">${opts(Array.from({length: 11}, (_, i) => String(i)), "2")}</select><label><input type="checkbox" id="ccS"> Show 1000's separator</label></div></fieldset>
+    <fieldset data-cg="n"><legend>Insert Function in Formula</legend><div style="display:grid;grid-template-columns:60px 150px 1fr 80px;gap:12px 8px;align-items:center;padding:4px"><span>Type</span><select id="ccY">${opts(Object.keys(csiCalcTypes))}</select><div id="ccW" style="grid-row:1/3;grid-column:3;height:52px;overflow:auto;white-space:pre-line;font-size:11px"></div><button type="button" id="ccI" style="grid-row:1/3;grid-column:4;min-width:0">Insert</button><span>Function</span><select id="ccN"></select></div></fieldset>
+    <fieldset data-cg="m"><legend>Memory</legend><div style="display:grid;grid-template-columns:80px 1fr 100px;gap:10px 14px;align-items:center;padding:4px">${memory(0)}${memory(1)}</div></fieldset>`,
+    [["OK", x => { const v = value(); if (!Number.isFinite(v)) { formError(x, "The formula gives no number."); return false; } box.value = String(+v.toPrecision(12)); ["input", "change"].forEach(e => box.dispatchEvent(new Event(e, {bubbles: true}))); }], ["Cancel"]], {width: 590});
+  const F = q(d, "#ccF"), R = q(d, "#ccR"), U = q(d, "#ccU");
+  // The formula is in the unit the list shows, the result in the box's own.
+  const value = () => { const v = csiCalcValue(F.value), f = U && mine ? boxUnits[U.value.toLowerCase()] : null; return f ? v * (f.v / mine.v) : v; };
+  const title = () => { q(d, "#ccL").textContent = `Calculate Formula   (${unit ? `Textbox Units: ${unit};   ` : ""}Angles Used in Trig Functions: ${csiCalcRad ? "Radians" : "Degrees"})`; };
+  const show = () => { R.value = csiCalcText(value(), q(d, "#ccT").value, q(d, "#ccD").value, q(d, "#ccS").checked); };
+  const calculate = () => { if (Number.isFinite(value())) show(); else formError(d, "The formula gives no number."); };
+  const groups = () => d.querySelectorAll("[data-cg]").forEach(g => g.style.display = csiCalcShown[g.dataset.cg] ? "" : "none");
+  const words = () => { const f = csiCalcTypes[q(d, "#ccY").value].find(x => x[0] === q(d, "#ccN").value); q(d, "#ccW").textContent = f ? `${f[1]}\nExample:  ${f[2]}` : ""; };
+  const list = () => { q(d, "#ccN").innerHTML = opts(csiCalcTypes[q(d, "#ccY").value].map(x => x[0])); words(); };
+  const put = (i, v) => { csiCalcMem[i] = v; d.querySelector(`[data-mv="${i}"]`).value = v; }, insert = t => { const a = F.selectionStart ?? F.value.length, b = F.selectionEnd ?? a; F.setRangeText(t, a, b, "end"); const at = a + t.indexOf("(") + 1; F.focus(); if (/\( \)/.test(t)) F.setSelectionRange(at, at + 1); };
+  const clear = {"Clear Formula": () => { F.value = ""; }, "Clear Result": () => { R.value = ""; }, "Clear Memory": () => { put(0, ""); put(1, ""); }}, copy = () => { R.select(); if (navigator.clipboard) navigator.clipboard.writeText(R.value).catch(() => document.execCommand("copy")); else document.execCommand("copy"); };
+  const turn = k => { csiCalcShown[k] = !csiCalcShown[k]; groups(); }, all = on => { Object.keys(csiCalcShown).forEach(k => csiCalcShown[k] = on); groups(); };
+  const menus = {View: () => [["Format", () => turn("f"), csiCalcShown.f], ["Functions", () => turn("n"), csiCalcShown.n], ["Memory", () => turn("m"), csiCalcShown.m], null, ["Show All", () => all(true)], ["Hide All", () => all(false)], null, ["Always On Top", () => {}, true]],
+    Edit: () => [...Object.entries(clear), ["Clear All", () => Object.values(clear).forEach(f => f())], null, ["Copy Result   Ctrl+R", copy]], Angles: () => [["Degrees", () => { csiCalcRad = false; title(); }, !csiCalcRad], ["Radians", () => { csiCalcRad = true; title(); }, csiCalcRad]]};
+  const shut = () => d.querySelectorAll(".ccMenu").forEach(m => m.remove());
+  d.querySelectorAll("[data-cm]").forEach(b => b.onclick = e => { e.stopPropagation(); const was = b.querySelector(".ccMenu"); shut(); const name = b.dataset.cm; if (name === "Close") { d.close(); return; } if (was) return;
+    const m = document.createElement("div"); m.className = "ccMenu"; m.style.cssText = "position:absolute;z-index:5;margin-top:2px;padding:3px 0;background:var(--panel,Canvas);border:1px solid currentColor;box-shadow:2px 2px 5px #0004;white-space:pre";
+    for (const it of menus[name]()) { const row = document.createElement("div"); if (!it) row.style.cssText = "border-top:1px solid #8886;margin:3px 0"; else { row.textContent = (it[2] ? "\u2713 " : "   ") + it[0]; row.dataset.ci = it[0]; row.style.cssText = "padding:3px 18px 3px 8px"; row.onclick = ev => { ev.stopPropagation(); shut(); it[1](); }; } m.appendChild(row); }
+    b.appendChild(m); });
+  d.addEventListener("click", shut); d.addEventListener("keydown", e => { if (e.ctrlKey && /^r$/i.test(e.key)) { e.preventDefault(); copy(); } });
+  q(d, "#ccC").onclick = calculate; ["#ccT", "#ccD", "#ccS"].forEach(k => q(d, k).onchange = show); q(d, "#ccY").onchange = list; q(d, "#ccN").onchange = words; q(d, "#ccI").onclick = () => insert(q(d, "#ccN").value);
+  d.querySelectorAll("[data-mv]").forEach(i => i.onchange = () => { csiCalcMem[i.dataset.mv] = i.value; }); d.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => put(+b.dataset.ms, String(R.value).replace(/,|%$/g, ""))); d.querySelectorAll("[data-mr]").forEach(b => b.onclick = () => insert(csiCalcMem[b.dataset.mr]));
+  title(); list(); groups(); F.select(); return d;
 }
 document.addEventListener("keydown", e => {
   const b = e.target; if (e.key !== "Enter" || !e.shiftKey || !b || b.tagName !== "INPUT" || !/^(text|number|)$/.test(b.type) || b.readOnly || b.disabled || !b.closest(".dlg") || !b.closest(".etgG") || b.id === "ccF" || (b.value.trim() !== "" && !Number.isFinite(Number(b.value)))) return;
@@ -16376,15 +16449,20 @@ const sapDot = v => /^-?\d+$/.test(String(v)) ? v + "." : String(v);
 // The numbers are the work per volume, as the picture's title says (VW-*, 2026-12-31): the forces of one case times the strains the other's
 // give the section (P/EA, V/GAs, T/GJ, M/EI, with the section's and the frame's modifiers), summed along the frame and divided by area times
 // length. SAP2000's three frames, 0.0009, 0.0009 and 0.0002, are 0.00088, 0.00092 and 0.00023 by it.
-// An area's work per volume (2027-01-01): the program's own forces of one case on the joints of its elements times the other case's displacements of those
-// joints, over the area times the membrane thickness. ef, jd: the two tables; size: area label => its volume. A case read step by step gives none.
-function sapVwAreas(ef, jd, fc, dc, size) {
-  const out = new Map(); if (!ef || !jd) return out; const at = (t, n) => col(t.fields, n), U = new Map(), six = (t, ns) => ns.map(n => at(t, n)), iu = six(jd, ["U1", "U2", "U3", "R1", "R2", "R3"]), iw = six(ef, ["F1", "F2", "F3", "M1", "M2", "M3"]), ja = at(jd, "Joint"), jc = caseCol(jd.fields), a = at(ef, "Area"), e = at(ef, "AreaElem"), j = at(ef, "Joint"), c = caseCol(ef.fields), seen = new Set(), off = new Set(); if ([...iu, ...iw, ja, jc, a, j, c].some(i => i < 0)) return out;
-  for (const r of jd.rows) if (String(r[jc]) === dc) { const n = String(r[ja]); if (U.has(n)) return out; U.set(n, iu.map(i => parseFloat(r[i]) || 0)); }
-  for (const r of ef.rows) { if (String(r[c]) !== fc) continue; const n = String(r[a]), k = n + "|" + (e < 0 ? "" : r[e]) + "|" + r[j], u = U.get(String(r[j])); if (seen.has(k)) return new Map(); seen.add(k); if (!u) { off.add(n); continue; } out.set(n, (out.get(n) || 0) + iw.reduce((w, i, q) => w + (parseFloat(r[i]) || 0) * u[q], 0)); }
-  for (const [n, w] of out) { const v = size(n); if (off.has(n) || !(v > 0)) out.delete(n); else out.set(n, w / v); } return out;
+// An area's work per volume (2027-01-01), as a frame's: the shell forces of one case times the strains the other's give the section, over each element
+// (the corners' values between its joints) and the area's volume. t: the shell forces; prop: area label => {E, nu, t, tb, thick}, null when its section is
+// not a plain one of one material; size: the joints of an element => its area. A case read step by step gives none.
+function sapVwAreas(t, fc, dc, prop, size) {
+  const out = new Map(), sum = new Map(); if (!t) return out; const F = t.fields, a = col(F, "Area"), e = col(F, "AreaElem"), j = col(F, "Joint"), c = caseCol(F), at = ["F11", "F22", "F12", "M11", "M22", "M12", "V13", "V23"].map(n => col(F, n)); if ([a, j, c, ...at].some(i => i < 0)) return out;
+  const take = k => { const m = new Map(), twice = new Set(); for (const r of t.rows) { if (String(r[c]) !== k) continue; const n = r[a] + "\u0001" + (e < 0 ? "" : r[e]); if (!m.has(n)) m.set(n, new Map()); const g = m.get(n), p = String(r[j]); if (g.has(p)) twice.add(n); g.set(p, at.map(i => parseFloat(r[i]) || 0)); } return twice.size ? new Map() : m; }, A = take(fc), B = fc === dc ? A : take(dc);
+  for (const [n, g] of A) {
+    const h = B.get(n), own = n.split("\u0001")[0], q = prop(own), js = [...g.keys()], N = js.length; if (!h || !q || N < 3 || N > 4 || js.some(x => !h.has(x))) continue; const S = size(js); if (!(S > 0)) continue; let w = 0;
+    const G = q.E / 2 / (1 + q.nu), pair = (x, y, k, d) => (x[k] * y[k] + x[k + 1] * y[k + 1] - q.nu * (x[k] * y[k + 1] + x[k + 1] * y[k])) / (q.E * d) + x[k + 2] * y[k + 2] / (G * d);
+    js.forEach((p, m) => js.forEach((r, k) => { const u = N === 3 ? (m === k ? 1 / 6 : 1 / 12) : m === k ? 4 / 36 : (m + k) % 2 ? 2 / 36 : 1 / 36, x = g.get(p), y = h.get(r); w += u * (pair(x, y, 0, q.t) + pair(x, y, 3, q.tb ** 3 / 12) + (q.thick ? (x[6] * y[6] + x[7] * y[7]) / (G * q.tb * 5 / 6) : 0)); }));
+    const v = sum.get(own) || [0, 0]; v[0] += w * S; v[1] += S * q.t; sum.set(own, v);
+  } sum.forEach((v, n) => out.set(n, v[0] / v[1])); return out;
 }
-const sapVwTables = () => [/^elementjointforces(shells|areas)$/, /^jointdisplacements$/];
+const sapVwTables = () => laterLike(n => /^elementforces(shells|areashells)$/.test(n));
 async function sapVwValues(fc, dc) {
   const by = new Map(), F = forces.get(fc), D = forces.get(dc); if (!F || !D) return by;
   const names = ["Frame Section Properties 01 - General", "Material Properties 02 - Basic Mechanical Properties", "Frame Section Assignments", "Frame Property Modifiers", "Area Section Properties"];
@@ -16401,8 +16479,10 @@ async function sapVwValues(fc, dc) {
     let w = 0; for (let i = 1; i < a.length; i++) { const h = a[i].s - a[i - 1].s; if (h > 0) for (const [k, q] of parts) w += h / 6 * (2 * a[i - 1][k] * b[i - 1][k] + 2 * a[i][k] * b[i][k] + a[i - 1][k] * b[i][k] + a[i][k] * b[i - 1][k]) / q; }
     const L = Math.hypot(...[0, 1, 2].map(k => fr.b[k] - fr.a[k])); if (L > 0) by.set(fr.name, w / (A * L));
   }
-  const thick = map("Area Section Properties", "Section"), own = new Map(areas.map(x => [x.name.replace(/@[^@]*$/, ""), x])); for (const x of areas) own.set(x.name, x); const [ef, jd] = sapVwTables().map(re => tablesLike(n => re.test(n))[0]);
-  sapVwAreas(ef, jd, fc, dc, n => { const x = own.get(n); if (!x) return 0; const o = x.pts[0], g = [0, 0, 0]; for (let i = 2; i < x.pts.length; i++) cross(sub(x.pts[i - 1], o), sub(x.pts[i], o)).forEach((q, k) => { g[k] += q / 2; }); return Math.hypot(...g) * +(thick.get(x.section) || {}).Thickness; }).forEach((w, n) => by.set(own.get(n).name, w));
+  const secA = map("Area Section Properties", "Section"), own = new Map(areas.map(x => [x.name.replace(/@[^@]*$/, ""), x])), xyz = n => pointXyz.get(n) || meshPts.get(n); for (const x of areas) own.set(x.name, x);
+  const prop = n => { const x = own.get(n), s = x && secA.get(x.section), m = s && mats.get(s.Material), t = +(s || {}).Thickness, E = +(m || {}).E1; return !s || !(E > 0) || !(t > 0) || !/^Shell-Th/i.test(s.Type || "") || (assign.a[x.name] || {}).mod || Object.keys(s).some(k => /^[FMV]\d\dMod$/.test(k) && +s[k] !== 1) ? null : {E, nu: +m.U12 || 0, t, tb: +s.BendThick || t, thick: /Thick/.test(s.Type)}; };
+  const size = js => { const p = js.map(xyz); if (p.some(x => !x)) return 0; const g = [0, 0, 0]; for (let i = 2; i < p.length; i++) cross(sub(p[i - 1], p[0]), sub(p[i], p[0])).forEach((v, k) => { g[k] += v / 2; }); return Math.hypot(...g); };
+  sapVwAreas(tablesLike(n => /^elementforces(shells|areashells)$/.test(n))[0], fc, dc, prop, size).forEach((w, n) => by.set(own.get(n).name, w));
   return by;
 }
 const sapVwShown = {}, sapVwFirst = cases => ({fc: cases.includes("DEAD") ? "DEAD" : cases[0], dc: cases.includes("DEAD") ? "DEAD" : cases[0], type: "Relative", values: true});
@@ -16418,8 +16498,8 @@ async function sapShowVirtualWork() {
   async function show() {
     const v = now(), by = await sapVwValues(v.fc, v.dc); let top = 0; by.forEach(x => { top = Math.max(top, Math.abs(x)); }); if (v.type === "Relative" && top) by.forEach((x, k) => by.set(k, 100 * x / top));
     etrEnergy = {fc: v.fc, dc: v.dc, f: v.fc, u: v.dc, values: v.values, by}; sapVwShown.now = v; if ($("colour").value === "ratio") $("colour").value = "kind"; res.mode = "energy"; colourDirty = true; syncTools(); draw(); grey();
-    // The areas' two tables are read from the analysed model when it has not given them yet; the diagram is drawn again with them.
-    const [ef, jd] = sapVwTables().map(re => laterLike(n => re.test(n))), again = () => { if (res.mode === "energy" && sapVwShown.now === v) show(); }; if (areas.length) { laterAsk(ef, v.fc, again); laterAsk(jd, v.dc, again); }
+    // The areas' forces are read from the analysed model when it has not given them yet; the diagram is drawn again with them.
+    const again = () => { if (res.mode === "energy" && sapVwShown.now === v) show(); }; if (areas.length) for (const c of new Set([v.fc, v.dc])) laterAsk(sapVwTables(), c, again);
   }
   q(d, "#svR").onclick = () => put(sapVwFirst(cases)); q(d, "#svW").onclick = () => put(sapVwShown.now);
   q(d, "#svS").onclick = () => { const v = now(); sapVwSets(had, {ForceCase: v.fc, DisplCase: v.dc, ShowValues: v.values ? "Yes" : "No", ValueType: v.type}, async () => { had = await sets(); grey(); }); };
@@ -48699,19 +48779,33 @@ async function sapDxfIn(path) {
       const turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[o.up];
       // Joints nearer than the tolerance are one.
       const seen = [], P = (a, b, c) => { const v = turn(a * k, b * k, c * k), had = seen.find(s => Math.hypot(s[0] - v[0], s[1] - v[1], s[2] - v[2]) <= near); if (had) return had; seen.push(v); return v; };
-      const frames = [], frame_layers = [], add = (l, a, b) => { const [i, e] = [P(...a), P(...b)]; if (i !== e) { frames.push([...i, ...e]); frame_layers.push(l); } };
-      const fl = ticked("sxF"); for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
-      for (const p of bent) if (fl.includes(p.layer)) for (let i = 1; i < p.pts.length + (p.closed ? 1 : 0); i++) { const a = p.pts[i - 1], b = p.pts[i % p.pts.length]; add(p.layer, [a[0], a[1], a[2] ?? p.z], [b[0], b[1], b[2] ?? p.z]); }
-      for (const c of arcs) if (fl.includes(c.layer)) { const n = Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9)), at = i => [c.x + c.r * Math.cos(c.from + c.sweep * i / n), c.y + c.r * Math.sin(c.from + c.sweep * i / n), c.z]; for (let i = 0; i < n; i++) add(c.layer, at(i), at(i + 1)); }
-      const links = [], link_layers = []; for (const l of lines) if (ticked("sxL").includes(l.layer)) { links.push([...P(l.x1, l.y1, l.z1), ...P(l.x2, l.y2, l.z2)]); link_layers.push(l.layer); }
-      const areas = [], area_layers = []; for (const p of shells) if (ticked("sxS").includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
-      if (ticked("sxJ").length) { formError(x, "The Engine does not take special joints from a drawing yet: untick Special Joints, and draw them with Draw > Draw Special Joint."); return false; }
-      if (!frames.length && !areas.length && !links.length) { formError(x, "Tick the layers to import."); return false; }
+      // What came in from D7.dxf with every layer ticked (SAP2000 26.3, 2027-01-01): faces, polylines and meshes first, then lines, then arcs; a side two
+      // of them share, or a line drawn twice, is one frame, from its lower, left or nearer end. SAP2000 leaves out the last side of an open polyline and
+      // gives a face of four corners its diagonal in place of two sides: here each side drawn is a frame (docs/NOT-PROVEN.md).
+      const fl = ticked("sxF"), frames = [], frame_layers = [], curves = [], had = new Set();
+      const add = (l, a, b) => { let [i, e] = [P(...a), P(...b)]; if (i === e) return false; if ((i[2] - e[2] || i[0] - e[0] || i[1] - e[1]) > 0) [i, e] = [e, i]; const key = seen.indexOf(i) + "," + seen.indexOf(e); if (had.has(key)) return false; had.add(key); frames.push([...i, ...e]); frame_layers.push(l); return true; };
+      const cells = g => { const at = []; for (let r = 0; r + 1 < g.m; r++) for (let c = 0; c + 1 < g.n; c++) { const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([y, x]) => P(...g.pts[y * g.n + x])), own = q.filter((v, n) => q.indexOf(v) === n); if (own.length === 4) at.push(own); } return at; };
+      for (const p of [...bent.map(x => ({p: x})), ...meshes.map(x => ({g: x}))]) {
+        if (p.p && fl.includes(p.p.layer)) for (let i = 1; i < p.p.pts.length + (p.p.closed ? 1 : 0); i++) { const a = p.p.pts[i - 1], b = p.p.pts[i % p.p.pts.length]; add(p.p.layer, [a[0], a[1], a[2] ?? p.p.z], [b[0], b[1], b[2] ?? p.p.z]); }
+        if (p.g && fl.includes(p.g.layer)) for (let r = 0; r + 1 < p.g.m; r++) for (let c = 0; c + 1 < p.g.n; c++) { const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([y, x]) => p.g.pts[y * p.g.n + x]); if (new Set(q.map(v => P(...v))).size === 4) q.forEach((v, n) => add(p.g.layer, v, q[(n + 1) % 4])); }
+      }
+      for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
+      for (const c of arcs) if (fl.includes(c.layer)) { const at = t => [c.x + c.r * Math.cos(c.from + c.sweep * t), c.y + c.r * Math.sin(c.from + c.sweep * t), c.z]; if (add(c.layer, at(0), at(1))) curves.push([frames.length - 1, ...turn(...at(0.5).map(v => v * k)), Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9))]); }
+      const links = [], link_layers = [], ends = new Set(), tie = (l, v) => { const key = v.join(); if (ends.has(key)) return; ends.add(key); links.push(v); link_layers.push(l); };
+      const ll = ticked("sxL"); for (const c of dots) if (ll.includes(c.layer)) tie(c.layer, [...P(c.x, c.y, c.z)]);
+      for (const l of lines) if (ll.includes(l.layer)) { let [i, e] = [P(l.x1, l.y1, l.z1), P(l.x2, l.y2, l.z2)]; if (i === e) continue; if ((i[2] - e[2] || i[0] - e[0] || i[1] - e[1]) > 0) [i, e] = [e, i]; tie(l.layer, [...i, ...e]); }
+      const sl = ticked("sxS"), areas = [], area_layers = []; for (const p of shells) if (sl.includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
+      for (const g of meshes) if (sl.includes(g.layer)) for (const c of cells(g)) { areas.push(c); area_layers.push(g.layer); }
+      // A solid is a mesh of 6 by 3 points, as SAP2000 writes one: its corners by their place in it.
+      const solids = [], solid_layers = [], ol = ticked("sxO"); let odd = 0;
+      for (const g of meshes) if (ol.includes(g.layer)) { const c = g.m === 6 && g.n === 3 ? [4, 1, 7, 10, 3, 0, 6, 9].map(n => P(...g.pts[n])) : []; if (new Set(c).size === 8) { solids.push(c); solid_layers.push(g.layer); } else odd++; }
+      const jl = ticked("sxJ"), joints = [], joint_layers = []; for (const c of dots) if (jl.includes(c.layer)) { joints.push(P(c.x, c.y, c.z)); joint_layers.push(c.layer); }
+      if (!frames.length && !areas.length && !links.length && !solids.length && !joints.length) { formError(x, odd ? "The meshes ticked under Solids are not solids: SAP2000 writes one as a mesh of 6 by 3 points with eight corners." : "Tick the layers to import."); return false; }
       const fs = (defs.frame_sections || []).map(s => s.name || s), ss = (defs.shell_sections || []).map(s => s.name || s);
       if (frames.length && !fs.length || areas.length && !ss.length) { formError(x, `The model has no ${frames.length && !fs.length ? "frame" : "area"} section yet: define one first.`); return false; }
-      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers});
+      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers}); if (curves.length) args.curves = curves; if (solids.length) Object.assign(args, {solids, solid_layers}); if (joints.length) Object.assign(args, {joints, joint_layers});
       if (fs.length) args.beam = args.column = args.brace = fs[0]; if (ss.length) args.floor = args.wall = ss[0];
-      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? ` and ${links.length} links` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.`)) : formError(x, r.error));
+      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? `, ${links.length} links` : ""}${solids.length ? `, ${solids.length} solids` : ""}${joints.length ? `, ${joints.length} joints` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.${odd ? ` ${odd} mesh${odd > 1 ? "es" : ""} under Solids with other than 6 by 3 points left out.` : ""}`)) : formError(x, r.error));
       return false; }, true], ["Cancel"]], {width: 560});
     d.querySelectorAll(".sxB").forEach(bx => { const paint = () => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); }); paint(); bx.onclick = e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(y => y.classList.remove("on")); l.classList.add("on"); paint(); }; });
     return d;
@@ -48910,7 +49004,7 @@ function sapWriterRows(t, f) {
 const sapWriterSaid = (f, t) => { f = sapFmtNow(f); const w = f.mode === "Advanced" ? f.where || "" : sapFmtRows(f).map(x => `${x.field} ${x.op}${/Null$/.test(x.op) ? "" : " " + sapFmtShown(x.value, t && t.units[t.fields.indexOf(x.field)])}`).join(" And "); return w && `Filter: ${w}`; };
 // A value with a unit is a real number, to the right and with its point ("3.", "1.5"); the rest stands in the middle (SF1d.rtf).
 // A column with a format has its own decimals, and an exponent where they leave fewer digits than the format asks for (5 and 3 without one).
-const sapWriterCell = (v, unit, c) => { const t = v == null ? "" : String(v), own = c && c.dec != null; if (!(unit || own) || !isNum(t)) return t; const n = +t, a = Math.abs(n), dec = own ? c.dec : 5, dig = own ? c.dig : 3; if (own && !dig && a < 1e8) return n.toFixed(dec); return a && (a < 10 ** (dig - 1 - dec) || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(dec)); };
+const sapWriterCell = (v, unit, c) => { const t = v == null ? "" : String(v), own = c && c.dec != null; if (!(unit || own) || !isNum(t) || typeof etrUnf !== "undefined" && etrUnf) return t; const n = +t, a = Math.abs(n), dec = own ? c.dec : 5, dig = own ? c.dig : 3; if (own && !dig && a < 1e8) return n.toFixed(dec); return a && (a < 10 ** (dig - 1 - dec) || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(dec)); };
 // Where a column stands, by its format: 0 left, 1 right, 2 centre; otherwise a value with a unit to the right, the rest in the middle.
 const sapWriterSide = (t, i) => ["left", "right", "center"][((t.cols || [])[i] || {}).align] || (t.units[i] ? "right" : "center");
 // The columns of a table on the page, in twips: 0.8 in each, wider for the ones SF1d.rtf shows wider and where a value needs
@@ -49457,8 +49551,8 @@ function etDxfParse(text) {
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
     if (face) { if (c === 8) { face.layer = v; layers.add(v); } else if (c >= 10 && c <= 33) face[c] = +v; continue; }
     if (poly && poly.old) { const at = poly.corner;
-      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 30 && !at) poly.z = +v;
-      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 8 ? +v : poly.z; continue; }
+      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 71 && !at) poly.m = +v; else if (c === 72 && !at) poly.n = +v; else if (c === 30 && !at) poly.z = +v;
+      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 24 ? +v : poly.z; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
   return {lines, polys, marks, arcs, meshes, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};

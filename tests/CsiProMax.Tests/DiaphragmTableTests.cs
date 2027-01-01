@@ -95,21 +95,6 @@ static class DiaphragmTableTests
             lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
             Check(lines.Count == 2 && lines.All(l => l.Contains("joint 99")) && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines));
 
-            // a floor between 19.9 and 20.1 degrees, where it is not known whether ETABS takes it for a wall: its rows are asked for outright, before any comparison (2026-12-31)
-            var solved = SolvedResults.Of(results)!;
-            var m = (CsiProMax.ProgramFiles.SolvedMembers)typeof(SolvedResults).GetField("_m", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(solved)!;
-            Check(DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved) is { Sloping: null } level && level.Joints.Count > 0, "a level floor and upright walls are no slope");
-            var corner = m.Shells.First(e => e.Joints.Length > 2 && e.Joints.All(j => Math.Abs(m.Xyz[3 * j + 2] - m.Xyz[3 * e.Joints[0] + 2]) < 1e-9)).Joints[0];
-            var z = m.Xyz[3 * corner + 2];
-            {
-                for (var up = 0.0; DiaphragmTable.Floors(new Given(plain, tables, []), Cut(), solved).Sloping is null && up < 3; up += 0.0004) m.Xyz[3 * corner + 2] = z + up * Math.Abs(z);
-                link = new Given(plain, tables, []);
-                content = Cut();
-                lines = DiaphragmTable.Make(link, content, results, Combos.Of([]));
-                Check(lines.Count == 1 && lines[0].Contains("is read from ETABS") && lines[0].Contains("slopes") && !link.Asked.Any(a => a.StartsWith(DiaphragmTable.Name))
-                    && content["manifest"]!["left_out_for_time"]!.AsArray().Count == 2 && content["tables"]!.AsObject().Count == 0, string.Join(" / ", lines) + " asked " + string.Join(" / ", link.Asked));
-            }
-            m.Xyz[3 * corner + 2] = z;
         }));
 
         yield return ("a ramp's ties are ETABS's own at its foot and its head, and the slopes it takes for a wall (its 56 ramps and walls, 2026-12-31)", () =>
@@ -124,10 +109,11 @@ static class DiaphragmTableTests
                     var got = CsiProMax.ProgramFiles.SolvedShells.TieOver(sides, c, sides[0] == 4000 ? c is 1 or 3 : c is 0 or 2);
                     Check(Math.Abs(got / own[c] - 1) < 1e-6, $"sides {string.Join(" ", sides)}, corner {c}: {got}, ETABS {own[c]}");
                 }
-            static bool? Wall(double rise, double run) => CsiProMax.ProgramFiles.SolvedShells.Tied(run / Math.Sqrt(rise * rise + run * run));
+            static bool Wall(double rise, double run) => CsiProMax.ProgramFiles.SolvedShells.Tied(run / Math.Sqrt(rise * rise + run * run));
             Check(Wall(3.5, 6) == true && Wall(3.5, 1.5) == true && Wall(3.5, 0) == true && Wall(3.5, 12) == false && Wall(1.5, 6) == false && Wall(0, 6) == false && Wall(3.5, 8) == true, "the slopes known");
             // ETABS's own ramps at 19.9 and 20.1 degrees, and which sides its ties run along at 29.95 and 30.05: the slope itself, then the level sides
-            Check(CsiProMax.ProgramFiles.SolvedShells.Tied(0.9403) == false && CsiProMax.ProgramFiles.SolvedShells.Tied(0.9391) == true, "20 degrees");
+            static bool Slope(double degrees) => CsiProMax.ProgramFiles.SolvedShells.Tied(Math.Cos(degrees * Math.PI / 180));
+            Check(!Slope(19.9) && !Slope(19.95) && Slope(20) && Slope(20.05) && Slope(20.1), "20 degrees (RX1, 2027-01-01)");
             Check(CsiProMax.ProgramFiles.SolvedShells.AlongFirst(3500 / 7010.5995) && !CsiProMax.ProgramFiles.SolvedShells.AlongFirst(3500 / 6989.4382) && !CsiProMax.ProgramFiles.SolvedShells.AlongFirst(1) && CsiProMax.ProgramFiles.SolvedShells.AlongFirst(0), "30 degrees");
             // tapered, 20.1 to 30 degrees, drawn up from its foot: along the slope
             Check(Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 0, false) / 540401.9 - 1) < 1e-6 && Math.Abs(CsiProMax.ProgramFiles.SolvedShells.TieOver([7228.4161, 6000, 6946.2220, 4000], 3, true) / 562356.1 - 1) < 1e-6, "along the slope");
@@ -183,7 +169,8 @@ static class DiaphragmTableTests
                 var theirs = tables[DiaphragmTable.Name];
                 var tf = theirs.Fields.ToList();
                 int oc = tf.IndexOf("OutputCase"), ct = tf.IndexOf("CaseType"), sn = tf.IndexOf("StepNumber"), un = tf.IndexOf("UniqueName"), xa = tf.IndexOf("FXA");
-                var cases = theirs.Rows.Where(r => r[ct] != "Combination").Select(r => r[oc]).Distinct().ToList();
+                var timed = theirs.Rows.Where(r => r[sn].Contains('.')).Select(r => r[oc]).ToHashSet(); // a history's steps are times
+                var cases = theirs.Rows.Where(r => r[ct] != "Combination" && !timed.Contains(r[oc])).Select(r => r[oc]).Distinct().ToList();
                 var edb = Directory.GetFiles(Path.Combine(ran, "run-files"), "*.EDB").Single();
                 // loads.txt beside them has the patterns and factors of each load case, when a case is not the pattern of its name
                 var given = File.Exists(Path.Combine(ran, "loads.txt")) ? File.ReadLines(Path.Combine(ran, "loads.txt")).Select(l => l.Split('\t')).ToLookup(l => l[0], l => (l[1], double.Parse(l[2], System.Globalization.CultureInfo.InvariantCulture))) : null;
@@ -192,7 +179,6 @@ static class DiaphragmTableTests
                 var link = new Given(new MemoryEtabs(), tables, []);
                 var floors = DiaphragmTable.Floors(link, Cut(), s);
                 Console.WriteLine($"  {floors.Joints.Count} joints on floors, {floors.FrameNames.Count} columns and braces, {floors.WallNames.Count} wall elements");
-                Check(floors.Sloping is null, $"a run leaves this model's table to ETABS for {floors.Sloping}");
                 var off = 0;
                 foreach (var c in cases)
                 {
