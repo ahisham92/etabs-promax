@@ -913,8 +913,8 @@ Since 2027-01-01 the Engine ships with ETABS 23.2's and SAP2000 26.3's own saves
 template was saved and read back the same by our reader. ETABS 23.2 opened two of them on 2027-01-01, saved them the same and analysed one; SAP2000 26.3 opened three, saved them the same but for the design procedure of concrete areas (put right since) and analysed two. Its Define forms showed good values and no message, and a new file with the correction was saved by SAP2000 with nothing different. A new ETABS or SAFE model with no story is saved
 with one, as the program keeps no model without.
 
-## CSI ProMax in the Tools menu, ETABS and SAFE
+## CSI ProMax in the Tools menu, a recent model that is gone
 
-Seen in ETABS 23.2 and SAP2000 26.3 on 2027-01-01: ETABS shows CSI ProMax when ETABSv23.settings names it and ETABS.ini does not; SAP2000 shows it when SAP2000v26.ini
-names it and its .settings does not. CSI ProMax keeps the two lists that way, also while a window is open. Not seen: ETABS 20 to 22 and 24, and SAFE. There the
-program's own .settings list is left as it is when it shows CSI ProMax; otherwise the .ini names it, as before (ETABS 24: as ETABS 23).
+Seen in ETABS 23.2 on 2027-01-01: it stops reading ETABS.ini at a recent model that is no longer on the disk, and leaves out the plug-ins. Such a model is taken out of
+the list. Seen for the fifth recent model. Not seen: another place in the list, SAFE, SAP2000 and other versions of ETABS. A model on a network drive or a stick that is
+not connected is left in the list, so there the Tools menu may still miss CSI ProMax.
