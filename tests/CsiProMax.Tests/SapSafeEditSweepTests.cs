@@ -284,7 +284,7 @@ static class SapSafeEditSweepTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("edit sweep: a frame drawn after one with hinges in a .sdb has none itself; a divided beam's hinges go to their own places", () =>
+        yield return ("edit sweep: a frame drawn after one with hinges in a .sdb has none itself; a divided beam's hinges come off, as SAP2000's own divide does", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-hinge-").FullName;
             try
@@ -299,8 +299,29 @@ static class SapSafeEditSweepTests
                     if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception($"{name}: {said}");
                 }
                 var hinges = ProgramModelOpen.ReadItself(file)!.Model.LineAssigns.SelectMany(a => (a.Tables ?? []).Where(t => t.Key.Contains("- Auto ", StringComparison.Ordinal)).SelectMany(t => t.Value).Select(r => $"{a.Label} {r["RelDist"]}")).ToList();
-                // B4's two at 0.1 and 0.9 are at 0.2 of the first part and 0.8 of the second; B14 has its own.
-                if (string.Join(", ", hinges.Select(h => h.Split(' ')[1]).Order()) != "0.1, 0.2, 0.8" || hinges.Select(h => h.Split(' ')[0]).Distinct().Count() != 3) throw new Exception(string.Join(", ", hinges));
+                // B4's two are gone from both its parts (N1, 2027-01-01); B14 has its own.
+                if (string.Join(", ", hinges.Select(h => h.Split(' ')[1])) != "0.1") throw new Exception(string.Join(", ", hinges));
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        yield return ("edit sweep: a drawing's layers go into a .sdb as SAP2000's own import puts them: plain frames and an area, no support, a group a layer (L418-dxf, 2026-12-31)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-dxf-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "d.sdb");
+                Build("sap2000", file);
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model); var m = link.Model;
+                var (frames, areas, held) = (m.LineAssigns.Count, m.AreaAssigns.Count, m.PointAssigns.Count(x => x.Restraint is { Length: > 0 }));
+                var (beam, slab) = (m.FrameSections[0].Name, m.ShellSections[0].Name);
+                double[][] lines = [[0, 220, 3.5, 8, 220, 3.5], [0, 222, 3.5, 8, 222, 3.5], [4, 221, 3.5, 4, 223, 3.5], [0, 220, 0, 0, 220, 3.5], [8, 222, 0, 8, 222, 3.5]];
+                double[][][] faces = [[[10, 220, 3.5], [14, 220, 3.5], [14, 224, 3.5], [10, 224, 3.5]]];
+                EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "3d", frames = lines, areas = faces, frame_layers = lines.Select(_ => "BEAM"), area_layers = new[] { "SLAB" }, beam, column = beam, brace = beam, floor = slab }), link);
+                if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said);
+                var n = ProgramModelOpen.ReadItself(file)!.Model;
+                var groups = StructureTools.Groups(n).Where(g => g.Name is "BEAM" or "SLAB").Select(g => $"{g.Name} {g.Members.Count}").Order();
+                var got = $"{n.LineAssigns.Count - frames} frames, {n.AreaAssigns.Count - areas} areas, {n.PointAssigns.Count(x => x.Restraint is { Length: > 0 }) - held} supports, {string.Join(", ", groups)}";
+                if (got != "5 frames, 1 areas, 0 supports, BEAM 5, SLAB 1") throw new Exception(got + ". " + said);
             }
             finally { Directory.Delete(folder, true); }
         });

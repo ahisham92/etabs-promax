@@ -133,7 +133,7 @@ public static class ModelerTools
                 StartOn(o, a, SdbModel.Read(ProgramFile.Read(blank), title), title, template);
                 return Summary(o);
             }
-            if (QuickTemplates.Kinds.Contains(template)) { var quick = Quick(a, title, template); if (program == "safe") quick.Start = BlankFiles.SafeStart(title); model = QuickTemplates.Build(quick); }
+            if (QuickTemplates.Kinds.Contains(template)) { var quick = Quick(a, title, template, program); if (program == "safe") quick.Start = BlankFiles.SafeStart(title); model = QuickTemplates.Build(quick); }
             else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
             {
@@ -188,7 +188,7 @@ public static class ModelerTools
         BlankFiles.FirstGrids(m);
         if (template is "blank" or "grid_only")
         {
-            var plan = ModelUnits.Convert(QuickTemplates.Build(Quick(a, title, template)), m.Units);
+            var plan = ModelUnits.Convert(QuickTemplates.Build(Quick(a, title, template, m.Target)), m.Units);
             if (plan.Grids.Count > 0) (m.Grids, m.Stories) = (plan.Grids, plan.Stories);
         }
         else if (SapTemplates.Kinds.Contains(template))
@@ -266,7 +266,7 @@ public static class ModelerTools
         return f;
     }
 
-    internal static QuickTemplate Quick(JsonElement a, string title, string kind)
+    internal static QuickTemplate Quick(JsonElement a, string title, string kind, string program)
     {
         // Edit > Add to Model from Template gives no grids or stories: it builds over the model's own.
         static List<QuickGrid> Grids(JsonElement a, string key) => !a.TryGetProperty(key, out _) ? [] : a.Items(key).Select(g => new QuickGrid(
@@ -317,6 +317,8 @@ public static class ModelerTools
             t.SlabThickness = N("footing_thickness", 0.6); t.Subgrade = N("subgrade", 0); t.LoadSize = N("load_size", 0);
             t.LoadDirection = S("load_direction", "X"); t.LoadSpacing = N("load_spacing", 0);
         }
+        // SAP2000's own Flat Slab template has no post tensioning (its form, tpl-flatslab-form of 2026-12), so a SAP2000 model gets none from it either.
+        if (kind == "flat_slab" && program == "sap2000" && B("add_pt", false)) throw new ToolInputException("SAP2000's Flat Slab template has no post tensioning. Make the slab, then draw its tendons.");
         if (kind == "flat_slab" && B("add_pt", false))
         {
             QuickTendonLayer Layer(string p, string d) => new(S(p + "layout", d), N(p + "spacing", 0.9144), N(p + "band", 1.524));

@@ -107,12 +107,19 @@ static class SapFoundationsTests
             var path = new[] { new[] { 0.0, 0, 0 }, new[] { 0.0, 0, 3 }, new[] { 2.0, 0, 5 } };
 
             bool There(double[] p, double x, double y, double z) => Math.Abs(p[0] - x) + Math.Abs(p[1] - y) + Math.Abs(p[2] - z) < 1e-9;
-            // An extrusion path's twist, scale and skew (the same: not proven yet), about the path's first point.
+            // An extrusion path's twist, scale and skew as SAP2000 26.3 made them on 2027-01-01 (EX1 to EX4): a 4 m beam and a 4 x 4 m area at z 3.
             double[] up = [0, 0, 0, 0, 0, 0, 1, 1];
-            double[][] way = [up, [0, 0, 3, 90, 0, 0, 2, 1]];
-            Check(There(SapPathExtrude.Turned([1, 0, 0], way, 1), 0, 2, 3) && There(SapPathExtrude.Turned([0, 1, 0], way, 1), -1, 0, 3), "scaled along 2, then a quarter turn about the path");
-            Check(There(SapPathExtrude.Turned([1, 1, 0], [up, [0, 0, 3, 0, 0, 0, 1, 1]], 1), 1, 1, 3), "no turn, no scale: moved only");
-            Check(There(SapPathExtrude.Turned([0, 1, 0], [up, [0, 0, 3, 0, 90, 0, 1, 1]], 1), 0, 0, 4), "a quarter skew about 2 lifts what lies along 3");
+            double[] mid = [2, 0, 3], end = [4, 0, 3];
+            Check(There(SapPathExtrude.Turned(end, [up, [0, 0, 3, 30, 0, 0, 1, 1]], 1, mid), 2 + Math.Sqrt(3), 1, 6), "EX1: twisted about its own middle");
+            Check(There(SapPathExtrude.Turned(end, [up, [0, 0, 3, 0, 0, 0, 2, 3], [0, 0, 6, 0, 0, 0, 0.5, 1]], 1, mid), 6, 0, 6), "EX2: twice as long");
+            Check(There(SapPathExtrude.Turned(end, [up, [0, 0, 3, 0, 20, 0, 1, 1], [0, 0, 6, 0, 0, 20, 1, 1]], 2, mid), 4, 0, 9 - 2 * Math.Sin(Math.PI / 9)), "EX3: a skew slides along the path");
+            double[][] bent = [up, [0, 0, 3, 30, 0, 0, 2, 0.5], [2, 0, 5, 30, 0, 0, 2, 0.5]];
+            bool Near(double[] p, double x, double y, double z) => Math.Abs(p[0] - x) + Math.Abs(p[1] - y) + Math.Abs(p[2] - z) < 2e-4;
+            double[][] own = [[0.5981, 0.672, 5.7523], [7.0974, 1.5959, 4.717], [3.4019, 3.328, 6.2477], [-3.0974, 2.4041, 7.283]], area = [[0, 0, 3], [4, 0, 3], [4, 4, 3], [0, 4, 3]];
+            for (var c = 0; c < 4; c++)
+                Check(Near(SapPathExtrude.Turned(area[c], bent, 1, [2, 2, 3]), own[c][0], own[c][1], own[c][2]) && Near(SapPathExtrude.Turned(area[c], bent, 2, [2, 2, 3]), own[c][0] + 2, own[c][1], own[c][2] + 2), $"EX4, corner {c + 1}");
+            var two = SapPathExtrude.Middle([[0, 0, 3], [4, 0, 3], [4, 0, 3], [4, 4, 3]]);
+            Check(Near(SapPathExtrude.Turned([4, 4, 3], [up, [0, 0, 3, 30, 0, 0, 1, 1]], 1, two), 2.7321, 4.7321, 6), "EX13: two beams turn about the middle of the box round both");
 
             var m4 = Open("04_strip_A1_B1_B3.s2k");
             var l5 = new OfflineEtabs(Open("04_strip_A1_B1_B3.s2k"));
