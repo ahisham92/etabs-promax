@@ -153,7 +153,14 @@ static class KeptPlugInsTests
                         static string Two(string e) => e.Replace("ClassVersion&amp;gt;1", "ClassVersion&amp;gt;2");
                         Put(none, SettingsText(Two(pathless)));
                         Check(Look() == ToolsMenu.State.Shown && File.ReadAllText(file) == SettingsText(Two(written)), "the entry is not the one SAP2000 26.3 writes: " + File.ReadAllText(file));
-                        // No entry to go by: none is made up. The .ini names us, SAP2000 writes its own entry from that.
+                        // A PC where CSI ProMax is new: SAP2000 26.3's empty list gets the whole entry, so the first click works.
+                        var sap = ToolsMenu.PlugIns.First(p => p.Name == name);
+                        string Bytes(string s) => System.Text.Encoding.Latin1.GetString(System.Text.Encoding.UTF8.GetBytes(s));
+                        string At(string s) => Bytes(s.Replace("</Settings>", "  <DefaultFunctionPath>C:\\CSI\\SAP2000 26\\</DefaultFunctionPath>\r\n</Settings>"));
+                        var made = ToolsMenu.WithOurs(At(SettingsText()), sap, dll, f => f == @"C:\CSI\SAP2000 26\SAP2000.exe" ? "26.3" : "");
+                        Check(made == At(SettingsText(Two(written))) && At("</Settings>").Length > 20, "an empty list of 26.3: " + made);
+                        Check(ToolsMenu.WithOurs(At(SettingsText()), sap, dll, _ => "26.1") is null, "an entry was made up for another SAP2000");
+                        // The program not found: none is made up. The .ini names us, SAP2000 writes its own entry from that.
                         Put(none, SettingsText());
                         Check(Look() == ToolsMenu.State.Added && File.ReadAllText(file) == SettingsText() && File.ReadAllText(ini, System.Text.Encoding.Latin1) == listed, "an entry was made up with nothing to go by");
                         Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Plugin.Sap", "cPlugin.cs")).Contains('"' + ToolsMenu.SapInfo + '"'), "the plug-in says something else of itself");

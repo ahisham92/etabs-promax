@@ -215,11 +215,16 @@ function Get-EntryValue([string]$entry, [string]$word) {
 
 function ConvertTo-Xml([string]$text) { $text.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;') }
 
+# The version of a program file ("26.3"), or nothing when it cannot be read.
+function Get-Release([string]$program) {
+    try { $info = (Get-Item -LiteralPath $program -ErrorAction Stop).VersionInfo; "$($info.FileMajorPart).$($info.FileMinorPart)" } catch { '' }
+}
+
 # The .settings text with one entry of ours at the end of its list, shown and naming $path, written as SAP2000 26.3 writes
-# one. Its ClassVersion is the one this program gave our entry or another in the list; nothing is returned when there is
-# none to go by: an entry with another ClassVersion and no m_Info made SAP2000 26.3 end while starting (2027-01-01).
-# SAP2000 writes one itself, without the file, when it closes after a start with our line in the .ini, and the next look
-# gives that one its file. The same rule as ToolsMenu.cs.
+# one. Its ClassVersion is the one this program gave our entry or another in the list. An empty list, as on a PC where CSI
+# ProMax is new, gets 2 when the program is SAP2000 26.3, the version seen to write 2 itself: with 1 it ends while
+# starting (2027-01-01). For any other version nothing is returned then; it writes one itself, without the file, when it
+# closes after a start with our line in the .ini, and the next look gives that one its file. The same rule as ToolsMenu.cs.
 function Edit-SettingsAdd([string]$text, $plugin, [string]$path) {
     $version = $null
     foreach ($m in [regex]::Matches([regex]::Match($text, '(?s)<PlugIn>.*?</PlugIn>').Value, '(?s)&lt;string&gt;(.*?)&lt;/string&gt;')) {
@@ -228,6 +233,10 @@ function Edit-SettingsAdd([string]$text, $plugin, [string]$path) {
         if ($named) { $ours = (Leaf $named) -ieq $plugin.Dll } else { $ours = (Get-EntryValue $entry 'm_name') -ieq $plugin.Name }
         if ($ours -or $null -eq $version) { $version = Get-EntryValue $entry 'ClassVersion' }
         if ($ours) { break }
+    }
+    if ($null -eq $version) {
+        $installed = [regex]::Match($text, '<DefaultFunctionPath>\s*(.*?)\s*</DefaultFunctionPath>').Groups[1].Value.Replace('&amp;', '&')
+        if ($installed -and (Get-Release ($installed.TrimEnd('\') + '\SAP2000.exe')) -eq '26.3') { $version = '2' }
     }
     if ($version -notmatch '^\d+$') { return $null }
     $info = 'CSI ProMax: an AI assistant beside SAP2000. Ask about the model, read results and design from SAP2000, and add or change joints, frames, areas, supports and loads. It runs on Claude Code on your own Claude plan.'

@@ -948,5 +948,6 @@ not connected is left in the list, so there the Tools menu may still miss CSI Pr
 ## CSI ProMax in SAP2000 26's Tools menu
 
 SAP2000 26.3 takes no file from our line in its .ini, and then cannot open CSI ProMax. The repair gives the entry SAP2000 wrote in SAP2000v26.settings its file. The entry it
-writes is, character for character, the one SAP2000 26.3 wrote itself on 2027-01-01 and opened CSI ProMax from; a start of SAP2000 after the repair itself is not seen yet.
-With no entry there at all the .ini names CSI ProMax, and it opens only once SAP2000 was closed normally and started again. Other versions of SAP2000 were not tried.
+writes is, character for character, the one SAP2000 26.3 wrote itself on 2027-01-01 and opened CSI ProMax from; SAP2000 then started and opened CSI ProMax from its menu twice, with a normal close between (2027-01-01).
+An empty list, as on a PC where CSI ProMax is new, gets the same entry in SAP2000 26.3; that first click is not seen yet. In another SAP2000 26 or later the .ini names
+CSI ProMax then, and it opens only once SAP2000 was closed normally and started again. Other versions of SAP2000 were not tried.
