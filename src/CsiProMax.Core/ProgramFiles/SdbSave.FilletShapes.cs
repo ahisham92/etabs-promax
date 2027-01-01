@@ -85,7 +85,8 @@ public static partial class SdbSave
         // Roark's torsion constants: each plate with its own end correction, and the joint.
         static double Plate(double a, double t, bool full) => a * t * t * t * (1.0 / 3 - (full ? 0.21 : 0.105) * t / a * (1 - t * t * t * t / ((full ? 12 : 192) * a * a * a * a)));
         double min = Math.Min(tf, tw), max = Math.Max(tf, tw), joint = min * max * max * max;
-        if (code == 2) f["J"] = 2 * Plate(b, tf, true) + Plate(d - 2 * tf, tw, true) + 2 * 0.07 * joint;
+        // A channel is two angles of half its depth: where the web is the thicker it is the web's halves that run through (SECVAL V01 and V02, 62 such channels).
+        if (code == 2) f["J"] = 2 * 0.07 * joint + (tw > tf ? 2 * (Plate(d / 2, tw, true) + Plate(b - tw, tf, false)) : 2 * Plate(b, tf, true) + Plate(d - 2 * tf, tw, true));
         if (code == 4) f["J"] = (tw >= tf ? Plate(d, tw, true) + Plate(b - tw, tf, false) : Plate(b, tf, true) + Plate(d - tf, tw, false)) + 0.07 * joint;
         if (code == 3) f["J"] = Plate(b, tf, true) + Plate(d - tf, tw, false) + 0.15 * min / max * Math.Pow(((tf + radius) * (tf + radius) + radius * tw + tw * tw / 4) / (2 * radius + tf), 4);
         if (code == 6) { f["As2"] = SlicedShearArea(outlines, false, i33); f["As3"] = SlicedShearArea(outlines, true, i22); }
