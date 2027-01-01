@@ -4812,8 +4812,9 @@ const swings = () => res.mode === "deformed" || res.mode === "contour" && res.de
 // ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
 // 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
 // The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
-// view its height and 0.407 of the longer side.
-function etrAutoK(p, top) {
+// view its height and 0.407 of the longer side. The deformed shape takes 8.8% in place of 7.5%: with the beams' own bending in the largest movement that gives
+// ETABS's size on AS0, AS1, AS2, AS4 and TOWER; on AS3 it gives 50 where the picture was measured as 60 (waits for the scale factor ETABS's form shows).
+function etrAutoK(p, top, share = 0.075) {
   if (!(top > 0)) return 0; let high = 0;
   if (p.mode === "3d" || !p.mode) high = 0.83 * (hi[2] - lo[2]) + 0.53 * (hi[0] - lo[0] + hi[1] - lo[1]);
   else {
@@ -4821,7 +4822,7 @@ function etrAutoK(p, top) {
     if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of visiblePoints(p)) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = Math.max(h + 0.407 * Math.max(h, w), 0.82 * w); p.fitSig = sig; }
     high = p.fitHigh;
   }
-  const story = etrStoryHigh(), x = Math.min(0.075 * (high || size), story ? 0.75 * story : 1e30) / top; if (!(x > 0)) return 0;
+  const story = etrStoryHigh(), x = Math.min(share * (high || size), story ? 0.75 * story : 1e30) / top; if (!(x > 0)) return 0;
   const e = Math.pow(10, Math.floor(Math.log10(x) + 1e-9)); return Math.floor(x / e + 1e-9) * e;
 }
 function deformK(p = panes[active]) {
@@ -4829,7 +4830,7 @@ function deformK(p = panes[active]) {
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
-  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bent.on && !(res.anim && etrWalks()) ? bent.top : 0)) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
+  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.088) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
@@ -4858,25 +4859,21 @@ function bentCurve(ax, nodes, free, parts) {
   return out;
 }
 // ETABS draws how a member bends under its own loads between its joints, with released ends too (AS3's beams of 12 m, 2027-01-01): the moments of the case over
-// the section's EI, as the Member Diagram's deflection. EI is the model's own, so it is there when the model is open in the Engine; until then, and in a case
+// the section's EI, as the Member Diagram's deflection. EI is the run's own, so it is there while the model stands in the Engine with its run; until then, and in a case
 // without forces read, a member bends by the movements of its joints alone.
 const bendEI = {of: null, sig: "", by: null, busy: false};
 function bendForces() {
-  if (!etrOn() || !window.cpmLive || envOf(res.case).part) return null;
+  if (!etrOn() || !window.cpmLive || envOf(res.case).part !== "Max" || envHas("forces", casePart(res.case).base)) return null; // an envelope's moments do not stand together
   const go = () => { pointsDirty = true; panes.forEach(p => p.sig = ""); draw(); };
   if (!forces.has(res.case)) { const n = laterFor("forces"), key = res.case; if (n.length && bendEI.asked !== key) { bendEI.asked = key; laterAsk(n, casePart(key).base, go, true); } return null; }
   if (bendEI.of !== frames || bendEI.sig !== geometryStamp) { if (!bendEI.busy) readBendEI(frames, geometryStamp).then(go).catch(() => { bendEI.busy = false; }); return null; }
   return bendEI.by && bendEI.by.size ? forces.get(res.case) : null;
 }
 async function readBendEI(of, sig) {
-  bendEI.busy = true; const by = new Map(), U = etrUnits(), mu = hmU();
-  if (U.f.toLowerCase() === mu.f.toLowerCase() && U.l.toLowerCase() === mu.l) {
-    const pd = ((await hmPost({tool: "property_definitions", args: {objects: of.map(o => o.name)}}).catch(() => null)) || {}).result, defs = pd && await hmDefs();
-    if (pd) { const mats = new Map((defs.materials || []).map(x => [x.name, x])), own = new Map((pd.objects || []).map(x => [x.name, x])), secs = new Map((pd.frame_sections || []).map(x => [x.name, x])), one = (x, k) => { const v = +(((x || {}).modifiers || {})[k] ?? 1); return isFinite(v) ? v : 1; }, props = new Map();
-      for (const f of of) { const o = own.get(f.name) || {}, s = secs.get(o.section || f.section), m = s && mats.get(s.material), E = +(m || {}).elastic_modulus; if (!(E > 0) || !Object.keys(s.dims || {}).length) continue;
-        if (!props.has(s.name)) { const j = await hmRun("section_properties", {shape: s.shape, dims: s.dims}, true); props.set(s.name, j.ok ? j.result : null); } const q = props.get(s.name); if (!q) continue;
-        by.set(f.name, [["I33", "I3MOD"], ["I22", "I2MOD"]].map(([i, k]) => E * (+q[i] || 0) * one(s, k) * one(o, k))); } }
-  }
+  bendEI.busy = true; const by = new Map(), j = await enginePost({bending: true}).catch(() => null);
+  // The run names a member by its number; "Objects and Elements" says which member of the model that is.
+  const named = new Map(); for (const t of tablesLike(n => /^objectsandelements(frames|lines)$/.test(n))) { const e = col(t.fields, "ElmName", "ElemName", "FrameElem"), o = col(t.fields, "ObjName", "ObjectName", "FrameObject"); if (e >= 0 && o >= 0) for (const r of t.rows) { const k = String(r[e]), v = runName("f", r[o]); named.set(k, v); if (!named.has(k.replace(/-\d+$/, ""))) named.set(k.replace(/-\d+$/, ""), v); } }
+  for (const [n, v] of Object.entries((j && j.ok && j.ei) || {})) by.set(named.get(n) || runName("f", n), v); // from the run's own files, so an auto select list has the section it was analysed with
   Object.assign(bendEI, {of, sig, by, busy: false});
 }
 // The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there by the bending, u'' = M / EI along the axis the moment bends it towards.
@@ -4889,7 +4886,7 @@ function loadedCurve(ax, nodes, rows, EI, parts) {
 }
 // The lines of every member in pieces, whose places go behind the joints' own in the texture of movements: from is the first free one there.
 function bentRows(dm, from) {
-  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8, F = bendForces(); let at = from; bent.top = 0;
+  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8, F = bendForces(); let at = from; bent.top = 0; bent.topOf = res.case;
   for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = f.ia >= 0 && dm.get(String(points[f.ia][0])), u1 = f.ib >= 0 && dm.get(String(points[f.ib][0]));
     const put = (A, B, i, j) => { rows.need(LROW); rows.a.set([...A, ...B, i, j, w, f.id], rows.n); rows.n += LROW; }, ax = memberAxes(f);
     if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, g.ia, g.ib); continue; }

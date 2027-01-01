@@ -108,6 +108,8 @@ public sealed class SolvedMembers
         public double[]? Away { get; init; }
         /// <summary>The values of a nonprismatic section at the element's two ends, and by which root its bending stiffness about axes 3 and 2 goes from one to the other; null for an even one.</summary>
         internal SolvedVaried.Ends? Varies { get; init; }
+        /// <summary>Its section is the same from end to end.</summary>
+        public bool Even => Varies is null;
         /// <summary>How its mass at each end stands to half of an even member's with the section at its start.</summary>
         public double MassShare(Section s, int end) => Varies is not { } v ? 1 : (end == 0 ? 3 * v.I.MassPerLength + v.J.MassPerLength : v.I.MassPerLength + 3 * v.J.MassPerLength) / 4 / s.MassPerLength;
     }
