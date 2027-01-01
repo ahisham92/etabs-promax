@@ -270,38 +270,47 @@ public sealed partial class EdbEdits
     }
 
     /// <summary>
-    /// The torsion constant of a steel shape turned in Section Designer, as ETABS 23.2 meshes it (found 2027-01-01 from SDTURN, ten shapes turned 10 to 60
-    /// degrees): the height is cut at every corner, each part into ceil(length / h), h = sqrt(A / 400); the width is cut at every corner and wherever one of
-    /// these lines meets a side, each part again so. No cell then loses a corner. ETABS's own to 1e-10 for a plate and an I at 15 degrees, to 2e-6 for an angle and a
+    /// The torsion constant of anything drawn in Section Designer, as ETABS 23.2 and SAP2000 26.3 both mesh it (found 2027-01-01 from SDTURN, ten shapes
+    /// turned 10 to 60 degrees, then equal to the last digits on SDALL's two rectangles, steel in concrete, box, tube, circle, tee, cross, channel and polygon, and
+    /// on SAP2000's plates, rectangles, polygons and double angles turned 0, 20, 45 and 90 degrees, NPQ10 and NPQ12): the height is cut at every corner, each part into ceil(length / h), h = sqrt(A / 400); the width is cut at every corner and wherever one of
+    /// these lines meets a side, each part again so. Of several shapes each part of the height is cut first to the
+    /// nearest whole number of tenths of the whole, as for the shear areas (SdShapes.ShearArea); where two lie on each other the last drawn counts. No cell then loses a corner. ETABS's own to 1e-10 for a plate and an I at 15 degrees, to 2e-6 for an angle and a
     /// channel, to 1.3e-4 for a tee and an I at 20, 45 and 60; 0.3% under for an I at 10, where lines fall within about h / 100 of each other and ETABS joins
     /// some of them by a rule not found (docs/NOT-PROVEN.md).
     /// </summary>
-    internal static double TurnedTorsion((double X, double Y)[] outline, (double Area, double X, double Y) middle)
+    internal static double TurnedTorsion((double X, double Y)[] outline, (double Area, double X, double Y) middle) => TurnedTorsion([(outline, 1)], middle, 1e-6);
+
+    /// <param name="join">Lines closer than this share of h are one.</param>
+    internal static double TurnedTorsion(((double X, double Y)[] Outline, double Ratio)[] shapes, (double Area, double X, double Y) middle, double join)
     {
         var h = Math.Sqrt(middle.Area / 400);
-        double[] Lines(IEnumerable<double> at)
+        double[] Lines(IEnumerable<double> at, bool tenths)
         {
-            var marks = new List<double>(); foreach (var v in at.Order()) if (marks.Count == 0 || v - marks[^1] > 1e-6 * h) marks.Add(v);
+            var marks = new List<double>(); foreach (var v in at.Order()) if (marks.Count == 0 || v - marks[^1] > join * h) marks.Add(v);
+            if (tenths) marks = [marks[0], .. marks.Zip(marks.Skip(1)).SelectMany(g => { var n = Math.Max(1, (int)Math.Round((g.Second - g.First) / (marks[^1] - marks[0]) * 10)); return Enumerable.Range(1, n).Select(k => k == n ? g.Second : g.First + (g.Second - g.First) * k / n); })];
             var all = new List<double> { marks[0] };
-            for (var i = 1; i < marks.Count; i++) { double p = marks[i - 1], q = marks[i]; var n = Math.Max(1, (int)Math.Ceiling((q - p) / h)); for (var k = 1; k <= n; k++) all.Add(k == n ? q : p + (q - p) * k / n); }
+            for (var i = 1; i < marks.Count; i++) { double p = marks[i - 1], q = marks[i]; var n = Math.Max(1, (int)Math.Ceiling((q - p) / h - 1e-9)); for (var k = 1; k <= n; k++) all.Add(k == n ? q : p + (q - p) * k / n); }
             return [.. all];
         }
-        var sides = outline.Select((p, i) => (P: p, Q: outline[(i + 1) % outline.Length])).Where(s => Math.Abs(s.P.Y - s.Q.Y) > 1e-9 * h).Select(s => (Low: Math.Min(s.P.Y, s.Q.Y), High: Math.Max(s.P.Y, s.Q.Y), Slope: (s.Q.X - s.P.X) / (s.Q.Y - s.P.Y), s.P)).ToList();
+        var sides = shapes.SelectMany(s => s.Outline.Select((p, i) => (P: p, Q: s.Outline[(i + 1) % s.Outline.Length]))).Where(s => Math.Abs(s.P.Y - s.Q.Y) > 1e-9 * h).Select(s => (Low: Math.Min(s.P.Y, s.Q.Y), High: Math.Max(s.P.Y, s.Q.Y), Slope: (s.Q.X - s.P.X) / (s.Q.Y - s.P.Y), s.P)).ToList();
         double At((double Low, double High, double Slope, (double X, double Y) P) s, double y) => s.P.X + s.Slope * (y - s.P.Y);
-        var ys = Lines(outline.Select(p => p.Y));
-        var xs = Lines(outline.Select(p => p.X).Concat(ys.SelectMany(y => sides.Where(s => s.Low < y && y < s.High).Select(s => At(s, y)))));
+        var ys = Lines(shapes.SelectMany(s => s.Outline.Select(p => p.Y)), shapes.Length > 1);
+        var xs = Lines(shapes.SelectMany(s => s.Outline.Select(p => p.X)).Concat(ys.SelectMany(y => sides.Where(s => s.Low < y && y < s.High).Select(s => At(s, y)))), false);
         // Between two lines across, the shape is one or more pieces, each from one side to the next.
-        var pieces = new List<(double Low, double High, (double A, double C, double E)[] Planes)>();
+        var pieces = new List<(double Low, double High, (double A, double C, double E)[] Planes, double Ratio)>();
         for (var j = 0; j + 1 < ys.Length; j++)
         {
             var mid = (ys[j] + ys[j + 1]) / 2;
             var met = sides.Where(s => s.Low < mid && mid < s.High).OrderBy(s => At(s, mid)).ToList();
-            for (var k = 0; k + 1 < met.Count; k += 2) pieces.Add((ys[j], ys[j + 1], [(1, -met[k].Slope, -At(met[k], 0)), (-1, met[k + 1].Slope, At(met[k + 1], 0))]));
+            for (var k = 0; k + 1 < met.Count; k++)
+                // The last drawn of the shapes that hold it, of two that lie on each other.
+                if (At(met[k + 1], mid) - At(met[k], mid) > 1e-7 * h && shapes.LastOrDefault(s => SdShapes.Inside(s.Outline, ((At(met[k], mid) + At(met[k + 1], mid)) / 2, mid))) is { Outline: not null } holds)
+                    pieces.Add((ys[j], ys[j + 1], [(1, -met[k].Slope, -At(met[k], 0)), (-1, met[k + 1].Slope, At(met[k + 1], 0))], holds.Ratio));
         }
         return PiecesTorsion(xs, pieces, h, middle.X, middle.Y);
     }
 
-    static double PiecesTorsion(double[] xs, List<(double Low, double High, (double A, double C, double E)[] Planes)> pieces, double h, double cx, double cy)
+    static double PiecesTorsion(double[] xs, List<(double Low, double High, (double A, double C, double E)[] Planes, double Ratio)> pieces, double h, double cx, double cy)
     {
         var points = new List<(double X, double Y)>(); var near = new Dictionary<(long, long), int>(); var elements = new List<int[]>();
         int Node((double X, double Y) p)
@@ -310,15 +319,17 @@ public sealed partial class EdbEdits
             for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) if (near.TryGetValue((kx + i, ky + j), out var there)) return there;
             near[(kx, ky)] = points.Count; points.Add(p); return points.Count - 1;
         }
-        foreach (var (low, high, planes) in pieces)
+        var ratios = new List<double>();
+        foreach (var (low, high, planes, ratio) in pieces)
             for (var i = 0; i + 1 < xs.Length; i++)
             {
                 var piece = ClipPiece([(xs[i], low), (xs[i + 1], low), (xs[i + 1], high), (xs[i], high)], planes, 1e-7 * h);
                 if (piece.Count < 3 || PieceArea(piece) <= 1e-9 * h * h) continue;
                 var nodes = piece.Select(Node).ToList(); for (var k = nodes.Count - 1; k >= 0 && nodes.Count > 1; k--) if (nodes[k] == nodes[(k + 1) % nodes.Count]) nodes.RemoveAt(k);
                 if (nodes.Count is 3 or 4) elements.Add([.. nodes]); else for (var k = 1; k + 1 < nodes.Count; k++) elements.Add([nodes[0], nodes[k], nodes[k + 1]]);
+                while (ratios.Count < elements.Count) ratios.Add(ratio);
             }
-        return WarpingTorsion(points, elements, cx, cy);
+        return WarpingTorsion(points, elements, cx, cy, ratios);
     }
 
     // Part of a cell inside the half planes a x + c y + e >= 0.
@@ -377,15 +388,16 @@ public sealed partial class EdbEdits
     }
 
     // The torsion constant of a mesh of elements of three and four points, about the centroid.
-    static double WarpingTorsion(List<(double X, double Y)> points, List<int[]> elements, double cx, double cy)
+    static double WarpingTorsion(List<(double X, double Y)> points, List<int[]> elements, double cx, double cy, List<double>? ratios = null)
     {
         // The warping function: four-node elements by two by two Gauss points, triangles exactly.
         int n = points.Count;
         var k2 = new double[n, n];
         var load = new double[n];
         double polar = 0, g = 1 / Math.Sqrt(3);
-        foreach (var e in elements)
+        for (var at = 0; at < elements.Count; at++)
         {
+            var (e, ratio) = (elements[at], ratios?[at] ?? 1);
             var px = e.Select(id => points[id].X - cx).ToArray();
             var py = e.Select(id => points[id].Y - cy).ToArray();
             if (e.Length == 3)
@@ -393,7 +405,7 @@ public sealed partial class EdbEdits
                 var a2 = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
                 double[] gx = [(py[1] - py[2]) / a2, (py[2] - py[0]) / a2, (py[0] - py[1]) / a2];
                 double[] gy = [(px[2] - px[1]) / a2, (px[0] - px[2]) / a2, (px[1] - px[0]) / a2];
-                double a = a2 / 2, mx = px.Sum() / 3, my = py.Sum() / 3;
+                double a = a2 / 2 * ratio, mx = px.Sum() / 3, my = py.Sum() / 3;
                 polar += a * ((px.Sum(v => v * v) + px.Sum() * px.Sum()) / 12 + (py.Sum(v => v * v) + py.Sum() * py.Sum()) / 12);
                 for (var p = 0; p < 3; p++)
                 {
@@ -411,15 +423,16 @@ public sealed partial class EdbEdits
                     double j11 = 0, j12 = 0, j21 = 0, j22 = 0, x = 0, y = 0;
                     for (var p = 0; p < 4; p++) { j11 += da[p] * px[p]; j12 += da[p] * py[p]; j21 += db[p] * px[p]; j22 += db[p] * py[p]; x += nn[p] * px[p]; y += nn[p] * py[p]; }
                     var det = j11 * j22 - j12 * j21;
-                    polar += (x * x + y * y) * det;
+                    var weight = det * ratio;
+                    polar += (x * x + y * y) * weight;
                     for (var p = 0; p < 4; p++)
                     {
                         double dxp = (j22 * da[p] - j12 * db[p]) / det, dyp = (-j21 * da[p] + j11 * db[p]) / det;
-                        load[e[p]] += (dxp * y - dyp * x) * det;
+                        load[e[p]] += (dxp * y - dyp * x) * weight;
                         for (var q = 0; q < 4; q++)
                         {
                             double dxq = (j22 * da[q] - j12 * db[q]) / det, dyq = (-j21 * da[q] + j11 * db[q]) / det;
-                            k2[e[p], e[q]] += (dxp * dxq + dyp * dyq) * det;
+                            k2[e[p], e[q]] += (dxp * dxq + dyp * dyq) * weight;
                         }
                     }
                 }
@@ -435,7 +448,8 @@ public sealed partial class EdbEdits
             {
                 var sum = k2[r + 1, c + 1];
                 for (var t = Math.Max(first[r], first[c]); t < c; t++) sum -= l[r, t] * l[c, t];
-                l[r, c] = r == c ? Math.Sqrt(sum) : sum / l[c, c];
+                // A piece that touches no other (the second angle of two) has a point of its own held: its number here is nothing but rounding.
+                l[r, c] = r == c ? sum > 1e-11 * k2[r + 1, r + 1] ? Math.Sqrt(sum) : double.PositiveInfinity : sum / l[c, c];
             }
         var z = new double[m];
         for (var r = 0; r < m; r++) { var sum = load[r + 1]; for (var t = 0; t < r; t++) sum -= l[r, t] * z[t]; z[r] = sum / l[r, r]; }
