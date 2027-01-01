@@ -98,6 +98,23 @@ internal static class EarlyMembers
                 order.Add((c, "Max", ""));
                 continue;
             }
+            if (solved.HistoryOf(cases[c]) is { } history && solved.HasEndForcesOfModes(cases[c]))
+            {
+                double[]?[][]? most = null, least = null;
+                var listed = steps is not null && StepRows.Few(history.Steps, sets.Sum(set => set.Count));
+                var step = 0;
+                foreach (var sums in solved.HistorySums(cases[c], frameList, shellList, forces => [.. sets.SelectMany(set => set.AsParallel().AsOrdered().Select(cut => Sum(cut, forces, frameList.Count) ?? []))]))
+                {
+                    if (stop?.Invoke() == true) return [];
+                    var at = 0;
+                    double[]?[][] of = [.. sets.Select(set => { var own = sums[at..(at + set.Count)].Select(v => v.Length == 0 ? null : v).ToArray(); at += set.Count; return own; })];
+                    if (listed) { var key = (c, StepRows.Type, solved.StepName(cases[c], step).ToString("G10", CultureInfo.InvariantCulture)); order.Add(key); values[key] = of; }
+                    most = most is null ? of : Both(most, of, Math.Max); least = least is null ? of : Both(least, of, Math.Min);
+                    step++;
+                }
+                foreach (var (type, v) in new[] { ("Max", most!), ("Min", least!) }) { order.Add((c, type, "")); values[(c, type, "")] = v; }
+                continue;
+            }
             if (!solved.HasEndForces(cases[c])) continue; // nonlinear cases come with ETABS's own table
             var modes = solved.IsModes(cases[c]);
             var count = modes ? Math.Min(ModesListed, solved.ModesOfCase(cases[c])) : Math.Max(1, solved.StepsOfCase(cases[c]));
@@ -135,7 +152,7 @@ internal static class EarlyMembers
                 if (!missing.Contains(string.Join("\t", cuts[i].Who)))
                     foreach (var key in order)
                         for (var k = i; k < to; k++)
-                            (key.Type == StepRows.Type ? each : rows).Add([.. cuts[k].Who, cases[key.Case], key.Type == "Mode" ? ritz.Contains(cases[key.Case]) ? "LinModRitz" : "LinModEigen" : solved.IsSpectrum(cases[key.Case]) ? "LinRespSpec" : "LinStatic", key.Type, key.Number,
+                            (key.Type == StepRows.Type ? each : rows).Add([.. cuts[k].Who, cases[key.Case], solved.TypeOf(cases[key.Case], ritz), key.Type, key.Number,
                                 .. cuts[k].Location.Length > 0 ? new[] { cuts[k].Location } : [], .. values[key][set][k]!.Select(Shown), .. cuts[k].After]);
                 i = to;
             }

@@ -255,7 +255,14 @@ public sealed class RunResults : IDisposable
     /// <summary>The reactions' sum: FX, FY, FZ, and MX, MY, MZ about the origin.</summary>
     public double[]? GetBaseReaction(RunCase c, int step = 0)
     {
-        if (Reactions(c, step) is not { } r) return null;
+        return Reactions(c, step) is { } r ? BaseOf(r) : null;
+    }
+
+    /// <summary>The same of forces given: six at each joint.</summary>
+    public double[] BaseOf(double[][] forces) => BaseOf([.. forces.SelectMany(f => f)]);
+
+    private double[] BaseOf(double[] r)
+    {
         var t = new double[6];
         for (var j = 0; j < Joints.Count; j++)
         {
@@ -334,6 +341,44 @@ public sealed class RunResults : IDisposable
 
     /// <summary>The names of the program's hinges on frames; a link says which of them it stands for (<see cref="SolvedMembers.Link.Hinge"/>, from 1).</summary>
     public IReadOnlyList<string> Hinges => _hinges ??= SolvedMembers.OpenHinges(BasePath + ".Y_");
+
+    /// <summary>
+    /// A time history worked out from modes ("DisplHist"): its modes' case, and how much each mode answers with at every step, a line of
+    /// steps for each mode; after them come the case's own functions. The movements of a step are the modes' shapes so added: SAP2000 26.3's own
+    /// of 101 steps to the last digit (RS2U, 2026-12-31). Null when it is another kind of case or is not whole.
+    /// </summary>
+    /// <param name="steps">How many steps the load case keeps, its start included.</param>
+    public (RunCase Modal, double[][] Of, double[][] Given)? GetHistory(RunCase c, int steps)
+    {
+        if (c.Code is not (505 or 506) || c.After.Length > 0 || steps < 1 || Case(c.From) is not { Kind: RunCaseKind.Modal, HasResults: true } modal) return null;
+        if (!c.Results.TryGetValue("DisplHist", out var blocks) || blocks.Count != 1 || FileOf("DisplHist") is not { } f) return null;
+        var (start, end) = blocks[0];
+        var lines = (end - start) / 8 / steps;
+        if (end > f.Length || (end - start) != 8 * steps * lines || lines < modal.Steps || c.Code == 506 && lines != modal.Steps) return null;
+        double[] Line(long m) => Doubles(f, start + 8L * steps * m, steps);
+        return (modal, [.. Enumerable.Range(0, modal.Steps).Select(m => Line(m))], [.. Enumerable.Range(modal.Steps, (int)lines - modal.Steps).Select(m => Line(m))]);
+    }
+
+    /// <summary>
+    /// The mass at each joint that a support holds still, in X, Y and Z: 0 where the joint is free that way. When the ground moves, a support pushes
+    /// this mass too, which is in no mode: a history's reactions are short by it times the ground's acceleration (RS1P in ETABS 23.2: 9.6532 of
+    /// its 150.03, to the last digit of its base reactions; each joint's in SAP2000 26.3, RS2U, 2027-01-01). From the solver's own lists of
+    /// equations (.K_I: a number past the last equation is a support's) and of masses (.K_J); null when they are not beside the model.
+    /// </summary>
+    public double[][]? SupportMasses()
+    {
+        string equations = BasePath + ".K_I", masses = BasePath + ".K_J", diagonal = BasePath + ".K_M";
+        if (!File.Exists(equations) || !File.Exists(masses) || !File.Exists(diagonal)) return null;
+        using var e = Beside(equations); using var m = Beside(masses); using var d = Beside(diagonal);
+        int n = Joints.Count; long last = d.Length / 8;
+        if (e.Length < 24L * n || m.Length != 48L * n + 144 || d.Length % 8 != 0 || last == 0) return null;
+        var numbers = new byte[24 * n];
+        e.ReadExactly(numbers);
+        var all = Doubles(m, 0, 6 * n + 18);
+        // the list ends with the whole mass each way, which says that it was read right
+        for (var k = 0; k < 3; k++) { var sum = 0.0; for (var j = 0; j < n; j++) sum += all[6 * j + k]; if (Math.Abs(sum - all[6 * n + 7 * k]) > 1e-9 * Math.Abs(sum)) return null; }
+        return [.. Enumerable.Range(0, n).Select(j => Enumerable.Range(0, 3).Select(k => BitConverter.ToInt32(numbers, 24 * j + 4 * k) > last ? all[6 * j + k] : 0).ToArray())];
+    }
 
     private Dictionary<string, (double[] Times, double[] Values)>? _functions;
 

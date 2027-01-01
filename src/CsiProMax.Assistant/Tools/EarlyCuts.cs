@@ -150,10 +150,23 @@ internal static class EarlyCuts
                 for (var i = 0; i < made.Count; i++) rows[i].Add([made[i].Def.Name, name, "LinRespSpec", "Max", "", .. sums[i].Select(Shown), .. made[i].Middle.Select(Shown)]);
                 continue;
             }
+            if (solved.HistoryOf(name) is { } history && solved.HasEndForcesOfModes(name))
+            {
+                double[][]? high = null, low = null;
+                var listed = each is not null && etabs && StepRows.Few(history.Steps, made.Count);
+                var at = 0;
+                foreach (var of in solved.HistorySums(name, frames, shells, forces => [.. Enumerable.Range(0, made.Count).Select(i => Sum(i, forces))]))
+                {
+                    if (listed) for (var i = 0; i < made.Count; i++) Row(i, StepRows.Type, solved.StepName(name, at).ToString("G10", CultureInfo.InvariantCulture), of[i]);
+                    high = high is null ? of : [.. high.Zip(of, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? of : [.. low.Zip(of, (a, b) => a.Zip(b, Math.Min).ToArray())];
+                    at++;
+                }
+                for (var i = 0; i < made.Count; i++) { Row(i, "Max", "", high![i]); Row(i, "Min", "", low![i]); }
+                continue;
+            }
             if (!solved.HasEndForces(name)) continue;
             var modes = solved.IsModes(name);
             var steps = modes ? solved.ModesOfCase(name) : Math.Max(1, solved.StepsOfCase(name));
-            var type = modes ? ritz.Contains(name) ? "LinModRitz" : "LinModEigen" : "LinStatic";
             var most = made.Select(_ => (double[]?)null).ToArray(); var least = made.Select(_ => (double[]?)null).ToArray();
             for (var s = 0; s < steps; s++)
             {
@@ -171,7 +184,7 @@ internal static class EarlyCuts
             }
             for (var i = 0; i < made.Count; i++) if (most[i] is { } a) { Row(i, "Max", "", a); Row(i, "Min", "", least[i]!); }
 
-            void Row(int i, string step, string number, double[] v) => rows[i].Add([made[i].Def.Name, name, type, step, number, .. v.Select(Shown), .. made[i].Middle.Select(Shown)]);
+            void Row(int i, string step, string number, double[] v) => rows[i].Add([made[i].Def.Name, name, solved.TypeOf(name, ritz), step, number, .. v.Select(Shown), .. made[i].Middle.Select(Shown)]);
         }
 
         double[] Sum(int i, double[]?[] forces)

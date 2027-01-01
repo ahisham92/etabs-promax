@@ -719,7 +719,7 @@ public static class EngineRun
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
-                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) numeric.Spectra = SolvedResults.SpectraOf(analysed); }
+                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (numeric.Spectra, numeric.Histories) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed)); }
                     try
                     {
                         var served = numeric.Fast(window.Link, wantedCalls);

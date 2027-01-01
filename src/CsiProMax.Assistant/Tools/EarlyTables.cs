@@ -61,7 +61,7 @@ internal static class EarlyTables
     /// <param name="uprights">The tops of the columns, braces and walls (<see cref="Uprights"/>); null for every joint with one straight below.</param>
     /// <param name="steps">Given the rows of each step of the load cases of several, by table (<see cref="StepRows"/>), with those of a
     /// table only the steps are made of, and its plain load cases' (StepType ""), which prove them.</param>
-    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, IReadOnlySet<string>? ritz = null, IReadOnlyList<Upright>? uprights = null, Func<double, double, double, string?>? diaphragm = null, Dictionary<string, List<string[]>>? steps = null, IReadOnlyDictionary<string, SolvedResults.Spectrum>? spectra = null)
+    internal static List<(string Name, TableData Data)> Make(string edb, CsiProgram program, IReadOnlyList<string> cases, double force, double length, IReadOnlyList<(string Name, double Z)> stories, Func<double, double, string?>? label = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, IReadOnlySet<string>? ritz = null, IReadOnlyList<Upright>? uprights = null, Func<double, double, double, string?>? diaphragm = null, Dictionary<string, List<string[]>>? steps = null, IReadOnlyDictionary<string, SolvedResults.Spectrum>? spectra = null, IReadOnlyDictionary<string, SolvedResults.Timed>? histories = null)
     {
         var tables = new List<(string, TableData)>();
         using var y = YJointResults.Open(edb, out _);
@@ -98,6 +98,28 @@ internal static class EarlyTables
             // ETABS calls a case of several steps LinStatic in this one table (the large building's Run of 2026-12-31)
             if (max is not null && min is not null) foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([called[c], sap ? Type(c) : "LinStatic", step, "", .. r.Select(F), "0", "0", z]);
         }
+        // the time histories from modes: each step is the modes', as much of each as it has then (RunResults.GetHistory)
+        var times = new List<(string Name, string Type, SolvedResults.History Of)>();
+        foreach (var (name, t) in histories ?? new Dictionary<string, SolvedResults.Timed>())
+            if (cases.Contains(name) && SolvedResults.HistoryIn(y, name, t) is { } h) times.Add((name, y.Case(name)!.Code == 505 ? "LinModHist" : "NonModHist", h));
+        foreach (var (name, type, of) in times)
+        {
+            if (SolvedResults.Pushed(y, of) is not { } pushed) continue;
+            double[]?[] each = [.. Enumerable.Range(0, of.Of.Length).Select(m => y.GetBaseReaction(of.Modal, m)), .. pushed.Select(p => y.BaseOf(p.Shape))];
+            double[][] amounts = [.. of.Of, .. pushed.Select(p => p.Of)];
+            if (each.Any(r => r is null)) continue;
+            double[] max = [.. Enumerable.Repeat(double.MinValue, 6)], min = [.. Enumerable.Repeat(double.MaxValue, 6)];
+            for (var s = 0; s < of.Steps; s++)
+            {
+                var r = new double[6];
+                for (var m = 0; m < each.Length; m++) for (var k = 0; k < 6; k++) r[k] += amounts[m][s] * each[m]![k] * (k < 3 ? force : force * length);
+                (r[3], r[4]) = (r[3] + level * r[1], r[4] - level * r[0]);
+                for (var k = 0; k < 6; k++) { max[k] = Math.Max(max[k], r[k]); min[k] = Math.Min(min[k], r[k]); }
+                if (!sap) reactionSteps.Add([name, type, StepRows.Type, Time(of, s), .. r.Select(F), "0", "0", z]);
+            }
+            foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([name, type, step, "", .. r.Select(F), "0", "0", z]);
+        }
+        static string Time(SolvedResults.History of, int step) => Math.Round(step * of.Size, 9).ToString("G10", CultureInfo.InvariantCulture);
         // the response spectrum cases, each from its modes (SolvedSpectra)
         var answers = (spectra ?? new Dictionary<string, SolvedResults.Spectrum>()).Where(s => cases.Contains(s.Key)).Select(s => (Name: s.Key, Of: SolvedResults.SharesOf(y, s.Value))).Where(s => s.Of is not null).ToList();
         foreach (var (name, of) in answers)
@@ -117,7 +139,7 @@ internal static class EarlyTables
             })[0];
             if (whole) reactions.Add([name, "LinRespSpec", "Max", "", .. six.Select(F), "0", "0", z]);
         }
-        if (answers.Count > 0) { var place = cases.Select((c, n) => (c, n)).DistinctBy(c => c.c).ToDictionary(c => c.c, c => c.n); reactions = [.. reactions.OrderBy(r => place.GetValueOrDefault(r[0]))]; }
+        if (answers.Count + times.Count > 0) { var place = cases.Select((c, n) => (c, n)).DistinctBy(c => c.c).ToDictionary(c => c.c, c => c.n); reactions = [.. reactions.OrderBy(r => place.GetValueOrDefault(r[0]))]; }
         if (reactions.Count > 0)
             tables.Add(("Base Reactions", new(sap ? ["OutputCase", "CaseType", "StepType", "StepNum", "GlobalFX", "GlobalFY", "GlobalFZ", "GlobalMX", "GlobalMY", "GlobalMZ", "GlobalX", "GlobalY", "GlobalZ"]
                 : ["OutputCase", "CaseType", "StepType", "StepNumber", "FX", "FY", "FZ", "MX", "MY", "MZ", "X", "Y", "Z"], reactions)));
@@ -317,6 +339,28 @@ internal static class EarlyTables
                 var most = SolvedResults.Together(shares!, part => [Moved(SolvedResults.Shape(m => y.GetDisplacements(shares!.Modal, m) ?? throw new IOException($"{shares.Modal.Name} is not whole in the program's result files"), part))])[0];
                 Rows(place[name], 0, name, "LinRespSpec", "Max", "", (n, d) => most[n * 2 + d]);
             }
+            if (steps is not null && !sap)
+                foreach (var (name, type, history) in times)
+                {
+                    var shapes = Enumerable.Range(0, history.Of.Length).Select(m => y.GetDisplacements(history.Modal, m)).ToArray();
+                    if (shapes.Any(u => u is null)) continue;
+                    var ways = shapes.Select(u => Moved(u!)).ToArray();
+                    var joints = StepRows.Few(history.Steps, flat.Count);
+                    for (var s = 0; s < history.Steps; s++)
+                    {
+                        var moved = new double[ways[0].Length];
+                        for (var m = 0; m < ways.Length; m++) { var f = history.Of[m][s]; for (var i = 0; i < moved.Length; i++) moved[i] += f * ways[m][i]; }
+                        if (joints) Joints(name, type, Time(history, s), moved, (j, d) => { var sum = 0.0; for (var m = 0; m < shapes.Length; m++) sum += history.Of[m][s] * shapes[m]![j][d]; return sum; });
+                        Rows(place[name], s, name, type, StepRows.Type, Time(history, s), (n, d) => moved[n * 2 + d]);
+                    }
+                }
+            void Joints(string name, string type, string number, double[] moved, Func<int, int, double> u)
+            {
+                if (!steps!.TryGetValue("Joint Drifts", out var each)) steps["Joint Drifts"] = each = [];
+                for (var n = 0; n < flat.Count; n++)
+                    each.Add([stories[flat[n].Level].Name, label?.Invoke(flat[n].Joint.X * length, flat[n].Joint.Y * length) ?? flat[n].Joint.Name, flat[n].Joint.Name, name, type, number.Length > 0 ? StepRows.Type : "", number,
+                        .. new[] { u(flat[n].Joint.Index, 0) * length, u(flat[n].Joint.Index, 1) * length, Math.Abs(moved[n * 2] / High(flat[n].Level)), Math.Abs(moved[n * 2 + 1] / High(flat[n].Level)) }.Select(StepRows.Six)]);
+            }
             for (var c = 0; c < linear.Count; c++)
             {
                 // ETABS lists the largest and smallest of each direction by a rule of its own not seen yet; each step is listed as a plain load case is
@@ -328,13 +372,7 @@ internal static class EarlyTables
                     var moved = Moved(u);
                     var isMode = linear[c].Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal;
                     if (!isMode && !several) kept[called[linear[c]]] = moved;
-                    if (steps is not null && !isMode && !sap)
-                    {
-                        if (!steps.TryGetValue("Joint Drifts", out var each)) steps["Joint Drifts"] = each = [];
-                        for (var n = 0; n < flat.Count; n++)
-                            each.Add([stories[flat[n].Level].Name, label?.Invoke(flat[n].Joint.X * length, flat[n].Joint.Y * length) ?? flat[n].Joint.Name, flat[n].Joint.Name, called[linear[c]], "LinStatic", several ? StepRows.Type : "", several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "",
-                                .. new[] { u[flat[n].Joint.Index][0] * length, u[flat[n].Joint.Index][1] * length, Math.Abs(moved[n * 2] / High(flat[n].Level)), Math.Abs(moved[n * 2 + 1] / High(flat[n].Level)) }.Select(StepRows.Six)]);
-                    }
+                    if (steps is not null && !isMode && !sap) Joints(called[linear[c]], "LinStatic", several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", moved, (j, d) => u[j][d]);
                     Rows(place.GetValueOrDefault(called[linear[c]]), s, called[linear[c]], several ? "LinStatic" : Type(linear[c]), isMode ? "Mode" : several ? StepRows.Type : "", isMode || several ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", (n, d) => moved[n * 2 + d]);
                 }
             }

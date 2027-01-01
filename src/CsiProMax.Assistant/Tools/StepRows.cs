@@ -18,6 +18,9 @@ internal static class StepRows
 {
     internal const string Type = "Step By Step";
 
+    /// <summary>Whether every step of a time history is listed in a table: no more rows than a page can show (the limit of a table, 500,000).</summary>
+    internal static bool Few(int steps, int rows) => (long)steps * rows <= 500_000;
+
     /// <summary>The tables only the steps (and the plain load cases that prove them) are made of, with their fields in ETABS's order.</summary>
     internal static readonly IReadOnlyDictionary<string, string[]> Extra = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {

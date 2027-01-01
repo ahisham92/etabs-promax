@@ -133,7 +133,7 @@ internal sealed class EarlyResults : IDisposable
         var units = new OfflineEtabs(model).Info();
         var solved = SolvedResults.Early(Path.Combine(early, Path.GetFileName(edb)), Results(early), cases, loads, units.Force, units.Length, out why);
         if (solved is null) return null;
-        solved.Give(SolvedResults.SpectraOf(model));
+        solved.Give(model);
         foreach (var call in Names[program.Key].Select(NumericResults.CallFor).OfType<string>().Distinct()) if (solved.Take(call) is { } not) why = $"{call}: {not}";
         if (solved.Calls.Count == 0) return null;
         File.WriteAllText(Path.Combine(Results(early), "index.json"), new JsonObject
@@ -207,7 +207,7 @@ internal sealed class EarlyResults : IDisposable
     /// <summary>The pier, spandrel, wall and story forces from the files (<see cref="EarlyMembers"/>, ETABS only) and the section cuts' (<see cref="EarlyCuts"/>), with the combinations built from the load cases, and each step of a load case of several in a table beside.</summary>
     internal static List<(string Name, TableData Data)> Cuts(SolvedResults solved, OfflineEtabs model, CsiProgram program, HashSet<string> left, Func<bool>? stop = null, Dictionary<string, List<string[]>>? steps = null, bool combine = true)
     {
-        solved.Give(SolvedResults.SpectraOf(model.Model));
+        solved.Give(model.Model);
         var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
         steps ??= new(StringComparer.Ordinal);
         var shears = new Dictionary<(string, int), double[]?[]>();
@@ -244,7 +244,7 @@ internal sealed class EarlyResults : IDisposable
         foreach (var p in model.Model.Points) plan.TryAdd(At(p.X, p.Y), p.Name);
         var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
         steps ??= new(StringComparer.Ordinal);
-        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model));
+        var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
         return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps);
     }
 

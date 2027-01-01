@@ -286,6 +286,7 @@ internal sealed partial class SolvedResults
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick, ["early"] = _early };
             // -1 for an end that is fixed: JSON has no word for endless
             if (_spectra.Count > 0) o["spectra"] = SpectraJson();
+            if (_steps.Count > 0) o["histories"] = TimesJson();
             if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
@@ -319,7 +320,7 @@ internal sealed partial class SolvedResults
                 if (Open(edb, folder, NumericResults.Index(folder)?.Cases ?? [.. loads.Keys], loads, "N", "m", out _) is not { } made) return null;
                 made = new SolvedResults(made._y, made._m, folder, made._cases, loads, o["force"]!.GetValue<double>(), o["length"]!.GetValue<double>()) { _edb = edb, _written = at, _early = o["early"]?.GetValue<bool>() == true };
                 made._way = (o["ties"]?.GetValue<bool>() ?? made._way.Ties, (ThickPlate.Way)(o["thick"]?.GetValue<int>() ?? 0));
-                made.Give(SpectraFrom(o["spectra"] as JsonObject));
+                made.Give(SpectraFrom(o["spectra"] as JsonObject), TimesFrom(o["histories"] as JsonObject));
                 if (o["releases"] is JsonObject { Count: > 0 } releases)
                 {
                     made._releases = releases.ToDictionary(x => x.Key, x => ((JsonArray)x.Value!).Select(v => v!.GetValue<double>() is var s && s < 0 ? double.PositiveInfinity : s).ToArray(), StringComparer.Ordinal);
@@ -347,7 +348,7 @@ internal sealed partial class SolvedResults
     /// when the call does not come this way for it. A frame's point loads make a class of their own: a load case
     /// without one says nothing of them.
     /// </summary>
-    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is not { } kind ? null : kind == ModesOf ? kind : EachCase || kind == Spectral ? $"{kind}: {loadCase}" : HasPoints(call, loadCase) ? kind + PointsOf : kind;
+    internal string? ClassOf(string call, string loadCase) => KindOf(call, loadCase) is not { } kind ? null : kind == ModesOf ? kind : EachCase || kind is Spectral or Historic ? $"{kind}: {loadCase}" : HasPoints(call, loadCase) ? kind + PointsOf : kind;
 
     internal const string PointsOf = " with point loads";
 
@@ -472,6 +473,8 @@ internal sealed partial class SolvedResults
     internal string? KindOf(string call, string loadCase)
     {
         if (Parts(loadCase) is { } spectrum) return IsJoint(call) || StartOf(spectrum.Modal) is not null ? Spectral : null;
+        // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
+        if (HistoryOf(loadCase) is { } history) return call == "JointReact" ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
@@ -688,7 +691,7 @@ internal sealed partial class SolvedResults
         lock (_lock)
         {
             if (_moves.TryGetValue(loadCase, out var had)) return had;
-            if (_spectra.ContainsKey(loadCase)) return true; // a class of its own, so there is no other to take
+            if (_spectra.ContainsKey(loadCase) || HistoryOf(loadCase) is not null) return true; // a class of its own, so there is no other to take
             var c = _y.Case(loadCase)!;
             try { return _moves[loadCase] = Enumerable.Range(0, c.Steps).Any(s => _y.GetDisplacements(c, s)?.Any(j => j.Any(x => x != 0)) == true); }
             finally { _y.Dispose(); }
@@ -890,7 +893,7 @@ internal sealed partial class SolvedResults
     internal int ModesOfCase(string loadCase) => _y.Case(loadCase) is { HasResults: true, Kind: RunCaseKind.Modal } c ? c.Steps : 0;
 
     /// <summary>How many steps a linear static load case of several has (a wind of 12 directions); 0 for another load case.</summary>
-    internal int StepsOfCase(string loadCase) => IsSteps(loadCase) ? _y.Case(loadCase)!.Steps : 0;
+    internal int StepsOfCase(string loadCase) => HistoryOf(loadCase) is { } h ? h.Steps : IsSteps(loadCase) ? _y.Case(loadCase)!.Steps : 0;
 
     /// <summary>
     /// One step's rows of a load case of several (1 for the first), as a plain load case's: ETABS shows such a case step by step, and
@@ -908,7 +911,9 @@ internal sealed partial class SolvedResults
         try
         {
             // each program's own word for it in its results
-            Fill(read, call, l, rows, names, Work(call, loadCase, c, step - 1, l, worked, names.Length), Enumerable.Repeat(_sap ? "Step" : "Step By Step", rows).ToArray(), Enumerable.Repeat((double)step, rows).ToArray());
+            var history = HistoryOf(loadCase);
+            Fill(read, call, l, rows, names, history is null ? Work(call, loadCase, c, step - 1, l, worked, names.Length) : Work(call, loadCase, history.Modal, 0, l, worked, names.Length, AtStep(call, history, step - 1)),
+                Enumerable.Repeat(!_sap ? "Step By Step" : history is null ? "Step" : "Time", rows).ToArray(), Enumerable.Repeat(StepName(loadCase, step - 1), rows).ToArray());
             Principal.Work(call, read);
         }
         finally { lock (_lock) _y.Dispose(); }
@@ -971,6 +976,7 @@ internal sealed partial class SolvedResults
         {
             if (IsSpectrum(loadCase)) // the largest of each value on its own: no principal ones, as with an envelope
                 Fill(read, call, l, rows, names, SpectrumOf(call, loadCase, l, worked, names.Length), Enumerable.Repeat("Max", rows).ToArray(), new double[rows]);
+            else if (HistoryOf(loadCase) is { } history && HistoryRows(call, history, l, worked, names.Length) is var ends) Envelope(read, call, loadCase, l, names, ends.Max, ends.Min, byObject);
             else if (c.Kind == RunCaseKind.Modal && !IsJoint(call)) MemberModes(read, call, c, l, worked, names, byObject, mode);
             else if (c.Kind == RunCaseKind.Modal) Modes(read, call, c, l, names, mode);
             else if (c.Kind == RunCaseKind.LinearMultiStep)
@@ -1269,7 +1275,7 @@ internal sealed partial class SolvedResults
             var rounding = HeldBack(call, loadCase);
             why = Compare(api, mine, off, out times, rounding, kind == Spectral ? Sizes(call, loadCase) : null);
             // which way round an object's or element's largest and smallest go is the program's own choice
-            if (why is not null && kind == Steps && !IsJoint(call))
+            if (why is not null && kind is Steps or Historic && !IsJoint(call))
             {
                 off.Clear();
                 var other = Rows(call, loadCase, !_byObject.Contains(call), withRest: false);
@@ -1288,7 +1294,7 @@ internal sealed partial class SolvedResults
                 var had = _rest.GetValueOrDefault(call, []);
                 var rest = had.Union(off).ToList();
                 // the elements that differ are read for the load cases, not for the modes: another one sends the modes back
-                if (IsJoint(call) || kind is ModesOf or Spectral && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
+                if (IsJoint(call) || kind is ModesOf or Spectral or Historic && rest.Count > had.Count || rest.Count - (IsShell(call) ? _flat.Count : 0) > MostRest) why = $"{off.Count} elements differ ({string.Join(", ", off.Take(5))}{(off.Count > 5 ? ", ..." : "")})";
                 else _rest[call] = rest;
             }
             // what a failed check, or one of nothing but zeros, leaves is not the size of the program's values
@@ -1300,7 +1306,7 @@ internal sealed partial class SolvedResults
                 classes[ClassOf(call, loadCase)!] = why ?? Proven;
                 // no model of the program is proven: one load case that differs says the others cannot be trusted either
                 // the modes rest on the same stiffness: a frame or shell call that differs for a load case is not taken for them
-                if (why is not null && kind != Spectral && !IsJoint(call) && classes.ContainsKey(ModesOf)) classes[ModesOf] = why;
+                if (why is not null && kind is not (Spectral or Historic) && !IsJoint(call) && classes.ContainsKey(ModesOf)) classes[ModesOf] = why;
                 if (EachCase && why is not null) foreach (var k in classes.Keys.ToList()) classes[k] = why;
             }
         }
