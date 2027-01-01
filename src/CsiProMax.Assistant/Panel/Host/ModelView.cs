@@ -69,6 +69,12 @@ internal static class ModelView
                 : await Task.Run(() => EngineRun.Later(model, names, cases, Flag("kept"), columns)).ConfigureAwait(false);
             if (columns?.With(answer) is { } whole) return (whole, "application/octet-stream");
         }
+        else if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("cut", out var cut) && cut.ValueKind == System.Text.Json.JsonValueKind.Object)
+        {
+            // A response spectrum's forces at a cut drawn on a view, from the run's own files (EngineRun.DrawnCut).
+            var model = await App.Dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false);
+            answer = model is null ? new JsonObject { ["ok"] = false, ["error"] = "No Engine model is open." } : await Task.Run(() => EngineRun.DrawnCut(model, cut)).ConfigureAwait(false);
+        }
         else if (Flag("saved"))
         {
             // The model opened (or the page started) with no results on it: the results kept with it, when they are of this
