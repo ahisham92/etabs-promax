@@ -89,7 +89,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         free.Clear(); uneven.Clear();
         Span<double> q = stackalloc double[4];
         ReadOnlySpan<double> ax = el.Axes ?? Global;
-        for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) q[2 * i + j] = ax[3 * i] * r[3 * j] + ax[3 * i + 1] * r[3 * j + 1] + ax[3 * i + 2] * r[3 * j + 2];
+        // along its own axes turned into the plane it is worked out in, whole: one tilted by uneven offsets loses nothing of them (KO of RSK4, SAP2000 26.3, 2027-01-01)
+        q[0] = ax[6] * r[6] + ax[7] * r[7] + ax[8] * r[8] < 0 ? -1 : 1; q[1] = 0; q[2] = 0; q[3] = 1;
         foreach (var t in el.Loads)
         {
             var z = factors[t.Pattern];
@@ -202,7 +203,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// so, as movements, for both its forces and its joints' (RSK2's ATJ, AGJ and ASJ1 to ASJ6 of an element held all round, 26.3, 2027-01-01): what the corners cannot go by stresses
     /// nothing. Six values of strain for each corner; then u, v and the turn of each corner, and from the thirteenth on w and the two slopes of each.
     /// </summary>
-    private bool Goes(int n, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, ReadOnlySpan<double> uneven, Span<double> gone)
+    /// <param name="listed">For the forces SAP2000 lists in a triangle, where it holds the turns of the second and third corners together, not the first two's (TR, TRH, KR and KRH of RSK4, 2027-01-01).</param>
+    private bool Goes(int n, ReadOnlySpan<double> xy, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, ReadOnlySpan<double> uneven, Span<double> gone, bool listed = false)
     {
         var size = 3 * n;
         gone.Clear();
@@ -236,7 +238,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 Sum(n, cx[(8 * g)..], cy[(8 * g)..], qb, s); for (var a = 0; a < 3; a++) bb[12 * (3 * g + a) + i] = s[a];
             }
             for (var k = 0; k < 2 * n; k++) turns[i] += (mx[k] * qm[2 * k + 1] - my[k] * qm[2 * k]) / 2;
-            if (i % 3 == 2) { var k = i / 3; turns[i] -= 1.0 / n; if (k < 2 || n == 4) sways[i] = k % 2 == 0 ? 1 : -1; }
+            if (i % 3 == 2) { var k = i / 3; turns[i] -= 1.0 / n; if (n == 4 || (listed ? k > 0 : k < 2)) sways[i] = k % 2 == 0 ? 1 : -1; }
         }
         Span<double> h = stackalloc double[9 * 10], ways = stackalloc double[size - 3], full = stackalloc double[144], f = stackalloc double[12], c1 = stackalloc double[12], c2 = stackalloc double[12];
         for (var side = 0; side < 2; side++)
@@ -479,6 +481,10 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
                 rows[6 * k + 3 + a] = r[a] * fb[3 * k + 2] - r[3 + a] * fb[3 * k + 1] + r[6 + a] * fm[3 * k + 2];
             }
         for (var k = 0; k < n; k++) for (var a = 0; a < 3; a++) rows[6 * k + a] -= share[3 * k + a] + corners[3 * k + a];
+        // what is put on an edge is put in the element's plane, so a corner that lies off it is turned by it too (TW, KW, KO and TO of RSK4, 2027-01-01)
+        for (var k = 0; k < n; k++)
+            if (off[k] != 0)
+                for (var a = 0; a < 3; a++) { int b = (a + 1) % 3, c = (a + 2) % 3; rows[6 * k + 3 + a] += off[k] * (r[6 + b] * corners[3 * k + c] - r[6 + c] * corners[3 * k + b]); }
         // the membrane force of the case it starts from
         // in its plane, where a corner that lies off it is held to its place there (WOFFV of RS17, a wall with four uneven offsets, 2027-01-01)
         var ends = new double[start is null ? 0 : n][]; Span<double> pulls = stackalloc double[6], to = stackalloc double[3], pulled = stackalloc double[12];
@@ -631,7 +637,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
 
         Span<double> r = stackalloc double[9], xy = stackalloc double[8], off = stackalloc double[4];
         Span<double> free = stackalloc double[6], uneven = stackalloc double[24], gone = stackalloc double[24];
-        if (!Plane(el, r, xy, off) || !Free(el, r, mat, factors, free, uneven, out var degrees, out var some) || some && !Goes(n, xy, sec, mat, uneven, gone)) return false;
+        if (!Plane(el, r, xy, off) || !Free(el, r, mat, factors, free, uneven, out var degrees, out var some) || some && !Goes(n, xy, sec, mat, uneven, gone, true)) return false;
 
         Span<double> qm = stackalloc double[16], qd = stackalloc double[16], qb = stackalloc double[16], um = stackalloc double[12], ub = stackalloc double[12];
         if (!Points(el, u, r, xy, off, um, ub, qm, qd, qb, some ? gone : default)) return false;
@@ -656,7 +662,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
 
         // a strain nothing holds is listed whole, the warmth's in it (RS22's Z0a, Z1a and ZFa, SAP2000 26.3, 2027-01-01)
-        if (bare) for (var k = 0; k < 3; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
+        if (bare) for (var k = 0; k < 6; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
         double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> f = stackalloc double[32]; // eight forces at each inner point
         for (var g = 0; g < n; g++)

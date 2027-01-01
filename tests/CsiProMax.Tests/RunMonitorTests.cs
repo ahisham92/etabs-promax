@@ -869,6 +869,11 @@ static class RunMonitorTests
                 var t = NumericResults.Tables(folder, "S", ["Joint Displacements"], ["DEAD", "LIVE"], notes, served)!;
                 Check(served.SequenceEqual(["DEAD"]) && notes.Any(n => n.Contains("LIVE") && n.Contains("still being read")), "LIVE is still being read: " + string.Join(" / ", notes));
                 Check(t["Joint Displacements"]!["rows"]!.AsArray().Count == 1, "what is in is shown");
+                // a combination that holds LIVE, one combination deep, waits for it too; one of DEAD alone is shown (the large SAP2000 model C4, 2027-01-01)
+                var sums = new Dictionary<string, Combos.Def> { ["SVC"] = new("SVC", "linear", [("DEAD", false, 1), ("LIVE", false, 1)]), ["ULT"] = new("ULT", "linear", [("SVC", true, 1.4)]), ["D14"] = new("D14", "linear", [("DEAD", false, 1.4)]) };
+                notes.Clear(); served.Clear();
+                NumericResults.Tables(folder, "S", ["Joint Displacements"], ["ULT", "D14"], notes, served, combos: sums);
+                Check(served.SequenceEqual(["D14"]) && notes.Any(n => n.Contains("ULT waits for its load case LIVE") && n.Contains("still being read")), "the combination waits: " + string.Join(" / ", notes));
                 // The table with the joints of the analysis mesh is the same rows (m5's, every value the same as ETABS's own table, 2026-12-24).
                 const string mesh = "Joint Displacements (Including Internal Mesh Joints)";
                 var both = NumericResults.Tables(folder, "S", ["Joint Displacements", mesh], ["DEAD"], [], [])!;

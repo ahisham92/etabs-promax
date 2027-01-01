@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CsiProMax.Assistant.Etabs;
@@ -43,6 +44,38 @@ static class ViewColoursTests
             Check(ViewColours.DesignTypes(m).Sections[section] == "Concrete", "a concrete section");
             DesignChoices.Set(m, "procedure", m.LineAssigns[0].Label + "@" + m.LineAssigns[0].Story, "No Design");
             Check(ViewColours.DesignTypes(m).Frames.Values.Single() == "No Design", "the chosen procedure");
+            // A steel beam pinned at both ends along a filled deck is a composite one for ETABS, one with fixed ends across it is not (views-last 4, 2027-01-01).
+            var floor = E2kReader.Read("""
+                $ STORIES - IN SEQUENCE FROM TOP
+                  STORY "S1"  HEIGHT 3
+                  STORY "Base"  ELEV 0
+                $ MATERIAL PROPERTIES
+                  MATERIAL  "A992"    TYPE "Steel"
+                $ FRAME SECTIONS
+                  FRAMESECTION  "ST"  MATERIAL "A992"  SHAPE "Steel I/Wide Flange"  D 0.4 B 0.2 TF 0.015 TW 0.01
+                $ DECK PROPERTIES
+                  SHELLPROP  "DK"  PROPTYPE  "Deck"  DECKTYPE "Filled"  DECKSLABDEPTH 0.09
+                $ POINT COORDINATES
+                  POINT "1"  0 0
+                  POINT "2"  7 0
+                  POINT "3"  7 6
+                  POINT "4"  0 6
+                  POINT "5"  3.5 0
+                  POINT "6"  3.5 6
+                $ LINE CONNECTIVITIES
+                  LINE  "B1"  BEAM  "4"  "3"  0
+                  LINE  "B2"  BEAM  "5"  "6"  0
+                  LINE  "B3"  BEAM  "1"  "2"  0
+                $ AREA CONNECTIVITIES
+                  AREA "F1"  FLOOR  4  "1"  "2"  "3"  "4"  0  0  0  0
+                $ LINE ASSIGNS
+                  LINEASSIGN  "B1"  "S1"  SECTION "ST"  RELEASE "PINNED"
+                  LINEASSIGN  "B2"  "S1"  SECTION "ST"
+                  LINEASSIGN  "B3"  "S1"  SECTION "ST"  RELEASE "M3I"
+                $ AREA ASSIGNS
+                  AREAASSIGN  "F1"  "S1"  SECTION "DK"
+                """);
+            Check(string.Join(";", ViewColours.DesignTypes(floor).Frames) == "[B1@S1, Composite Beam Design]", "composite: " + string.Join(";", ViewColours.DesignTypes(floor).Frames));
         });
 
         yield return ("view colours: the page draws the printers' colours, and takes a definition's own before the Engine's list", () =>
@@ -127,7 +160,7 @@ static class ViewColoursTests
                 Taken("const rowsOfResult =", "function connDraw(") + Taken("let printing = null;", "function printed(") +
                 "console.log([tendonElong('T1'), tendonElong('T9'), JSON.stringify(stripStations('CSA1')), stripStations('no').length, JSON.stringify(connEnds().map(e => [e[0].name, e[1], e[2]])), printerMin(1).toFixed(2), printerMin(0.5).toFixed(2), screenMin()].join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B3\",false,0.53],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
-            foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade && program !== \"etabs\" ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: a toolbar let go near an edge docks there, elsewhere it floats, and the Properties panel's rows change what is selected", () =>

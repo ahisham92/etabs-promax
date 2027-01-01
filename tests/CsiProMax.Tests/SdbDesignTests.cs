@@ -30,6 +30,52 @@ static class SdbDesignTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // What the clean-up of 0.4.130 and older left: unused sections deleted, and the design sections still on the places of before. Made here from a small model of ours.
+        yield return ("sdb design: a file an older clean-up left with its design sections on the wrong place is found on opening, said, run from a mended copy and mended by a save (the pile model C4, 2027-01-01)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-astray-" + Guid.NewGuid().ToString("N")[..6]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-slant.zip"), folder);
+                var file = Directory.GetFiles(folder, "*.sdb", SearchOption.AllDirectories).Single();
+                var model = ProgramModel.Open(file);
+                var e = new SdbEdits(model);
+                That(e.Mended is null && SdbEdits.DesignSectionsAstray(ProgramFile.Read(file)) is null, "a file SAP2000 saved has none");
+                e.ClearResults();
+                var root = model.Section(1);
+                var (frames, sections) = (root.Field("Frames")!.Items!, root.Field("FrameSections")!.Items!);
+                e.SetFrameOverwrites("Concrete", frames[0].Field("Name")!.Text, new Dictionary<string, string> { ["RLLF"] = "0.8" });
+                e.CompleteFrameOverwrites();
+                static IEnumerable<Value> Records(Value v) => v.Class == "S_ConcreteData" ? [v] : (v.Items ?? []).SelectMany(Records);
+                var records = Records(root).ToList();
+                That(records.Count > 2, $"{records.Count} records of design overwrites");
+                // all one place too far; the second's was chosen by the engineer and is past the last section, the third's chosen and may be right
+                for (var k = 0; k < records.Count; k++)
+                {
+                    var raw = records[k].Items![0]; raw.Bytes = (byte[])raw.Bytes.Clone();
+                    BitConverter.GetBytes(k == 1 ? -(sections.Count + 1) : k == 2 ? -1 : BitConverter.ToInt32(raw.Bytes, 4) + 1).CopyTo(raw.Bytes, 4);
+                }
+                string Frame(int k) => frames[BitConverter.ToInt32(records[k].Items![0].Bytes, 0) - 1].Field("Name")!.Text;
+                File.WriteAllBytes(file, model.Write());
+                var faulty = File.ReadAllBytes(file);
+
+                var opened = ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read");
+                var said = opened.Notes[0];
+                That(said.Contains($"{records.Count - 1:N0} frames' design sections") && said.Contains("can't be trusted") && said.Contains($"chosen for frame {Frame(1)} can't be known") && said.Contains($"check the design section chosen for frame {Frame(2)}"), "said: " + said);
+                That(EngineRun.SourceToRunFrom(opened.Model, CsiProgram.Sap2000) is null && EngineRun.EditedSource(opened.Model, CsiProgram.Sap2000) == Path.GetFullPath(file), "a run never takes the file as it is");
+                var copy = Path.Combine(folder, "run copy.sdb");
+                That(EngineRun.EditIntoCopy(CsiProgram.Sap2000, file, opened.Model, copy).Path == copy && SdbEdits.DesignSectionsAstray(ProgramFile.Read(copy)) is null, "the run's copy is right");
+                That(File.ReadAllBytes(file).SequenceEqual(faulty), "the engineer's file is as it was until a save");
+
+                var engine = new OfflineEtabs();
+                engine.Replace(opened.Model, "");
+                engine.SaveIntoOpenedFile();
+                That(SdbEdits.DesignSectionsAstray(ProgramFile.Read(file)) is null && engine.Model.OpenedFrom!.Mended is null, "mended by the save");
+                var after = ProgramModelOpen.ReadItself(file)!;
+                That(!after.Notes[0].Contains("trusted") && EngineRun.SourceToRunFrom(after.Model, CsiProgram.Sap2000) is not null, "opened again it is a file like any other");
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         yield return ("sdb design: the design results SAP2000 saves after the concrete overwrites are read only when its preferences say so (DR save, 2026-12-24)", () =>
         {
             var layouts = RecordLayouts.Parse("Section@1: o:ConcretePreferences Z(L(b):Overwrites) D(L(o)):Results b:Next\nS_ConcretePreferences@17: x2\nS_ConcreteEnvelopes@1: r");

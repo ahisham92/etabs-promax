@@ -658,7 +658,8 @@ public static partial class SdbSave
         if (relabels is { Count: > 0 }) { plan.InsertRange(0, relabels); edits.InsertRange(0, relabels.Select(x => x.What)); }
         if (plan.Count > 0 && SafeVersions.NotWritten(file) is { } notWritten) return new Result(false, edits, [notWritten]);
         if (refused.Count > 0) return new Result(false, edits, refused);
-        if (plan.Count == 0) return new Result(false, edits, []) { Kept = kept };
+        // A file an older save of ours left with its design sections astray is written for that alone (C4, 2027-01-01).
+        if (plan.Count == 0 && SdbEdits.DesignSectionsAstray(file) is null) return new Result(false, edits, []) { Kept = kept };
 
         ProgramModel model;
         SdbEdits writer;
@@ -668,6 +669,7 @@ public static partial class SdbSave
             writer = new SdbEdits(model, shapes is null ? null : ProgramModel.Open(ProgramFile.Read(shapes)));
             // A changed model has no results any more, as SAP2000 drops them when the engineer unlocks it.
             edits.AddRange(writer.ClearResults().Select(line => "results cleared: " + line));
+            if (writer.Mended is { } mended) edits.Add($"design sections of {mended.Moved + mended.Lost.Count:N0} frames put back on the frames' own sections");
         }
         catch (Exception e) when (e is InvalidDataException or NotSupportedException) { return new Result(false, edits, [e.Message]); }
         var follow = writer.Followers();
