@@ -515,10 +515,9 @@ internal static class EarlyTables
                 if (!shears.TryGetValue((name, s), out var of)) return null;
                 for (var i = 0; i + 1 < levels.Count; i++)
                 {
-                    if (!moves[(name, s)].TryGetValue(i, out var drift) || of[2 * i] is not { } top || of[2 * i + 1] is not { } low) return null;
+                    if (!moves[(name, s)].TryGetValue(i, out var drift) || of[2 * i + 1] is not { } low) return null;
                     var most = Math.Max(Math.Abs(low[1]), Math.Abs(low[2]));
-                    // a load between two floors: which of the two shears ETABS takes has not been seen
-                    if (Math.Abs(top[1] - low[1]) + Math.Abs(top[2] - low[2]) > 1e-6 * Math.Max(most, 1e-3)) return null;
+                    // the shear at the story's bottom, also where the one at its top is another (four stories of the large building, 2027-01-01)
                     double Shear(int d) => Math.Abs(low[1 + d]) is var v && v > 1e-6 * most ? v : 0;
                     double Stiff(int d) => drift[d] > 0 ? Shear(d) / drift[d] : 0;
                     rows.Add([levels[i].Name, name, "LinStatic", "Step By Step", (s + 1).ToString(CultureInfo.InvariantCulture), N(Shear(0), 4), N(drift[0], 6), N(Stiff(0), 3), N(Shear(1), 4), N(drift[1], 6), N(Stiff(1), 3)]);
