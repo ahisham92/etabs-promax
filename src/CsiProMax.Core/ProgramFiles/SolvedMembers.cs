@@ -72,17 +72,27 @@ public sealed class SolvedMembers
         public bool Let { get; init; }
         /// <summary>It has hinges and nothing else that is not known (<see cref="LetHinges"/>).</summary>
         public bool Hinged { get; init; }
+        /// <summary>How far its ends are from its joints, along X, Y and Z, I and then J, where the program moves its stiffness there (an insertion point with "transform frame stiffness"); null for none.</summary>
+        public double[]? Away { get; init; }
     }
 
     /// <summary>A shell element: 3 or 4 joints round its edge, section, local axes (9 values; null for the global ones) and loads.</summary>
-    public sealed record Shell(string Name, int[] Joints, int Section, double[]? Axes, Load[] Loads, string? Why);
+    public sealed record Shell(string Name, int[] Joints, int Section, double[]? Axes, Load[] Loads, string? Why)
+    {
+        /// <summary>How far each of its corners is from its joint, along X, Y and Z (an area offset); null for none.</summary>
+        public double[]? Away { get; init; }
+    }
 
     /// <summary>
     /// A solid of eight joints (1 to 4 its first face, 5 to 8 the one across; 2 along the first axis from 1, 3 along the second), its material, and the
     /// loads the program put on it. <see cref="Why"/> says why it is not worked out.
     /// </summary>
     /// <remarks><see cref="Bends"/>: its property has the incompatible bending modes, as a new one has. A pressure is on the face <see cref="Load.Axis"/>, 1 to 6.</remarks>
-    public sealed record Solid(string Name, int[] Joints, int Material, Load[] Loads, string? Why, bool Bends = true);
+    public sealed record Solid(string Name, int[] Joints, int Material, Load[] Loads, string? Why, bool Bends = true)
+    {
+        /// <summary>Its local axes 1, 2 and 3, a row each, which its stresses are given along; null for the building's.</summary>
+        public double[]? Axes { get; init; }
+    }
 
     /// <summary>
     /// A plane area of a Plane-Stress or Plane-Strain section: its three or four joints round it, its own axes (the first and second a row each, then the
@@ -364,6 +374,9 @@ public sealed class SolvedMembers
         }
     }
 
+    /// <summary>Frame sections, with those that change along the frame, and shell sections, with the layered ones, are each in one list, and elements name them by their place in it (RS16, 2027-01-01).</summary>
+    private static readonly int[] Kinds = [TagSection, TagSection + 1, TagShellSection, TagShellSection + 1];
+
     /// <summary>The outer lists of the file by the tag of their records.</summary>
     private static Dictionary<int, List<(int At, int Size)>> Lists(byte[] b)
     {
@@ -388,12 +401,12 @@ public sealed class SolvedMembers
                 var t = I32(b, (int)p);
                 var size = I32(b, (int)p + 4);
                 if (k == 0) tag = t;
-                if (t != tag || size < 0 || p + 8 + size > b.Length) { ok = false; break; }
+                if (t != tag && !(Kinds.Contains(tag) && Kinds.Contains(t) && Math.Abs(t - tag) == 1) || size < 0 || p + 8 + size > b.Length) { ok = false; break; }
                 recs.Add(((int)p + 8, size));
                 p += 8 + size;
             }
             if (!ok) continue;
-            res.TryAdd(tag, recs);
+            res.TryAdd(tag is TagSection + 1 or TagShellSection + 1 ? tag - 1 : tag, recs);
             pos = (int)p;
         }
     }
@@ -434,7 +447,7 @@ public sealed class SolvedMembers
         Section No(string why) => new(name, 0, 0, 0, 0, 0, 0, 0, 0, why);
         // int32 21 and the upper triangle of the section's 6 x 6 stiffness (axial, shears, torsion, bending) before E and
         // G, then int32 8 and the modifiers (area, As2, As3, J, I22, I33, mass, weight)
-        if (q + 265 > at + size || I32(b, q + 25) != 21 || I32(b, q + 197) != 8) return No($"section {name} is not a prismatic one");
+        if (I32(b, at - 8) != TagSection || q + 265 > at + size || I32(b, q + 25) != 21 || I32(b, q + 197) != 8) return No($"section {name} is not a prismatic one");
         var mat = I32(b, q + 5) - 1;
         if (mat < 0 || mat >= Materials.Count) return No($"section {name} has no material");
         double At(int k) => F64(b, q + 29 + 8 * k);
@@ -444,8 +457,8 @@ public sealed class SolvedMembers
         for (int col = 0, k = 0; col < 6; col++)
             for (var row = 0; row <= col; row++, k++)
                 if (row != col && Math.Abs(At(k)) > 1e-9 * Math.Sqrt(At(Diagonal(row)) * At(Diagonal(col)))) return No($"section {name} couples its axes");
-        for (var k = 0; k < 6; k++) if (!(Mod(k) > 0)) return No($"section {name} has a modifier of 0");
-        return new(name, mat, a * Mod(0), a2 * Mod(1), a3 * Mod(2), j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
+        for (var k = 0; k < 6; k++) if (!(Mod(k) > 0) && !(k is 1 or 2 && Mod(k) == 0)) return No($"section {name} has a modifier of 0");
+        return new(name, mat, a * Mod(0), Mod(1) > 0 ? a2 * Mod(1) : double.PositiveInfinity, Mod(2) > 0 ? a3 * Mod(2) : double.PositiveInfinity, j * Mod(3), i22 * Mod(4), i33 * Mod(5), a * Mod(7) * Materials[mat].Weight, I32(b, q + 1) == 2 && Materials[mat].Uniaxial ? null : Materials[mat].Why) { Tendon = I32(b, q + 1) == 2, MassPerLength = a * Mod(6) * Materials[mat].Mass };
     }
 
     private static int Diagonal(int k) => k * (k + 3) / 2;
@@ -458,7 +471,7 @@ public sealed class SolvedMembers
         // int32 50002, 1, 1, then one layer: its share (1), material, 0, type (1 thin, 2 thick), thickness, bending
         // thickness, two zeros, the count of modifiers (10, or 0 when all are 1) and the modifiers
         var i = b.AsSpan(q, at + size - q).IndexOf(new byte[] { 0x52, 0xC3, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 });
-        if (i < 0) return No($"shell section {name} is not a single plate");
+        if (i < 0 || I32(b, at - 8) != TagShellSection) return No($"shell section {name} is not a single plate");
         var p = q + i + 12;
         if (p + 48 > at + size) return No($"shell section {name} is not a single plate");
         int mat = I32(b, p + 8) - 1, type = I32(b, p + 16), n = I32(b, p + 44);
@@ -489,6 +502,26 @@ public sealed class SolvedMembers
             p += 8 + size;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Leaves to the program what was only held against SAP2000's own results (RS16, 2027-01-01): frames and shells whose stiffness is away from their joints, where
+    /// ETABS's or SAFE's own have not been seen yet.
+    /// </summary>
+    public void LeaveAway()
+    {
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Away: not null } f) Frames[k] = (Frames[k].Index, f with { Why = f.Why ?? "its stiffness is offset from its joints", Hinged = false });
+        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Away: not null } s) Shells[k] = s with { Why = s.Why ?? "it is offset from its joints" };
+    }
+
+    /// <summary>A joint's movement at a place <paramref name="away"/> from it that it holds rigidly.</summary>
+    internal static double[] Carried(double[] u, ReadOnlySpan<double> away) =>
+        [u[0] + u[4] * away[2] - u[5] * away[1], u[1] + u[5] * away[0] - u[3] * away[2], u[2] + u[3] * away[1] - u[4] * away[0], u[3], u[4], u[5]];
+
+    /// <summary>Adds to a force and moment what the force makes about the joint it is <paramref name="away"/> from.</summary>
+    public static void OnJoint(Span<double> f, ReadOnlySpan<double> away)
+    {
+        f[3] += away[1] * f[2] - away[2] * f[1]; f[4] += away[2] * f[0] - away[0] * f[2]; f[5] += away[0] * f[1] - away[1] * f[0];
     }
 
     private static bool Zero(byte[] b, int from, int count) => b.AsSpan(from, count).IndexOfAnyExcept((byte)0) < 0;
@@ -543,7 +576,7 @@ public sealed class SolvedMembers
         var lists = b.AsSpan(p, end - p).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
         // 28 bytes (76 on that column), then the frame's own property modifiers (none, or eight as SAP2000 writes those of
         // aluminum and cold formed members), a table of its partial fixities (none, or six for I and six for J) and 8 bytes of nothing.
-        double[]? own = null;
+        double[]? own = null, away = null;
         var laid = false;
         foreach (var head in (ReadOnlySpan<int>)[28, 76])
         {
@@ -553,7 +586,12 @@ public sealed class SolvedMembers
             var table = p + head + 4 + 8 * count;
             if (table + 16 > p + lists) continue;
             int rows = I32(b, table), columns = I32(b, table + 4);
-            if ((rows, columns) is not ((0, 0) or (6, 2)) || table + 16 + 8 * rows * columns != p + lists || !Zero(b, p + lists - 8, 8)) continue;
+            if ((rows, columns) is not ((0, 0) or (6, 2))) continue;
+            // then how far its ends are from its joints: none, or three for I and three for J (RS16, SAP2000 26.3, 2027-01-01)
+            var moved = table + 8 + 8 * rows * columns;
+            var far = (I32(b, moved), I32(b, moved + 4));
+            if (far is not ((0, 0) or (3, 2)) || moved + 8 + 8 * far.Item1 * far.Item2 != p + lists) continue;
+            if (far.Item1 == 3) away = [.. Enumerable.Range(0, 6).Select(k => F64(b, moved + 8 + 8 * k))];
             laid = true;
             if (count == 8)
             {
@@ -609,7 +647,7 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)
@@ -671,7 +709,10 @@ public sealed class SolvedMembers
         var (name, q) = Str(b, at + 16);
         Solid No(string why) => new(name, [], -1, [], why);
         const string odd = "its record is not laid out as expected";
-        if (q + 49 > end || !Zero(b, q + 1, 8) || I32(b, q + 9) != 8 || I32(b, q + 13) != 8) return No(odd);
+        double[]? axes = null;
+        // one whose axes are turned has them here, and the three angles at its end (RS16, SAP2000 26.3, 2027-01-01)
+        if (q + 121 <= end && I32(b, q + 1) == 3 && I32(b, q + 5) == 3) { axes = [.. Enumerable.Range(0, 9).Select(k => F64(b, q + 9 + 8 * k))]; q += 72; }
+        if (q + 49 > end || axes is null && !Zero(b, q + 1, 8) || I32(b, q + 9) != 8 || I32(b, q + 13) != 8) return No(odd);
         var joints = new int[8];
         for (var k = 0; k < 8; k++) joints[k] = I32(b, q + 17 + 4 * k) - 1;
         if (joints.Any(j => j < 0 || j >= JointNames.Count)) return No(odd);
@@ -682,7 +723,7 @@ public sealed class SolvedMembers
         var sec = I32(b, p) - 1;
         if (sec < 0 || sec >= sections.Count || !b.AsSpan(p + 7, 8).SequenceEqual(Body) || I32(b, p + 15) != 6) return No(odd);
         for (var k = 0; k < 6; k++) if (I32(b, p + 19 + 4 * k) != 333) return No("it has a spring on a face");
-        if (I32(b, p + 43) != 3 || !Zero(b, p + 47, 24)) return No("its axes are turned");
+        if (I32(b, p + 43) != 3 || axes is null && !Zero(b, p + 47, 24)) return No("its axes are turned");
         var (material, bends, why) = sections[sec];
         var list = new List<Load>(loads.Count);
         foreach (var (tag, t, n) in loads)
@@ -693,7 +734,7 @@ public sealed class SolvedMembers
             list.Add(OnBody(b, tag, t, n, pattern) ?? (tag == LoadPressure && n == 32 && I32(b, t) == 1 && Zero(b, t + 12, 8) && I32(b, t + 20) is >= 1 and <= 6 and var face ? new(LoadKind.Force, pattern, false, face, [F64(b, t + 24)], [])
                 : new(LoadKind.Unknown, pattern, true, 2, [], [])));
         }
-        return new(name, joints, material, [.. list], why, bends);
+        return new(name, joints, material, [.. list], why, bends) { Axes = axes };
     }
 
     private Shell ReadShell(byte[] b, int at, int size)
@@ -723,6 +764,10 @@ public sealed class SolvedMembers
         if (lists < 0) return NoWith("its record is not laid out as expected");
         if (!older && I32(b, p + 8) != 16) return NoWith("its record is not laid out as expected");
         for (var k = 0; k < 16 && !older; k++) if (I32(b, p + 12 + 4 * k) != 333) return NoWith("it has edge releases");
+        // how far its corners are from its joints, 12 bytes before the lists: three for each, in the order its joints are written in (RS16, SAP2000 26.3, 2027-01-01)
+        double[]? away = null;
+        if (lists >= 116 && I32(b, p + lists - 116) == 3 && I32(b, p + lists - 112) == 4)
+            away = [.. (joints.Length == 4 ? (int[])[0, 1, 3, 2] : [0, 1, 2]).SelectMany(c => Enumerable.Range(0, 3).Select(k => F64(b, p + lists - 108 + 24 * c + 8 * k)))];
         p += lists;
         List<(int Tag, int At, int Size)> springs = [], loads = [];
         if (!Nested(b, ref p, end, springs) || !Nested(b, ref p, end, loads)) return NoWith("its record is not laid out as expected");
@@ -738,6 +783,6 @@ public sealed class SolvedMembers
             else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
             else return NoWith("it has a load of a kind not read yet");
         }
-        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], null);
+        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], null) { Away = away };
     }
 }

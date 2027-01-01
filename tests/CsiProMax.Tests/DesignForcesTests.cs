@@ -27,6 +27,8 @@ static class DesignForcesTests
         public readonly Dictionary<string, Combos.Def> Defs = new(StringComparer.Ordinal);
         public readonly Dictionary<string, List<(string Type, string Step, List<string[]> Rows)>> Cases = new(StringComparer.Ordinal);
         public readonly List<string> Designed = [];
+        /// <summary>The factors of the program's "Tributary Area and LLRF" table (model DIA, which DF1 was made from; BU0 was added in DF1 and carries no floor).</summary>
+        public readonly List<string[]> Factors = [];
 
         public Sample(string file)
         {
@@ -34,6 +36,7 @@ static class DesignForcesTests
             {
                 var p = l.Split('\t');
                 if (p[0] == "M") Members.Add(p[1..]);
+                else if (p[0] == "L") Factors.Add(p[1..]);
                 else if (p[0] == "C") { Defs[p[1]] = new(p[1], Combos.Kind(p[2]), p[3..].Select(x => x.Split('*')).Select(x => (x[0], false, D(x[1]))).ToList()); if (p[1][0] == 'U') Designed.Add(p[1]); }
                 else if (p[0] == "R") Rows.Add(p[1..]);
                 else if (p[0] == "F")
@@ -92,7 +95,7 @@ static class DesignForcesTests
     static JsonObject Content(Sample s, string method = "Step-by-Step - All")
     {
         static JsonObject T(string[] fields, IEnumerable<string[]> rows) => new() { ["fields"] = new JsonArray(fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonArray(r.Select(x => (JsonNode)x).ToArray())).ToArray()) };
-        var steel = s.Members.Where(m => m[2][^1] % 2 == 0 || m[3] == "Braces").ToList();
+        var steel = s.Members.Where(m => m[2][^1] % 2 == 0 && m[3] != "Columns" || m[3] == "Braces").ToList(); // the columns are concrete, as in the program
         return new()
         {
             ["manifest"] = new JsonObject { ["left_out_for_time"] = new JsonArray("Design Forces - Beams", "Design Forces - Columns", "Design Forces - Braces", "Pier Forces") },
@@ -104,6 +107,7 @@ static class DesignForcesTests
                 ["Steel Frame Design Summary - AISC 360-16"] = T(["Story", "Label", "UniqueName", "DesignSect"], steel.Select(m => new[] { m[0], m[1], m[2], "S" })),
                 ["Concrete Beam Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Where(m => m[3] == "Beams").SelectMany(m => new[] { new[] { m[0], m[1], m[2], "0" }, [m[0], m[1], m[2], "1"] })),
                 ["Concrete Column Design Summary - ACI 318-19"] = T(["Story", "Label", "UniqueName", "Station"], s.Members.Except(steel).Where(m => m[3] == "Columns").Select(m => new[] { m[0], m[1], m[2], "0" })),
+                ["Tributary Area and LLRF"] = T(["Story", "Label", "UniqueName", "Type", "TribArea", "LLRF"], s.Factors.Select(f => new[] { "", "", f[0], f[1], "0", f[2] })),
                 ["Steel Frame Design Preferences - AISC 360-16"] = T(["MultiMethod", "PatLLF"], [[method, "0.75"]]),
                 ["Concrete Frame Design Preferences - ACI 318-19"] = T(["MultiMethod", "PatLLF"], [[method, "0.75"]]),
             },
@@ -135,7 +139,7 @@ static class DesignForcesTests
         foreach (var name in Names)
             foreach (var c in s.Designed)
             {
-                if (s.Defs[c].Parts.Any(p => p.Name is "LT" or "LI2")) continue; // a live load that is reduced: said, not given
+                var reduced = s.Defs[c].Parts.Any(p => p.Name is "LT"); // the program's table gives a factor to six decimals, its own axial force has all of it
                 var (notes, served) = (new List<string>(), new List<string>());
                 var t = DesignForces.Table(folder, "S", cases, name, [c], notes, served, false, s.Defs, s.Steps);
                 Check(served.SequenceEqual([c]) && notes.Count == 0, $"{name} {c}: {string.Join(" / ", notes)}");
@@ -151,7 +155,7 @@ static class DesignForcesTests
                         rows++;
                         var (a, b) = (mine[m][i], want[i]);
                         // the sample's numbers have nine figures, the table's four decimals
-                        if (!a[..4].SequenceEqual(b[..4]) || Enumerable.Range(4, 7).Any(k => Math.Abs(D(a[k]) - D(b[k])) > 1.01e-4 + 2e-8 * Math.Abs(D(b[k])))) off.Add(string.Join(" ", a) + " not " + string.Join(" ", b));
+                        if (!a[..4].SequenceEqual(b[..4]) || Enumerable.Range(4, 7).Any(k => Math.Abs(D(a[k]) - D(b[k])) > 1.01e-4 + (reduced && k == 5 ? 1e-6 : 2e-8) * Math.Abs(D(b[k])))) off.Add(string.Join(" ", a) + " not " + string.Join(" ", b));
                     }
                 }
             }
@@ -194,11 +198,18 @@ static class DesignForcesTests
         yield return ("design forces whose rule is not known are named and not given: a live load that is reduced, steps taken another way", () => With(Small, (s, folder, cases) =>
         {
             Make(s, folder, Content(s, "Envelopes"), s.Model(c => c == "LRF" ? "Reducible Live" : c == "PU" ? "Snow" : null!));
-            List<string> Notes(string c, int served) { var (n, g) = (new List<string>(), new List<string>()); DesignForces.Table(folder, "S", cases, Names[0], [c], n, g, false, s.Defs, s.Steps); Check(g.Count == served, c + ": " + string.Join(" / ", n)); return n; }
-            Check(Notes("U03", 0).Single().Contains("LRF is a live load that is reduced", StringComparison.Ordinal), "reduced");
+            List<string> Notes(string c, int served, string? table = null) { var (n, g) = (new List<string>(), new List<string>()); DesignForces.Table(folder, "S", cases, table ?? Names[0], [c], n, g, false, s.Defs, s.Steps); Check(g.Count == served, c + ": " + string.Join(" / ", n)); return n; }
+            Check(Notes("U03", 1).Count == 0, "beams whose factor is 1");
+            Check(Notes("U03", 1, Names[1]).Single().Contains("without frame C100, C310: its live load is reduced there", StringComparison.Ordinal), "live loads beside each other, one of them reduced, in no combination of their own");
             Check(Notes("U10", 0).Single().Contains("\"Envelopes\"", StringComparison.Ordinal), "steps");
             Check(Notes("U04", 1).Single().Contains("not proven", StringComparison.Ordinal), "a snow load beside live load");
             Check(Notes("U01", 1).Count == 0, "and the others are given");
+
+            // the factors not read, or a factor of the engineer's own, or the moments of the columns to be reduced too: said
+            void Said(string why, Action<JsonObject, StructuralModel> change) { var (content, model) = (Content(s), s.Model()); change(content, model); Make(s, folder, content, model); Check(Notes("U02", 0).Single().Contains("a live load that is reduced, by a factor", StringComparison.Ordinal), why); }
+            Said("no table", (c, _) => c["tables"]!.AsObject().Remove("Tributary Area and LLRF"));
+            Said("all forces", (_, m) => m.Controls.Add("  RLLF  METHOD \"ASCE7-10\"  USEDEFAULTMIN \"YES\"  COLUMNALLFORCES \"YES\"  "));
+            Said("an overwrite", (_, m) => (m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Concrete Column Overwrites - ACI 318-19"] = [new() { ["UniqueName"] = "C100", ["LLRF"] = "0.8" }]);
 
             // a load case of a dead load with live loads beside it (the large model's steel): nothing of its own, but beside a live load it was not seen
             var mixed = s.Model();

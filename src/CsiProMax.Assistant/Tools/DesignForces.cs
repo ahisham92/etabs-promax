@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
+using CsiProMax.E2k;
 using CsiProMax.Model;
 
 namespace CsiProMax.Assistant.Tools;
@@ -71,14 +72,14 @@ internal static class DesignForces
                 if (of.Count == 0) continue;
                 ((JsonArray)made[ResultTools.Norm(name)]!).Add(new JsonObject
                 {
-                    ["pattern"] = pattern, ["method"] = method ?? StepByStep, ["crack"] = new JsonArray(crack.Select(c => (JsonNode)c).ToArray()), ["combinations"] = new JsonArray(picked.Select(c => (JsonNode)c).ToArray()),
+                    ["word"] = d.Word, ["pattern"] = pattern, ["method"] = method ?? StepByStep, ["crack"] = new JsonArray(crack.Select(c => (JsonNode)c).ToArray()), ["combinations"] = new JsonArray(picked.Select(c => (JsonNode)c).ToArray()),
                     ["members"] = new JsonArray(of.Select(m => (JsonNode)new JsonArray(m.Story, m.Label, m.Name, lengths.GetValueOrDefault(m.Name))).ToArray()),
                 });
             }
         }
         var ready = names.Where(n => made[ResultTools.Norm(n)]!.AsArray().Count > 0).ToList();
         if (ready.Count == 0) return said;
-        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))) }.ToJsonString());
+        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))) }.ToJsonString());
         for (var i = cut.Count - 1; i >= 0; i--) if (ready.Contains(cut[i]?.ToString() ?? "")) cut.RemoveAt(i);
         if (cut.Count == 0) manifest.Remove("left_out_for_time");
         if (manifest["deferred"] is not JsonArray later) manifest["deferred"] = later = [];
@@ -98,7 +99,28 @@ internal static class DesignForces
 
     private static double? First(JsonObject? table, string field) => RowsOf(table, field).FirstOrDefault() is { } r && double.TryParse(r[0], NumberStyles.Float, Inv, out var v) ? v : null;
 
-    private const string Live = "live", Reduced = "reduced", Other = "other", Lateral = "lateral", Mixed = "dead and live", Unknown = "unknown";
+    /// <summary>
+    /// The factor each beam's and column's live load is reduced by, from the program's own table of them (its braces are not in it, and are not reduced: DF1, 2027-01-01). Null when
+    /// it was not read, when a frame was given a factor of its own, or when the columns' moments and shears are to be reduced too, which no designed model has shown.
+    /// </summary>
+    private static JsonObject? Reductions(JsonObject tables, StructuralModel model)
+    {
+        if (tables["Tributary Area and LLRF"] is not JsonObject table) return null;
+        static bool Own(string? v) => v is { Length: > 0 } && !(double.TryParse(v, NumberStyles.Float, Inv, out var n) && n is 0 or 1);
+        var lines = model.Controls.Concat(model.UnparsedLines.GetValueOrDefault("CONTROLS") ?? []).Concat(model.Passthrough.SelectMany(r => r.Lines)).Select(l => E2kText.Tokenize(l)).ToList();
+        if (lines.Any(w => w.Count > 1 && w[0] == "RLLF" && w.IndexOf("COLUMNALLFORCES") is > 0 and var at && at + 1 < w.Count && E2kText.Unquote(w[at + 1]).Equals("YES", StringComparison.OrdinalIgnoreCase))) return null;
+        if (model.Kept?.GetValueOrDefault(EtabsDesignTools.LlrfKept)?.Exists(r => r.GetValueOrDefault("Columns")?.StartsWith("All", StringComparison.Ordinal) == true) == true) return null;
+        static bool Frames(string name) => name.Contains("Overwrites", StringComparison.Ordinal) && !name.Contains("Slab", StringComparison.Ordinal) && !name.Contains("Wall", StringComparison.Ordinal);
+        if (model.DefinitionTables?.Any(t => Frames(t.Key) && t.Value.Exists(r => Own(r.GetValueOrDefault("LLRF")) || Own(r.GetValueOrDefault("RLLF")))) == true) return null;
+        if (tables.Any(t => Frames(t.Key) && (RowsOf(t.Value as JsonObject, "LLRF").Any(r => Own(r[0])) || RowsOf(t.Value as JsonObject, "RLLF").Any(r => Own(r[0]))))) return null;
+        if (lines.Any(w => w.Count > 2 && w[0] is not "RLLF" && !w[0].StartsWith("SLAB", StringComparison.Ordinal) && !w[0].StartsWith("PIER", StringComparison.Ordinal) && !w[0].StartsWith("SPANDREL", StringComparison.Ordinal)
+            && Enumerable.Range(1, w.Count - 2).Any(i => w[i] is "RLLF" or "LLRF" && Own(E2kText.Unquote(w[i + 1]))))) return null;
+        var made = new JsonObject();
+        foreach (var r in RowsOf(table, "Type", "UniqueName", "LLRF")) if (r[0] is "Beam" or "Column" or "Brace" && double.TryParse(r[2], NumberStyles.Float, Inv, out var f)) made[r[1]] = f;
+        return made;
+    }
+
+    private const string Live = "live", Roof = "roof live", Reduced = "reduced", Other = "other", Lateral = "lateral", Mixed = "dead and live", Unknown = "unknown";
 
     /// <summary>
     /// What a load case is of, for the second set of a combination with live load (<see cref="Sets"/>). The roof's live load counts as
@@ -111,8 +133,9 @@ internal static class DesignForces
         if (EarlyResults.LoadsOf(c) is not { Count: > 0 } loads) return Other;
         var kinds = loads.Select(l => model.LoadPatterns.FirstOrDefault(p => p.Name == l.Item1)?.Type switch
         {
-            "Live" or "Roof Live" => Live, "Reducible Live" => Reduced, "Dead" or "Super Dead" or "Other" => Other, "Wind" or "Seismic" => Lateral, _ => Unknown,
+            "Live" => Live, "Roof Live" => Roof, "Reducible Live" => Reduced, "Dead" or "Super Dead" or "Other" => Other, "Wind" or "Seismic" => Lateral, _ => Unknown,
         }).Distinct().ToList();
+        if (kinds.Count > 1 && kinds.Remove(Roof) && !kinds.Contains(Live)) kinds.Add(Live);
         return kinds.Count == 1 ? kinds[0] : kinds.Contains(Lateral) ? Lateral : kinds.Count == 2 && kinds[0] == Other && kinds[1] == Live ? Mixed : kinds.Contains(Live) || kinds.Contains(Reduced) ? Unknown : kinds.Contains(Unknown) ? Unknown : Other;
     }
 
@@ -172,7 +195,7 @@ internal static class DesignForces
     /// </summary>
     private sealed class Sets
     {
-        private readonly List<(NumericResults.Read Read, double Factor)> _sum = [], _live = [];
+        private readonly List<(NumericResults.Read Read, double Factor)> _sum = [], _live = [], _less = [];
         private readonly List<NumericResults.Read> _steps = [];
         private readonly double _stepFactor;
         private readonly NumericResults.Read? _built;
@@ -181,6 +204,9 @@ internal static class DesignForces
         /// <summary>Whether the combination has a load case of several steps, and whether it has live load of its own.</summary>
         public bool Stepped { get; private set; }
         public bool HasLive => _live.Count > 0;
+        /// <summary>Whether it has a live load that is reduced, and whether how that is done on a member with a factor of its own was not seen in a design.</summary>
+        public bool Reduces => _less.Count > 0;
+        public bool ReducedUnsure { get; }
         /// <summary>Whether it is not known that the program has the same number of sets.</summary>
         public bool Unsure { get; }
 
@@ -197,16 +223,26 @@ internal static class DesignForces
             }
             Down(combo, 1, 0);
             if (leaves.Count == 0) throw new Combos.NotBuilt($"the combination {combo} has no load case");
-            if (leaves.Keys.FirstOrDefault(c => loads(c) == Reduced) is { } less) throw new Combos.NotBuilt($"{less} is a live load that is reduced in a design, by a factor for each member that is not known here");
+            static bool IsLive(string of) => of is Live or Roof or Reduced;
+            var less = leaves.Keys.FirstOrDefault(c => loads(c) == Reduced);
             var reads = leaves.Keys.ToDictionary(c => c, load, StringComparer.Ordinal);
             var several = reads.Where(r => Text(r.Value, "StepType")?.Any(t => t is not ("" or "Single Value")) == true).Select(r => r.Key).ToList();
             Stepped = several.Any(c => Text(reads[c], "StepType")!.Any(t => t is not ("" or "Single Value" or "Max")));
             var direct = several.Count == 1 && linear && defs[combo].Parts.All(p => !defs.ContainsKey(p.Name));
             var stepped = direct ? steps(several[0]) : [];
             if (direct && Stepped && stepped.Count < 2) throw new Combos.NotBuilt($"its design has a set for each step of {several[0]}, and the run did not keep the steps one by one");
+            if (less is not null && (!linear || several.Count > 0)) throw new Combos.NotBuilt($"{less} is a live load that is reduced in a design, and how it is in an envelope or beside a case of several steps is not known here");
             if (linear && several.Count == 0 || stepped.Count > 1)
             {
-                foreach (var (c, by) in leaves) if (!several.Contains(c)) (stepped.Count == 0 && loads(c) == Live ? _live : _sum).Add((reads[c], by));
+                foreach (var (c, by) in leaves) if (!several.Contains(c)) (stepped.Count == 0 && IsLive(loads(c)) ? _live : _sum).Add((reads[c], by));
+                if (less is not null)
+                {
+                    // Seen in DF1 (2027-01-01) where one combination in this one holds the live loads and nothing else: all of them are reduced, the one that is of a plain live pattern too.
+                    _less.AddRange(_live);
+                    bool Holds(string name, string of, int deep) => name == of || deep < 20 && defs.TryGetValue(name, out var d) && d.Parts.Any(p => Holds(p.Name, of, deep + 1));
+                    bool Only(string name, int deep) => !defs.TryGetValue(name, out var d) ? loads(name) is Live or Reduced : deep < 20 && d.Parts.All(p => Only(p.Name, deep + 1));
+                    ReducedUnsure = !(defs[combo].Parts.Where(p => leaves.Keys.Any(c => IsLive(loads(c)) && Holds(p.Name, c, 0))).ToList() is [var one] && defs.ContainsKey(one.Name) && Only(one.Name, 0)) || leaves.Keys.Any(c => loads(c) is Lateral or Unknown or Mixed);
+                }
                 if (stepped.Count > 0) (_steps, _stepFactor) = ([.. stepped], leaves[several[0]]);
                 else if (_live.Count > 0 && leaves.Keys.Any(c => loads(c) == Lateral)) { _sum.AddRange(_live); _live.Clear(); }
                 Unsure = stepped.Count == 0 && leaves.Keys.Any(c => loads(c) == Unknown || _live.Count > 0 && loads(c) == Mixed); // a mixed case beside a live one was not in them
@@ -243,7 +279,19 @@ internal static class DesignForces
         private static double[][] Zero(int n) => Enumerable.Range(0, n).Select(_ => new double[6]).ToArray();
 
         /// <summary>The member's stations and its sets; null when they were not all kept.</summary>
-        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern, double whole)
+        /// <param name="reduced">What the live loads' axial force is multiplied by (a column's own factor).</param>
+        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern, double whole, double reduced = 1)
+        {
+            if (Plain(frame, beam, pattern, whole) is not { } got) return null;
+            if (reduced == 1 || _less.Count == 0) return got;
+            // the axial force of the live loads is reduced, in the set of live load by turns too; nothing else of a column is
+            var live = Zero(got.Stations.Length);
+            foreach (var (r, by) in _less) if (!Add(live, frame, got.Stations, r, by)) return null;
+            foreach (var set in got.Of) for (var i = 0; i < live.Length; i++) set.Forces[i][0] -= (1 - reduced) * live[i][0];
+            return got;
+        }
+
+        private (double[] Stations, List<Set> Of)? Plain(string frame, bool beam, double pattern, double whole)
         {
             if (!_at.Frames.TryGetValue(frame, out var rows)) return null;
             var s = rows.Select(i => _at.Stations[i]).ToArray();
@@ -308,9 +356,10 @@ internal static class DesignForces
     {
         var state = State(folder, stamp)!;
         var designs = state["tables"]![ResultTools.Norm(name)]!.AsArray().Select(d => (
-            Pattern: d!["pattern"]!.GetValue<double>(), Method: d["method"]!.ToString(), Crack: d["crack"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal), Combos: d["combinations"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal),
+            Word: d!["word"]?.ToString() ?? "", Pattern: d["pattern"]!.GetValue<double>(), Method: d["method"]!.ToString(), Crack: d["crack"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal), Combos: d["combinations"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal),
             Members: d["members"]!.AsArray().Select(m => new Member(m![0]!.ToString(), m[1]!.ToString(), m[2]!.ToString(), m.AsArray().Count > 3 ? m[3]!.GetValue<double>() : 0)).ToList())).ToList();
         var loads = state["loads"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToString(), StringComparer.Ordinal);
+        var factors = (state["reduced"] as JsonObject)?.ToDictionary(f => f.Key, f => f.Value!.GetValue<double>(), StringComparer.Ordinal);
         string[] fields = ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces];
         var rows = new List<string[]>();
         var solved = SolvedResults.Of(folder);
@@ -337,17 +386,22 @@ internal static class DesignForces
             {
                 var sets = new Sets(c, defs, Load, steps ?? Steps, x => loads.GetValueOrDefault(x, Other));
                 if (sets.Stepped && of.FirstOrDefault(d => d.Method != StepByStep) is { Method: not null } way) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{way.Method}\", and only \"{StepByStep}\" is known here");
+                if (sets.Reduces && factors is null) throw new Combos.NotBuilt("it has a live load that is reduced, by a factor for each member that is not known here");
                 var without = new List<string>();
+                var left = new List<string>();
                 var made = new List<string[]>();
                 foreach (var d in of)
                     foreach (var m in d.Members)
                     {
-                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length) is not { } got) { without.Add(m.Name); continue; }
+                        var factor = 1.0;
+                        if (sets.Reduces && (!factors!.TryGetValue(m.Name, out factor) ? (factor = 1) == 1 && Kind(name) != "Brace" : factor != 1 && (sets.ReducedUnsure || d.Word != "Concrete" || Kind(name) != "Column"))) { left.Add(m.Name); continue; }
+                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length, factor) is not { } got) { without.Add(m.Name); continue; }
                         foreach (var set in got.Of)
                             for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
                     }
                 rows.AddRange(made);
                 if (without.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", without.Take(8))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
+                if (left.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", left.Take(8))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}: its live load is reduced there in a way that was not held against a design yet.");
                 if (sets.Unsure || sets.HasLive && of.Any(d => d.Crack.Contains(c))) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
                 served.Add(c);
             }

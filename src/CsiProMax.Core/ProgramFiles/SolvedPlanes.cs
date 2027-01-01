@@ -74,7 +74,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
     }
 
     /// <summary>A plane's values for the joints' movements, in the file's units; false when a load on it is of a kind not worked out yet.</summary>
-    public bool Work(int at, double[][] u, double[] factors, Span<double> values)
+    public bool Work(int at, double[][] u, double[] factors, Span<double> values, Span<double> points = default)
     {
         var el = members.Planes[at];
         if (el.Why is not null) return false;
@@ -89,8 +89,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
                 var far = members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k];
                 for (var a = 0; a < 2; a++) { x[2 * c + a] += el.Axes[3 * a + k] * far; d[2 * c + a] += el.Axes[3 * a + k] * u[joint[c]][k]; }
             }
-        double warm = 0;
-        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * m.Alpha;
+        var warm = Warm(el, factors);
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
         {
             double a = e[0] - warm, b = e[1] - warm;
@@ -138,6 +137,7 @@ public sealed class SolvedPlanes(SolvedMembers members)
             Modes(axes, r, t, mean, inner);
             e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
             s.CopyTo(inside[(4 * q)..]);
+            if (!points.IsEmpty) s.CopyTo(points[(4 * q)..]);
             Push(slope, s, here, flat);
             for (var a = 0; a < 4; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * t) / 4;
         }
@@ -158,6 +158,38 @@ public sealed class SolvedPlanes(SolvedMembers members)
             for (var q = 0; q < 4; q++)
                 for (var k = 0; k < 4; k++) row[k] += (n == 3 && c >= 2 ? 0.5 : 1) * (1 + Corner[c][0] * Corner[q][0] / place) * (1 + Corner[c][1] * Corner[q][1] / place) / 4 * inside[4 * q + k];
         }
+        return true;
+    }
+
+    private double Warm(SolvedMembers.Plane el, double[] factors)
+    {
+        double warm = 0;
+        foreach (var load in el.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * members.Materials[el.Material].Alpha;
+        return warm;
+    }
+
+    /// <summary>Adds to a plane's joint forces what its stresses pull it sideways with under P-delta, as <see cref="SolvedSolids.Pull"/>.</summary>
+    public bool Pull(int at, double[][] u, double[] factors, Span<double> values)
+    {
+        var el = members.Planes[at];
+        var n = el.Joints.Length;
+        Span<double> own = stackalloc double[4 * PerJoint], points = stackalloc double[16], slope = stackalloc double[8], axes = stackalloc double[4], g = stackalloc double[6], x = stackalloc double[8], all = stackalloc double[12];
+        if (!Work(at, u, factors, own[..(n * PerJoint)], points)) return false;
+        // one that cannot grow out of its plane grows by that much more in it
+        var warm = Warm(el, factors) * (el.Strain ? 1 + members.Materials[el.Material].Nu : 1);
+        Span<int> joint = [el.Joints[0], el.Joints[1], el.Joints[n - 1], el.Joints[2]];
+        for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var a = 0; a < 2; a++) x[2 * c + a] += el.Axes[3 * a + k] * (members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k]);
+        var place = 1 / Math.Sqrt(3);
+        for (var q = 0; q < 4; q++)
+        {
+            var here = Slopes(x, Corner[q][0] * place, Corner[q][1] * place, slope, axes) * el.Thickness;
+            g.Clear();
+            for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] += slope[2 * c + j] * u[joint[c]][k];
+            for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] -= warm * el.Axes[3 * j + k];
+            var s = points.Slice(4 * q, 4);
+            SolvedSolids.Lean(slope, [s[0], s[3], s[3], s[1]], g, here, all, 2, 3, 0);
+        }
+        for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) values[(c < 2 ? c : c == 3 ? 2 : n - 1) * PerJoint + 4 + k] += all[3 * c + k];
         return true;
     }
 }

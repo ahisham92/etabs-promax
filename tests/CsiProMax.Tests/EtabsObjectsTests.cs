@@ -363,7 +363,10 @@ $ AREA CURVE DATA
             At(moved, "moved up by half a metre", 20, 1, 1.7, 26, 1, 1.7);
             var e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); var said = "";
             try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
-            Check(said.Contains("is not a story level"), "ETABS's frames stand on its stories: " + said);
+            Check(said == "" && e.Model.Points.Count(p => Math.Abs(p.Below - 1.8) < 1e-9) == 2, "an ETABS frame between two levels hangs under the one above (F11 of refused-5): " + said);
+            e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); e.Model.Target = ProgramOptions.Safe;
+            try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
+            Check(said.Contains("is not a story level"), "SAFE's frames stand on its stories: " + said);
             Check(SapFunctions.KindOf("Function - Time History - Matched to Response Spectrum") == "history", "a matched time history is a time history");
         });
 

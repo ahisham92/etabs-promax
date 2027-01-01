@@ -76,6 +76,18 @@ static class StepResultsTests
             console.log([one.count, n(one.Left), n(one.Right), both.count, n(both.Left), n(back.Left), etsCutSums(els, [-1, 1, 3], [3, 1, 3], .1, all, [0, 0, 3], 0).along, etsCutSums(els, [-1, .5, 0], [3, .5, 0], .1, all, [0, 0, 0], 0).count, wall.count, n(wall.Left), n(wall.Right)].join("\n"));
             """, "1\n0,0,10,5,0,0\n0,0,-10,5,0,0\n2\n0,0,24,-2,-12,0\n0,0,-24,12,2,0\ntrue\n0\n1\n4,0,-100,0,6,0\n-4,0,100,0,-6,0"));
 
+        // A case of several steps: each step is of one moment, so it adds up; the largest and smallest of them do not, nor do a spectrum's (2027-01-01).
+        yield return ("section cut: one step of a case adds up, its largest and smallest do not", () => Same("""
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
+            let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set()};
+            """ + "\n" + Columns(html) + Cut(html, "function caseKey(", "// The Engine names its objects") + Cut(html, "function etsCutElements(", "// ETABS's Integrated Forces") + """
+            const F = "UniqueName|FrameElm|Joint|OutputCase|CaseType|StepType|StepNumber|F1|F2|F3|M1|M2|M3".split("|");
+            const t = {name: "Element Joint Forces - Frame", fields: F, rows: ["9|9|1|EQ|LinStatic|Step By Step|1|1|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|1|-1|0|0|0|0|0", "9|9|1|EQ|LinStatic|Step By Step|2|7|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|2|-7|0|0|0|0|0",
+              "9|9|1|EQ|LinStatic|Max||9|0|0|0|0|0", "9|9|1|SPX|LinRespSpec|Max||3|0|0|0|0|0", "9|9|1|Dead|LinStatic|||5|0|0|0|0|0"].map(r => r.split("|"))};
+            const P = {tables: {[t.name]: t}}, tablesLike = () => [t], show = k => { const r = etsCutElements(k); return r.why ? "no" : r.els.map(e => e.f.map(f => f[0]).join("/")).join(); };
+            console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "EQ", "SPX"].map(show).join());
+            """, "7/-7,1/-1,5,no,no"));
+
         yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
             """ + "\n" + Columns(html) + Cut(html, "const envWords = [", "// Makes the shown part") + """

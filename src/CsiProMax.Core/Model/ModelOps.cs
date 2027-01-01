@@ -168,7 +168,10 @@ public static partial class ModelOps
         // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).
         var alone = o.Line ? m.LineAssigns.Count(a => a.Label == o.Label) == 1 : m.AreaAssigns.Count(a => a.Label == o.Label) == 1;
         var curved = (m.Curves ?? []).Any(c => c.Label == o.Label && c.Story == o.Story) || (!o.Line && (m.UserMeshes ?? []).Any(u => u.Label == o.Label && u.Story == o.Story));
-        if (alone && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
+        // ETABS draws a floor or wall whose corner moved again under the next label, and the joint left behind takes its support along
+        // (23.2's own C01b: F2 became F3 on a joint that was there; C02b: W1 became W2 and the base support moved, 2027-01-01).
+        var again = Etabs(m) && !o.Line;
+        if (alone && !again && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
         {
             // A column's foot is on the story below: only its top, on this story, moves (the column leans).
             var foot = o.Line && (m.Line(o.Label)!.StoriesBelowI > 0 || m.Line(o.Label)!.Kind == LineKind.Column && m.Point(names[0])!.Below > m.Point(names[1])!.Below + ModelEdit.Tolerance);
@@ -231,7 +234,9 @@ public static partial class ModelOps
         });
         if (made.Line) { var l = m.Line(made.Label)!; if (l.Kind != LineKind.Column && l.PointI == l.PointJ && l.StoriesBelowI == 0) { Remove(m, made); throw new ArgumentException($"{o} would have both its ends at one point."); } }
         else { var a = m.Area(made.Label)!; if (a.PointNames.Zip(a.StoriesBelow).Distinct().Count() < 3) { Remove(m, made); throw new ArgumentException($"{o} would have fewer than three corners."); } }
+        var left = again ? JointsOf(m, o).Where(j => At(m.Point(j.Point)!)).Distinct().ToList() : [];
         RemoveMoved(m, o);
+        if (left.Count > 0) JointsGoAlong(m, left, toX - fromX, toY - fromY, 0);
         return made;
     }
 
@@ -426,7 +431,7 @@ public static partial class ModelOps
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Divide Frames divides frames.");
         var line = m.Line(o.Label)!;
         // ETABS divides columns and braces as well, and shares out what lies along the frame (DIV1 of refused-5, 2027-01-01).
-        var etabs = Etabs(m);
+        var etabs = Shares(m);
         if (line.Kind != LineKind.Beam && !etabs) throw new ArgumentException($"{o} is a {line.Kind.ToString().ToLowerInvariant()}; the Modeler divides beams (a column or brace is divided at its stories).");
         var loads = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
         if (loads.FirstOrDefault(l => etabs ? !Placed(l) : !WholeLength(l)) is { } placed)
@@ -521,7 +526,7 @@ public static partial class ModelOps
         var line = m.Line(o.Label)!;
         var n = Math.Abs(line.StoriesBelowI);
         if (n < 2) throw new ArgumentException($"{o} spans one story: no story level lies between its ends.");
-        if (Etabs(m))
+        if (Shares(m))
         {
             var at = m.StoryIndex(o.Story);
             double zi = m.Elevation(at - line.BelowI) - m.Point(line.PointI)!.Below, zj = m.Elevation(at - line.BelowJ) - m.Point(line.PointJ)!.Below;
@@ -805,7 +810,7 @@ public static partial class ModelOps
     {
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
-        if (Etabs(m) && (line.StoriesBelowI != 0 || line.Kind == LineKind.Column)) return ReverseUpright(m, o);
+        if (Shares(m) && (line.StoriesBelowI != 0 || line.Kind == LineKind.Column)) return ReverseUpright(m, o);
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
         // A force of one size along the whole beam is the same from either end, also where its line gives it as a
         // trapezoid: ETABS 23.2 kept its record (X06 of FINALSAVES3, 2026-12-22: B1@Story2's Dead 12 to 12, 0 to 1).
@@ -816,13 +821,13 @@ public static partial class ModelOps
         // (Y03a/Y03b of FINALSAVES4, 2026-12-22: B412@LVL 04-TOC's Facade 43 in direction 1 on the run copy).
         // The load's TYPE that is not kept as it is names the refusal.
         // Since REV1 of refused-5 (2027-01-01): every load of an ETABS frame stays at the relative distance it had.
-        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story && !Etabs(m) && !(pointForcesStay && Even(l))).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
+        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story && !Shares(m) && !(pointForcesStay && Even(l))).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
             .FirstOrDefault(t => !(t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && (t.Equals("POINTF", StringComparison.OrdinalIgnoreCase) || t.Equals("UNIFM", StringComparison.OrdinalIgnoreCase))) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)));
         if (held is not null)
             throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // ETABS's own hinge lines hold more than the plain hinge does: they go over whole.
-        var tails = Etabs(m) ? HingesAt(m, o, d => 1 - d) : [];
+        var tails = Shares(m) ? HingesAt(m, o, d => 1 - d) : [];
         var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();
         var shared = m.LineAssigns.Count(a => a.Label == o.Label) > 1;
         var target = line;
@@ -852,7 +857,7 @@ public static partial class ModelOps
     /// </summary>
     public static List<Obj> Join(StructuralModel m, IReadOnlyList<Obj> objects)
     {
-        if (Etabs(m)) return JoinEtabs(m, objects);
+        if (Shares(m)) return JoinEtabs(m, objects);
         var beams = objects.Where(o => o.Line && m.Line(o.Label)!.Kind == LineKind.Beam).ToList();
         var made = new List<Obj>();
         foreach (var story in beams.Select(b => b.Story).Distinct().ToList())
