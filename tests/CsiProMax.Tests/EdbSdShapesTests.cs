@@ -298,6 +298,24 @@ static class EdbSdShapesTests
             }
         });
 
+        // SAP2000 26.3's own Run of SDRUN (2027-01-01): a steel I in a concrete rectangle, whose mesh goes by the area covered once, and the shear areas of a drawn double angle.
+        yield return ("sap2000 section designer: a section of two materials and a double angle have SAP2000's own torsion constant and shear areas (SDRUN)", () =>
+        {
+            SdShapes.Shape One(SdShapes.Kind kind, double[] size, (double X, double Y)[] about, double turn = 0)
+            {
+                var (c, n) = (Math.Cos(turn * Math.PI / 180), Math.Sin(turn * Math.PI / 180));
+                return new SdShapes.Shape(kind, kind == SdShapes.Kind.Rectangle ? "C" : "S", size, 0, 0, [.. about.Select(p => (p.X * c - p.Y * n, p.X * n + p.Y * c))], default) { Turn = turn };
+            }
+            void Near(string what, double ours, double theirs) => Check(Math.Abs(ours / theirs - 1) < 1e-9, $"{what}: {ours:r} for SAP2000's {theirs:r}");
+            SdShapes.Shape[] mixed = [One(SdShapes.Kind.Rectangle, [0.6, 0.4], [(-0.2, 0.3), (0.2, 0.3), (0.2, -0.3), (-0.2, -0.3)]),
+                One(SdShapes.Kind.SteelI, [0.4, 0.2, 0.016, 0.01], [(-0.1, 0.2), (0.1, 0.2), (0.1, 0.184), (0.005, 0.184), (0.005, -0.184), (0.1, -0.184), (0.1, -0.2), (-0.1, -0.2), (-0.1, -0.184), (-0.005, -0.184), (-0.005, 0.184), (-0.1, 0.184)])];
+            Near("W-MIX", SdShapes.Torsion(mixed, s => s.Material == "S" ? 7841930.445399351 / 1447869.5284318093 : 1, sap2000: true), 0.007837623421860868);
+            var m = SdShapes.Work(mixed, s => s.Material == "S" ? 20389019.158038314 / 3474886.868236342 : 1);
+            Near("W-MIX AS2", m.As2, 0.22199110517562634); Near("W-MIX AS3", m.As3, 0.2463619797767795);
+            foreach (var (turn, as2) in new[] { (0.0, 0.002667259582975007), (20, 0.003960521341001542), (45, 0.003939538370704956), (90, 0.0029842738898316523) })
+                Near($"double angle {turn} AS2", SdShapes.Work([One(SdShapes.Kind.DoubleAngle, [0.15, 0.21, 0.012, 0.01, 0.01], [(-0.105, 0.075), (-0.005, 0.075), (0.005, 0.075), (0.105, 0.075), (0.105, 0.063), (0.015, 0.063), (0.015, -0.075), (0.005, -0.075), (0.005, 0.075), (-0.005, 0.075), (-0.005, -0.075), (-0.015, -0.075), (-0.015, 0.063), (-0.105, 0.063)], turn)], _ => 1).As2, as2);
+        });
+
         // SDBAR: each side and corner with bars of its own size, spacing and cover, shapes turned, more Ls. What ETABS drops as it reads the
         // lines is left out: a tee's, an L's, a box's, a cross's and a sector's bars, a wall's corners, a pipe's first number.
         const string barred = "/mnt/project-files/pc-captures/tonight/results/SDBAR/SDBAR-1.EDB", barredLines = "/mnt/project-files/pc-captures/tonight/notproven/SDBAR.e2k";

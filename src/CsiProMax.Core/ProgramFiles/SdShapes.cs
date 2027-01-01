@@ -370,7 +370,7 @@ public sealed partial class SdShapes
             var strong = Work(shapes, strength);
             return Work(shapes, ratio) with { Z33 = strong.Z33, Z22 = strong.Z22 };
         }
-        var solids = shapes.Where(s => s.Solid).Select(s => (Outline: s.Worked, Ratio: ratio(s), s.Steel)).ToList();
+        var solids = shapes.Where(s => s.Solid).SelectMany(s => Pieces(s).Select(p => (Outline: p, Ratio: ratio(s), s.Steel))).ToList();
         solids = [.. solids.Where(s => !s.Steel), .. solids.Where(s => s.Steel)];
         List<((double X, double Y)[] Outline, double Ratio)> upright = [.. solids.Select(s => (s.Outline, s.Ratio))], turned = [.. solids.Select(s => (s.Outline.Select(p => (p.Y, p.X)).ToArray(), s.Ratio))];
         var up = Strips(upright);
@@ -391,6 +391,17 @@ public sealed partial class SdShapes
         return new(area, x, y, i33, i22, Math.Abs(i23) < 1e-9 * (i33 + i22) ? 0 : -i23, ShearArea(upright, false), ShearArea(turned, true),
             Plastic(up, up.Sum(s => s.A)), Plastic(across, across.Sum(s => s.A)));
     }
+
+    // The area several shapes cover, where two lie on each other once (the steel I in the concrete of W-MIX, SAP2000's SDRUN, 2027-01-01), and its middle.
+    internal static (double Area, double X, double Y) Covered(IReadOnlyList<((double X, double Y)[] Outline, double Ratio)> shapes)
+    {
+        var strips = Strips([.. shapes.Select(s => (s.Outline, 1.0))]);
+        var area = strips.Sum(s => s.A);
+        return area > 0 ? (area, strips.Sum(s => s.Ax) / area, strips.Sum(s => s.Ay) / area) : default;
+    }
+
+    // A double angle is two shapes to both programs, though its outline is one with a seam (DBLA0 to DBLA90 of SDRUN, 2027-01-01).
+    static IEnumerable<(double X, double Y)[]> Pieces(Shape s) => s.Kind == Kind.DoubleAngle && s.Outline is { Length: 14 } o ? [[o[0], o[1], .. o[9..]], o[2..8]] : [s.Worked];
 
     // A strip between two heights: its area and moments about the origin.
     readonly record struct Strip(double Low, double High, double A, double Ax, double Ay, double Axx, double Ayy, double Axy);
@@ -538,7 +549,7 @@ public sealed partial class SdShapes
     public static double Torsion(IReadOnlyList<Shape> shapes, Func<Shape, double> ratio, bool sap2000 = false)
     {
         var solid = shapes.Where(s => s.Solid).ToList();
-        return solid is [var only] ? ratio(only) * Own(only, sap2000) : SdTorsion.Of([.. solid.Select(s => (s.Worked, ratio(s)))]);
+        return solid is [var only] ? ratio(only) * Own(only, sap2000) : SdTorsion.Of([.. solid.SelectMany(s => Pieces(s).Select(p => (p, ratio(s))))]);
     }
 
     // One shape alone: ETABS's own mesh for one made of rectangles, the outline's polar moment for a round one.
@@ -547,7 +558,7 @@ public sealed partial class SdShapes
         var z = s.Size;
         // Both programs mesh what is drawn as it stands (EdbEdits.TurnedTorsion, 2027-01-01). Left to the rules below: an upright shape made of rectangles,
         // whose mesh is the same; an arc; and ETABS's sector, of which its one save (S14) is 0.07% off this mesh.
-        if (s.Kind == Kind.DoubleAngle && s.Outline is { Length: 14 } o) return SdTorsion.Of([([o[0], o[1], .. o[9..]], 1.0), (o[2..8], 1.0)]);
+        if (s.Kind == Kind.DoubleAngle) return SdTorsion.Of([.. Pieces(s).Select(p => (p, 1.0))]);
         if (s.Turn % 90 != 0 && s.Kind is not (Kind.Arc or Kind.Sector) || s.Kind is Kind.Polygon or Kind.Segment or Kind.Box or Kind.Tube or Kind.Circle or Kind.Rod or Kind.Pipe or Kind.ConcretePipe || sap2000 && s.Kind == Kind.Sector)
             return SdTorsion.Of([(s.Worked, 1.0)]);
         double Mesh(double[] xs, double[] ys)
@@ -602,9 +613,8 @@ public static class SdTorsion
 {
     public static double Of(IReadOnlyList<((double X, double Y)[] Outline, double Ratio)> shapes)
     {
-        double area = 0, x = 0, y = 0;
-        foreach (var (outline, _) in shapes) { var (a, mx, my) = SdShapes.Middle(outline); area += a; x += a * mx; y += a * my; }
-        return area > 0 ? EdbEdits.TurnedTorsion([.. shapes], (area, x / area, y / area), 1e-6) : 0;
+        var covered = shapes is [var only] ? SdShapes.Middle(only.Outline) : SdShapes.Covered(shapes);
+        return covered.Area > 0 ? EdbEdits.TurnedTorsion([.. shapes], covered, 1e-6) : 0;
     }
 
     // Conjugate gradients; the constants left free in each part cancel out of the answer.
