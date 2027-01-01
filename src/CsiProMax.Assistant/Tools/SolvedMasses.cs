@@ -46,6 +46,34 @@ internal sealed partial class SolvedResults
         }
     }
 
+    private double[][]? _solidMass; private bool _solidRead;
+
+    /// <summary>
+    /// Each solid's own mass at its joints, in the files' units. Null when they are not all of the mass at the joints that only solids
+    /// hold, as for the frames and shells.
+    /// </summary>
+    internal double[][]? SolidMasses()
+    {
+        lock (_lock)
+        {
+            if (_solidRead) return _solidMass;
+            _solidRead = true;
+            var work = new SolvedSolids(_m);
+            if (Massed is null || _masses is not { } all || work.Why is not null) return null;
+            var at = new double[_m.JointNames.Count];
+            var made = new double[_m.Solids.Count][];
+            for (var k = 0; k < made.Length; k++)
+            {
+                made[k] = [.. work.Volumes(k).Select(v => v * _m.Materials[_m.Solids[k].Material].Mass)];
+                for (var c = 0; c < 8; c++) at[_m.Solids[k].Joints[c]] += made[k][c];
+            }
+            var others = _m.Frames.SelectMany(f => new[] { f.Frame.I, f.Frame.J }).Concat(_m.Shells.SelectMany(s => s.Joints)).Concat(_m.Planes.SelectMany(p => p.Joints)).Concat((_y.Links ?? []).SelectMany(l => new[] { l.I, l.J })).ToHashSet();
+            var most = at.DefaultIfEmpty(0).Max();
+            for (var j = 0; j < at.Length; j++) if (at[j] > 0 && !others.Contains(j) && Math.Abs(at[j] - all[6 * j]) > 1e-6 * most) return null;
+            return _solidMass = made;
+        }
+    }
+
     /// <summary>What an element's joints have when the ground is accelerated one way by 1: three forces and three moments of 0 each, in the files' units.</summary>
     private static double[] PushOn(double[] mass, double[] way)
     {

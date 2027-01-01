@@ -6,7 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  core:
+  # The core tests over eight machines at once: every eighth test from the first, from the second, and so on
+  # (CPM_SHARD, tests/CsiProMax.Tests/Program.cs), so together they are all of them. On one machine they took 33 minutes
+  # (Ahmed 2027-01-01: "We need to do things smarter").
+  core-part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +22,16 @@ jobs:
           dotnet-version: 8.0.x
       - run: dotnet build CsiProMax.sln -c Release
       - run: dotnet run -c Release --no-build --project tests/CsiProMax.Tests
+        env:
+          CPM_SHARD: ${{ matrix.part }}/8
+  core-edits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build CsiProMax.sln -c Release
       # Random Engine edits on every sample, each read back through ETABS's, SAP2000's and SAFE's own file: an edit that
       # does not reach the program fails here (Ahmed 2026-12-04: no modelling gap, and the tests cover every one).
       - run: dotnet run -c Release --no-build --project tests/CsiProMax.Tests
@@ -27,6 +44,17 @@ jobs:
       - run: pwsh -NoProfile -File tests/check.Tests.ps1
       # The Tools menu keeper (keep-plugins.ps1) and uninstall.ps1, on made-up settings files.
       - run: pwsh -NoProfile -File tests/keep-plugins.Tests.ps1
+  # The check main asks for. It passes only when every part above ran and passed: one that failed, was stopped or never
+  # started fails it.
+  core:
+    needs: [core-part, core-edits]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$PARTS" = success && test "$EDITS" = success
+        env:
+          PARTS: ${{ needs.core-part.result }}
+          EDITS: ${{ needs.core-edits.result }}
   windows:
     # What only Windows can say. Windows PowerShell is the .NET Framework, which ETABS 18 to 21, SAFE 20 and 21 and
     # SAP2000 20 to 25 run on: here the plug-ins are created as those programs create them (0.4.4 could not be, and

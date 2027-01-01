@@ -129,6 +129,7 @@ internal static class EarlyCuts
             double[] middle = d.At is { } at ? [at.X, at.Y, at.Z] : [joints.Average(j => P(j)[0]), joints.Average(j => P(j)[1]), joints.Average(j => P(j)[2])];
             var here = joints.ToHashSet();
             var sum = new List<(bool, int, int, double[], double[]?)>();
+            var sides = new HashSet<(int From, int To)>();
             double[] Arm(int j) => P(j).Zip(middle, (a, b) => a - b).ToArray();
             foreach (var (type, label, story) in members.Where(x => x.Type != "POINT"))
             {
@@ -157,17 +158,13 @@ internal static class EarlyCuts
                     {
                         var js = solved.Members.Shells[k].Joints;
                         for (var c = 0; c < js.Length; c++) if (here.Contains(js[c])) sum.Add((true, Place(shellAt, shells, k), c, Arm(js[c]), null));
-                        // what other elements tie to its sides comes along (SGW of RS9). A tied joint that is in the group itself has not been seen.
-                        for (var c = 0; known && ties is not null && c < js.Length; c++)
-                            if (here.Contains(js[c]) != here.Contains(js[(c + 1) % js.Length]))
-                            {
-                                var (j, other) = here.Contains(js[c]) ? (js[c], js[(c + 1) % js.Length]) : (js[(c + 1) % js.Length], js[c]);
-                                foreach (var (on, share) in ties.Held(other, j)) if (here.Contains(on) || !Tied(sum, on, j, other, share, Arm(j))) { known = false; break; }
-                            }
+                        for (var c = 0; c < js.Length; c++) if (here.Contains(js[c]) != here.Contains(js[(c + 1) % js.Length])) sides.Add(here.Contains(js[c]) ? (js[(c + 1) % js.Length], js[c]) : (js[c], js[(c + 1) % js.Length]));
                     }
                 }
                 else { known = false; break; }
             }
+            // what other elements tie to their sides comes along (SGW of RS9). A tied joint that is in the group itself has not been seen.
+            if (known && ties is not null) known = sides.All(x => ties.Held(x.From, x.To).All(on => !here.Contains(on) && Put(sum, ties.Arriving(on, x.From, x.To), Arm(x.To))));
             if (known && sum.Count > 0) made.Add((d, middle, sum));
         }
         if (made.Count == 0) return null;
@@ -200,19 +197,11 @@ internal static class EarlyCuts
             return Math.Abs(covered - size) <= 1e-3 * size ? found : null;
         }
 
-        // What reaches a joint on the edge from `other` to `j`, put on j with its share; or with no j, taken off the joint itself. False when it can't be told.
-        bool Tied(List<(bool, int, int, double[], double[]?)> sum, int on, int? j, int other, double share, double[] arm)
+        // adds what a tie puts on a place; false when that can't be told
+        bool Put(List<(bool, int, int, double[], double[]?)> sum, List<Ties.Part>? parts, double[] arm)
         {
-            if (ties!.Reaching(on) is not { } chain) return false;
-            var last = new double[36];
-            if (j is { } end) last = Ties.Carried([.. P(end).Zip(P(other), (a, b) => a - b)], share); else for (var i = 0; i < 6; i++) last[7 * i] = -1;
-            foreach (var (q, way) in chain)
-            {
-                var whole = way is null ? last : Ties.Times(last, way);
-                foreach (var (frame, element, corner) in ties.Meeting[q]) sum.Add((!frame, frame ? Place(frameAt, frames, element) : Place(shellAt, shells, element), corner, arm, whole));
-                if (solved.Massed?[q] != false) sum.Add((false, Place(frameAt, frames, solved.Members.Frames.Count + q), 0, arm, whole));
-            }
-            return true;
+            foreach (var (frame, element, corner, way) in parts ?? []) sum.Add((!frame, frame ? Place(frameAt, frames, element) : Place(shellAt, shells, element), corner, arm, way));
+            return parts is not null;
         }
 
         // a cut by drawn areas; null when it is left to the program
@@ -235,7 +224,7 @@ internal static class EarlyCuts
                     else return null;
             }
             var used = new List<(bool Shell, int Element, int Corner, int Joint)>();
-            var tied = new List<(int On, int? To, int Other, double Share)>();
+            var sides = new HashSet<(int From, int To, bool Joint, int On)>();
             foreach (var q in d.Quads!)
             {
                 var normal = Cross(Less(q[1], q[0]), Less(q[2], q[0]));
@@ -282,17 +271,21 @@ internal static class EarlyCuts
                         var (to, other) = (js[c], js[(c + 1) % js.Length]);
                         if (Off(to) > near == Off(other) > near) continue;
                         if (Off(to) > near == d.Negative) (to, other) = (other, to);
-                        foreach (var (on, share) in ties.Held(other, to)) { tied.Add((on, to, other, share)); if (Off(on) > near != d.Negative) tied.Add((on, null, other, 0)); }
+                        foreach (var on in ties.Held(other, to)) sides.Add((other, to, Off(on) > near != d.Negative, on));
                     }
                 }
                 // what is not worked out here must not be cut
                 if (solved.Members.Solids.Any(s => Cuts(s.Joints, true) is not false) || solved.Members.Planes.Any(p => Cuts(p.Joints, true) is not false) || (solved.Links ?? []).Any(l => l.I >= 0 && Cuts([l.I, l.J], false) is not false)) return null;
             }
             if (used.Count == 0) return null;
-            var joints = used.Select(x => x.Joint).Concat(tied.Where(x => x.To is null).Select(x => x.On)).Distinct().Select(P).ToList();
+            var joints = used.Select(x => x.Joint).Concat(sides.Where(x => x.Joint).Select(x => x.On)).Distinct().Select(P).ToList();
             double[] middle = d.At is { } at ? [at.X, at.Y, at.Z] : [joints.Average(p => p[0]), joints.Average(p => p[1]), joints.Average(p => p[2])];
             List<(bool, int, int, double[], double[]?)> sum = [.. used.Select(x => (x.Shell, x.Shell ? Place(shellAt, shells, x.Element) : Place(frameAt, frames, x.Element), x.Corner, Less(P(x.Joint), middle), (double[]?)null))];
-            foreach (var (on, to, other, share) in tied) if (!Tied(sum, on, to, other, share, Less(P(to ?? on), middle))) return null;
+            foreach (var (from, to, joint, on) in sides)
+            {
+                if (joint && ties!.FixedTo(on) == to) continue; // what it gives the end is what comes off it
+                if (!Put(sum, ties!.Arriving(on, from, to), Less(P(to), middle)) || joint && !Put(sum, ties.Leaving(on, from, to), Less(P(on), middle))) return null;
+            }
             return (d, middle, sum);
         }
 
