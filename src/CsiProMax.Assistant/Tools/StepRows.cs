@@ -33,8 +33,8 @@ internal static class StepRows
     internal static List<(string Name, TableData Data)> Beside(IEnumerable<(string Name, TableData Data)> tables, IReadOnlyDictionary<string, List<string[]>> steps, CsiProgram program) =>
         tables.SelectMany(t => steps.TryGetValue(t.Name, out var each) && each.Count > 0 ? new[] { t, (t.Name + PackTables.StepSuffix, new TableData(t.Data.Fields, InWords(each, t.Data.Fields, program))) } : [t]).ToList();
 
-    /// <summary>The steps with the program's own word for one: SAP2000's tables of a pushover say "Step" (its saved runs of 2026-12-31). Its
-    /// tables of a multi-step static load case have not been seen yet (the run RS7 is asked for).</summary>
+    /// <summary>The steps with the program's own word for one: SAP2000's tables of a pushover and of a multi-step static
+    /// load case say "Step" (its runs of 2026-12-31 and RS7 of 2027-01-01).</summary>
     private static List<string[]> InWords(List<string[]> rows, IReadOnlyList<string> fields, CsiProgram program)
     {
         var at = fields.ToList().IndexOf("StepType");
@@ -49,7 +49,8 @@ internal static class StepRows
     /// Null when the program's rows are the ones made, of each load case that is not a combination or a mode: every value to the last digit the
     /// program writes. Else the first that is not.
     /// </summary>
-    internal static string? Differs(TableData theirs, IReadOnlyList<string> fields, IEnumerable<string[]> made)
+    /// <param name="written">Half of the last digit the made rows are written to, for a program that writes more (SAP2000 gives every digit, and -7E-15 for a force of nothing).</param>
+    internal static string? Differs(TableData theirs, IReadOnlyList<string> fields, IEnumerable<string[]> made, double written = 0)
     {
         List<string> f = [.. theirs.Fields], g = [.. fields];
         var names = Naming.Where(n => f.Contains(n) && g.Contains(n)).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n))).ToArray();
@@ -68,7 +69,7 @@ internal static class StepRows
             foreach (var (a, b, name) in values)
             {
                 var (x, y) = (a < r.Length ? r[a] : "", m[b]);
-                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough)) return $"{who}: {name} {x}, made {y}";
+                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough + written)) return $"{who}: {name} {x}, made {y}";
             }
         }
         return seen > 0 ? null : "none of its load cases can be compared";
@@ -97,7 +98,7 @@ internal static class StepRows
     /// </summary>
     internal static List<string> Add(OfflineEtabs model, CsiProgram program, SolvedResults solved, JsonObject tables, Func<bool>? stop = null)
     {
-        var several = model.Model.LoadCases.Select(c => c.Name).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
+        var several = SolvedResults.CasesOf(model.Model).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
         if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key && program.Key != CsiProgram.Sap2000.Key) return [];
         var edb = solved.ModelFile;
         var steps = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
@@ -115,7 +116,7 @@ internal static class StepRows
             if (type < 0 || theirs.Fields.ToList().IndexOf("StepType") is >= 0 and var own1 && theirs.Rows.Any(r => own1 < r.Length && r[own1] == Type)) continue; // Story Stiffness has every step of its own
             var each = (steps.TryGetValue(name, out var kept) ? kept : data.Rows).Where(r => r[type] == Type).ToList();
             if (each.Count == 0) continue;
-            if (Differs(theirs, data.Fields, data.Rows.Where(r => r[type] is "" or "Max" or "Min")) is { } not) { said.Add($"The steps of {string.Join(", ", several.Take(3))}{(several.Count > 3 ? ", ..." : "")} are not shown in {name}: {program.Name}'s own is another ({not})."); continue; }
+            if (Differs(theirs, data.Fields, data.Rows.Where(r => r[type] is "" or "Max" or "Min"), program.Key == CsiProgram.Sap2000.Key ? 5.1e-5 : 0) is { } not) { said.Add($"The steps of {string.Join(", ", several.Take(3))}{(several.Count > 3 ? ", ..." : "")} are not shown in {name}: {program.Name}'s own is another ({not})."); continue; }
             tables[name + PackTables.StepSuffix] = new JsonObject
             {
                 ["name"] = name + PackTables.StepSuffix,

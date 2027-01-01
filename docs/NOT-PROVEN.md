@@ -699,12 +699,15 @@ same run. What it builds, keeps and sends back, and how each part is checked her
 An Engine Run of a larger SAFE model also shows it: `results read trace.txt` beside the run copy says for each call and load case
 whether it was the same, and by which element it was not.
 
-## Load cases of several steps, step by step, in ETABS
+## Load cases of several steps, step by step, in ETABS and SAP2000
 
 Proven on 2026-12-31 on one building of ETABS 23.2 (a wind of 12 directions, a seismic load of 6, and its plain load cases), every value of ETABS's own tables, none different:
 joints, reactions, frames, shells (about 990,000 values), base reactions, piers, walls, story forces, story drifts, joint drifts, largest over average drifts and displacements,
 the displacements of the diaphragms' centres of mass and their drifts. The tables are named "... (Step by Step)", and the Engine offers each step as "case · Step n". A run shows a
 step's rows only where the plain rows and the largest and smallest made the same way are the program's own, and otherwise says which table has none.
+
+SAP2000's multi-step static load cases, proven on 2027-01-01 on one small model of SAP2000 26.3 (RS7: one of four steps and one of two, each load with its own start, staying on or not): every
+step of joints, reactions, frames (fifteen with hinges), shells, base reactions and a section cut by a group, and two combinations of them (16,460 values, none different).
 
 | What is not proven | Why | What would prove it |
 | --- | --- | --- |
@@ -712,7 +715,8 @@ step's rows only where the plain rows and the largest and smallest made the same
 | Section cuts step by step | The building has none; the same sum gives their plain, largest and smallest rows, which are held against the program's before the steps are shown | A run with a cut by a group and a wind of several directions, its table with every step |
 | The steps of one table in the large building: largest over average displacements | Its Run of 2027-01-01 showed every step of five load cases in the base reactions, story drifts and centres of mass. One of its 1,993 plain rows of this table is another (0.000046, ETABS 0.000044), so the table's steps are left out there | That load case's joint displacements (asked for, F1) |
 | The forces that tie a slab's edge to other joints, on slopes of 16 to 30 degrees | ETABS is asked for the diaphragm forces of such a slope | One small run with such a slope (the thread of the diaphragm forces has it) |
-| SAP2000's multi-step static load cases | Built on the same files; no solved SAP2000 model with one has been seen, nor the word its tables use for a step. Base reactions and section cuts show their steps only where the other rows made the same way are SAP2000's own | The small run asked for (RS7) |
+| SAP2000's multi-step static load cases: a pattern that has several steps itself (waves), a range of its steps, one that repeats | No solved model with one; their members are read from SAP2000 as before | One small run with each |
+| SAP2000's frames with hinges in modes, spectra and time histories | Proven in linear static load cases only; in the others they are read from SAP2000 as before | The tables of one such run |
 | SAFE's steps | No solved model of SAFE's with such a load case; its steps are read as before | One solved model |
 
 ## A large ETABS model's results shown right after a Run

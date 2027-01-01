@@ -129,7 +129,7 @@ internal sealed partial class SolvedResults
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;
         // those that could be held against the kept ends at all: a frame with a hinge inside (SAP2000's way) is not worked out
-        var known = Enumerable.Range(0, _m.Frames.Count).Where(f => _m.Frames[f].Frame.Why is null).ToList();
+        var known = Enumerable.Range(0, _m.Frames.Count).Where(f => _m.Frames[f].Frame is { Why: null, Hinged: false }).ToList();
         return known.Count > 0 && 2 * known.Count(n1.Differ.Contains) < known.Count ? c.Steps : 0;
     }
 

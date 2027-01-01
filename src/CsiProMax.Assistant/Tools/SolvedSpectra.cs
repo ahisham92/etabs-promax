@@ -46,18 +46,19 @@ internal sealed partial class SolvedResults
     /// <summary>The response spectrum and time history cases of the model that was analysed; before <see cref="Take"/>.</summary>
     internal void Give(StructuralModel model)
     {
-        Give(SpectraOf(model), TimesOf(model));
+        Give(SpectraOf(model), TimesOf(model), StepLoadsOf(model));
         foreach (var c in model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)))
             if (!AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)) _bends.Add(c.Name);
     }
 
-    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times)
+    internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null)
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
+            foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;
         }
     }
 
@@ -179,8 +180,8 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>The program's word for a load case's kind in its tables.</summary>
-    internal string TypeOf(string loadCase, IReadOnlySet<string> ritz) => IsModes(loadCase) ? ritz.Contains(loadCase) ? "LinModRitz" : "LinModEigen" : IsSpectrum(loadCase) ? "LinRespSpec"
-        : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", _ => "LinStatic" };
+    internal string TypeOf(string loadCase, IReadOnlySet<string> ritz) => IsModes(loadCase) ? _sap ? "LinModal" : ritz.Contains(loadCase) ? "LinModRitz" : "LinModEigen" : IsSpectrum(loadCase) ? "LinRespSpec"
+        : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", 518 when _sap => "LinMSStat", _ => "LinStatic" };
 
     /// <summary>What a step is called: its number, or a time history's time.</summary>
     internal double StepName(string loadCase, int step) => StepName(_y.Case(loadCase), _steps.GetValueOrDefault(loadCase), step);

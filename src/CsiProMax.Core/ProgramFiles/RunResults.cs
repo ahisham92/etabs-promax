@@ -288,6 +288,16 @@ public sealed class RunResults : IDisposable
         if (step >= blocks.Count || FileOf("Spring") is not { } f) return null;
         var (start, end) = blocks[step];
         var n = Joints.Count;
+        // SAP2000 ends the file after the last joint with a spring: the joints after it are not in its last step. They have none when the step
+        // before it in the file says nothing of them either (RS7, 2027-01-01).
+        if (end > f.Length && end - start == 48L * n && f.Length > start && (f.Length - start) % 48 == 0 && start >= 48L * n)
+        {
+            var there = (int)((f.Length - start) / 8);
+            if (Doubles(f, start - 48L * n + 8L * there, 6 * n - there).Any(v => v != 0)) return null;
+            var last = Doubles(f, start, there);
+            for (var k = 0; k < there; k++) all[k] += last[k];
+            return all;
+        }
         if (end > f.Length) return null;
         // a linear case or a mode: six forces for every joint, as the reactions
         if (end - start == 48L * n)
