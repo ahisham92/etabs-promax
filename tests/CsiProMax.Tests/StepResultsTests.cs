@@ -88,6 +88,24 @@ static class StepResultsTests
             console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "EQ", "SPX"].map(show).join());
             """, "7/-7,1/-1,5,no,no"));
 
+        // SAP2000's Load Functions and the output location inside a shell (its forms of RS4 and RS2N, 2027-01-01): numbers worked by hand.
+        yield return ("plot functions: SAP2000's load functions and a place inside a shell", () => Same("""
+            const R = {"Case - Modal History 1 - General": [{Case: "LMH", OutSteps: "4", StepSize: "0.5"}, {Case: "FNC", OutSteps: "2", StepSize: "1"}], "Case - Modal History 2 - Load Assignments": [{Case: "LMH", LoadType: "Accel", LoadName: "Accel U1", Function: "R", TransAccSF: "3", TimeFactor: "1", ArrivalTime: "0.5"}, {Case: "FNC", LoadType: "Load pattern", LoadName: "EX", Function: "R", LoadSF: "2", TimeFactor: "2"}]};
+            const P = {tables: {T: {fields: ["Area", "AreaElem", "Joint", "C", "S", "M11", "M22", "M12"], rows: [["1", "1", "a", "L", 0, 0, 0, 3], ["1", "1", "b", "L", 0, 8, 0, 3], ["1", "1", "c", "L", 0, 8, 0, 3], ["1", "1", "d", "L", 0, 0, 0, 3]]}}}, col = (f, n) => f.indexOf(n), sapFnTableRw = () => "T", caseCol = () => 3, stepCol = () => 4, fnIsStep = () => true, rwStepOf = () => r => r[4], lenM = () => 1, hmU = () => ({}), modelU = () => ({}), assign = {a: {}}, areas = [{name: "1"}], shellAxes = () => [[1, 0, 0], [0, 1, 0], [0, 0, 1]], meshPts = new Map(), pointXyz = new Map(Object.entries({a: [0, 0, 0], b: [4, 0, 0], c: [4, 2, 0], d: [0, 2, 0]}));
+            """ + "\n" + Cut(html, "let sapFnLoads = new Map();", "\n// A function's [step, value] in a case;") + """
+            sapFnLoads = sapFnLoadsOf(n => R[n] || [], {R: [[0, 0], [1, 1], [4, 1]]});
+            const at = (o, near, c) => sapFnShellPts({re: "T", cols: [c || "M11"], where: {Area: "1", Joint: "a"}, off: {o, near}}, "L").map(p => +p[1].toFixed(6)).join("/") || "out";
+            console.log([[...sapFnLoads.keys()].join("+"), sapFnLoadPts("acc dir 1", "LMH").map(p => p.join(":")).join("/"), sapFnLoadPts("EX", "FNC").map(p => p.join(":")).join("/"), at([1, 1, 0]), at([3, 1, 0], true), at([5, 1, 0]), at([2, 1, 0], false, "MMAX")].join());
+            """, "acc dir 1+EX,0:0/0.5:0/1:1.5/1.5:3/2:3,0:0/1:1/2:2,2,8,out,5.605551"));
+
+        // An area's virtual work (2027-01-01): forces on its element's joints times the other case's displacements, over its volume; worked by hand.
+        yield return ("virtual work of areas: joint forces times displacements over the volume, none for a case of steps", () => Same("""
+            const col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf("C"), six = [0, 0, 0, 0, 0];
+            """ + "\n" + Cut(html, "function sapVwAreas(", "\nconst sapVwTables") + """
+            const ef = {fields: ["Area", "AreaElem", "Joint", "C", "F1", "F2", "F3", "M1", "M2", "M3"], rows: [["7", "1", "a", "D", 2, ...six], ["7", "1", "b", "D", 0, 0, 3, 0, 5, 0], ["7", "2", "b", "D", 0, 0, 1, 0, 0, 0], ["8", "3", "z", "D", 1, ...six], ["7", "1", "a", "S", 1, ...six], ["7", "1", "a", "S", 2, ...six]]}, jd = {fields: ["Joint", "C", "U1", "U2", "U3", "R1", "R2", "R3"], rows: [["a", "L", 0.5, ...six], ["b", "L", 9, 0, 0.25, 0, 0.1, 0]]};
+            const say = (f, d) => [...sapVwAreas(ef, jd, f, d, () => 2)].map(x => x.join(":")).join("/") || "none"; console.log([say("D", "L"), say("S", "L"), say("D", "X")].join());
+            """, "7:1.25,none,none"));
+
         // A combination's largest and smallest at a cut: each case's own sum first, then the combination (Ahmed 2027-01-01; what ETABS's form shows is not proven yet).
         yield return ("section cut: a combination's largest and smallest are put together from each case's own forces at the cut", () => Same("""
             const E = {Dead: 10, Live: 4, "EQ \u00B7 Step 1": 3, "EQ \u00B7 Step 2": -5}, etsCutElements = k => k === "SPX" ? {why: "no"} : k === "Wind" ? {ask: ["T"]} : {els: E[k]}, sumsOf = v => ({count: 1, along: false, Left: [v, 0, 0, 0, 0, 0], Right: [-v, 0, 0, 0, 0, 0]});
