@@ -169,14 +169,14 @@ public sealed class SolvedPlanes(SolvedMembers members)
     }
 
     /// <summary>Adds to a plane's joint forces what its stresses pull it sideways with under P-delta, as <see cref="SolvedSolids.Pull"/>.</summary>
-    public bool Pull(int at, double[][] u, double[] factors, Span<double> values)
+    public bool Pull(int at, double[][] u, double[] factors, Span<double> values, double[][]? from = null, double[]? held = null)
     {
         var el = members.Planes[at];
         var n = el.Joints.Length;
         Span<double> own = stackalloc double[4 * PerJoint], points = stackalloc double[16], slope = stackalloc double[8], axes = stackalloc double[4], g = stackalloc double[6], x = stackalloc double[8], all = stackalloc double[12];
-        if (!Work(at, u, factors, own[..(n * PerJoint)], points)) return false;
+        if (!Work(at, from ?? u, held ?? factors, own[..(n * PerJoint)], points)) return false;
         // one that cannot grow out of its plane grows by that much more in it
-        var warm = Warm(el, factors) * (el.Strain ? 1 + members.Materials[el.Material].Nu : 1);
+        var warm = from is not null ? 0 : Warm(el, factors) * (el.Strain ? 1 + members.Materials[el.Material].Nu : 1);
         Span<int> joint = [el.Joints[0], el.Joints[1], el.Joints[n - 1], el.Joints[2]];
         for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var a = 0; a < 2; a++) x[2 * c + a] += el.Axes[3 * a + k] * (members.Xyz[3 * joint[c] + k] - members.Xyz[3 * joint[0] + k]);
         var place = 1 / Math.Sqrt(3);
