@@ -76,7 +76,7 @@ public static class EtabsTools
             {"type":"object","required":["outlines","section"],"properties":{
               "outlines":{"type":"array","description":"Each outline as [[x, y], [x, y], ...], three points or more, in order.","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},
               "stories":{"type":"array","items":{"type":"string"},"description":"Story names. Default: every story."},
-              "section":{"type":"string","description":"A slab section name, or in ETABS None for an area with no section."}}}
+              "section":{"type":"string","description":"A slab section name, or None for an area with no section where the program has one (its null area)."}}}
             """, Ask.Changes, AddSlabs, a => $"Add slabs ({a.Text("section")}), {Count(a, "outlines")} per story"),
 
         new("add_walls",
