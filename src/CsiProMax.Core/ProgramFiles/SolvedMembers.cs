@@ -59,7 +59,11 @@ public sealed class SolvedMembers
         public bool Layered => Layers is not null;
     }
 
+<<<<<<< HEAD
     public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target, Pore }
+=======
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target, Corners }
+>>>>>>> origin/claude/project-thread-9gzh6s
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -205,6 +209,19 @@ public sealed class SolvedMembers
     /// <summary>The loads on the joints, as the program solved for them (ETABS 23.2's and SAP2000 26.3's files, 2026-12-31).</summary>
     public List<JointLoad> JointLoads { get; } = [];
 
+    /// <summary>The joints that have axes of their own: each one's three, a row each, in the building's. The program lists a joint's movements, its reactions and what members put
+    /// on it along them (RSK2's joint 2, SAP2000 26.3, 2027-01-01).</summary>
+    public Dictionary<int, double[]> JointAxes { get; } = [];
+
+    /// <summary>A joint's six values, along and about the building's axes, as the program lists them; the same array where the joint has no axes of its own.</summary>
+    public double[] Shown(int joint, double[] six)
+    {
+        if (!JointAxes.TryGetValue(joint, out var r)) return six;
+        var o = (double[])six.Clone();
+        for (var k = 0; k < 6; k++) { int f = k / 3 * 3, a = 3 * (k % 3); o[k] = r[a] * six[f] + r[a + 1] * six[f + 1] + r[a + 2] * six[f + 2]; }
+        return o;
+    }
+
     private const int TagJointHeld = 0x1B5A, LoadJoint = 6001;
 
     /// <summary>
@@ -217,7 +234,11 @@ public sealed class SolvedMembers
         {
             var end = at + size;
             var (_, q) = Str(b, at + 16);
+            // one with axes of its own has them first
+            double[]? axes = null;
+            if (q + 89 <= end && I32(b, q + 1) == 3 && I32(b, q + 5) == 3) { axes = [.. Enumerable.Range(0, 9).Select(k => F64(b, q + 9 + 8 * k))]; q += 72; }
             var joint = q + 17 <= end && I32(b, q + 9) == 1 ? I32(b, q + 13) - 1 : -1;
+            if (axes is not null && joint >= 0) JointAxes[joint] = axes;
             var lists = b.AsSpan(q, end - q).IndexOf(new byte[] { 0xD6, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 });
             List<(int Tag, int At, int Size)> loads = [];
             var p = q + lists;
@@ -225,14 +246,24 @@ public sealed class SolvedMembers
             foreach (var (tag, t, n) in loads)
             {
                 int pattern = n >= 12 ? I32(b, t + 8) - 1 : -1, dir = n >= 16 ? I32(b, t + 12) : 0;
-                var met = tag == LoadJoint && n == 32 && I32(b, t) == 1 && I32(b, t + 4) == 1 && pattern >= 0 && pattern < Patterns.Count && dir is >= 21 and <= 26 && Zero(b, t + 16, 8);
+                var met = tag == LoadJoint && n == 32 && I32(b, t) == 1 && I32(b, t + 4) == 1 && pattern >= 0 && pattern < Patterns.Count && dir is (>= 11 and <= 16) or (>= 21 and <= 26) && Zero(b, t + 16, 8);
+                if (met && dir < 20)
+                {
+                    // along or about the joint's own axes (RSK2's JL1 to JL6, SAP2000 26.3, 2027-01-01)
+                    for (var k = 0; k < 3; k++) JointLoads.Add(new(joint, pattern, (dir - 11) / 3 * 3 + k, F64(b, t + 24) * (axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1])[3 * ((dir - 11) % 3) + k]));
+                    continue;
+                }
                 JointLoads.Add(met ? new(joint, pattern, dir - 21, F64(b, t + 24)) : new(joint, pattern < Patterns.Count ? pattern : -1, -1, 0));
             }
         }
     }
 
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B, TagJointPattern = 0x1389;
+<<<<<<< HEAD
     private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011, LoadPore = 6009;
+=======
+    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadPore = 6009, LoadArea = 6011;
+>>>>>>> origin/claude/project-thread-9gzh6s
 
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
@@ -1098,13 +1129,53 @@ public sealed class SolvedMembers
         foreach (var (tag, t, n) in loads)
         {
             int kind = I32(b, t), pattern = I32(b, t + 8) - 1, dir = I32(b, t + 12);
-            if (n != 28 || pattern < 0 || pattern >= Patterns.Count) return NoWith("it has a load of a kind not read yet");
-            var value = F64(b, t + 20);
-            // A load on the shell's face goes to its joints, so it is in the displacements already: only the element's
-            // joint forces need it, and one along the shell's own axes is marked so they are left to the program.
-            if (tag is LoadSelfWeight or LoadArea) list.Add(kind != 1 || dir is not (>= 21 and <= 23) ? new(LoadKind.Unknown, pattern, true, 2, [value], []) : new(tag == LoadSelfWeight ? LoadKind.SelfWeight : LoadKind.Force, pattern, true, dir - 21, [value], []));
-            else if (tag == LoadTemperature && kind == 4 && dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [value], []));
-            else return NoWith("it has a load of a kind not read yet");
+            if (pattern < 0 || pattern >= Patterns.Count) return NoWith("it has a load of a kind not read yet");
+            // what stretches or bends it is in its own forces: one not known leaves the element to the program in the load cases that have it. All of these as SAP2000 26.3
+            // has them in a small model with each kind in a load pattern of its own (RSK2, 2027-01-01)
+            Load Left() => new(LoadKind.Unknown, pattern, true, 2, [], []);
+            var by = n is 28 or 32 ? ByJoints(I32(b, t + 16), joints) : null;
+            double[] Each(double value) => by!.All(x => x == by![0]) ? [value * by![0]] : [.. by!.Select(x => x * value)];
+            var layered = ShellSections[sec].Layers is not null;
+            if (tag is LoadSelfWeight && n == 28 && kind == 1 && dir is >= 21 and <= 23) list.Add(new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], []));
+            else if (tag is LoadArea && n == 28 && kind == 1 && by is not null && (dir is >= 11 and <= 13 or >= 21 and <= 23 or >= 31 and <= 33))
+            {
+                // 11-13 along its own axes, 21-23 along X, Y and Z, 31-33 the same over the area as seen along the axis
+                var mine = axes ?? [1, 0, 0, 0, 1, 0, 0, 0, 1];
+                var value = F64(b, t + 20) * (dir > 30 ? Math.Abs(mine[6 + dir - 31]) : 1);
+                if (dir > 20) list.Add(new(LoadKind.Force, pattern, true, dir % 10 - 1, Each(value), []));
+                else for (var k = 0; k < 3; k++) if (mine[3 * (dir - 11) + k] is var part and not 0) list.Add(new(LoadKind.Force, pattern, true, k, Each(value * part), []));
+            }
+            else if (tag == LoadPressure && n == 32 && kind == 1 && by is not null && axes is not null && I32(b, t + 20) is var face and (-1 or -2 or (>= 1 and <= 4)) && (face < 0 || face <= joints.Length && away is null))
+            {
+                var value = F64(b, t + 24);
+                if (face < 0) { for (var k = 0; k < 3; k++) if (axes[6 + k] is var part and not 0) list.Add(new(LoadKind.Force, pattern, true, k, Each(face == -1 ? value * part : -value * part), [])); }
+                else
+                {
+                    // on an edge: in its plane, square to the edge, into the element, over its thickness
+                    int i = face - 1, j = face % joints.Length, next = (face + 1) % joints.Length;
+                    double At(int c, int k) => Xyz[3 * joints[c] + k];
+                    double[] side = [.. Enumerable.Range(0, 3).Select(k => At(j, k) - At(i, k))], into = [.. Enumerable.Range(0, 3).Select(k => At(next, k) - At(j, k))];
+                    var length2 = side.Sum(x => x * x); var along = side.Zip(into, (x, y) => x * y).Sum() / length2;
+                    for (var k = 0; k < 3; k++) into[k] -= along * side[k];
+                    var deep = Math.Sqrt(into.Sum(x => x * x));
+                    var push = value * ShellSections[sec].Thickness * Math.Sqrt(length2) / 6;
+                    for (var k = 0; k < 3; k++)
+                    {
+                        var at4 = new double[joints.Length];
+                        at4[i] = push * into[k] / deep * (2 * by[i] + by[j]); at4[j] = push * into[k] / deep * (by[i] + 2 * by[j]);
+                        list.Add(new(LoadKind.Corners, pattern, true, k, at4, []));
+                    }
+                }
+            }
+            // the pressure of water in it gives a shell nothing
+            else if (tag == LoadPore && kind == 1) { }
+            else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 0 && by is not null && Each(F64(b, t + 20)) is var warm && (warm.Length == 1 || !layered)) list.Add(new(LoadKind.Temperature, pattern, false, 0, warm, []));
+            // so much warmer a length along axis 3, which bends it both ways
+            else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 3 && by is not null && !layered)
+                for (var k = 3; k < 5; k++) list.Add(new(LoadKind.Strained, pattern, false, k, Each(-F64(b, t + 20) * Materials[ShellSections[sec].Material].Alpha), []));
+            // strains given to it: 51 to 53 stretched and sheared, 54 to 56 bent and twisted; 57 and 58, sheared across it, give nothing
+            else if (tag == LoadStrain && n == 28 && kind == 1 && dir is >= 51 and <= 58 && by is not null && !layered) { if (dir < 57) list.Add(new(LoadKind.Strained, pattern, false, dir - 51, Each(F64(b, t + 20)), [])); }
+            else list.Add(Left());
         }
         // SAP2000's own numbers are of the order of 1E+13 where a thin shell has nothing of a shear across it, and of 1E+9 where one with nothing of f12 is warmed (RS22, 2027-01-01): left as they are
         if (ShellSections[sec] is { Layers: null } own0 && (!own0.Thick && (own0.Shear13 == 0 || own0.Shear23 == 0) || own0.Modifiers[2] == 0 && list.Exists(l => l.Kind == LoadKind.Temperature)))
