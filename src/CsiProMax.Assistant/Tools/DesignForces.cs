@@ -304,13 +304,33 @@ internal static class DesignForces
 
         private static double[][] Zero(int n) => Enumerable.Range(0, n).Select(_ => new double[6]).ToArray();
 
-        /// <summary>The member's stations and its sets; null when they were not all kept.</summary>
-        /// <summary>Whether the member last asked for has its live load parted between its ends, in a way not known here.</summary>
-        public bool Parted { get; private set; }
+        /// <summary>
+        /// The live load by turns. A member's supports are its ends where the live load bends it up, and each place between them where two stations stand on one another (a load, or a
+        /// member that carries it) with the member bent up there no less than at the station before and the one after. Between two supports the live load is that of a span held at neither:
+        /// less the line between the two, times the factor. From an end that is no support to the first one it is only multiplied. With less than two supports nothing is taken by turns
+        /// (RX2 of ETABS 23.2, 2027-01-01).
+        /// </summary>
+        private static void Turns(double[] s, double[][] live, double factor)
+        {
+            int n = live.Length; if (n < 2) return;
+            var m = live.Select(x => x[5]).ToArray(); var flat = 1e-6 * m.Max(Math.Abs); var none = 1e-9 * m.Max(Math.Abs);
+            var at = new List<int>();
+            if (m[0] <= none) at.Add(0);
+            for (var i = 1; i < n - 1; i++) if (Math.Abs(s[i + 1] - s[i]) < 1e-6 && m[i] < -flat && m[i] <= m[i - 1] + flat && m[i] <= m[i + 1] + flat && s[i] - s[0] > 1e-6 && s[^1] - s[i] > 1e-6) at.Add(i);
+            if (m[^1] <= none) at.Add(n - 1);
+            if (at.Count < 2) return;
+            for (var i = 0; i < n; i++)
+            {
+                var k = at.FindIndex(x => x >= i); // the support at or after this station
+                if (k <= 0 && !(k == 0 && at[0] == 0)) { (live[i][1], live[i][5]) = k == 0 && i == at[0] ? (2 * factor * live[i][1], 0) : (factor * live[i][1], factor * live[i][5]); continue; }
+                var (a, b) = k == 0 ? (at[0], at[1]) : (at[k - 1], at[k]);
+                var rise = (m[b] - m[a]) / (s[b] - s[a]);
+                (live[i][1], live[i][5]) = (factor * (live[i][1] + rise), factor * (m[i] - m[a] - rise * (s[i] - s[a])));
+            }
+        }
 
         public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern, double whole)
         {
-            Parted = false;
             if (!_at.Frames.TryGetValue(frame, out var rows)) return null;
             var s = rows.Select(i => _at.Stations[i]).ToArray();
             var sets = new List<Set>();
@@ -346,21 +366,7 @@ internal static class DesignForces
             var live = Zero(rows.Length);
             foreach (var (r, by) in _live) if (!Add(live, frame, s, r, by)) return null;
             sets.Add(new Set(1, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
-            // Where the live load bends the beam up the most between its ends, as over a support, the program takes its parts on their own (3 of 27 beams of REF6
-            // in two combinations, 49 of 70,328 rows); how it parts it is not known.
-            var bent = live.Select(x => x[5]).ToArray(); // as it is before its turns
-            var (first, last, length) = (live[0][5], live[^1][5], s[^1] - s[0]);
-            var flat = 1e-9 * live.Max(x => Math.Abs(x[5]));
-            if (first <= flat && last <= flat && length > 0)
-                for (var i = 0; i < live.Length; i++)
-                    (live[i][1], live[i][5]) = beam ? (pattern * (live[i][1] + (last - first) / length), pattern * (live[i][5] - first - (last - first) * (s[i] - s[0]) / length)) : (0, 0);
-            // Where it bends the member up between its ends too, the program takes such a place for a support and the spans beside it by turns; also a loaded member it bends up at one
-            // end only is not as above. How it picks the places is not known, so those members are named (RX2, 2027-01-01: 3 of 25 beams in most combinations, all 11 that a live load
-            // lifts; of the columns only the 2 that carry load between their ends).
-            bool up = first <= flat && last <= flat, one = !up && (first < -flat || last < -flat);
-            if (length > 0 && live.Length > 2 && live.Any(x => Math.Abs(x[1] - live[0][1]) > 1e-6 * live.Max(y => Math.Abs(y[1])) || beam && one))
-                Parted = Enumerable.Range(1, live.Length - 2).Any(i => bent[i] < -flat && (!up && s[i] - s[0] >= 0.25 * length && s[^1] - s[i] >= 0.25 * length || beam && bent[i] < bent[i - 1] - flat && bent[i + 1] > bent[i] + flat))
-                    || beam && one && bent.Max() > Math.Max(first, last) + flat;
+            Turns(s, live, beam ? pattern : 0);
             sets.Add(new Set(2, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
             return (s, sets);
         }
@@ -428,7 +434,7 @@ internal static class DesignForces
                 if (one.Reduces && factors is null) throw new Combos.NotBuilt("it has a live load that is reduced, by a factor for each member that is not known here");
                 var without = new List<string>();
                 var left = new List<string>();
-                var parted = new List<string>(); var mixed = new List<string>();
+                var mixed = new List<string>();
                 var made = new List<string[]>();
                 var unsure = false;
                 foreach (var d in of)
@@ -441,7 +447,6 @@ internal static class DesignForces
                         if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length) is not { } got) { without.Add(m.Name); continue; }
                         // a composite beam in the eight sets of a largest and smallest is not as another member there (CB1 of RX2 with a nonlinear case, 2027-01-01)
                         if (d.Word == "Composite" && got.Of.Count == 8 && got.Of.Exists(x => x.Forces.Zip(got.Of[0].Forces).Any(z => z.First.Zip(z.Second).Any(v => Math.Abs(v.First - v.Second) > 1e-6)))) { mixed.Add(m.Name); continue; }
-                        if (sets.Parted) { parted.Add(m.Name); continue; }
                         foreach (var set in got.Of)
                             for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
                     }
@@ -449,7 +454,6 @@ internal static class DesignForces
                 rows.AddRange(made);
                 if (without.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", without.Take(8))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
                 if (left.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", left.Take(8))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}: its live load is reduced there in a way that was not held against a design yet.");
-                if (parted.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", parted.Take(8))}{(parted.Count > 8 ? $" and {parted.Count - 8} more" : "")}: its live load bends it upwards the most between its ends, and how the program takes it by turns there is not known.");
                 if (mixed.Count > 0) notes.Add($"{name} for {c} is without the composite beams {string.Join(", ", mixed.Take(8))}{(mixed.Count > 8 ? $" and {mixed.Count - 8} more" : "")}: how the program takes a largest and smallest there is not known.");
                 if (unsure) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
                 served.Add(c);

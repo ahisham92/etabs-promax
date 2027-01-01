@@ -133,7 +133,7 @@ static class DesignForcesTests
         DesignForces.Make(new Link(new OfflineEtabs(), s.Members.ToDictionary(m => m[2], m => (m[3] == "Columns" ? "brace" : m[3].TrimEnd('s').ToLowerInvariant(), D(m[4])))), content, folder, new HashSet<string> { "FrameForce" }, model ?? s.Model(), s.Defs);
 
     /// <summary>Every row of the program's against ours: member, set, station and the six forces, to the table's four decimals.</summary>
-    static int Same(Sample s, string folder, List<string> cases, double close = 1.01e-4, List<string>? parted = null)
+    static int Same(Sample s, string folder, List<string> cases, double close = 1.01e-4)
     {
         var (rows, off) = (0, new List<string>());
         foreach (var name in Names)
@@ -142,12 +142,10 @@ static class DesignForcesTests
                 var reduced = s.Defs[c].Parts.Any(p => p.Name is "LT"); // the program's table gives a factor to six decimals, its own axial force has all of it
                 var (notes, served) = (new List<string>(), new List<string>());
                 var t = DesignForces.Table(folder, "S", cases, name, [c], notes, served, false, s.Defs, s.Steps);
-                if (notes is [var only] && parted is not null && only.Contains("bends it upwards the most between its ends", StringComparison.Ordinal)) { parted.Add(only); notes.Clear(); }
                 Check(served.SequenceEqual([c]) && notes.Count == 0, $"{name} {c}: {string.Join(" / ", notes)}");
                 Check(t["fields"]!.AsArray()[1]!.ToString() == name["Design Forces - ".Length..^1], "the second field is the member's");
                 var mine = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
                 var theirs = s.Rows.Where(r => r[0] == name["Design Forces - ".Length..] && r[4][..r[4].LastIndexOf('-')] == c).Select(r => r[1..]).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
-                if (parted?.Count > 0 && parted[^1].StartsWith($"{name} for {c} is", StringComparison.Ordinal)) foreach (var gone in theirs.Keys.Except(mine.Keys).ToList()) theirs.Remove(gone);
                 Check(mine.Count == theirs.Count, $"{name} {c}: {mine.Count} members, not {theirs.Count}");
                 foreach (var (m, want) in theirs)
                 {
@@ -228,19 +226,18 @@ static class DesignForcesTests
             yield return ($"design forces with a live load that is reduced on columns and beams of concrete and steel, steps taken by {method}", () => With(Path.Combine(Path.GetDirectoryName(Small)!, file), (s, folder, cases) =>
             {
                 Make(s, folder, Content(s, method));
-                var parted = new List<string>();
-                Check(Same(s, folder, cases, 2e-3, parted) > 300 && parted.Count(p => p.StartsWith("Design Forces - Beams for UV15 is without frame QB3", StringComparison.Ordinal)) == 1 && parted.Count < 6, "every row was compared, and the one not known is named: " + string.Join(" / ", parted));
+                Check(Same(s, folder, cases, 2e-3) > 300, "every row was compared");
             }));
         // RX2 of ETABS 23.2 (2027-01-01): snow beside a live load leaves the turns out, temperature and other loads do not; a combination in the combination that holds a live
         // load is live load as a whole, and one two deep is neither that nor reduced. The load cases' forces are the program's own, to four decimals.
-        yield return ("design forces with snow, temperature, other loads and combinations in combinations two deep", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-kinds.tsv"), (s, folder, cases) =>
+        yield return ("design forces with snow, temperature, other loads, combinations in combinations two deep, and beams and columns the live load bends up between their ends", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-kinds.tsv"), (s, folder, cases) =>
         {
-            Make(s, folder, Content(s), s.Model(c => c switch { "SN" => "Snow", "TE" => "Temperature", _ => null! }));
+            Make(s, folder, Content(s), s.Model(c => c switch { "SN" => "Snow", "TE" => "Temperature", "LUP" => "Live", _ => null! }));
             Check(Same(s, folder, cases, 2e-3) > 500, "every row was compared");
         }));
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES6") is { Length: > 0 } whole)
             foreach (var (method, file) in new[] { ("Step-by-Step - All", "f1.tsv"), ("Envelopes - All", "f2.tsv") })
-                yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); var parted = new List<string>(); Console.WriteLine($"  {Same(s, folder, cases, 2e-3, parted)} rows; {string.Join(" / ", parted)}"); }));
+                yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); Console.WriteLine($"  {Same(s, folder, cases, 2e-3)} rows"); }));
 
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES") is { Length: > 0 } real)
             yield return ("design forces of the whole model, row for row", () => With(real, (s, folder, cases) => { Make(s, folder, Content(s)); Console.WriteLine($"  {Same(s, folder, cases)} rows"); }));
