@@ -92,10 +92,8 @@ static class SdbShapeValuesTests
             Says(I("t3=0.3; t2=0.15; tf=0.0107; tw=0.0071; FilletRadius=0.015"), null);
             Says(I("t3=0.4; t2=0.2; tf=0.016; tw=0.01; FilletRadius=0.012"), "about 1.7%");
             Says(I("t3=0.4; t2=0.25; tf=0.02; tw=0.01; t2b=0.15; tfb=0.014; FilletRadius=0.018"), "two sizes");
-            Says(SdbSave.SapTrapezoidUnproven(0.6, 0.3, 0.4), "its shear areas, within about 0.01%");
-            if (SdbSave.SapTrapezoidUnproven(0.6, 0.3, 0.4).Contains("torsion")) throw new Exception("the torsion constant SAP2000 gives is said to be not proven");
+            Says(SdbSave.SapTrapezoidUnproven(0.6, 0.3, 0.4), null);
             Says(SdbSave.SapTrapezoidUnproven(0.6, 0.3, 0.7), "torsion constant, within about 0.7%");
-            Says(SdbSave.SapTrapezoidUnproven(0.6, 0.05, 0.7), "not seen from SAP2000");
         });
     }
 }

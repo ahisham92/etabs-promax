@@ -105,7 +105,7 @@ public static class EtabsObjectTools
             "areas [[[x, y, z], ...], ...] become floors of the floor section at the top insertion point and on no diaphragm, or walls of the wall section. On '3d', the joints of the lines at the base are restrained UX UY UZ, fixed ones too (W32). " +
             "On 'plan', at 'story': joints [[x, y], ...]; columns [[x, y, turn], ...] (blocks, from the story below, turn in degrees); openings [[[x, y], ...], ...]; strips [{layer: A or B, points, left, right}] (no save shows these four yet).",
             """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["plan","3d"]},"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},""" +
-            """ "frame_layers":{"type":"array","items":{"type":"string"},"description":"SAP2000 only: the layer of each frame, in their order; each layer becomes a group"},"area_layers":{"type":"array","items":{"type":"string"}},"links":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"link_layers":{"type":"array","items":{"type":"string"}},"beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"},"story":{"type":"string"},"joints":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"columns":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
+            """ "frame_layers":{"type":"array","items":{"type":"string"},"description":"SAP2000 only: the layer of each frame, in their order; each layer becomes a group"},"area_layers":{"type":"array","items":{"type":"string"}},"links":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"SAP2000 only: two ends, or one point for a link of one joint"},"link_layers":{"type":"array","items":{"type":"string"}},"curves":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"SAP2000 only: [number of the frame from 0, x, y, z on the arc, segments]"},"solids":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"description":"SAP2000 only: eight corners each"},"solid_layers":{"type":"array","items":{"type":"string"}},"joint_layers":{"type":"array","items":{"type":"string"}},"beam":{"type":"string"},"column":{"type":"string"},"brace":{"type":"string"},"floor":{"type":"string"},"wall":{"type":"string"},"story":{"type":"string"},"joints":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"columns":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
             """ "openings":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},"strips":{"type":"array","items":{"type":"object","properties":{"layer":{"type":"string","enum":["A","B"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"left":{"type":"number"},"right":{"type":"number"}}}}}}""",
             Ask.Changes, ImportDxfModel, a => $"Import the DXF's {a.Items("frames").Count()} lines and {a.Items("areas").Count()} areas"),
         new("user_mesh",
@@ -444,8 +444,12 @@ public static class EtabsObjectTools
         // The layer of each frame, area and link, in their order; only SAP2000's import makes groups of them.
         var (frameLayers, areaLayers, linkLayers) = sap ? (a.Texts("frame_layers"), a.Texts("area_layers"), a.Texts("link_layers")) : ([], [], []);
         var links = sap && a.ValueKind == JsonValueKind.Object && a.TryGetProperty("links", out _) ? a.Items("links").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList() : [];
-        if (links.Any(f => f.Length != 6)) throw new ToolInputException("Each link is [x1, y1, z1, x2, y2, z2].");
+        if (links.Any(f => f.Length is not (3 or 6))) throw new ToolInputException("Each link is [x1, y1, z1, x2, y2, z2], or [x, y, z] for one joint.");
         var linkProperty = links.Count > 0 ? SapOtherObjects.Properties(link.Model, "link").FirstOrDefault() ?? throw new ToolInputException("The model has no link property for the lines ticked under NL Links: define one first (Define > Section Properties > Link/Support Properties).") : "";
+        List<double[][]> Given(string key) => sap && a.ValueKind == JsonValueKind.Object && a.TryGetProperty(key, out _) ? a.Items(key).Select(x => x.EnumerateArray().Select(c => c.ValueKind == JsonValueKind.Array ? c.EnumerateArray().Select(v => v.GetDouble()).ToArray() : [c.GetDouble()]).ToArray()).ToList() : [];
+        var (solids, curves, points) = (Given("solids"), Given("curves").Select(c => c.Select(v => v[0]).ToArray()).ToList(), Given("joints").Select(c => c.Select(v => v[0]).ToArray()).ToList());
+        if (solids.Any(s => s.Length != 8 || s.Any(c => c.Length != 3)) || curves.Any(c => c.Length != 5) || points.Any(c => c.Length != 3)) throw new ToolInputException("A solid has eight corners [x, y, z], a curve is [frame, x, y, z, segments] and a joint [x, y, z].");
+        var solidProperty = solids.Count > 0 ? SapOtherObjects.Properties(link.Model, "solid").FirstOrDefault() ?? throw new ToolInputException("The model has no solid property for the meshes ticked under Solids: define one first (Define > Section Properties > Solid Properties).") : "";
         var frames = a.Items("frames").Select(f => f.EnumerateArray().Select(v => v.GetDouble()).ToArray()).ToList();
         if (frames.Any(f => f.Length != 6)) throw new ToolInputException("Each frame is [x1, y1, z1, x2, y2, z2].");
         var areas = a.Items("areas").Select(x => x.EnumerateArray().Select(c => c.GetArrayLength() == 3 ? new Xyz(c[0].GetDouble(), c[1].GetDouble(), c[2].GetDouble()) : throw new ToolInputException("Each corner is [x, y, z].")).ToList()).ToList();
@@ -498,6 +502,9 @@ public static class EtabsObjectTools
                 if (sap) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", null); // SAP2000's own, the centroid
                 else if (!column) CsiProMax.Model.PropertyDefs.Put(x.Extra, "CARDINALPT", "8");
                 Layer(frameLayers, n, "LINE", x.Label, x.Story);
+                // An arc is one curved frame through the middle of the arc, in so many pieces (D7.dxf, SAP2000 26.3, 2027-01-01).
+                if (curves.Find(c => c[0] == n) is { } curve && Physical.Frames(m).FirstOrDefault(g => g.Label == x.Label && g.Story == x.Story) is { } g)
+                    (m.Curves ??= []).Add(new CurveData { Kind = "line", Label = x.Label, Story = x.Story, Type = SapCurve.CircularArc3rdPoint, Points = [[g.I.X, g.I.Y, g.I.Z], [g.J.X, g.J.Y, g.J.Z], curve[1..4]], Extra = ["NUMSEGS", ((int)curve[4]).ToString(System.Globalization.CultureInfo.InvariantCulture)] });
                 made.Add(x.Label + "@" + x.Story);
             }
             for (var n = 0; n < areas.Count; n++)
@@ -511,11 +518,26 @@ public static class EtabsObjectTools
             }
             for (var n = 0; n < links.Count; n++)
             {
-                var name = SapOtherObjects.Draw(m, "link", [links[n][..3], links[n][3..]], linkProperty);
+                var name = SapOtherObjects.Draw(m, "link", links[n].Length == 3 ? [links[n]] : [links[n][..3], links[n][3..]], linkProperty);
                 Layer(linkLayers, n, "LINK", name, "");
                 made.Add("link " + name);
             }
-            PlanItems(m, made);
+            for (var n = 0; n < solids.Count; n++)
+            {
+                var name = SapOtherObjects.Draw(m, "solid", solids[n], solidProperty);
+                Layer(a.Texts("solid_layers"), n, "SOLID", name, "");
+                made.Add("solid " + name);
+            }
+            // a point is a joint of its own, in its layer's group
+            for (var n = 0; n < points.Count; n++)
+            {
+                var (level, below) = m.PlacesOf([points[n][2]])[0];
+                var (at, on) = (m.PointAt(points[n][0], points[n][1], below), m.Stories[level].Name);
+                if (m.PointOn(at.Name, on) is null) m.PointAssigns.Add(new PointAssign { Point = at.Name, Story = on });
+                Layer(a.Texts("joint_layers"), n, "POINT", at.Name, on);
+                made.Add("joint " + at.Name + "@" + on);
+            }
+            if (!sap) PlanItems(m, made);
             // 3D1: the new joints at the base were restrained UX UY UZ, as the others there.
             if (threeD && !sap && m.Stories.Count > 0)
                 foreach (var p in m.Points.Where(p => !had.Contains(p.Name)).ToList())
