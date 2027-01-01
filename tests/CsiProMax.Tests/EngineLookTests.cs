@@ -237,12 +237,13 @@ static class EngineLookTests
             var js = """
                 const etoRgb = (r, g, b) => [r, g, b], hmColorHex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
                 """ + page[a..b] + """
-                const s = ["White background", "Black Background", "Blue Scale", "Gray Scale"].map(n => { const x = etoSetOf(n); return [x.colours.ColorColumns, x.colours.ColorBeams, x.colours.ColorWalls, x.colours.ColorBackground, x.dark].join(" "); });
+                const s = ["White background", "Black Background", "Blue Scale", "Gray Scale", "Ocean", "Forest", "Desert"].map(n => { const x = etoSetOf(n); return [x.colours.ColorColumns, x.colours.ColorBeams, x.colours.ColorWalls, x.colours.ColorBackground, x.dark].join(" "); });
                 const bad = Object.values(etoSets).flatMap(x => x[1].split("; ").flatMap(l => l.split(" ").slice(1))).filter(k => !etoDisp[k]);
                 console.log(s.join("|") + bad.join());
                 """;
             if (SpectrumFormCurveTests.Node(js, "") is { } output)
-                Check(output == "#4050a0 #4050a0 #ff0000 #ffffff 0.3|#00ff00 #ffff00 #ff0000 #000000 0.5|#5b77a0 #5b77a0 #ccd6e0 #ffffff 0.3|#000000 #000000 #c0c0c0 #ffffff 0.5", output);
+                Check(output == "#4050a0 #4050a0 #ff0000 #ffffff 0.3|#00ff00 #ffff00 #ff0000 #000000 0.5|#5b77a0 #5b77a0 #ccd6e0 #ffffff 0.3|#000000 #000000 #c0c0c0 #ffffff 0.5|#2a7ed4 #609dd0 #ff6260 #ffffff 0.3|#446050 #539e37 #ff6260 #ffffff 0.3|#928952 #ca9900 #75ff74 #ffffff 0.3", output);
+            Check(page.Contains("drawPicked(p, g, M, T);") && page.Contains("pick: program === \"sap2000\" ? \"#e6007a\" : \"#000000\""), "a selected object is not dashed black as ETABS draws it");
             Check(page.Contains("column: \"#00ff00\", beam: \"#ffff00\", brace: \"#ffff00\""), "the black view does not have ETABS's colours");
         });
 
