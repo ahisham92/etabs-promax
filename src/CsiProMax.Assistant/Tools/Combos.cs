@@ -53,7 +53,7 @@ public static class Combos
         // time histories are added up the same way (SAP2000 26.3, our model RS17, 2027-01-01): two in one combination gave the sum of each one's largest until 0.5.1
         var histories = model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("History", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         // ETABS adds only time histories step by step; of nonlinear cases it adds each one's largest and each one's smallest, beside each other and beside a history
-        // (ETABS 23.2, our model RX1, 2027-01-01: 10 combinations, base and joint reactions and piers, 16,080 values, all the same); SAP2000 adds those step by step too // ETABS itself
+        // (ETABS 23.2, our model RX1, 2027-01-01: 10 combinations, base and joint reactions and piers, 16,080 values, all the same; two histories beside a nonlinear case as well, RX7M, 4.3 million values); SAP2000 adds those step by step too // ETABS itself
         var all = model.LoadCases.Where(c => sap && AnalysisDefs.CaseType(c).StartsWith("Nonlinear Static", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).Concat(histories).ToHashSet(StringComparer.Ordinal);
         var marked = defs.ToDictionary(d => d.Key, d => d.Value with { Nonlinear = all, OnlyLinear = sap }, StringComparer.Ordinal);
         if (link is null || all.Count < 2 || Whole(marked).Count == 0) return marked;

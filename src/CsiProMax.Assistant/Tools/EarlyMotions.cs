@@ -362,7 +362,7 @@ internal sealed partial class SolvedResults
         lock (_lock)
             try
             {
-                double[][] Shown(double[][] u, double by = 1) => [.. u.Select(v => v.Select((x, k) => x * by * (k < 3 ? _length : 1)).ToArray())];
+                double[][] Shown(double[][] u, double by = 1) => [.. u.Select((v, j) => _m.Shown(j, v).Select((x, k) => x * by * (k < 3 ? _length : 1)).ToArray())];
                 double[][] nothing = Still();
                 if (Parts(loadCase) is { } s)
                 {
@@ -391,6 +391,8 @@ internal sealed partial class SolvedResults
                     var goes = GroundGoes(h, _steps[loadCase]);
                     double[][] Met(double[][]? g) => g is null ? [.. ga.Select(_ => new double[h.Steps])] : [.. g.Select(v => v.Select(x => x * _length).ToArray())];
                     double[][] gv = Met(goes?.Speed), gd = Met(goes?.Way);
+                    // along a joint's own axes where it has them
+                    double Ground(double[][] of, int j, int k, int t) => _m.JointAxes.TryGetValue(j, out var r) ? r[3 * k] * of[0][t] + r[3 * k + 1] * of[1][t] + r[3 * k + 2] * of[2][t] : of[k][t];
                     double[][][] high = [.. Enumerable.Range(0, 5).Select(_ => Still())], low = [.. Enumerable.Range(0, 5).Select(_ => Still())];
                     Parallel.For(0, nothing.Length, j =>
                     {
@@ -399,7 +401,7 @@ internal sealed partial class SolvedResults
                             {
                                 double u = 0, v = 0, a = 0;
                                 for (var m = 0; m < shapes.Length; m++) { var x = shapes[m][j][k]; u += h.Of[m][t] * x; v += speed.Of[m][t] * x; a += push.Of[m][t] * x; }
-                                ReadOnlySpan<double> five = k < 3 ? [u + gd[k][t], v, v + gv[k][t], a, a + ga[k][t]] : [u, v, v, a, a];
+                                ReadOnlySpan<double> five = k < 3 ? [u + Ground(gd, j, k, t), v, v + Ground(gv, j, k, t), a, a + Ground(ga, j, k, t)] : [u, v, v, a, a];
                                 for (var q = 0; q < 5; q++) { if (t == 0 || five[q] > high[q][j][k]) high[q][j][k] = five[q]; if (t == 0 || five[q] < low[q][j][k]) low[q][j][k] = five[q]; }
                             }
                     });

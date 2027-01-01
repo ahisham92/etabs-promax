@@ -29,6 +29,8 @@ static class DesignForcesTests
         public readonly List<string> Designed = [];
         /// <summary>The factors of the program's "Tributary Area and LLRF" table (model DIA, which DF1 was made from; BU0 was added in DF1 and carries no floor).</summary>
         public readonly List<string[]> Factors = [];
+        /// <summary>The live load factors the engineer gave frames in their design overwrites.</summary>
+        public readonly List<string[]> Own = [];
 
         public Sample(string file)
         {
@@ -37,6 +39,7 @@ static class DesignForcesTests
                 var p = l.Split('\t');
                 if (p[0] == "M") Members.Add(p[1..]);
                 else if (p[0] == "L") Factors.Add(p[1..]);
+                else if (p[0] == "O") Own.Add(p[1..]);
                 else if (p[0] == "C") { Defs[p[1]] = new(p[1], Combos.Kind(p[2]), p[3..].Select(x => x.Split('*')).Select(x => (x[0], false, D(x[1]))).ToList()); if (p[1][0] == 'U') Designed.Add(p[1]); }
                 else if (p[0] == "R") Rows.Add(p[1..]);
                 else if (p[0] == "F")
@@ -243,6 +246,17 @@ static class DesignForcesTests
             {
                 Make(s, folder, Content(s, method));
                 Check(Same(s, folder, cases, 2e-3) > 300, "every row was compared");
+            }));
+        // RX8 and RX9 of ETABS 23.2 (2027-01-01): a live load factor of the engineer's own, in a frame's design overwrites, stands in for the program's; with Application to
+        // Columns: All Forces/Components a column's moments and shears are reduced with its axial force.
+        foreach (var (every, file) in new[] { (false, "design-forces-own-factor.tsv"), (true, "design-forces-all-of-columns.tsv") })
+            yield return ($"design forces with a live load factor of the engineer's own, on {(every ? "all of a column's forces" : "a column's axial force")}", () => With(Path.Combine(Path.GetDirectoryName(Small)!, file), (s, folder, cases) =>
+            {
+                var (content, model) = (Content(s), s.Model());
+                content["tables"]!["Concrete Column Overwrites - ACI 318-19"] = new JsonObject { ["fields"] = new JsonArray("UniqueName", "LLRF"), ["rows"] = new JsonArray([.. s.Own.Select(o => (JsonNode)new JsonArray(o[0], o[1]))]) };
+                if (every) model.Controls.Add("  RLLF  METHOD \"ASCE7-10\"  USEDEFAULTMIN \"YES\"  COLUMNALLFORCES \"YES\"  ");
+                Make(s, folder, content, model);
+                Check(Same(s, folder, cases, 2e-3) > 90, "every row was compared");
             }));
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES6") is { Length: > 0 } whole)
             foreach (var (method, file) in new[] { ("Step-by-Step - All", "f1.tsv"), ("Envelopes - All", "f2.tsv") })
