@@ -357,7 +357,7 @@ public sealed class SolvedMembers
             var found = new Dictionary<int, int>();
             for (var k = 0; k < count; k++)
             {
-                if (p + 8 > b.Length || I32(b, p) is not (>= 9002 and <= 9030) || I32(b, p + 4) is not (>= 32 and < 100_000) || p + 8 + (long)I32(b, p + 4) > b.Length || !found.TryAdd(I32(b, p + 24), I32(b, p))) break;
+                if (p + 8 > b.Length || I32(b, p) is not (>= 9006 and <= 9018) || I32(b, p + 4) is not (>= 32 and < 100_000) || p + 8 + (long)I32(b, p + 4) > b.Length || !found.TryAdd(I32(b, p + 24), I32(b, p))) break;
                 p += 8 + I32(b, p + 4);
             }
             if (found.Count == count && !found.ContainsKey(0)) return found;
@@ -745,17 +745,31 @@ public sealed class SolvedMembers
         // a nonprismatic one says where on its frame it begins (a share of the whole) and how long that is
         SolvedVaried.Ends? varies = null;
         var two = false;
+        bool Two(int of) => Sections[of].Segments!.Any(g => Sections[g.From].Material != Sections[g.To].Material);
         if (pieces)
         {
-            if (oi != 0 || oj != 0) _ended.Add(Whole(name));
-            // the frame's end offsets are pieces of their own. What SAP2000 gives them is not found out yet: 2 of RS18's 4 are equal but for 2 parts in 10,000, the wholly rigid ones are not
-            if (oi != 0 || oj != 0) return No($"it is the rigid end of a frame whose section {Sections[sec].Name} is not a prismatic one");
-            double Side(int k) => Xyz[3 * j + k] - Xyz[3 * i + k];
             double whole = F64(b, r + 113), share = F64(b, r + 105);
-            var (on, ends, why) = Along(Sections[sec], share * whole, Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)), whole);
-            if (why is not null) return No(why);
-            two = Sections[sec].Segments!.Any(g => Sections[g.From].Material != Sections[g.To].Material);
-            (sec, varies) = (on, ends);
+            if (oi != 0 || oj != 0)
+            {
+                // the frame's rigid ends are pieces of their own: the end's section, rigid in bending over 0.99 of what the zone factor says (RS19, SAP2000 26.3, 2027-01-01)
+                _ended.Add(Whole(name));
+                if (oi != 0 && oj != 0) return No($"it is rigid at both ends, and its section {Sections[sec].Name} is not a prismatic one");
+                if (Two(sec)) return No($"it is the rigid end of a frame of two materials, {Sections[sec].Name}");
+                var parts = Sections[sec].Segments!; var beside = parts[oi != 0 ? 0 : ^1];
+                var long1 = beside.Shared ? (whole - parts.Where(g => !g.Shared).Sum(g => g.Length)) * beside.Length / parts.Where(g => g.Shared).Sum(g => g.Length) : beside.Length;
+                var (of, all, not) = Along(Sections[sec], oi != 0 ? 0 : whole - long1, long1, whole);
+                if (not is not null) return No(not);
+                (sec, varies) = (of, all.Tip(oi != 0, (oi + oj) / long1));
+                oi *= 0.99; oj *= 0.99;
+            }
+            else
+            {
+                double Side(int k) => Xyz[3 * j + k] - Xyz[3 * i + k];
+                var (on, ends, why) = Along(Sections[sec], share * whole, Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)), whole);
+                if (why is not null) return No(why);
+                two = Two(sec);
+                (sec, varies) = (on, ends);
+            }
         }
         // Then what the section's rebar takes on a concrete column (E, half of it, fy), or nothing: neither is stiffness.
         var p = r + 153;

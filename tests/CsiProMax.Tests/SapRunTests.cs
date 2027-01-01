@@ -300,11 +300,11 @@ static class SapRunTests
         // the rarer ones (our own model RS18, SAP2000 26.3): a frame that changes along its length with modifiers or an insertion point, angles with modifiers, releases and offsets,
         // layered walls with modifiers, off their joints, turned, with bars, and with layers that only stretch or only bend (Ahmed 2027-01-01: no results left to SAP2000)
         yield return ("sap2000's own run: the rarer frames and layered walls are SAP2000's own, and what is not worked out is named (RS18, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS18", folder, solved,
-            ["FNMOD-1", "FNINS-1", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE", "WTWO", "WLTRI", "WLWRP-1", "WLWRP-2", "WLWRP-3", "WLWRP-4"], ["FNOF3-1", "FNOF3-5", "FNOFF-1", "FNOFF-3"]), "solved-sap-special"));
+            ["FNMOD-1", "FNINS-1", "FNOFF-1", "FNOFF-3", "FNOF3-1", "FNOF3-5", "FASEC-1", "FAMOD-1", "FARE2-1", "WLMOD", "WLOFF", "WLTRN", "WREB", "WRTRN", "WMEM", "WPLA", "WONE", "WTWO", "WLTRI", "WLWRP-1", "WLWRP-2", "WLWRP-3", "WLWRP-4"], []), "solved-sap-special"));
 
         // bars at every angle, layers along a curve or idle, modifiers of a layered section and of plain shells themselves, layered triangles, frames of two materials (Ahmed 2027-01-01)
         yield return ("sap2000's own run: bars at any angle, curved and idle layers, shells' own modifiers and frames of two materials are SAP2000's own (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS19", folder, solved,
-            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2C-1", "F2D-1", "F2D-2", "FL5-2"], null), "solved-sap-angles"));
+            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2C-1", "F2D-1", "F2D-2", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2"], null), "solved-sap-angles"));
         // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
         yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
             Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
@@ -315,8 +315,9 @@ static class SapRunTests
     static void Rarer(string run, string folder, SolvedResults solved, string[] wanted, string[]? left)
     {
         var odd = new List<string>(); int same = 0; var met = new HashSet<string>(); solved.GiveNonlinearRows(1, 1);
-        foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell" })
+        foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell", "JointReact" })
         {
+            if (call == "JointReact" && left is null) continue; // a history's need every frame at a support
             if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
             var (f, rows) = Table(folder, call); var away = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
             var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
@@ -324,6 +325,7 @@ static class SapRunTests
             static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             foreach (var g in rows.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
             {
+                if (call == "JointReact" && g.Key == "NZ") continue; // the last case's last bytes are not in the sample
                 if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                 var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
                 var by = Enumerable.Range(0, read.Rows).GroupBy(i => string.Join("|", names.Select(n => Plain(read.Texts.First(t => t.Name == n).Values[i]))) + At(places?[i])).ToDictionary(x => x.Key, x => x.ToList());
