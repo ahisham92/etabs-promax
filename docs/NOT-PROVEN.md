@@ -933,7 +933,7 @@ read as their forms showed them.
 ## A new model's .EDB and .SDB
 
 Since 2027-01-01 the Engine ships with ETABS 23.2's and SAP2000 26.3's own saves of a small model, and a new model is written into a copy of one. Every New Model
-template was saved and read back the same by our reader. ETABS 23.2 opened two of them on 2027-01-01, saved them the same and analysed one; SAP2000 26.3 opened three, saved them the same but for the design procedure of concrete areas (put right since) and analysed two. The Define forms were not looked at. A new ETABS or SAFE model with no story is saved
+template was saved and read back the same by our reader. ETABS 23.2 opened two of them on 2027-01-01, saved them the same and analysed one; SAP2000 26.3 opened three, saved them the same but for the design procedure of concrete areas (put right since) and analysed two. Its Define forms showed good values and no message, and a new file with the correction was saved by SAP2000 with nothing different. A new ETABS or SAFE model with no story is saved
 with one, as the program keeps no model without.
 
 ## CSI ProMax in the Tools menu after ETABS was closed by force
