@@ -28425,6 +28425,8 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
 // What SAP2000 26.3 starts JTG D62 and Eurocode 2-2023 with: the values its own .SDB (P01) holds for a concrete that does not use them.
 // The words of the lists are the ones ETABS's own table descriptions give.
 const matCements = ["32.5N", "32.5R", "42.5N", "42.5R", "52.5N", "52.5R"];
+// The lightweight grades of ETABS 23.2, its tables' own words (TD1, 2027-01-01); SAP2000's were not seen, so its box stays typed.
+const matTimeGrades = {"CEB-FIP 2010": ["LC8 to LC16", "LC20 to LC80"], "Eurocode 2-2004": ["LC 20/22 and higher", "LC 16/18 and lower"]};
 const matTimeForm = (() => {
   const rh = ["RelHumid", "Relative Humidity, %", "50", "%"], start = ["ShrinkStart", "Shrinkage Start Age, days", "0"], dens = ["LtwtDensity", "Lightweight Oven-dry Density, kg/m3", "2200"], grade = ["LtwtGrade", "Lightweight Concrete Grade", ""];
   const ec = [rh, start, ["CementType", "Cement Type", "Class R", ["Class R", "Class N", "Class S"]], grade, dens];
@@ -28583,15 +28585,15 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
       <label><input id="tS" type="checkbox" ${c.TimeShrink === "Yes" ? "checked" : ""}> Shrinkage</label><input id="tSf" type="number" step="any" value="${esc(c.ShrinkFact || "1")}"></div></fieldset>
     <fieldset><legend>Creep Analysis Type</legend><label><input type="radio" name="tCt" value="Full Integration" ${ct !== "Dirichlet Series" ? "checked" : ""}> Full Integration</label><br>
       <label><input type="radio" name="tCt" value="Dirichlet Series" ${ct === "Dirichlet Series" ? "checked" : ""}> Dirichlet Series</label>
-      <div class="ex ex2"><span style="padding-left:28px">Number of Terms</span><input id="tCn" type="number" step="1" value="${esc(c.CreepTerms || "5")}"></div></fieldset></div>
+      <div class="ex ex2"><span style="padding-left:28px">Number of Terms</span><input id="tCn" type="number" step="1" value="${esc(c.CreepTerms || (program === "sap2000" ? "5" : "10"))}"></div></fieldset></div>
     <div><fieldset><legend>Time Dependent Type</legend><div class="ex ex2"><span>Current Time Dependent Type</span><select id="tT">${opts(codes, now)}</select></div></fieldset>
     <fieldset><legend id="tPh"></legend><div class="ex" id="tP"></div></fieldset></div></div>
     <div class="cbtn"><button id="tPlot">Show Plot...</button></div>`,
     [["OK", t => {
-      const code = q(t, "#tT").value, yes = id => q(t, id).checked ? "Yes" : "", on = any();
-      setRow("Concrete Data", {...row("Concrete Data"), TimeType: on ? code : "", TimeE: yes("#tE"), EFact: q(t, "#tE").checked ? q(t, "#tEf").value : "", TimeCreep: yes("#tC"), CreepFact: q(t, "#tC").checked ? q(t, "#tCf").value : "",
+      const code = q(t, "#tT").value, own = program !== "sap2000", yes = id => q(t, id).checked ? "Yes" : own ? "No" : "", on = any();
+      setRow("Concrete Data", {...row("Concrete Data"), TimeType: on || own ? code : "", TimeE: yes("#tE"), EFact: q(t, "#tE").checked ? q(t, "#tEf").value : "", TimeCreep: yes("#tC"), CreepFact: q(t, "#tC").checked ? q(t, "#tCf").value : "",
         TimeShrink: yes("#tS"), ShrinkFact: q(t, "#tS").checked ? q(t, "#tSf").value : "", CreepType: on ? q(t, "input[name=tCt]:checked").value : "", CreepTerms: on && q(t, "input[name=tCt]:checked").value === "Dirichlet Series" ? q(t, "#tCn").value : ""});
-      st.texts.TIMEDEPCONCCODE = on && code === "CEB-FIP 90" ? "CEBFIP90" : "";
+      st.texts.TIMEDEPCONCCODE = program !== "sap2000" ? st.texts.TIMEDEPCONCCODE || "CEBFIP90" : on && code === "CEB-FIP 90" ? "CEBFIP90" : ""; // the program's word follows TimeType
       for (const k of matTimeCodesNow()) if (k !== "User") st.tables["Time Dependence - " + k] = [];
       for (const k of users) st.tables["Time Dependence - " + k] = [];
       if (on && code !== "User") { setRow("Time Dependence - " + code, typed()); }
@@ -28609,7 +28611,8 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
     // What was typed for another type stays while the form is open.
     if (shown && !q(t, "#tP").dataset.off) kept[shown] = typed();
     shown = code === "User" ? null : code;
-    const r = kept[code] || row("Time Dependence - " + code), fields = fieldsOf(code), form = (matTimeForm[code] || []).filter(f => fields.includes(f[0]));
+    const r = kept[code] || row("Time Dependence - " + code), fields = fieldsOf(code), form = (matTimeForm[code] || []).filter(f => fields.includes(f[0]))
+      .map(f => f[0] === "LtwtGrade" && program !== "sap2000" && matTimeGrades[code] ? [f[0], f[1], matTimeGrades[code][0], matTimeGrades[code]] : f);
     // ETABS's own greying: the lightweight boxes for a lightweight concrete only, GL2000's s and k for a User Defined cement only.
     const off = k => /^Ltwt/.test(k) && row("Concrete Data").LtWtConc !== "Yes" || code === "GL2000" && /^(StrDevParam|Correction)$/.test(k) && (q(t, '#tP [data-k="CementType"]') || {}).value !== "User Defined";
     q(t, "#tP").dataset.off = on ? "" : "1";
