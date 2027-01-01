@@ -217,6 +217,7 @@ public static partial class ModelOps
     {
         var (ri, rj) = PropertyDefs.ReleasesOf(assign);
         PropertyDefs.SetReleases(assign, rj, ri);
+        TurnRows(assign);
         foreach (var s in assign.Seconds ?? []) { var x = new LineAssign { Extra = s.Extra }; var (i2, j2) = PropertyDefs.ReleasesOf(x); PropertyDefs.SetReleases(x, j2, i2); }
         foreach (var l in assign.Extra.Concat((assign.Seconds ?? []).SelectMany(s => s.Extra)))
             for (var k = 0; k + 1 < l.Count; k += 2)
@@ -294,6 +295,8 @@ public static partial class ModelOps
                     var assign = Clone(aOn); (assign.Label, assign.Story) = (now.Label, now.Story);
                     if (same) { PropertyDefs.SetReleases(assign, ri, endB); PropertyDefs.Remove(assign.Extra, "LENGTHOFFJ"); }
                     else { PropertyDefs.SetReleases(assign, endB, rj); PropertyDefs.Remove(assign.Extra, "LENGTHOFFI"); }
+                    RowOffsets(assign, same, !same);
+                    PlaceRows(assign, (aOn, d => aFrom + (aTo - aFrom) * d), (bOn, d => bFrom + (bTo - bFrom) * d));
                     Remove(m, a); Remove(m, b);
                     m.LineAssigns.Add(assign);
                     m.LineLoads.AddRange(loads);
