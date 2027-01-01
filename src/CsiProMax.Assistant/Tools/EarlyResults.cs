@@ -199,16 +199,24 @@ internal sealed class EarlyResults : IDisposable
     internal static JsonObject Pack(OfflineEtabs model, CsiProgram program, IReadOnlyList<string> calls, JsonArray? comments, string modelStamp, string? files = null, bool designing = false)
     {
         var left = designing ? Automatic(model.Model) : [];
-        var pack = Tools.Pack.Build(model, [], [], [], null, (JsonArray?)comments?.DeepClone(), by: "CSI ProMax Engine", withTables: false, modelStamp: modelStamp, quick: true, zip: false).Content;
-        var manifest = (JsonObject)pack["manifest"]!;
-        manifest["program"] = program.Name;
-        manifest["analysis_run"] = true;
+        var pack = Build(model, program, Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)), comments, modelStamp).Content;
         if (left.Count > 0 && pack["model"]?["combinations"] is JsonArray listed)
             foreach (var gone in listed.Where(c => c is not null && left.Contains(c.ToString())).ToList()) listed.Remove(gone);
-        manifest["deferred"] = new JsonArray(Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)).Select(n => (JsonNode)n).ToArray());
         // The building's own first tables; without them the joint and member results are still shown.
         if (files is not null) foreach (var (name, data) in First(model, program, files, designing)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program));
         return pack;
+    }
+
+    /// <summary>The Engine's own model as a pack that names <paramref name="later"/>, the tables read when they are opened; <paramref name="combos"/>: the combinations as the program has them now.</summary>
+    internal static Tools.Pack.Built Build(OfflineEtabs model, CsiProgram program, IEnumerable<string> later, JsonArray? comments, string modelStamp, IEnumerable<string>? combos = null)
+    {
+        var built = Tools.Pack.Build(model, [], [], [], null, (JsonArray?)comments?.DeepClone(), by: "CSI ProMax Engine", withTables: false, modelStamp: modelStamp, quick: true, zip: false);
+        var manifest = (JsonObject)built.Content["manifest"]!;
+        manifest["program"] = program.Name;
+        manifest["analysis_run"] = true;
+        manifest["deferred"] = new JsonArray(later.Select(n => (JsonNode)n).ToArray());
+        if (combos is not null && built.Content["model"] is JsonObject shown) shown["combinations"] = new JsonArray(combos.Select(c => (JsonNode)c).ToArray());
+        return built;
     }
 
     /// <summary>The building's own first tables (<see cref="Tables"/>); none when they cannot be made.</summary>

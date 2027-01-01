@@ -656,7 +656,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
 
         // a strain nothing holds is listed whole, the warmth's in it (RS22's Z0a, Z1a and ZFa, SAP2000 26.3, 2027-01-01)
-        if (bare) for (var k = 0; k < 3; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
+        if (bare) for (var k = 0; k < 6; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
         double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> f = stackalloc double[32]; // eight forces at each inner point
         for (var g = 0; g < n; g++)
