@@ -44,8 +44,7 @@ static class EdbNewSlabSectionTests
                 var e = new CsiProMax.Assistant.Etabs.OfflineEtabs(m);
                 string Said(string tool, string args) { try { tools[tool].Run(Args(args), e); return ""; } catch (Exception x) { return x.Message; } }
                 var slab = Said("add_slabs", """{"section":"None","outlines":[[[0,0],[6,0],[6,5],[0,5]]],"stories":["S1"]}""");
-                if (target == "safe") { Is(slab.Contains("no slab section 'None'"), "SAFE: " + slab); continue; }
-                Is(slab == "", slab);
+                Is(slab == "", target + ": " + slab); // SAFE is taken to do as ETABS does (Ahmed 2027-01-01; docs/NOT-PROVEN.md)
                 Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,3],[9,0,3],[9,5,3]]]}""") == "", "by points");
                 Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3],[6,0,3]]]}""") == "", "upright");
                 Is(Said("add_areas_by_points", """{"section":"None","areas":[[[6,0,0],[9,0,0],[9,0,3]]]}""") == "" && e.Model.AreaOn("A4", "S1") is { Section: "None" }, "three corners upright (A01 of refused-5)");

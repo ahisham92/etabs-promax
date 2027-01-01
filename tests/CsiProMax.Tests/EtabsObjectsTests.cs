@@ -356,7 +356,7 @@ $ AREA CURVE DATA
 
         // SAP2000 has no stories: a file with two Z grid lines refused every frame drawn, imported, moved, copied or trimmed between them
         // (one SAP2000 file with each of the new tools used once, 2026-12-31).
-        yield return ("etabs objects: a SAP2000 model's frames and areas go in, move, copy, reshape and trim at any height; ETABS's stay on the stories", () =>
+        yield return ("etabs objects: a SAP2000 model's frames and areas go in, move, copy, reshape and trim at any height; ETABS's and SAFE's hang under the story above", () =>
         {
             var link = new OfflineEtabs(Templates.ConcreteFrame("Any", [6, 6], [6], 1, 3)); var m = link.Model; m.Target = "sap2000";
             var beam = m.FrameSections[0].Name; var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Area(a.Label)!.Kind == AreaKind.Floor)).Name;
@@ -377,7 +377,7 @@ $ AREA CURVE DATA
             Check(said == "" && e.Model.Points.Count(p => Math.Abs(p.Below - 1.8) < 1e-9) == 2, "an ETABS frame between two levels hangs under the one above (F11 of refused-5): " + said);
             e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); e.Model.Target = ProgramOptions.Safe;
             try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
-            Check(said.Contains("is not a story level"), "SAFE's frames stand on its stories: " + said);
+            Check(said == "" && e.Model.Points.Count(p => Math.Abs(p.Below - 1.8) < 1e-9) == 2, "SAFE's is taken to hang there too (Ahmed 2027-01-01; docs/NOT-PROVEN.md): " + said);
             Check(SapFunctions.KindOf("Function - Time History - Matched to Response Spectrum") == "history", "a matched time history is a time history");
         });
 
