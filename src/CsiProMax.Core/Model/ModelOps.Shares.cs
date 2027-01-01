@@ -73,27 +73,38 @@ public static partial class ModelOps
     }
 
     /// <summary>A frame's hinges, each line as it is but for its relative distance, which <paramref name="where"/> gives (null: not on this frame).</summary>
-    static List<string> HingesAt(StructuralModel m, Obj o, Func<double, double?> where)
+    static List<(double At, string Tail)> HingesAt(StructuralModel m, Obj o, Func<double, double?> where)
     {
-        var list = new List<string>();
+        var list = new List<(double, string)>();
+        var head = new List<(double, string)>();
+        double? now = null;
+        var any = false;
         foreach (var line in PropertyDefs.HingeLinesOf(m, o.Label, o.Story))
         {
             var t = E2kText.Tokenize(line);
             var at = t.FindIndex(w => w is "RELDIST" or "RDISTANCE");
-            if (at < 0 || at + 1 >= t.Count || !E2kText.TryNumber(t[at + 1], out var d)) throw new ArgumentException($"{o} has a hinge whose place along it is not a relative distance: take it off first.");
-            if (where(d) is not { } to) continue;
-            t[at + 1] = E2kText.Number(Math.Round(to, 12));
-            list.Add(string.Join("  ", t));
+            if (at >= 0 && at + 1 < t.Count && E2kText.TryNumber(t[at + 1], out var d))
+            {
+                (any, now) = (true, where(d) is { } to ? Math.Round(to, 12) : null);
+                if (now is { } put) { t[at + 1] = E2kText.Number(put); list.Add((put, string.Join("  ", t))); }
+            }
+            else if (t.Contains("LOCATIONTYPE")) throw new ArgumentException($"{o} has a hinge whose place along it is not a relative distance: take it off first.");
+            // Before the first hinge: how the frame's hinges are given. After one: more of that hinge (HYSTYPE), which goes where it goes.
+            else if (!any) head.Add((double.NegativeInfinity, string.Join("  ", t)));
+            else if (now is { } with) list.Add((with, string.Join("  ", t)));
         }
-        return list;
+        return list.Count == 0 ? [] : [.. head, .. list];
     }
 
-    static void PutHinges(StructuralModel m, Obj o, List<string> tails)
+    /// <summary>The hinges in their order along the frame, each with its own lines, under one heading line (DIV1, REV1 and JOI1 of ETABS 23.2).</summary>
+    static void PutHinges(StructuralModel m, Obj o, List<(double At, string Tail)> hinges)
     {
-        if (tails.Count == 0) return;
+        if (hinges.Count == 0) return;
         var raw = m.Passthrough.Find(r => r.Heading == PropertyDefs.HingeHeading);
         if (raw is null) m.Passthrough.Add(raw = new RawSection { Heading = PropertyDefs.HingeHeading, After = "LINE ASSIGNS" });
-        raw.Lines.AddRange(tails.Select(t => $"  HINGEASSIGN  {E2kText.Quote(o.Label)}  {E2kText.Quote(o.Story)}  {t}"));
+        var heads = hinges.Where(h => double.IsNegativeInfinity(h.At)).Select(h => h.Tail).Distinct();
+        var rest = hinges.Where(h => !double.IsNegativeInfinity(h.At)).OrderBy(h => h.At).Select(h => h.Tail);
+        raw.Lines.AddRange(heads.Concat(rest).Select(t => $"  HINGEASSIGN  {E2kText.Quote(o.Label)}  {E2kText.Quote(o.Story)}  {t}"));
     }
 
     /// <summary>A frame of ETABS's between two joints (each a plan point and its story's number), under the label of one of the same kind and
@@ -208,7 +219,7 @@ public static partial class ModelOps
                     if (aLoads.Concat(bLoads).All(l => WholeLength(l) || TypeOf(l) == "UNIFM") && Words(aLoads).SequenceEqual(Words(bLoads))) loads = aLoads.Select(Clone).ToList();
                     else loads = [.. Warm(aLoads).Select(Clone), .. aLoads.Except(Warm(aLoads)).Select(l => OnPart(l, aFrom, aTo)), .. bLoads.Except(Warm(bLoads)).Select(l => OnPart(l, bFrom, bTo))];
                     foreach (var l in loads) (l.Object, l.Story) = (now.Label, now.Story);
-                    List<string> hinges = [.. HingesAt(m, a, d => aFrom + (aTo - aFrom) * d), .. HingesAt(m, b, d => bFrom + (bTo - bFrom) * d)];
+                    List<(double At, string Tail)> hinges = [.. HingesAt(m, a, d => aFrom + (aTo - aFrom) * d), .. HingesAt(m, b, d => bFrom + (bTo - bFrom) * d)];
 
                     var (ri, rj) = PropertyDefs.ReleasesOf(aOn); var (si, sj) = PropertyDefs.ReleasesOf(bOn);
                     var endB = bi == farB ? si : sj;

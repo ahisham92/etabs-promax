@@ -30,10 +30,22 @@ public sealed partial class EdbEdits
         TurnRound(frame, record);
         foreach (var o in more) TurnRound(o.Field("Name")?.Text ?? frame, o);
 
+        // The same beam of another story, reversed before it, has left its bay there: one label for both (B26 of REV1, 2027-01-01).
+        var there = NewLabel is { } to ? bays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![1].Text == to && b.Items[4].Number == old.Items![5].Number && b.Items[5].Number == old.Items[4].Number) : -1;
+        var mine = there < 0 ? null : bays[there];
         if (!shared)
         {
             bays.RemoveAt(bay - 1);
             foreach (var o in frames) if (OnBeamBays(o) && o.Items![FBay].Number > bay) o.Items[FBay].Number--;
+        }
+        if (mine is not null)
+        {
+            NewLabel = null;
+            there = bays.IndexOf(mine) + 1;
+            f[FBay].Number = there;
+            foreach (var o in more) o.Items![FBay].Number = there;
+            Changed();
+            return;
         }
         var fresh = Fresh(old);
         SetText(fresh.Items![1], BayLabel(bays, "B"));
@@ -78,6 +90,11 @@ public sealed partial class EdbEdits
         // One between two heights: axis 2 stays up its slope, axes 1 and 3 turn (as D1 of REV1, a brace).
         else foreach (var k in new[] { 0, 2, 3, 5, 6, 8 }) SetDouble(axes[k], 0.0 - axes[k].Double);
         if (angle != 0) SetFrameAngle(frame, angle);
+        // A curved one's points run the other way (B24 of REV1, a circular curve: its two ends change places).
+        if (curve[0].Number != 0)
+            for (var k = 4; k <= 6; k++)
+                if (curve[k].Items is { Count: > 2 } points)
+                    if (curve[0].Number == 1) (points[0], points[1]) = (points[1], points[0]); else points.Reverse();
         // Its hinges, of any kind, stay where they are along it (as the Engine's reverse keeps them): each one's relative
         // distance (field 2 of the hinge, as AddFrameHinge writes it) becomes 1 - x, and the list runs the other way so it
         // stays in order along the frame.

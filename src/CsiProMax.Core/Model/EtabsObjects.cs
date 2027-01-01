@@ -605,6 +605,15 @@ public static class EtabsObjects
         return len;
     }
 
+    /// <summary>A curve run from its other end, as its frame is when it is reversed: a circular curve's two ends change places and the
+    /// point it goes through stays third (B24 of REV1, ETABS 23.2, 2027-01-01); the points of any other kind run the other way.</summary>
+    public static void Turn(CurveData c)
+    {
+        if (c.Points.Count < 2) return;
+        if (c.Type == "Circular Curve") (c.Points[0], c.Points[1]) = (c.Points[1], c.Points[0]);
+        else c.Points.Reverse();
+    }
+
     /// <summary>A curve's points moved with its object (Edit > Move, Replicate): by (dx, dy, dz).</summary>
     public static CurveData Moved(CurveData c, string label, string story, double dx, double dy, double dz) => new()
     {

@@ -20,6 +20,7 @@ static class EdbDrawnProofTests
                     var (start, theirs) = (Path.Combine(folder, from + ".EDB"), Path.Combine(folder, step + ".EDB"));
                     var r = EdbSave.Save(start, EdbSave.Open(theirs), made, null);
                     if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join(" | ", r.Refused));
+                    Keep(made, step);
                     var left = EdbSave.Differences(EdbSave.Open(made), EdbSave.Open(theirs)).Where(d => !d.Contains("File saved as")).ToList();
                     if (left.Count > 0) throw new Exception(string.Join(" | ", left.Take(5)));
                     var (a, b) = (ProgramModel.Open(made), ProgramModel.Open(theirs));
@@ -56,9 +57,16 @@ static class EdbDrawnProofTests
                     var r = EdbSave.Save(Path.Combine(folder, from + ".EDB"), ours, made, null);
                     if (!r.Written || r.Refused.Count > 0) throw new Exception("refused: " + string.Join(" | ", r.Refused.Take(6)));
                     if (EdbSave.Differences(EdbSave.Open(made), ours).Where(d => !d.Contains("File saved as")).ToList() is { Count: > 0 } left) throw new Exception("read back: " + string.Join(" | ", left.Take(5)));
+                    Keep(made, to + "-engine");
                 }
                 finally { File.Delete(made); }
             });
+    }
+
+    /// <summary>Our own file kept in CPM_REFUSED5_OUT, to be opened and run in ETABS beside ETABS's own.</summary>
+    static void Keep(string made, string step)
+    {
+        if (Environment.GetEnvironmentVariable("CPM_REFUSED5_OUT") is { Length: > 0 } folder) File.Copy(made, Path.Combine(folder, step + ".EDB"), true);
     }
 
     static List<string> Frames(StructuralModel m) => [.. m.LineAssigns.Select(a =>

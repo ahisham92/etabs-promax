@@ -795,21 +795,28 @@ public static partial class ModelOps
         if (held is not null)
             throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
+        // ETABS's own hinge lines hold more than the plain hinge does: they go over whole.
+        var tails = Etabs(m) ? HingesAt(m, o, d => 1 - d) : [];
         var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();
         var shared = m.LineAssigns.Count(a => a.Label == o.Label) > 1;
         var target = line;
-        if (shared)
+        // In an ETABS model the same beam of several stories, reversed, keeps one label for them all (B19 to B26 of REV1, 2027-01-01).
+        var other = Etabs(m) ? m.Lines.Find(l => l != line && l.Kind == line.Kind && l.StoriesBelowI == 0 && l.PointI == line.PointJ && l.PointJ == line.PointI && m.LineOn(l.Label, o.Story) is null) : null;
+        if (shared || other is not null)
         {
-            target = new LineObject { Label = ModelEdit.NextName(m.Lines.Select(l => l.Label), Prefix(line.Label, "B")), Kind = line.Kind, PointI = line.PointJ, PointJ = line.PointI };
-            m.Lines.Add(target);
+            target = other ?? new LineObject { Label = ModelEdit.NextName(m.Lines.Select(l => l.Label), Prefix(line.Label, "B")), Kind = line.Kind, PointI = line.PointJ, PointJ = line.PointI };
+            if (other is null) m.Lines.Add(target);
+            if (!shared) m.Lines.Remove(line);
             PropertyDefs.SetHinges(m, o.Label, o.Story, []);
             assign.Label = target.Label;
             foreach (var l in m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story)) l.Object = target.Label;
             TakeGroups(m, o, new Obj(true, target.Label, o.Story));
         }
         else (line.PointI, line.PointJ) = (line.PointJ, line.PointI);
+        foreach (var c in (m.Curves ?? []).Where(c => c.Kind == "line" && c.Label == o.Label && c.Story == o.Story)) { c.Label = target.Label; EtabsObjects.Turn(c); }
         TurnEnds(assign);
-        PropertyDefs.SetHinges(m, target.Label, o.Story, hinges);
+        PropertyDefs.SetHinges(m, target.Label, o.Story, tails.Count > 0 ? [] : hinges);
+        PutHinges(m, new Obj(true, target.Label, o.Story), tails);
         return new Obj(true, target.Label, o.Story);
     }
 
