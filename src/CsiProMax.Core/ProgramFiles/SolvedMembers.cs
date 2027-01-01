@@ -66,6 +66,15 @@ public sealed class SolvedMembers
     /// <remarks><see cref="Bends"/>: its property has the incompatible bending modes, as a new one has. A pressure is on the face <see cref="Load.Axis"/>, 1 to 6.</remarks>
     public sealed record Solid(string Name, int[] Joints, int Material, Load[] Loads, string? Why, bool Bends = true);
 
+    /// <summary>
+    /// A plane area of a Plane-Stress or Plane-Strain section: its three or four joints round it, its own axes (the first and second a row each, then the
+    /// third), its material and thickness, and the loads on it. <see cref="Strain"/>: it cannot move out of its plane; <see cref="Bends"/>: it has the incompatible bending modes.
+    /// </summary>
+    public sealed record Plane(string Name, int[] Joints, double[] Axes, int Material, double Thickness, bool Strain, bool Bends, Load[] Loads, string? Why);
+
+    /// <summary>The plane areas, in the file's order.</summary>
+    public List<Plane> Planes { get; } = [];
+
     /// <summary>The solids, in the file's order.</summary>
     public List<Solid> Solids { get; } = [];
 
@@ -160,7 +169,7 @@ public sealed class SolvedMembers
         }
     }
 
-    private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C;
+    private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B;
     private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011;
 
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
@@ -306,6 +315,8 @@ public sealed class SolvedMembers
             if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
         }
         foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
+        var plane = Of(TagPlaneSection);
+        foreach (var (at, size) in Of(TagPlane)) Planes.Add(ReadPlane(b, at, size, plane));
         var solid = Of(TagSolidSection).Select(s => ReadSolidSection(b, s.At, s.Size)).ToList();
         foreach (var (at, size) in Of(TagSolid)) Solids.Add(ReadSolid(b, at, size, solid));
     }
@@ -550,6 +561,48 @@ public sealed class SolvedMembers
         return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], let ? Released : null) { Rigid = rigid, Let = let, Springs = springs, Modifiers = own };
     }
 
+    private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)
+    {
+        var end = at + size;
+        var (name, q) = Str(b, at + 16);
+        Plane No(string why) => new(name, [], [], -1, 0, false, true, [], why);
+        const string odd = "its record is not laid out as expected";
+        if (q + 9 + 72 + 24 > end || I32(b, q + 1) != 3 || I32(b, q + 5) != 3) return No(odd);
+        var axes = new double[9];
+        for (var k = 0; k < 9; k++) axes[k] = F64(b, q + 9 + 8 * k);
+        q += 81;
+        if (I32(b, q) != 4 || I32(b, q + 4) != 4) return No("it has corners of a kind not read yet");
+        // the third and fourth joints are written the other way round the edge; on a triangle both are its third
+        int j1 = I32(b, q + 8) - 1, j2 = I32(b, q + 12) - 1, j4 = I32(b, q + 16) - 1, j3 = I32(b, q + 20) - 1, sec = I32(b, q + 24) - 1;
+        int[] joints = j3 == j4 ? [j1, j2, j3] : [j1, j2, j3, j4];
+        if (joints.Any(j => j < 0 || j >= JointNames.Count) || joints.Distinct().Count() != joints.Length || sec < 0 || sec >= sections.Count) return No(odd);
+        var (s, _) = sections[sec];
+        var (_, p) = Str(b, s + 16);
+        if (p + 26 > s + sections[sec].Size) return No("its section is not laid out as expected");
+        int material = I32(b, p + 1) - 1, type = I32(b, p + 5);
+        if (b[p] != 1 || material < 0 || material >= Materials.Count || type is not (1 or 2) || b[p + 25] > 1) return No("its section is not laid out as expected");
+        var thickness = F64(b, p + 9);
+        // (its material's angle follows: one alike in all directions, the only kind worked out, is the same however it is turned)
+        if (q + 75 > end || !Zero(b, q + 28, 10) || b[q + 38] != 1 || !b.AsSpan(q + 39, 8).SequenceEqual(Body) || I32(b, q + 47) != 6) return No(odd);
+        for (var k = 0; k < 6; k++) if (I32(b, q + 51 + 4 * k) != 333) return No("it has a spring on an edge or face");
+        var r = q + 75;
+        List<(int Tag, int At, int Size)> loads = [];
+        if (r < end && !Nested(b, ref r, end, loads)) return No(odd);
+        var list = new List<Load>(loads.Count);
+        foreach (var (tag, t, n) in loads)
+        {
+            var pattern = n >= 12 ? I32(b, t + 8) - 1 : -1;
+            if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
+            list.Add(OnBody(b, tag, t, n, pattern) ?? new(LoadKind.Unknown, pattern, true, 2, [], []));
+        }
+        return new(name, joints, axes, material, thickness, type == 1, b[p + 25] == 1, [.. list], Materials[material].Why);
+    }
+
+    /// <summary>A solid's or a plane's own weight, or its warmth; null for another load.</summary>
+    private static Load? OnBody(byte[] b, int tag, int t, int n, int pattern) =>
+        tag == LoadSelfWeight && n == 28 && I32(b, t) == 1 && I32(b, t + 12) is >= 21 and <= 23 and var dir ? new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])
+        : tag == LoadTemperature && n == 28 && I32(b, t) == 4 && Zero(b, t + 12, 8) ? new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], []) : null;
+
     /// <summary>A solid's property: its material's place, or why it is not worked out. Learnt from SAP2000 26.3's own runs (RS4, 2027-01-01).</summary>
     private (int Material, bool Bends, string? Why) ReadSolidSection(byte[] b, int at, int size)
     {
@@ -586,10 +639,8 @@ public sealed class SolvedMembers
             var pattern = n >= 12 ? I32(b, t + 8) - 1 : -1;
             if (pattern < 0 || pattern >= Patterns.Count) return No("it has a load of a kind not read yet");
             // its own weight is in the displacements already; only the forces at its joints need it
-            list.Add(tag == LoadSelfWeight && n == 28 && I32(b, t) == 1 && I32(b, t + 12) is >= 21 and <= 23 and var dir ? new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])
-                : tag == LoadTemperature && n == 28 && I32(b, t) == 4 && Zero(b, t + 12, 8) ? new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], [])
-                : tag == LoadPressure && n == 32 && I32(b, t) == 1 && Zero(b, t + 12, 8) && I32(b, t + 20) is >= 1 and <= 6 and var face ? new(LoadKind.Force, pattern, false, face, [F64(b, t + 24)], [])
-                : new(LoadKind.Unknown, pattern, true, 2, [], []));
+            list.Add(OnBody(b, tag, t, n, pattern) ?? (tag == LoadPressure && n == 32 && I32(b, t) == 1 && Zero(b, t + 12, 8) && I32(b, t + 20) is >= 1 and <= 6 and var face ? new(LoadKind.Force, pattern, false, face, [F64(b, t + 24)], [])
+                : new(LoadKind.Unknown, pattern, true, 2, [], [])));
         }
         return new(name, joints, material, [.. list], why, bends);
     }

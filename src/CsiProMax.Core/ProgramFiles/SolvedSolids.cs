@@ -189,16 +189,17 @@ public sealed class SolvedSolids(SolvedMembers members)
         }
     }
 
-    /// <summary>Nine equations, each row's right side in its tenth place.</summary>
-    private static void Solve(Span<double> h, Span<double> x)
+    /// <summary>As many equations as there are unknowns, each row's right side in its last place.</summary>
+    internal static void Solve(Span<double> h, Span<double> x)
     {
-        for (var i = 0; i < 9; i++)
+        int n = x.Length, w = n + 1;
+        for (var i = 0; i < n; i++)
         {
             var top = i;
-            for (var k = i + 1; k < 9; k++) if (Math.Abs(h[10 * k + i]) > Math.Abs(h[10 * top + i])) top = k;
-            if (top != i) for (var c = i; c < 10; c++) (h[10 * i + c], h[10 * top + c]) = (h[10 * top + c], h[10 * i + c]);
-            for (var k = i + 1; k < 9; k++) { var f = h[10 * k + i] / h[10 * i + i]; if (f != 0) for (var c = i; c < 10; c++) h[10 * k + c] -= f * h[10 * i + c]; }
+            for (var k = i + 1; k < n; k++) if (Math.Abs(h[w * k + i]) > Math.Abs(h[w * top + i])) top = k;
+            if (top != i) for (var c = i; c < w; c++) (h[w * i + c], h[w * top + c]) = (h[w * top + c], h[w * i + c]);
+            for (var k = i + 1; k < n; k++) { var f = h[w * k + i] / h[w * i + i]; if (f != 0) for (var c = i; c < w; c++) h[w * k + c] -= f * h[w * i + c]; }
         }
-        for (var i = 8; i >= 0; i--) { var v = h[10 * i + 9]; for (var c = i + 1; c < 9; c++) v -= h[10 * i + c] * x[c]; x[i] = v / h[10 * i + i]; }
+        for (var i = n - 1; i >= 0; i--) { var v = h[w * i + n]; for (var c = i + 1; c < n; c++) v -= h[w * i + c] * x[c]; x[i] = v / h[w * i + i]; }
     }
 }
