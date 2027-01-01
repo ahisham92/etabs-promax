@@ -83,7 +83,7 @@ static class SapRunTests
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
-        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids()).Concat(Nonlinear())) yield return t;
+        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids()).Concat(Nonlinear()).Concat(Links())) yield return t;
     }
 
     static IEnumerable<(string, Action)> More()
@@ -300,6 +300,36 @@ static class SapRunTests
                 Check(odd.Count == 0 && same > 15_000, $"{odd.Count} differ{Few(odd)}");
             }
         }, "solved-sap-nonlinear"));
+    }
+
+    /// <summary>SAP2000's three tables of its drawn links: RS2N's run, its tables read again in RS12.</summary>
+    static IEnumerable<(string, Action)> Links()
+    {
+        yield return ("sap2000's own run: the links' forces, joint forces and deformations stand as in SAP2000's own tables, each linear case, mode, history, nonlinear case and combination (RS12, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            solved.GiveNonlinearRows(1, 1);
+            var made = EarlyLinks.Make(solved, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+            Check(made.Count == 3 && EarlyLinks.Any(model.Model), $"{made.Count} tables");
+            foreach (var (name, data) in made)
+            {
+                var (f, rows) = Table(Path.Combine(folder, "../tables"), name);
+                Check(data.Fields.SequenceEqual(f), $"{name}: {string.Join(" ", data.Fields)}");
+                int first = Array.FindIndex(f, x => x is "P" or "F1" or "U1"), same = 0, oc = Array.IndexOf(f, "OutputCase"); var odd = new List<string>();
+                // a spectrum has what the links' dampers take from each mode, which is not worked out: it and what is made of it are left to the program
+                rows = [.. rows.Where(r => r.Length >= f.Length && r[oc] is not ("SPX" or "ENV"))];
+                // (the load cases stand in the model's order, which SAP2000's tables do not keep)
+                string Key(string[] r) => string.Join("|", r.Take(first));
+                var ours = data.Rows.ToDictionary(Key);
+                Check(rows.Count == ours.Count, $"{name}: {ours.Count} rows, SAP2000 gave {rows.Count}");
+                foreach (var r in rows)
+                {
+                    if (!ours.TryGetValue(Key(r), out var o)) { odd.Add($"{Key(r)}: no row"); continue; }
+                    for (var c = first; c < f.Length; c++) if (Math.Abs(Num(r[c]) - Num(o[c])) <= 1e-9 + 2e-6 * Math.Abs(Num(r[c]))) same++; else odd.Add($"{Key(r)} {f[c]}: {o[c]}, SAP2000 gave {r[c]}");
+                }
+                Console.WriteLine($"      RS12 {name}: {same:N0} values, {odd.Count} differ");
+                Check(odd.Count == 0 && same > 1_500, $"{odd.Count} differ{Few(odd)}");
+            }
+        }, "solved-sap-links"));
     }
 
     static void Each10(Action<string, OfflineEtabs, SolvedResults> use, string sample = "solved-sap-solids")
