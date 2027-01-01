@@ -93,11 +93,13 @@ public sealed class SolvedSolids(SolvedMembers members)
         if (solid.Why is not null) return false;
         var m = members.Materials[solid.Material];
         double two = m.E / (1 + m.Nu), lam = two * m.Nu / (1 - 2 * m.Nu), g = m.G;
-        // warmed, it grows alike each way: that part of its strain makes no stress
-        var warm = Warm(solid, factors);
-        void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
+        // warmed or given a strain, it changes its size freely: that part of its strain makes no stress
+        Span<double> free = stackalloc double[6];
+        var loose = Free(solid, factors, free);
+        void Stress(ReadOnlySpan<double> e, Span<double> s)
         {
-            var all = lam * (e[0] + e[1] + e[2]) - (3 * lam + two) * warm;
+            if (solid.Law is { } law) { law.Stress(e, 0, s); return; }
+            var all = lam * (e[0] + e[1] + e[2]);
             s[0] = all + two * e[0]; s[1] = all + two * e[1]; s[2] = all + two * e[2]; s[3] = g * e[3]; s[4] = g * e[4]; s[5] = g * e[5];
         }
         var x = Places(solid);
@@ -123,7 +125,7 @@ public sealed class SolvedSolids(SolvedMembers members)
             double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
             var here = Slopes(x, r, v, t, slope, axes);
             Modes(axes, r, v, t, mean, inner);
-            e.Clear(); Strain(slope, d, e); Stress(e, s, warm);
+            e.Clear(); Strain(slope, d, e); if (loose) Less(free, e); Stress(e, s);
             push.Clear(); Push(inner, s, here, push);
             for (var i = 0; i < 9; i++) h[10 * i + 9] -= push[i];
             for (var i = 0; i < 9; i++)
@@ -143,17 +145,18 @@ public sealed class SolvedSolids(SolvedMembers members)
             double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
             var here = Slopes(x, r, v, t, slope, axes);
             Modes(axes, r, v, t, mean, inner);
-            e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
+            e.Clear(); Strain(slope, d, e); Strain(inner, one, e); if (loose) Less(free, e); Stress(e, s);
             e.CopyTo(inside[(6 * n)..]);
             if (!points.IsEmpty) s.CopyTo(points[(6 * n)..]);
             Push(slope, s, here, force);
             for (var a = 0; a < 8; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * v) * (1 + Corner[a][2] * t) / 8;
+            foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Pore && load.Values.Length == 8) Seep(slope, load.Values, factors[load.Pattern] * here, a => (1 + Corner[a][0] * r) * (1 + Corner[a][1] * v) * (1 + Corner[a][2] * t) / 8, force);
         }
         foreach (var load in solid.Loads)
         {
             if (factors[load.Pattern] == 0) continue;
-            if (load.Kind == SolvedMembers.LoadKind.Temperature) continue;
-            if (load.Kind == SolvedMembers.LoadKind.Force) { Press(x, Face[load.Axis - 1], factors[load.Pattern] * load.Values[0], force); continue; }
+            if (load.Kind is SolvedMembers.LoadKind.Temperature or SolvedMembers.LoadKind.Strain or SolvedMembers.LoadKind.Pore) continue;
+            if (load.Kind == SolvedMembers.LoadKind.Force) { Press(x, Face[load.Axis - 1], factors[load.Pattern], load.Values, force); continue; }
             if (load.Kind != SolvedMembers.LoadKind.SelfWeight) return false;
             for (var a = 0; a < 8; a++) force[3 * a + load.Axis] -= factors[load.Pattern] * load.Values[0] * m.Weight * part[a];
         }
@@ -166,8 +169,7 @@ public sealed class SolvedSolids(SolvedMembers members)
                 var share = (1 + Corner[c][0] * Corner[n][0] / place) * (1 + Corner[c][1] * Corner[n][1] / place) * (1 + Corner[c][2] * Corner[n][2] / place) / 8;
                 for (var k = 0; k < 6; k++) row[k] += share * inside[6 * n + k];
             }
-            Stress(row[..6], row.Slice(6, 6), warm);
-            for (var k = 0; k < 3; k++) row[k] -= warm; // the program lists the strain that makes stress, without what warmth alone gives
+            Stress(row[..6], row.Slice(6, 6)); // the program lists the strain that makes stress, without what warmth or a given strain alone gives
             if (solid.Axes is { } own) { Turned(own, row[..6], 0.5); Turned(own, row.Slice(6, 6), 1); }
             force.Slice(3 * c, 3).CopyTo(row[12..]);
         }
@@ -206,7 +208,8 @@ public sealed class SolvedSolids(SolvedMembers members)
         var solid = members.Solids[at];
         Span<double> own = stackalloc double[Values], points = stackalloc double[48], slope = stackalloc double[24], g = stackalloc double[9];
         if (!Work(at, from ?? u, held ?? factors, own, points)) return false;
-        var warm = from is null ? Warm(solid, factors) : 0;
+        Span<double> free = stackalloc double[6];
+        var loose = Free(solid, factors, free) && from is null;
         var x = Places(solid);
         var place = 1 / Math.Sqrt(3);
         for (var n = 0; n < 8; n++)
@@ -214,7 +217,11 @@ public sealed class SolvedSolids(SolvedMembers members)
             var here = Slopes(x, Corner[n][0] * place, Corner[n][1] * place, Corner[n][2] * place, slope, default);
             g.Clear();
             for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) for (var j = 0; j < 3; j++) g[3 * k + j] += slope[3 * a + j] * u[solid.Joints[a]][k];
-            for (var k = 0; k < 3; k++) g[4 * k] -= warm;
+            if (loose)
+            {
+                for (var k = 0; k < 3; k++) g[4 * k] -= free[k];
+                g[1] -= free[3] / 2; g[3] -= free[3] / 2; g[2] -= free[4] / 2; g[6] -= free[4] / 2; g[5] -= free[5] / 2; g[7] -= free[5] / 2;
+            }
             var s = points.Slice(6 * n, 6);
             Lean(slope, [s[0], s[3], s[4], s[3], s[1], s[5], s[4], s[5], s[2]], g, here, values, 3, PerJoint, 12);
         }
@@ -235,11 +242,48 @@ public sealed class SolvedSolids(SolvedMembers members)
         }
     }
 
-    private double Warm(SolvedMembers.Solid solid, double[] factors)
+    /// <summary>The strain that makes no stress, along the building's axes: of its warmth, and of the strains it is given along its own. False when it has none.</summary>
+    private bool Free(SolvedMembers.Solid solid, double[] factors, Span<double> free)
     {
-        var warm = 0.0;
-        foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * members.Materials[solid.Material].Alpha;
-        return warm;
+        var any = false;
+        Span<double> given = stackalloc double[6];
+        foreach (var load in solid.Loads)
+        {
+            var much = factors[load.Pattern];
+            if (much == 0) continue;
+            if (load.Kind == SolvedMembers.LoadKind.Temperature) 
+            {
+                any = true;
+                if (solid.Law is { } law) for (var k = 0; k < 6; k++) free[k] += much * load.Values[0] * law.Grows[k];
+                else for (var k = 0; k < 3; k++) free[k] += much * load.Values[0] * members.Materials[solid.Material].Alpha;
+            }
+            else if (load.Kind == SolvedMembers.LoadKind.Strain)
+            {
+                any = true; given.Clear(); given[load.Axis] = much * load.Values[0];
+                if (solid.Axes is { } own) Turned([own[0], own[3], own[6], own[1], own[4], own[7], own[2], own[5], own[8]], given, 0.5);
+                for (var k = 0; k < 6; k++) free[k] += given[k];
+            }
+        }
+        return any;
+    }
+
+    private static void Less(ReadOnlySpan<double> free, Span<double> e) { for (var k = 0; k < 6; k++) e[k] -= free[k]; }
+
+    /// <summary>A load's value at a corner: one for the whole element, or one for each.</summary>
+    private static double At(double[] values, int corner) => values.Length == 1 ? values[0] : values[corner];
+
+    /// <summary>
+    /// The pressure in the pores pushes the element with its slope, from where it is high to where it is low; an even one pushes nothing, and none makes stress by
+    /// itself (RSK2, SAP2000 26.3, 2027-01-01). Takes that push off the forces at the joints.
+    /// </summary>
+    private static void Seep(ReadOnlySpan<double> slope, double[] pores, double volume, Func<int, double> shape, Span<double> force)
+    {
+        for (var k = 0; k < 3; k++)
+        {
+            var steep = 0.0;
+            for (var a = 0; a < 8; a++) steep += slope[3 * a + k] * pores[a];
+            for (var a = 0; a < 8; a++) force[3 * a + k] += volume * steep * shape(a);
+        }
     }
 
     /// <summary>What the stresses (<paramref name="ways"/> by as many) at a point pull each joint with, for the slopes of the three movements there.</summary>
@@ -274,7 +318,7 @@ public sealed class SolvedSolids(SolvedMembers members)
     private static readonly int[][] Face = [[0, 4, 5, 1], [1, 5, 7, 3], [3, 7, 6, 2], [2, 6, 4, 0], [0, 1, 3, 2], [4, 6, 7, 5]];
 
     /// <summary>Takes what a pressure on a face gives its joints off the forces there: pressed in where it is positive, square to the face at each of two points each way.</summary>
-    private static void Press(ReadOnlySpan<double> x, int[] face, double pressure, Span<double> force)
+    private static void Press(ReadOnlySpan<double> x, int[] face, double much, double[] values, Span<double> force)
     {
         Span<double> shape = stackalloc double[4], a = stackalloc double[3], b = stackalloc double[3];
         var place = 1 / Math.Sqrt(3);
@@ -288,6 +332,8 @@ public sealed class SolvedSolids(SolvedMembers members)
                 shape[c] = (1 + u * r) * (1 + v * s) / 4;
                 for (var k = 0; k < 3; k++) { a[k] += u * (1 + v * s) / 4 * x[3 * face[c] + k]; b[k] += v * (1 + u * r) / 4 * x[3 * face[c] + k]; }
             }
+            var pressure = 0.0;
+            for (var c = 0; c < 4; c++) pressure += much * shape[c] * At(values, face[c]);
             double p = pressure * (a[1] * b[2] - a[2] * b[1]), q = pressure * (a[2] * b[0] - a[0] * b[2]), w = pressure * (a[0] * b[1] - a[1] * b[0]);
             for (var c = 0; c < 4; c++) { force[3 * face[c]] -= shape[c] * p; force[3 * face[c] + 1] -= shape[c] * q; force[3 * face[c] + 2] -= shape[c] * w; }
         }

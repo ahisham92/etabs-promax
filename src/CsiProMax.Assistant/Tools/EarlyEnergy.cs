@@ -19,9 +19,11 @@ internal static class EarlyEnergy
         static string N(double v) => v == 0 ? "0" : v.ToString("G15", CultureInfo.InvariantCulture);
         List<string[]> total = [], ours = [], still = [], stillOurs = []; // the last two: a row of nothing for every other load case, which a combination with one needs
         var groups = GroupDefs.Groups(model).Where(g => !g.Name.Equals("ALL", StringComparison.OrdinalIgnoreCase)).Select(g => (g.Name, Areas: g.Members.Where(x => x.Type == "AREA").Select(x => (x.Label, x.Story)).ToHashSet())).Prepend(("ALL", [])).ToList();
-        var names = model.AreaAssigns.Where(a => a.UniqueName is { Length: > 0 }).GroupBy(a => a.UniqueName!).ToDictionary(g => g.Key, g => (g.First().Label, g.First().Story), StringComparer.Ordinal);
+        // (an area of SAP2000's has one name, its label, whatever story it lies in: RS24's group of a slab and solids)
+        var names = model.AreaAssigns.GroupBy(a => a.UniqueName is { Length: > 0 } own ? own : a.Label).ToDictionary(g => g.Key, g => (g.First().Label, g.First().Story), StringComparer.Ordinal);
         var whose = SolvedResults.ObjectsOf(solved.Members.Shells.Select(s => s.Name).ToList(), always: false).Select(o => names.GetValueOrDefault(o.Trim(), (o.Trim(), ""))).ToArray();
-        var known = solved.Members.Solids.Count == 0 && solved.Members.Planes.Count == 0;
+        // (a solid spends nothing: groups of theirs are all 0 in SAP2000 26.3's own table. With planes that table leaves groups out, the whole model's too, and not every group of planes, so it is left to it: RS24, 2027-01-01)
+        var known = solved.Members.Planes.Count == 0;
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return [];

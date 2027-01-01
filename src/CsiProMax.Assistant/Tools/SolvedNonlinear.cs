@@ -46,7 +46,7 @@ internal sealed partial class SolvedResults
 
         Nonlinear? Make()
         {
-            if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || !_y.HasFrameForces(c)) return null;
+            if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || (_m.Frames.Count == 0 ? _bends.Contains(loadCase + Far) : !_y.HasFrameForces(c))) return null;
             if (c.Code == 509 && (_steps.GetValueOrDefault(loadCase) is not { } t || t.Steps != c.Steps || t.Loads.Any(l => l.Way is { Length: 0 }))) return null; // a history with load patterns of its own
             if (_y.StepFactors(c) is not { } factors) return null;
             var n = new Nonlinear(c, factors, _bends.Contains(loadCase), _bends.Contains(loadCase) ? Before(c) : null);
@@ -57,7 +57,7 @@ internal sealed partial class SolvedResults
         (double[][], double[], double[]?)? Before(RunCase c)
         {
             for (var k = 0; k < 20 && c.After.Length > 0 && _y.Case(c.After) is { HasResults: true } first; k++, c = first)
-                if (!_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "")) return _y.GetDisplacements(first, first.Steps - 1) is { } u && _y.GetFrameEndForces(first, first.Steps - 1) is { } ends && (_y.StepFactors(first) is { } on ? on[first.Steps - 1] : null) is var given ? (u, SolvedFrames.Pulls(_m, ends, given), given) : null;
+                if (!_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "")) return _y.GetDisplacements(first, first.Steps - 1) is { } u && (_m.Frames.Count == 0 ? [] : _y.GetFrameEndForces(first, first.Steps - 1)) is { } ends && (_y.StepFactors(first) is { } on ? on[first.Steps - 1] : null) is var given ? (u, SolvedFrames.Pulls(_m, ends, given), given) : null;
             return null;
         }
     }
@@ -120,7 +120,7 @@ internal sealed partial class SolvedResults
 
     private (FrameWork Frames, ShellWork Shells) StateOf(Nonlinear n, int step)
     {
-        lock (_lock) return (FramesOf(n, n.Geometric ? _y.GetFrameEndForces(n.Case, step)! : [], n.Factors[step]), ShellsOf(n, _y.GetDisplacements(n.Case, step)!, n.Factors[step]));
+        lock (_lock) return (FramesOf(n, n.Geometric && _m.Frames.Count > 0 ? _y.GetFrameEndForces(n.Case, step)! : [], n.Factors[step]), ShellsOf(n, _y.GetDisplacements(n.Case, step)!, n.Factors[step]));
     }
 
     /// <summary>A step of a nonlinear case for the solids and planes, and whether their stresses pull them sideways there (P-delta).</summary>
@@ -128,12 +128,12 @@ internal sealed partial class SolvedResults
 
     /// <summary>
     /// Each step of a nonlinear case, for the solids and planes (SAP2000 26.3: RS14's five cases, two of them with P-delta, 2027-01-01). With <paramref name="only"/> the one
-    /// step. Null when it is no such case, when it is not known which rows the program's tables have of it, or when its frames say that it is one that is not worked out (a model
-    /// without frames can't say so, and is left to the program).
+    /// step. Null when it is no such case, when it is not known which rows the program's tables have of it, or when its frames say that it is one that is not worked out. A model
+    /// without frames can't say so: only its cases with large displacements are left to the program (RS24, SAP2000 26.3, 2027-01-01).
     /// </summary>
     internal List<NonlinearState>? NonlinearStates(string loadCase, int only = 0)
     {
-        if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || NonlinearOf(loadCase) is not { } n || _m.Frames.Count == 0 || !MostAre(n)) return null;
+        if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || NonlinearOf(loadCase) is not { } n || !MostAre(n)) return null;
         // without a step: the last one, or all of them for the largest and smallest, as the model's tables show such a case
         var rows = RowsOfNonlinear(c);
         if (only == 0 && rows is not (1 or 3) || only > c.Steps) return null;
@@ -174,6 +174,7 @@ internal sealed partial class SolvedResults
     /// <summary>Whether most of a nonlinear case's frames are as the program kept them, of those that could be held against it at all: a frame with a hinge inside (SAP2000's way) is not worked out.</summary>
     private bool MostAre(Nonlinear n)
     {
+        if (_m.Frames.Count == 0) return true;
         var known = Enumerable.Range(0, _m.Frames.Count).Where(f => _m.Frames[f].Frame is { Why: null, Hinged: false }).ToList();
         return known.Count > 0 && 2 * known.Count(n.Differ.Contains) < known.Count;
     }

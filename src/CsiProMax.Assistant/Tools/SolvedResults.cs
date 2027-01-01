@@ -663,7 +663,9 @@ internal sealed partial class SolvedResults
     private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
         // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
         // what a higher licence makes of it in a nonlinear case was not seen
-        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null)
+        // (nothing says how one bends that no moment goes with: SAP2000 lists rotations' rest there, RS22's ZBa, 26.3, 2027-01-01)
+        ?? (call == "AreaStrainShell" && _m.ShellSections[s.Section] is { Thick: true, Layered: false, Modifiers: [_, _, _, 0, 0, 0] } ? "a thick shell with no bending stiffness" : null);
 
     /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
     private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
@@ -799,11 +801,11 @@ internal sealed partial class SolvedResults
         {
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
-            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || (_m.Frames.Count == 0 ? _bends.Contains(from + Far) : !_y.HasFrameForces(start))) return null;
             // without P-delta nothing it holds pulls sideways: the case is as one that starts from nothing (LU and MU of SAP2000 26.3's RS19, 2027-01-01)
             // only a case the model names and says so of: the program's own P-delta start is in no list, and where nothing was told every start pulls, as before
             if (_bendsKnown && _cases.FirstOrDefault(x => _y.Case(x) == start) is { } named && !_bends.Contains(named)) return _starts[from] = (new SolvedFrames(_m), null, null, null);
-            var ends = _y.GetFrameEndForces(start, start.Steps - 1);
+            var ends = _m.Frames.Count == 0 ? [] : _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
             var on = _y.StepFactors(start)?[start.Steps - 1]; // its loads: what they put inside a frame or a shell is no pull of its ends
@@ -1382,7 +1384,7 @@ internal sealed partial class SolvedResults
                     case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
                     case "AreaStressShell" or "AreaStrainShell" when _m.ShellSections[_m.Shells[at].Section].Layered: ok = shells.Faces(at, u, factors, into, call == "AreaStrainShell"); break;
                     default:
-                        ok = shells.Work(at, u, factors, into);
+                        ok = call == "AreaStrainShell" && Idle(_m.ShellSections[_m.Shells[at].Section]) ? shells.Bare(at, u, factors, into) : shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);
                         if (ok && call != "AreaForceShell") for (var i = 0; i < count; i++) Face(call, at, into.Slice(8 * i, 8));
                         break;
@@ -1428,13 +1430,20 @@ internal sealed partial class SolvedResults
             return;
         }
         var mat = _m.Materials[sec.Material];
+        // (the forces of one with a modifier of 0 are given as if it had none)
+        if (Idle(sec)) sec = sec with { Modifiers = [1, 1, 1, 1, 1, 1], Shear13 = 1, Shear23 = 1 };
         var (e1, e2, e3) = Strain(mat, sec.Modifiers, 0, t, f1, f2, f3);
         var (k1, k2, k3) = Strain(mat, sec.Modifiers, 3, tb * tb * tb / 12, m1, m2, m3);
         var h = tb / 2;
         o[0] = e1 - h * k1; o[1] = e2 - h * k2; o[2] = e3 - h * k3;
         o[3] = e1 + h * k1; o[4] = e2 + h * k2; o[5] = e3 + h * k3;
-        o[6] *= 1.2 / (mat.G * tb * sec.Shear13); o[7] *= 1.2 / (mat.G * tb * sec.Shear23);
+        if (mat.Across(sec.Shear13, sec.Shear23) is var (g13, g23, both) && both == 0) { o[6] *= 1.2 / (g13 * tb); o[7] *= 1.2 / (g23 * tb); return; }
+        double v13 = o[6] * 1.2 / tb, v23 = o[7] * 1.2 / tb, held = g13 * g23 - both * both;
+        o[6] = (g23 * v13 - both * v23) / held; o[7] = (g13 * v23 - both * v13) / held;
     }
+
+    /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains. A membrane has no bending at all, and its strains are listed without one (WA5 of RS23).</summary>
+    private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && !sec.Membrane && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
 
     /// <summary>
     /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces
@@ -1444,7 +1453,7 @@ internal sealed partial class SolvedResults
     /// </summary>
     private void ThickStrain(int at, Span<double> o, int corners)
     {
-        if (corners != 4 || !_m.ShellSections[_m.Shells[at].Section].Thick) return;
+        if (corners != 4 || _m.ShellSections[_m.Shells[at].Section] is { Thick: false, Membrane: false }) return; // a membrane's too (SA5 of RS23, 2027-01-01)
         var near = Math.Sqrt(3.0 / 7);
         for (var a = 0; a < 3; a++)
         {
@@ -1456,6 +1465,7 @@ internal sealed partial class SolvedResults
 
     private static (double, double, double) Strain(SolvedMembers.Material mat, double[] mods, int from, double size, double a, double b, double c)
     {
+        if (mat.Strained(mods, from, size, a, b, c) is { } other) return other;
         double e = mat.E / (1 - mat.Nu * mat.Nu) * size, d1 = e * mods[from], d2 = e * mods[from + 1], d12 = e * mat.Nu * Math.Sqrt(mods[from] * mods[from + 1]), det = d1 * d2 - d12 * d12;
         return ((d2 * a - d12 * b) / det, (d1 * b - d12 * a) / det, c / (mat.G * size * mods[from + 2]));
     }
