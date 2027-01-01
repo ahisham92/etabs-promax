@@ -49,8 +49,19 @@ static class SiteTests
         {
             var uri = SiteLookup.UsgsAddress("ASCE 7-22", 34.05, -118.25, "II", "CD").ToString();
             Check(uri == "https://earthquake.usgs.gov/ws/building-codes/asce7-22/calculate?latitude=34.05&longitude=-118.25&riskCategory=II&siteClass=CD&title=CSI-ProMax", uri);
-            Check(Refusal(() => SiteLookup.UsgsAddress("ASCE 7-10", 1, 1, "II", "D")).Contains("not ASCE 7-10"), "another edition");
+            Check(Refusal(() => SiteLookup.UsgsAddress("ASCE 7-02", 1, 1, "II", "D")).Contains("not ASCE 7-02"), "another edition");
             Check(Refusal(() => SiteLookup.UsgsAddress("ASCE 7-16", 91, 1, "II", "D")) != "" && Refusal(() => SiteLookup.UsgsAddress("ASCE 7-16", 1, 1, "II", "D&x=1")) != "" && Refusal(() => SiteLookup.UsgsAddress("ASCE 7-16", 1, 1, "V", "D")) != "", "what is not a site");
+        });
+        yield return ("a seismic form's Ss and S1 by the place: each code asks for its own maps, and an answer for others is not taken (Ahmed 2027-01-01)", () =>
+        {
+            foreach (var (code, path) in new[] { ("ASCE 7-05", "asce7-05"), ("ASCE 7-10", "asce7-10"), ("AASHTO 2009", "aashto-2009") })
+                Check(SiteLookup.UsgsAddress(code, 34, -118, "II", "D").AbsolutePath == $"/ws/building-codes/{path}/calculate", code);
+            static string Answer(string of) => """{"request":{"status":"success","referenceDocument":"OF"},"response":{"data":{"ss":1.5,"s1":0.6,"pga":0.7,"tl":8}}}""".Replace("OF", of);
+            var old = SiteLookup.Usgs(Answer("ASCE7-10"), "ASCE 7-10")["values"]!; var road = SiteLookup.Usgs(Answer("AASHTO-2009"), "AASHTO 2009")["values"]!;
+            Check(old["Ss"]!.GetValue<double>() == 1.5 && old["S1"]!.GetValue<double>() == 0.6 && road["PGA"]!.GetValue<double>() == 0.7, "what the forms take");
+            Check(Refusal(() => SiteLookup.Usgs(Answer("ASCE7-05"), "ASCE 7-10")).Contains("not ASCE 7-10"), "the 2005 maps for the 2010 code");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(html.Contains("\"IBC 2009\": \"ASCE 7-05\"") && html.Contains("\"IBC 2012\": \"ASCE 7-10\"") && html.Contains("Nothing of the model is sent.\";") && !html.Contains("type them as its form shows them"), "the forms and their maps");
         });
         yield return ("the site's address search is asked once for the same words, no faster than one a second, and the last USGS answer serves without internet", () =>
         {
