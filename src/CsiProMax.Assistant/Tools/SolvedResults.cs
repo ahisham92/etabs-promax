@@ -943,6 +943,9 @@ internal sealed partial class SolvedResults
     /// <summary>The analysis model, whose lengths are <see cref="LengthScale"/> of the units shown.</summary>
     internal SolvedMembers Members => _m;
     internal double LengthScale => _length;
+
+    /// <summary>The same of its forces.</summary>
+    internal double ForceScale => _force;
     internal IReadOnlyList<SolvedMembers.Link>? Links => _y.Links;
 
     /// <summary>Whether <see cref="EndForces"/> can be asked of a load case: a linear static one whose loads are known, or modes.</summary>

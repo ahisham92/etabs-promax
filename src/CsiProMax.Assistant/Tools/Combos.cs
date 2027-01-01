@@ -553,6 +553,8 @@ public static class Combos
         // A wall bay's reactions at its own point: 1.2 DL + 1.6 LL of the two is ETABS's combination (model CW2). 608 cases and
         // combinations were asked for one by one on the large model, and 31 read in the time there was (2026-12-31).
         "integratedwallreactions",
+        // SAP2000's solids, each value a sum of its own; the principal ones are worked out from those (EarlySolids).
+        "elementstressessolids", "elementstrainssolids", "elementjointforcessolids",
     };
 
     /// <summary>
@@ -576,6 +578,8 @@ public static class Combos
         "X-Coor", "Y-Coor", "Z-Coor", "Unique Name",
         // Integrated wall reactions: a wall bay may be named by a number.
         "WallBay", "Wall Bay",
+        // A solid and its element, named by a number as a rule.
+        "Solid", "SolidElem",
     };
 
     /// <summary>A field the same in every load case, named by its start (SAP2000's section cut axes "DirCos1X" ...).</summary>

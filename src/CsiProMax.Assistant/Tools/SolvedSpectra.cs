@@ -399,6 +399,34 @@ internal sealed partial class SolvedResults
         return Together(s, part => of(EndForces(s.Modal, Shape("JointDispl", s.Modal, part), new double[_m.Patterns.Count], frames, shells, inside: inside, pushed: Pushed(s.Modal, frames, part))));
     }
 
+    /// <summary>A response spectrum's largest values of what is worked out from the joints' movements alone (a solid's stresses).</summary>
+    internal double[][] SpectrumOf(string loadCase, Func<double[][], double[][]> of)
+    {
+        var s = Parts(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        return Together(s, part => of(Shape("JointDispl", s.Modal, part)));
+    }
+
+    /// <summary>The same of a time history, at every step: each mode's is worked out once.</summary>
+    internal IEnumerable<double[][]> HistoryOf(string loadCase, Func<double[][], double[][]> of)
+    {
+        var h = HistoryOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its modes");
+        var modes = Enumerable.Range(0, h.Of.Length).Select(m => of(Joints("JointDispl", h.Modal, m))).ToArray();
+        return Enumerable.Range(0, h.Steps).Select(s => modes[0].Select((c, k) =>
+        {
+            var sum = new double[c.Length];
+            for (var m = 0; m < modes.Length; m++) { var f = h.Of[m][s]; for (var i = 0; i < sum.Length; i++) sum[i] += f * modes[m][k][i]; }
+            return sum;
+        }).ToArray());
+    }
+
+    /// <summary>The joints' movements of a load case's step or mode, in the file's units, and how much of each load pattern it has; null when its loads are not known.</summary>
+    internal (double[][] U, double[] Factors)? Moved(string loadCase, int step)
+    {
+        if (_y.Case(loadCase) is not { } c) return null;
+        try { return (c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step)) is { } f ? (Joints("JointDispl", c, step), f) : null; }
+        finally { lock (_lock) _y.Dispose(); }
+    }
+
     /// <summary>
     /// The largest of each value field when no mode takes from another. Modes of one period take each other away, so what is left
     /// of large ones is no more exact than they are (RS2N: seven modes of 0.1948 s, whose shells' forces all but vanish).

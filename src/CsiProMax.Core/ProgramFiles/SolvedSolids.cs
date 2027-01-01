@@ -1,0 +1,204 @@
+namespace CsiProMax.ProgramFiles;
+
+/// <summary>
+/// A solid's strains, stresses and joint forces from its joints' movements (Ahmed 2026-12-31: every result of a large model in seconds, in the three
+/// programs). The element is the brick of eight joints with nine incompatible bending modes that SAP2000's reference describes: two points each way,
+/// the modes' slopes less what they come to over the whole element (so that an even stress is carried whatever its shape), and the modes let go of
+/// (condensed), or left out where the property says so. A corner's strain is the one worked out at that corner, the modes' part with it, and its stress
+/// follows from the material, less what warmth alone makes it grow. Learnt from SAP2000 26.3's own runs: every joint force of uneven solids with their
+/// weight, a pressure, warmth and forces at the joints, with and without the modes (RS5, 2027-01-01), and every strain and stress of a block of even
+/// ones (RS4), is the program's to the last digit it shows. Made tables are held against the program's own after the Run.
+/// </summary>
+public sealed class SolvedSolids(SolvedMembers members)
+{
+    /// <summary>Values of a solid: six strains (11, 22, 33, 12, 13, 23), six stresses and three joint forces at each of its eight joints.</summary>
+    public const int PerJoint = 15, Values = 8 * PerJoint;
+
+    private static readonly int[][] Corner = [[-1, -1, -1], [1, -1, -1], [-1, 1, -1], [1, 1, -1], [-1, -1, 1], [1, -1, 1], [-1, 1, 1], [1, 1, 1]];
+
+    /// <summary>Whether each solid of the model is of a kind worked out here; why not, of the first that is not.</summary>
+    public string? Why => members.Solids.Select(s => s.Why ?? (Flat(s) ? "it is turned inside out" : null)).FirstOrDefault(w => w is not null);
+
+    private double[] Places(SolvedMembers.Solid s)
+    {
+        var x = new double[24];
+        for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) x[3 * a + k] = members.Xyz[3 * s.Joints[a] + k];
+        return x;
+    }
+
+    private bool Flat(SolvedMembers.Solid s)
+    {
+        var x = Places(s);
+        Span<double> slope = stackalloc double[24];
+        for (var c = 0; c < 8; c++) if (!(Slopes(x, Corner[c][0], Corner[c][1], Corner[c][2], slope, default) > 0)) return true;
+        return false;
+    }
+
+    /// <summary>The eight shapes' slopes along the building's axes at a place of the element; gives the volume there, and the axes' inverse.</summary>
+    private static double Slopes(ReadOnlySpan<double> x, double r, double s, double t, Span<double> slope, Span<double> inverse)
+    {
+        Span<double> own = stackalloc double[24];
+        Span<double> j = stackalloc double[9];
+        for (var a = 0; a < 8; a++)
+        {
+            double u = Corner[a][0], v = Corner[a][1], w = Corner[a][2];
+            own[3 * a] = u * (1 + v * s) * (1 + w * t) / 8;
+            own[3 * a + 1] = v * (1 + u * r) * (1 + w * t) / 8;
+            own[3 * a + 2] = w * (1 + u * r) * (1 + v * s) / 8;
+            for (var i = 0; i < 3; i++) for (var k = 0; k < 3; k++) j[3 * i + k] += own[3 * a + i] * x[3 * a + k];
+        }
+        var det = j[0] * (j[4] * j[8] - j[5] * j[7]) - j[1] * (j[3] * j[8] - j[5] * j[6]) + j[2] * (j[3] * j[7] - j[4] * j[6]);
+        Span<double> inv = [(j[4] * j[8] - j[5] * j[7]) / det, (j[2] * j[7] - j[1] * j[8]) / det, (j[1] * j[5] - j[2] * j[4]) / det,
+            (j[5] * j[6] - j[3] * j[8]) / det, (j[0] * j[8] - j[2] * j[6]) / det, (j[2] * j[3] - j[0] * j[5]) / det,
+            (j[3] * j[7] - j[4] * j[6]) / det, (j[1] * j[6] - j[0] * j[7]) / det, (j[0] * j[4] - j[1] * j[3]) / det];
+        for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) slope[3 * a + k] = inv[3 * k] * own[3 * a] + inv[3 * k + 1] * own[3 * a + 1] + inv[3 * k + 2] * own[3 * a + 2];
+        if (!inverse.IsEmpty) inv.CopyTo(inverse);
+        return det;
+    }
+
+    /// <summary>The modes' slopes at a place: 1 - r squared and its two like, along the building's axes, less what they come to over the whole element.</summary>
+    private static void Modes(ReadOnlySpan<double> inverse, double r, double s, double t, ReadOnlySpan<double> mean, Span<double> slope)
+    {
+        for (var k = 0; k < 3; k++) { slope[k] = -2 * r * inverse[3 * k]; slope[3 + k] = -2 * s * inverse[3 * k + 1]; slope[6 + k] = -2 * t * inverse[3 * k + 2]; }
+        if (!mean.IsEmpty) for (var k = 0; k < 9; k++) slope[k] -= mean[k];
+    }
+
+    private static void Strain(ReadOnlySpan<double> slope, ReadOnlySpan<double> u, Span<double> e)
+    {
+        for (var a = 0; a < slope.Length; a += 3)
+        {
+            double x = slope[a], y = slope[a + 1], z = slope[a + 2], p = u[a], q = u[a + 1], w = u[a + 2];
+            e[0] += x * p; e[1] += y * q; e[2] += z * w; e[3] += y * p + x * q; e[4] += z * p + x * w; e[5] += z * q + y * w;
+        }
+    }
+
+    private static void Push(ReadOnlySpan<double> slope, ReadOnlySpan<double> s, double volume, Span<double> f)
+    {
+        for (var a = 0; a < slope.Length; a += 3)
+        {
+            double x = slope[a] * volume, y = slope[a + 1] * volume, z = slope[a + 2] * volume;
+            f[a] += x * s[0] + y * s[3] + z * s[4]; f[a + 1] += y * s[1] + x * s[3] + z * s[5]; f[a + 2] += z * s[2] + x * s[4] + y * s[5];
+        }
+    }
+
+    /// <summary>
+    /// A solid's values for the joints' movements <paramref name="u"/>, in the file's units; <paramref name="factors"/> is how much of each load pattern
+    /// the load case has. False when a load on it is of a kind not worked out yet.
+    /// </summary>
+    public bool Work(int at, double[][] u, double[] factors, Span<double> values)
+    {
+        var solid = members.Solids[at];
+        if (solid.Why is not null) return false;
+        var m = members.Materials[solid.Material];
+        double two = m.E / (1 + m.Nu), lam = two * m.Nu / (1 - 2 * m.Nu), g = m.G;
+        // warmed, it grows alike each way: that part of its strain makes no stress
+        var warm = 0.0;
+        foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * m.Alpha;
+        void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
+        {
+            var all = lam * (e[0] + e[1] + e[2]) - (3 * lam + two) * warm;
+            s[0] = all + two * e[0]; s[1] = all + two * e[1]; s[2] = all + two * e[2]; s[3] = g * e[3]; s[4] = g * e[4]; s[5] = g * e[5];
+        }
+        var x = Places(solid);
+        Span<double> d = stackalloc double[24];
+        for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) d[3 * a + k] = u[solid.Joints[a]][k];
+
+        Span<double> slope = stackalloc double[24], inner = stackalloc double[9], axes = stackalloc double[9], mean = stackalloc double[9], e = stackalloc double[6], s = stackalloc double[6], one = stackalloc double[9], push = stackalloc double[9];
+        var place = 1 / Math.Sqrt(3);
+        var whole = 0.0;
+        for (var n = 0; n < 8; n++)
+        {
+            double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
+            var here = Slopes(x, r, v, t, slope, axes);
+            Modes(axes, r, v, t, default, inner);
+            for (var k = 0; k < 9; k++) mean[k] += inner[k] * here;
+            whole += here;
+        }
+        for (var k = 0; k < 9; k++) mean[k] /= whole;
+        // the modes' sizes: nothing holds them, so what the joints' movements push them with and their own stiffness are in balance
+        Span<double> h = stackalloc double[90];
+        for (var n = 0; n < 8 && solid.Bends; n++)
+        {
+            double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
+            var here = Slopes(x, r, v, t, slope, axes);
+            Modes(axes, r, v, t, mean, inner);
+            e.Clear(); Strain(slope, d, e); Stress(e, s, warm);
+            push.Clear(); Push(inner, s, here, push);
+            for (var i = 0; i < 9; i++) h[10 * i + 9] -= push[i];
+            for (var i = 0; i < 9; i++)
+            {
+                one.Clear(); one[i] = 1; e.Clear(); Strain(inner, one, e); Stress(e, s);
+                push.Clear(); Push(inner, s, here, push);
+                for (var k = 0; k < 9; k++) h[10 * k + i] += push[k];
+            }
+        }
+        one.Clear();
+        if (solid.Bends) Solve(h, one);
+
+        Span<double> force = stackalloc double[24];
+        Span<double> part = stackalloc double[8];
+        for (var n = 0; n < 8; n++)
+        {
+            double r = Corner[n][0] * place, v = Corner[n][1] * place, t = Corner[n][2] * place;
+            var here = Slopes(x, r, v, t, slope, axes);
+            Modes(axes, r, v, t, mean, inner);
+            e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
+            Push(slope, s, here, force);
+            for (var a = 0; a < 8; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * v) * (1 + Corner[a][2] * t) / 8;
+        }
+        foreach (var load in solid.Loads)
+        {
+            if (factors[load.Pattern] == 0) continue;
+            if (load.Kind == SolvedMembers.LoadKind.Temperature) continue;
+            if (load.Kind == SolvedMembers.LoadKind.Force) { Press(x, Face[load.Axis - 1], factors[load.Pattern] * load.Values[0], force); continue; }
+            if (load.Kind != SolvedMembers.LoadKind.SelfWeight) return false;
+            for (var a = 0; a < 8; a++) force[3 * a + load.Axis] -= factors[load.Pattern] * load.Values[0] * m.Weight * part[a];
+        }
+        for (var c = 0; c < 8; c++)
+        {
+            Slopes(x, Corner[c][0], Corner[c][1], Corner[c][2], slope, axes);
+            Modes(axes, Corner[c][0], Corner[c][1], Corner[c][2], mean, inner);
+            var row = values.Slice(c * PerJoint, PerJoint);
+            row.Clear();
+            Strain(slope, d, row[..6]); Strain(inner, one, row[..6]); Stress(row[..6], row.Slice(6, 6), warm);
+            force.Slice(3 * c, 3).CopyTo(row[12..]);
+        }
+        return true;
+    }
+
+    /// <summary>The corners of a face, in turn round it, so that its own axis points into the element.</summary>
+    private static readonly int[][] Face = [[0, 4, 5, 1], [1, 5, 7, 3], [3, 7, 6, 2], [2, 6, 4, 0], [0, 1, 3, 2], [4, 6, 7, 5]];
+
+    /// <summary>Takes what a pressure on a face gives its joints off the forces there: pressed in where it is positive, square to the face at each of two points each way.</summary>
+    private static void Press(ReadOnlySpan<double> x, int[] face, double pressure, Span<double> force)
+    {
+        Span<double> shape = stackalloc double[4], a = stackalloc double[3], b = stackalloc double[3];
+        var place = 1 / Math.Sqrt(3);
+        for (var n = 0; n < 4; n++)
+        {
+            double r = n is 0 or 3 ? -place : place, s = n < 2 ? -place : place;
+            a.Clear(); b.Clear();
+            for (var c = 0; c < 4; c++)
+            {
+                double u = c is 0 or 3 ? -1 : 1, v = c < 2 ? -1 : 1;
+                shape[c] = (1 + u * r) * (1 + v * s) / 4;
+                for (var k = 0; k < 3; k++) { a[k] += u * (1 + v * s) / 4 * x[3 * face[c] + k]; b[k] += v * (1 + u * r) / 4 * x[3 * face[c] + k]; }
+            }
+            double p = pressure * (a[1] * b[2] - a[2] * b[1]), q = pressure * (a[2] * b[0] - a[0] * b[2]), w = pressure * (a[0] * b[1] - a[1] * b[0]);
+            for (var c = 0; c < 4; c++) { force[3 * face[c]] -= shape[c] * p; force[3 * face[c] + 1] -= shape[c] * q; force[3 * face[c] + 2] -= shape[c] * w; }
+        }
+    }
+
+    /// <summary>Nine equations, each row's right side in its tenth place.</summary>
+    private static void Solve(Span<double> h, Span<double> x)
+    {
+        for (var i = 0; i < 9; i++)
+        {
+            var top = i;
+            for (var k = i + 1; k < 9; k++) if (Math.Abs(h[10 * k + i]) > Math.Abs(h[10 * top + i])) top = k;
+            if (top != i) for (var c = i; c < 10; c++) (h[10 * i + c], h[10 * top + c]) = (h[10 * top + c], h[10 * i + c]);
+            for (var k = i + 1; k < 9; k++) { var f = h[10 * k + i] / h[10 * i + i]; if (f != 0) for (var c = i; c < 10; c++) h[10 * k + c] -= f * h[10 * i + c]; }
+        }
+        for (var i = 8; i >= 0; i--) { var v = h[10 * i + 9]; for (var c = i + 1; c < 9; c++) v -= h[10 * i + c] * x[c]; x[i] = v / h[10 * i + i]; }
+    }
+}
