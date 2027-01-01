@@ -167,7 +167,7 @@ public sealed partial class SdbEdits
         var up = v.Upright;
         return (v, new(StringComparer.Ordinal)
         {
-            ["Area"] = up.Area, ["TorsConst"] = SdShapes.Torsion([.. drawn.Shapes.DistinctBy(s => s.Outline.Length == 0 ? s.GetHashCode().ToString(CultureInfo.InvariantCulture) : string.Join(" ", s.Outline))], s => modulus(s.Material, "G") / modulus(drawn.Material, "G")), ["I33"] = up.I33, ["I22"] = up.I22, ["I23"] = up.I23, ["AS2"] = up.As2, ["AS3"] = up.As3,
+            ["Area"] = up.Area, ["TorsConst"] = SdShapes.Torsion([.. drawn.Shapes.DistinctBy(s => s.Outline.Length == 0 ? s.GetHashCode().ToString(CultureInfo.InvariantCulture) : string.Join(" ", s.Outline))], s => modulus(s.Material, "G") / modulus(drawn.Material, "G"), sap2000: true), ["I33"] = up.I33, ["I22"] = up.I22, ["I23"] = up.I23, ["AS2"] = up.As2, ["AS3"] = up.As3,
             ["S33Top"] = up.I33 / (v.Top - up.Y), ["S33Bot"] = up.I33 / (up.Y - v.Bottom), ["S22Left"] = up.I22 / (up.X - v.Left), ["S22Right"] = up.I22 / (v.Right - up.X), ["Z33"] = up.Z33, ["Z22"] = up.Z22,
             ["R33"] = Math.Sqrt(up.I33 / up.Area), ["R22"] = Math.Sqrt(up.I22 / up.Area), ["CGOffset3"] = (v.Left + v.Right) / 2 - up.X, ["CGOffset2"] = up.Y - (v.Bottom + v.Top) / 2,
         });
