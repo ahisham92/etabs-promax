@@ -97,8 +97,8 @@ static class SdbTableOptionTests
             {
                 (frame, pattern) = (S(T(now, Frames)[0], "Frame"), S(T(now, "LOAD PATTERN DEFINITIONS")[0], "LoadPat"));
                 foreach (var degrees in new[] { 20, 35 }) T(now, table).Add(R($"Frame={frame}   LoadPat={pattern}   Type=Temperature   Temp={degrees}   JtPattern=None"));
-            }, now => Check(T(now, table).RemoveAll(r => S(r, "Frame") == frame && S(r, "Temp") == "20") == 1, "the first temperature is not in the file"));
-            Check(T(t, table).Where(r => S(r, "Frame") == frame).Select(r => S(r, "Temp")).ToList() is ["35"], "35 is not what is left");
+            }, now => Check(T(now, table).RemoveAll(r => S(r, "Frame") == frame && S(r, "LoadPat") == pattern && S(r, "Temp") == "20") == 1, "the first temperature is not in the file"));
+            Check(T(t, table).Where(r => S(r, "Frame") == frame && S(r, "LoadPat") == pattern).Select(r => S(r, "Temp")).ToList() is ["35"], "35 is not what is left");
         });
         yield return ("a coordinate system added, turned, and a joint given in it", () =>
         {

@@ -4746,15 +4746,21 @@ public sealed partial class SdbEdits
         var kind = Math.Sqrt(dx * dx + dy * dy) / lengthFirst < 1e-3 ? Vertical : Level;
         // A frame with none of the three references after its lengths set, as a new frame has them (the real pile model's
         // last beam has a 1 there, its new beam 0).
-        bool Fits(Value f) => Is(f, "S_LINEOBJECTS", 4) && f.Items![FOrientation].Number == kind && f.Items[FAxes].Items?.Count == 9
-                && f.Items[FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0;
+        bool Fits(Value f) => f.Items![FOrientation].Number == kind && Any(f);
+        bool Whole(Value f) => Is(f, "S_LINEOBJECTS", 4) && f.Items![FAxes].Items?.Count == 9;
+        bool Any(Value f) => Whole(f) && f.Items![FRef].Number == 0 && f.Items[FRef + 1].Number == 0 && f.Items[FRef + 2].Number == 0;
         // A new frame has no end offsets, no releases and field 39 1 (Model-B N02, N04: the last column there had offsets,
         // releases and 0), so a frame without them is taken when the model has one.
         bool Plain(Value f) => f.Items![FOptions] is { Kind: Kind.Raw } o && o.Bytes.All(b => b == 0) && f.Items[39].Number == 1
             && (f.Items[FReleases].Items ?? []).All(r => r.Items is not null || r.Number == 0);
         var template = frames.LastOrDefault(f => Fits(f) && Plain(f)) ?? frames.LastOrDefault(Fits)
             ?? Shapes("Frames").LastOrDefault(f => Fits(f) && Plain(f)) ?? Shapes("Frames").LastOrDefault(Fits)
-            ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
+            // One of its kind with references of its own, which the copy does not take (s5.sdb, every beam of it, 2027-01-01).
+            ?? frames.LastOrDefault(f => Whole(f) && f.Items![FOrientation].Number == kind);
+        // The first beam of a model of columns alone, or the first column of one of beams, is a copy of a frame of the other kind with what
+        // its own kind has (the 0.5.2 test on s5.sdb, 2027-01-01): the kind, and the output stations below.
+        var other = template is null;
+        template ??= frames.LastOrDefault(f => Any(f) && Plain(f)) ?? frames.LastOrDefault(Any) ?? throw NoTemplate(kind == Level ? "a level frame" : "a column");
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
 
@@ -4766,6 +4772,7 @@ public sealed partial class SdbEdits
         f[FJointI].Number = points.IndexOf(i) + 1;
         f[FJointJ].Number = points.IndexOf(j) + 1;
         f[FSection].Number = sectionPlace;
+        for (var at = FRef; at < FRef + 3; at++) f[at].Number = 0;
         f[FMeshed].Number = 2;
         f[FAnalysed].Number = 0;
         f[FMesh].Number = 0;
@@ -4812,6 +4819,15 @@ public sealed partial class SdbEdits
         // (P01's CPM-Roof beams at 8, top centre) gave a copy 8 and no record, and setting its insertion point was then
         // refused (replicate_objects, every-command test 2026-12-06). SetFrameInsertionPoint adds the record.
         f[FCardinal].Number = 10;
+        if (other)
+        {
+            // The series' beams have at least 2 stations and one every 0.5 m, its columns 3 and no spacing.
+            f[FOrientation].Number = kind;
+            f[FUseMaxSpacing].Number = kind == Level ? 1 : 0;
+            f[FMinStations].Number = kind == Level ? 2 : 3;
+            if (kind == Level) SetDouble(f[FMaxSpacing], UnitsNow is >= 1 and <= 4 ? 24 * Inch() : 0.5 * Math.Round(Inch() / 0.0254, 9));
+            NotProven($"frame {name}, the model's first {(kind == Level ? "that is not a column" : "column")}");
+        }
         if (brace)
         {
             f[FOrientation].Number = 3;
