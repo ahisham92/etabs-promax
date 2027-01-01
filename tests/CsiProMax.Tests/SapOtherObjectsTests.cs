@@ -605,13 +605,15 @@ static class SapOtherObjectsTests
             Check(Run(link, "add_solids_between_areas", new { areas = two })["solids"]!.AsArray().Count == 8, "the tool makes 8 by default");
 
             // Make Best Shape: the second area drawn from another corner and the other way round gives the straight block again; Regular Shape
-            // (Block): the upright block that holds both (built from the names, Ahmed 2027-01-01; not proven against SAP2000 yet).
+            // (Block): the upright block of two faces, and nothing of others (SAP2000's EX6 to EX11, 2027-01-01).
             double[][] turned = [B[2], B[1], B[0], B[3]];
             var straight = SapOtherObjects.BetweenAreas(A, SapOtherObjects.BestPairing(A, turned), 2, 2, 2);
             Check(straight.SelectMany(x => x).SelectMany(x => x).SequenceEqual(block.SelectMany(x => x).SelectMany(x => x)) && SapOtherObjects.BestPairing(A, B).SequenceEqual(B), "the corners paired across");
             double[][] pulled = [[0, 0, 4], [5, 0.5, 4], [4, 4, 4], [0, 4, 4]];
-            var (low, high) = SapOtherObjects.Block(A, pulled, 2);
-            Check(At(low[0], 0, 0, 3) && At(low[2], 5, 4, 3) && At(high[1], 5, 0, 4) && At(SapOtherObjects.Block(A, pulled, 0).Second[2], 5, 4, 4), "the block round both areas");
+            var (low, high) = SapOtherObjects.Block(A, turned, 2);
+            Check(At(low[0], 0, 0, 3) && At(low[2], 4, 4, 3) && At(high[1], 4, 0, 4) && At(SapOtherObjects.Block(A, turned, 0).Second[2], 4, 4, 4), "the block of two faces");
+            var nothing = false; try { SapOtherObjects.Block(A, pulled, 2); } catch (ArgumentException) { nothing = true; }
+            Check(nothing, "no block of areas that are not its faces (SAP2000's EX9)");
 
             // Add Areas between Lines: two beams of one story side by side.
             var beams = Physical.Frames(link.Model).Where(f => f.Kind == LineKind.Beam).ToList();

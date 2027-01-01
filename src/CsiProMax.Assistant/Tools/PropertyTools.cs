@@ -264,7 +264,7 @@ public static class PropertyTools
         new("set_cable_tendon_shape", CableTendonShapeText, CableTendonShapeSchema, Ask.Changes, CableTendonShape, CableTendonShapeSays),
         new("extrude_areas_to_solids",
             "SAP2000's Edit > Extrude > Extrude Areas to Solids: each four-sided area (label@story) becomes 'number' solids with 'property' (a solid property; default the first). " +
-            "mode linear (the Linear tab, User Defined): each solid's top is its bottom moved by dx, dy, dz. mode normal (the Linear tab, Normal to Area Surface): plus_number solids of plus_thickness along the area's local +3 axis and minus_number of minus_thickness along -3 (defaults 0.125 and 1 each). mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. mode path (the Advanced tab): one solid per step of 'path' [[x, y, z], ...], each point after the first being where the area moves to, less the first; a point can also be [x, y, z, twist about 1, skew about 2, skew about 3 (degrees), scale 2, scale 3], not yet proven against SAP2000. " +
+            "mode linear (the Linear tab, User Defined): each solid's top is its bottom moved by dx, dy, dz. mode normal (the Linear tab, Normal to Area Surface): plus_number solids of plus_thickness along the area's local +3 axis and minus_number of minus_thickness along -3 (defaults 0.125 and 1 each). mode radial (the Radial tab): each step turns 'angle' degrees about a line parallel to 'axis' (X, Y or Z) through (cx, cy, cz), rising total_rise along it over all the steps. mode path (the Advanced tab): one solid per step of 'path' [[x, y, z], ...], each point after the first being where the area moves to, less the first; a point can also be [x, y, z, twist about 1, skew about 2, skew about 3 (degrees), scale 2, scale 3], about the middle of the areas given. " +
             "delete_source (Delete Source) takes the areas off after. The solids go into the .s2k as SAP2000's.",
             """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"mode":{"type":"string","enum":["linear","normal","radial","path"]},"path":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"plus_thickness":{"type":"number"},"plus_number":{"type":"integer"},"minus_thickness":{"type":"number"},"minus_number":{"type":"integer"},"dx":{"type":"number"},"dy":{"type":"number"},"dz":{"type":"number"},"number":{"type":"integer"},"axis":{"type":"string","enum":["X","Y","Z"]},"cx":{"type":"number"},"cy":{"type":"number"},"cz":{"type":"number"},"angle":{"type":"number"},"total_rise":{"type":"number"},"property":{"type":"string"},"delete_source":{"type":"boolean"}}}""",
             Ask.Changes, ExtrudeAreasToSolids, a => $"Extrude {a.Texts("areas").Count} areas to solids"),
@@ -273,7 +273,7 @@ public static class PropertyTools
             """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"property":{"type":"string"}}}""",
             Ask.Changes, ConvertAreasToSolids, a => $"Convert {a.Texts("areas").Count} areas to solids"),
         new("add_solids_between_areas",
-            "SAP2000's Edit > Extrude > Add Solids between Areas (Area to Area Extrusion): solids filling the space between two four-sided areas (label@story), n1 by n2 along the first area's edges 1-2 and 1-4 and n3 across to the second (defaults 2, 2, 2), with 'property' (a solid property; default the first). The areas stay. best_shape (Make Best Shape) pairs the corners so that the solids are twisted the least; block (Regular Shape (Block): X, Y or Z, the way its faces look) fills the upright block that holds both areas. Those two are not yet proven against SAP2000, so say that when you use them.",
+            "SAP2000's Edit > Extrude > Add Solids between Areas (Area to Area Extrusion): solids filling the space between two four-sided areas (label@story), n1 by n2 along the first area's edges 1-2 and 1-4 and n3 across to the second (defaults 2, 2, 2), with 'property' (a solid property; default the first). The areas stay. best_shape (Make Best Shape) pairs the corners so that the solids are twisted the least; block (Regular Shape (Block): X, Y or Z, the way its faces look) fills the upright block whose two faces the areas are; for areas that are not, SAP2000 makes nothing and so does this.",
             """{"type":"object","required":["areas"],"properties":{"areas":{"type":"array","items":{"type":"string"}},"n1":{"type":"integer"},"n2":{"type":"integer"},"n3":{"type":"integer"},"property":{"type":"string"},"best_shape":{"type":"boolean"},"block":{"type":"string","enum":["X","Y","Z"]}}}""",
             Ask.Changes, AddSolidsBetweenAreas, a => "Add solids between two areas"),
         new("add_areas_between_lines",
@@ -295,7 +295,7 @@ public static class PropertyTools
             """{"type":"object","properties":{"set":{"type":"object"},"was":{"type":"string"},"delete":{"type":"string"},"assembly":{"type":"object","description":"Define > Foundation Assemblies: {name, action: rename (to), update (its objects made again from its property, with rotation in degrees), unlink (the objects stay), delete (with its objects)}"}}}""",
             Ask.Changes, SapFoundationProperties, a => a.TryGetProperty("delete", out _) ? $"Delete foundation property {a.Text("delete")}" : a.TryGetProperty("set", out _) ? "Set a foundation property" : "List the foundation properties"),
         new("extrude_along_path",
-            "SAP2000's Edit > Extrude, Advanced tab (Define Extrusion Path): what points (each [x, y, z]) to frames, or lines (each [x1, y1, z1, x2, y2, z2]) to areas, along 'path' [[x, y, z], ...]: each path point after the first is where the object moves to, less the first, and each step makes one frame or area with 'section' (a frame section for points, an area section for lines). A path point can be [x, y, z, twist about 1, skew about 2, skew about 3 (degrees), scale 2, scale 3]: these are not yet proven against SAP2000, so say that when you use them.",
+            "SAP2000's Edit > Extrude, Advanced tab (Define Extrusion Path): what points (each [x, y, z]) to frames, or lines (each [x1, y1, z1, x2, y2, z2]) to areas, along 'path' [[x, y, z], ...]: each path point after the first is where the object moves to, less the first, and each step makes one frame or area with 'section' (a frame section for points, an area section for lines). A path point can be [x, y, z, twist about 1, skew about 2, skew about 3 (degrees), scale 2, scale 3], about the middle of what is given.",
             """{"type":"object","required":["what","path","section"],"properties":{"what":{"type":"string","enum":["points","lines"]},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"lines":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"path":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"section":{"type":"string"}}}""",
             Ask.Changes, ExtrudeAlongPath, a => $"Extrude {a.Text("what")} along a path"),
         new("switch_solid_faces",
@@ -991,12 +991,13 @@ public static class PropertyTools
         var number = a.Whole("number", 1);
         var made = Core(() => link.Edit(m =>
         {
+            var middle = SapPathExtrude.Middle(corners.SelectMany(c => c.Corners));
             var solids = new JsonArray();
             foreach (var (_, c) in corners)
                 foreach (var s in radial
                     ? SapOtherObjects.ExtrudeRadial(c, a.Text("axis", "Z"), a.Number("cx", 0), a.Number("cy", 0), a.Number("cz", 0), a.Number("angle", 0), number, a.Number("total_rise", 0))
                     : mode == "path"
-                    ? SapPathExtrude.Solids(c, Path(a))
+                    ? SapPathExtrude.Solids(c, Path(a), middle)
                     : mode == "normal"
                     ? SapOtherObjects.ExtrudeNormal(c, a.Number("plus_thickness", 0.125), a.Whole("plus_number", 1), a.Number("minus_thickness", 0.125), a.Whole("minus_number", 1))
                     : SapOtherObjects.ExtrudeLinear(c, a.Number("dx", 0), a.Number("dy", 0), a.Number("dz", 0), number))

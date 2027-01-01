@@ -146,13 +146,20 @@ internal sealed partial class SolvedResults
     private bool Late(RunCase c) => _y.Case(c.After) is { } first && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) == first) ?? "");
 
     /// <summary>
-    /// Whether a linear case or modes start from a nonlinear case with P-delta. The joint forces of solids and planes then hold what that case's stresses pull sideways
-    /// with, which has not been held against the program's own yet: they are left to it, the stresses and strains are not.
+    /// How the joints stand, and how much of each load pattern there is, at the end of the nonlinear case with P-delta that a linear case or modes start from (also
+    /// those of a time history or a spectrum); null for another. What that case's stresses pull sideways with is in the joint forces of solids and planes.
     /// </summary>
-    internal bool LeansFrom(string loadCase)
+    internal (double[][] Moved, double[] Factors)? LeansFrom(string loadCase)
     {
         var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
-        return c is { Code: not (502 or 509), From.Length: > 0 } && StartOf(c)?.Start is not null;
+        return c is { Code: not (502 or 509), From.Length: > 0 } && StartOf(c) is { Start: { } u } start ? (u, start.On ?? new double[_m.Patterns.Count]) : null;
+    }
+
+    /// <summary>Whether a linear case or modes start from a nonlinear case without P-delta: whether stresses pull sideways then has not been seen, so those joint forces of solids and planes are left to the program.</summary>
+    internal bool StartsUpright(string loadCase)
+    {
+        var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
+        return c is { Code: not (502 or 509), From.Length: > 0 } && !_bends.Contains(_cases.FirstOrDefault(x => _y.Case(x) is { } y && y == _y.Case(c.From)) ?? "");
     }
 
     /// <summary>How many steps of a load case can be shown one by one for a call: of a load case of several, a time history, a nonlinear case. 0 for another.</summary>
