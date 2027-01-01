@@ -235,7 +235,7 @@ internal static class NumericResults
     /// it reads the others; <see cref="Helpers"/> lets helper windows start on the rest while that window reads the story,
     /// modal and design tables; <see cref="Finish"/> has it join them and waits.
     /// </summary>
-    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, DateTime? analysedUtc = null, string? trace = null)
+    internal sealed class Writer(string folder, string stamp, IReadOnlyList<string> cases, Action<string> say, string? trace = null)
     {
         private sealed record Job(string Call, int[] Cases, int Tried);
 
@@ -299,7 +299,7 @@ internal static class NumericResults
         private bool Begin()
         {
             if (_keep is { } had) return had;
-            var keep = KeepsFor(folder, stamp, cases, analysedUtc);
+            var keep = KeepsFor(folder, stamp, cases);
             if (!keep && Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
             File.WriteAllText(Path.Combine(folder, ReadingFile), new JsonObject { ["stamp"] = stamp, ["units"] = "set again", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()) }.ToJsonString());
@@ -1003,9 +1003,9 @@ internal static class NumericResults
 
     /// <summary>
     /// Whether the folder's files are of this same analysis and these load cases, so a run keeps them: its reading file
-    /// says so, or (a folder written before there was one, 0.4.92) every file in it was written after the analysis.
+    /// says so, and that it was written with the program's units set again (<see cref="EditableTables.SetUnitsAgain"/>).
     /// </summary>
-    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases, DateTime? analysedUtc)
+    internal static bool KeepsFor(string folder, string stamp, IReadOnlyList<string> cases)
     {
         try
         {
@@ -1017,12 +1017,35 @@ internal static class NumericResults
                 // one written before 2027-01-01 may hold numbers a thousand times too small, read after a design: read again (EditableTables.SetUnitsAgain)
                 return j["units"] is not null && j["stamp"]?.GetValue<string>() == stamp && (j["cases"] as JsonArray ?? []).Select(x => x!.GetValue<string>()).SequenceEqual(cases);
             }
-            if (Index(folder) is { } index) return index.Stamp == stamp && index.Cases.SequenceEqual(cases);
-            if (analysedUtc is not { } at) return false;
-            var files = Directory.EnumerateFiles(folder, "*.bin", SearchOption.AllDirectories).ToList();
-            return files.Count > 0 && files.All(f => File.GetLastWriteTimeUtc(f) > at);
+            return false; // 0.4.91 and 0.4.92 wrote no reading file, and their numbers may be a thousand times too small as well
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return false; }
+    }
+
+    private static (string Folder, DateTime At, bool Wrong)? _thousandth;
+
+    /// <summary>
+    /// Whether the folder holds numbers a thousand times too small: an older version read them after a design
+    /// (<see cref="EditableTables.SetUnitsAgain"/>). The frames' own stations tell: the furthest is the longest frame's
+    /// length, and here a thousandth of it. Nothing is said of a folder this version read, or one without frame forces.
+    /// </summary>
+    internal static bool Thousandth(string folder, double longest)
+    {
+        try
+        {
+            var reading = Path.Combine(folder, ReadingFile);
+            if (!File.Exists(reading)) reading = Path.Combine(folder, "index.json"); // 0.4.91 and 0.4.92
+            if (longest <= 0 || !File.Exists(reading)) return false;
+            var at = File.GetLastWriteTimeUtc(reading);
+            if (_thousandth is { } had && had.Folder == folder && had.At == at) return had.Wrong;
+            if (JsonNode.Parse(File.ReadAllText(reading))?["units"] is not null) return false;
+            if (Index(folder) is not { } index || Enumerable.Range(0, index.Cases.Count).Where(i => InFolder(folder, "FrameForce", i)).Cast<int?>().FirstOrDefault() is not { } first) return false;
+            var stations = Load(folder, "FrameForce", first).Numbers.FirstOrDefault(n => n.Name == "ObjSta").Values;
+            var wrong = stations is { Length: > 0 } && stations.Max() / longest is > 0.0005 and < 0.0011;
+            _thousandth = (folder, at, wrong);
+            return wrong;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or InvalidDataException) { return false; }
     }
 
     /// <summary>How long a results file another reader has open is waited for before it counts as refused.</summary>
