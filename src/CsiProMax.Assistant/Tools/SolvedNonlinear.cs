@@ -124,7 +124,7 @@ internal sealed partial class SolvedResults
         if (StepsOfCase(loadCase) is > 0 and var n) return Has(call, loadCase) ? n : 0;
         if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c) return 0;
         // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which they do not have (RS2U, 0.04 of 170 kN)
-        if (IsJoint(call)) return call == "JointReact" && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
+        if (IsJoint(call)) return IsReaction(call) && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
         if (NonlinearOf(loadCase) is not { } n1) return 0;
@@ -140,12 +140,13 @@ internal sealed partial class SolvedResults
     internal int NonlinearSteps(string loadCase) => NonlinearOf(loadCase) is { } n ? n.Case.Steps : 0;
 
     /// <summary>The forces a nonlinear case's members put on their joints at a step, as <see cref="EndForces(string, int, IReadOnlyList{int}, IReadOnlyList{int})"/>: a frame that is not elastic has the ends the program kept.</summary>
-    internal double[]?[] NonlinearForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells)
+    internal double[]?[] NonlinearForces(string loadCase, int step, IReadOnlyList<int> frames, IReadOnlyList<int> shells, bool inside = false)
     {
         var n = NonlinearOf(loadCase) ?? throw new IOException($"{loadCase} could not be worked out from its steps");
         try
         {
             var u = Joints("JointDispl", n.Case, step);
+            if (inside) return ShellForces(u, n.Factors[step], shells);
             var made = EndForces(n.Case, u, n.Factors[step], frames, shells, StateOf(n, step));
             if (n.Differ.Count == 0) return made;
             (double[] I, double[] J)[] kept;

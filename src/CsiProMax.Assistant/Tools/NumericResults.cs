@@ -159,6 +159,7 @@ internal static class NumericResults
         // The link hands the program's objects wrapped (EtabsApi: ETABS 23 is called through its API's interfaces, not
         // IDispatch), so the call is made on the object inside through its interface. 0.4.91 on Ahmed's model
         // (2026-11-29 18:54): looked up on the wrapper, every call was "not there" and the run fell back to tables.
+        EditableTables.SetUnitsAgain(m); // a design before this leaves ETABS's numbers a thousand times too small (2027-01-01)
         object results = m.Results;
         var target = results is EtabsApi api ? api.Target : results;
         dynamic setup = m.Results.Setup;
@@ -266,7 +267,7 @@ internal static class NumericResults
                 if ((keep || Checked(c)) && Current(folder, c, 0)) { _calls.Add(c); kept++; continue; }
                 // Tried twice: a call that does not work at all is read as a table, one that failed once is not.
                 string? why = null;
-                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _); attempt++) { }
+                for (var attempt = 0; attempt < Tries && !Read(main, c, [0], out why, out _) && !_stopped.ContainsKey(c); attempt++) { }
                 if (why is null) _calls.Add(c);
                 else _failed[c] = $"{c} for {cases[0]}: {why}";
             }
@@ -846,7 +847,7 @@ internal static class NumericResults
             if (ok.Count > 0)
                 lines.Add($"Joint and member results for {cases.Count} load cases read with the numeric results calls by {by} in {_watch.Elapsed.TotalMinutes:0.0} min ({string.Join(", ", ok)}), kept in \"{Path.GetFileName(folder)}\" beside the run copy" +
                           (missing.Count == 0 ? ", every load case whole." : $"; {missing.Count} not read: {string.Join("; ", missing.Take(6))}{(missing.Count > 6 ? "; ..." : "")}."));
-            foreach (var (call, why) in _stopped) lines.Add($"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}");
+            foreach (var (call, why) in _stopped) lines.Add(_inARow.GetValueOrDefault(call) >= MostFailuresInARow ? $"{call} was stopped after {MostFailuresInARow} load cases failed in a row: {why}" : $"{call} was not asked again: {why}");
             return ok;
         }
 
@@ -903,6 +904,31 @@ internal static class NumericResults
             return true;
         }
 
+        /// <summary>How long the read waits in all for a program that is still working on a call it was given up on (a test gives its own).</summary>
+        internal static TimeSpan Patience { get; set; } = TimeSpan.FromMinutes(15);
+        internal static TimeSpan AskAgain { get; set; } = TimeSpan.FromSeconds(5);
+        private TimeSpan _waited;
+
+        /// <summary>
+        /// A call the program did not come back from in time is often only slow: after the designs of the large building ETABS 23.2
+        /// needed more than three minutes for one call it had answered in two seconds, and every later one was refused for it, 432 reads
+        /// of them (large-11, 2027-01-01). So the read waits here until the program answers again, and leaves that one call alone after.
+        /// </summary>
+        private void WaitForAnswer(ICsiLink link, string call, string why)
+        {
+            _stopped.TryAdd(call, why);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var answers = false;
+            while (!answers && _waited + watch.Elapsed < Patience)
+            {
+                try { link.Raw("ask whether it answers", m => (object?)m.GetModelIsLocked()); answers = true; }
+                catch (EtabsException ex) when (ex.NoAnswer) { Thread.Sleep(AskAgain); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { answers = true; }
+            }
+            _waited += watch.Elapsed;
+            TraceLine($"{link.Program.Name} {(answers ? "answers again" : "still does not answer")} after {watch.Elapsed.TotalSeconds:0} s more; {call} for every element is not asked again");
+        }
+
         /// <summary>Reads load cases of one call on one window, split by load case and kept. False with why when it did not.</summary>
         private bool Read(ICsiLink link, string call, int[] at, out string? why, out bool gone)
         {
@@ -939,6 +965,7 @@ internal static class NumericResults
                 why = (ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message;
                 gone = ex is InvalidOperationException;
                 TraceLine($"{call} for {string.Join(", ", names)}: failed after {watch.ElapsedMilliseconds} ms: {why}");
+                if (ex is EtabsException { NoAnswer: true }) WaitForAnswer(link, call, why);
                 return false;
             }
         }

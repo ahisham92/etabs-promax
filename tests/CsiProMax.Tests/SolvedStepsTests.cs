@@ -26,6 +26,7 @@ static class SolvedStepsTests
             Case("SPX", "Response Spectrum", ["MODALCASE", "\"MODAL\"", "MODALCOMBO", "\"CQC\"", "DIRCOMBO", "\"SRSS\"", "DAMPING", "0.05", "ECCRATIO", "0"], ["ACCEL", "\"U1\"", "FUNC", "\"RSF\"", "SF", F(spectrum)]),
             Case("GRAV", "Nonlinear Static", Pattern("DEAD", "1"), Pattern("SDL", "1"), Pattern("LIV", "0.25")),
             Case("PUSHX", "Nonlinear Static", ["GEONONLIN", "\"PDELTA\""], Pattern("EX", "1")),
+            Case("SDL", "Linear Static", Pattern("SDL", "1")),
             Case("LMH", "Linear Modal History", ["MODALCASE", "\"MODAL\"", "NUMSTEPS", "100", "STEPSIZE", "0.05", "DAMPING", "0.05"], ["ACCEL", "\"U1\"", "FUNC", "\"THF\"", "SF", F(history)]),
         ]);
         return m;
@@ -38,7 +39,10 @@ static class SolvedStepsTests
         {
             ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", sample), folder);
             // the pushover sample has its modes blanked, which a spectrum needs; the other one brings that run's own
-            if (sample != Histories) using (var zip = ZipFile.OpenRead(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", Histories))) foreach (var e in zip.Entries.Where(e => e.Name.StartsWith("etabs.", StringComparison.Ordinal))) e.ExtractToFile(Path.Combine(folder, e.Name), true);
+            if (sample == "solved-pushover.zip") using (var zip = ZipFile.OpenRead(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", Histories))) foreach (var e in zip.Entries.Where(e => e.Name.StartsWith("etabs.", StringComparison.Ordinal))) e.ExtractToFile(Path.Combine(folder, e.Name), true);
+            // a sample without its run's log: these models of ETABS were run in N and mm
+            var log = Path.ChangeExtension(Path.Combine(folder, file), ".LOG");
+            if (!File.Exists(log)) File.WriteAllText(log, " UNITS (FORCE, LENGTH, TEMPERATURE, TIME)  = N, mm, C, sec\n");
             var results = Directory.CreateDirectory(Path.Combine(folder, "results")).FullName;
             var solved = SolvedResults.Early(Path.Combine(folder, file), results, model.LoadCases.Select(c => c.Name).ToList(), model.LoadCases.ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why)
                 ?? throw new Exception(why);
@@ -85,6 +89,16 @@ static class SolvedStepsTests
                 Check(compared.Count == 14 && compared.Values.All(c => c >= 100), "compared: " + string.Join(", ", compared.Select(c => $"{c.Key} {c.Value}")));
                 Check(solved.KindOf("AreaJointForceShell", "LMH") is null && solved.KindOf("JointReact", "LMH") is not null, "a history's joint forces of shells hold their own masses, which the files do not say: SAP2000's");
                 Check(solved.StepsShown("JointReact", "PUSHX") == 0, "springs under P-delta push sideways too, which the files do not say: SAP2000's");
+            }));
+
+        yield return ("results from the run's files: the soil under the mesh's joints gives ETABS's own design reactions (RS1N, 2026-12-31)", () =>
+            With("solved-states.zip", "states.EDB", Model(4, 3), (solved, _) =>
+            {
+                var r = solved.Rows(SolvedResults.Soil, "SDL");
+                var whose = r.Texts.First(t => t.Name == "Elm").Values; var z = r.Numbers.First(n => n.Name == "F3").Values;
+                Check(whose.Length == 44, $"{whose.Length} joints of the mesh stand on an area spring, ETABS lists 44");
+                foreach (var (joint, own) in new[] { ("~277", 12.8829), ("~278", 25.8687), ("~279", 8.1068), ("~280", 14.2048), ("~281", 28.0609), ("~304", 14.9003), ("~320", 12.8829) })
+                    Check(Math.Abs(z[Array.IndexOf(whose, joint)] - own) < 6e-5, $"{joint} FZ: {z[Array.IndexOf(whose, joint)]}, ETABS {own}");
             }));
 
         yield return ("results from the run's files: a spectrum's movements and reactions are ETABS's own numbers (RS1P, 2026-12-31)", () =>

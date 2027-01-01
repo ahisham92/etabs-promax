@@ -135,6 +135,22 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         what.Equals("start", StringComparison.OrdinalIgnoreCase) ||
         new[] { "run ", "start ", "open ", "save ", "import " }.Any(w => what.StartsWith(w, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>When the units were last set over themselves (<see cref="Environment.TickCount64"/>); 0 for not since a design.</summary>
+    private long _unitsSet;
+
+    /// <summary>
+    /// Every number the API gives or takes goes by the present units, and a design leaves them wrong inside the program
+    /// (<see cref="EditableTables.SetUnitsAgain"/>), one started by hand in its window too. So they are set over themselves
+    /// after a design and before the first call of a tool: once a second at most, as some tools make thousands of calls.
+    /// </summary>
+    private void UnitsAgain(object m)
+    {
+        var now = Environment.TickCount64;
+        if (_unitsSet != 0 && now - _unitsSet < 1000) return;
+        EditableTables.SetUnitsAgain((dynamic)m);
+        _unitsSet = now;
+    }
+
     /// <summary>
     /// Runs one piece of work on the program's thread and waits for it, for at most <see cref="CallLimit"/>
     /// (<see cref="AnalysisLimit"/> for an analysis or design). A call the program does not come back from (a message
@@ -156,7 +172,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (InvalidOperationException) { throw new EtabsException($"The link to {app} was closed."); }
         void Job()
         {
-            try { done.SetResult(body(Model())); }
+            try { var m = Model(); UnitsAgain(m); done.SetResult(body(m)); }
             catch (EtabsException ex) { done.SetException(ex); }
             // Out of memory stays itself: a table read then reads a load case at a time (ReadTable).
             catch (OutOfMemoryException ex) { done.SetException(ex); }
@@ -167,7 +183,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
                 done.SetException(new EtabsException($"{app} did not answer ({what}). Is {app} still open? {ex.Message}"));
             }
             catch (Exception ex) { done.SetException(new EtabsException($"{app} could not {what}: {ex.Message}")); }
-            finally { if (generation == Volatile.Read(ref _generation)) _stuck = ""; }
+            finally { if (what.Contains("design", StringComparison.OrdinalIgnoreCase)) _unitsSet = 0; if (generation == Volatile.Read(ref _generation)) _stuck = ""; }
         }
         var limit = IsLong(what) ? AnalysisLimit : CallLimit;
         // Waits without throwing: a call that failed must come out as its own EtabsException below, never wrapped

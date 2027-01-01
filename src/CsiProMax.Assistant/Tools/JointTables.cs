@@ -66,7 +66,7 @@ internal static class JointTables
         var (check, most, numbers) = (-1, 0.0, (NumericResults.Read?)null);
         foreach (var i in Enumerable.Range(0, cases.Count).Where(i => solved.OneStep(cases[i]) && NumericResults.Have(folder, call, i)).Take(12))
         {
-            var read = NumericResults.Load(folder, call, i);
+            var read = Loaded(folder, solved, name, i, cases[i]);
             var size = read.Numbers.Where(n => IsDrift(name) ? n.Name is "U1" or "U2" : n.Name is "F1" or "F2" or "F3").Max(n => n.Values.Length == 0 ? 0 : n.Values.Max(Math.Abs));
             if (size > most) (check, most, numbers) = (i, size, read);
         }
@@ -135,7 +135,7 @@ internal static class JointTables
                         if (steps is null || apart is not null) said.Add(apart is null ? $"{name} of the load cases of several steps is {link.Program.Name}'s own, checked on {cases[i]}." : $"{name} of the load cases of several steps is given only for those read from {link.Program.Name}: what the joint results give is not the same for {cases[i]} ({apart}).");
                         steps = apart is null;
                     }
-                    if (one && differs is null && NumericResults.Have(folder, call, i) && Differs(name, rows, Rows(name, NumericResults.Load(folder, call, i), cases[i], places)) is { } off)
+                    if (one && differs is null && NumericResults.Have(folder, call, i) && Differs(name, rows, Rows(name, Loaded(folder, solved, name, i, cases[i]), cases[i], places)) is { } off)
                         differs = $"{cases[i]}, {off}";
                     continue;
                 }
@@ -224,7 +224,7 @@ internal static class JointTables
     private static List<(string[] Key, double[] Values)> Combination(string folder, List<string> cases, SolvedResults? solved, string name, string combo, IReadOnlyDictionary<string, Combos.Def> defs, IReadOnlyList<Place> places)
     {
         var call = Call(name)!;
-        NumericResults.Read Read(string c) => cases.IndexOf(c) is var i && i >= 0 && NumericResults.Have(folder, call, i) ? NumericResults.Load(folder, call, i) : throw new KeyNotFoundException("not read in the run");
+        NumericResults.Read Read(string c) => cases.IndexOf(c) is var i && i >= 0 && NumericResults.Have(folder, call, i) ? Loaded(folder, solved, name, i, c) : throw new KeyNotFoundException("not read in the run");
         if (!IsDrift(name)) return Rows(name, Combos.Build(call, combo, defs, Read), combo, places);
         var built = Combos.Build(DriftCall, combo, defs, c =>
         {
@@ -280,7 +280,20 @@ internal static class JointTables
     /// <summary>A load case's rows made from the joint results: of one step, of the modes, or the largest and smallest of several steps.</summary>
     private static List<(string[] Key, double[] Values)> Made(string folder, SolvedResults solved, string name, int at, string loadCase, IReadOnlyList<Place> places) =>
         IsDrift(name) && solved.IsSteps(loadCase) ? Steps(solved, loadCase, places).Select(r => (r.Key, r.Values.Select((v, k) => k < 2 ? v : Math.Abs(v)).ToArray())).ToList()
-            : Rows(name, NumericResults.Load(folder, Call(name)!, at), loadCase, places);
+            : Rows(name, Loaded(folder, solved, name, at, loadCase), loadCase, places);
+
+    /// <summary>A load case's joint numbers as the run kept them and, for the reactions, those of the mesh's joints on an area spring (<see cref="SolvedResults.Soil"/>), named by their label.</summary>
+    private static NumericResults.Read Loaded(string folder, SolvedResults? solved, string name, int at, string loadCase)
+    {
+        var read = NumericResults.Load(folder, Call(name)!, at);
+        if (IsDrift(name) || solved?.KindOf(SolvedResults.Soil, loadCase) is null || solved.Rows(SolvedResults.Soil, loadCase) is not { Rows: > 0 } soil) return read;
+        return new NumericResults.Read
+        {
+            Rows = read.Rows + soil.Rows, Width = read.Width,
+            Texts = [.. read.Texts.Select(t => (t.Name, (string[])[.. t.Values, .. soil.Texts.FirstOrDefault(s => s.Name == t.Name).Values ?? [.. Enumerable.Repeat("", soil.Rows)]]))],
+            Numbers = [.. read.Numbers.Select(t => (t.Name, (double[])[.. t.Values, .. soil.Numbers.FirstOrDefault(s => s.Name == t.Name).Values ?? new double[soil.Rows]]))],
+        };
+    }
 
     /// <summary>The program's own rows of a table kept for a load case.</summary>
     private static List<(string[] Key, double[] Values)> Own(string folder, string name, int at, string loadCase)
@@ -310,7 +323,7 @@ internal static class JointTables
         var rows = new List<(string[], double[])>();
         foreach (var p in places)
         {
-            if (!at.TryGetValue(p.Name, out var mine)) continue;
+            if (!at.TryGetValue(p.Name.Length > 0 ? p.Name : p.Label, out var mine)) continue;
             List<int>? low = null;
             if (IsDrift(name) && (!at.TryGetValue(p.Below, out low) || low.Count != mine.Count)) continue;
             for (var k = 0; k < mine.Count; k++)

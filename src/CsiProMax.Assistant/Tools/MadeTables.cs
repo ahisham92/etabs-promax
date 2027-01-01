@@ -78,8 +78,8 @@ internal sealed class MadeTables
     {
         if (_cuts is not null || _stop) return;
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
-        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0)) return;
-        var what = etabs ? "pier, wall and story forces" : "section cuts' forces";
+        if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model))) return;
+        var what = etabs ? "pier, wall and story forces" : EarlySolids.Any(model.Model) ? "section cuts' and solids' results" : "section cuts' forces";
         _cuts = new Thread(() =>
         {
             try
@@ -124,14 +124,14 @@ internal sealed class MadeTables
                 if (own[name] is not JsonObject table || table["said"] is not null || table["rows"] is not JsonArray rows) continue;
                 var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
                 var mine = t.Data.Fields.ToList();
-                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX");
+                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX");
                 var forces = first >= 0 && mine[first] is "P" or "FX" or "F1";
                 // a model without steps has no columns for them in the program's table
                 var at = mine.Select(f => fields.IndexOf(f)).ToList();
                 int oc = mine.IndexOf("CaseType");
                 if (first < 0) continue;
                 if (at.Skip(first).Any(i => i < 0)) { said.Add($"{name}: other columns ({string.Join(" ", fields)})"); continue; }
-                string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(v));
+                string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(i => mine[i] == "Station" ? StepRows.Place(v(i)) : v(i)));
                 var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
                 foreach (var r in t.Data.Rows) by.TryAdd(Key(i => r[i]), r);
                 int values = 0, same = 0, absent = 0; string? odd = null;
@@ -142,16 +142,18 @@ internal sealed class MadeTables
                     if (!by.Remove(Key(Own), out var m)) { absent++; continue; }
                     static double N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
                     var most = Enumerable.Range(first, mine.Count - first).Max(i => Math.Abs(N(Own(i))));
-                    var close = (Own(oc) == "Combination" ? 0.02 : 0.0051) + 1e-9 * most;
+                    var close = (Own(oc) == "Combination" ? 0.02 : 0.0051) + (name == EarlyStrips.Name ? EarlyStrips.Rough : 1e-9) * most;
                     for (var i = first; i < mine.Count; i++)
                     {
                         if (Own(i).Length == 0) continue;
                         double a = N(m[i]), b = N(Own(i));
                         if (!forces && (mine[i] is "Label" or "X" or "Y" or "Z" || mine[i].StartsWith("Max Loc", StringComparison.Ordinal))) continue; // which of several joints alike is named
+                        if (mine[i].StartsWith("DirCos", StringComparison.Ordinal)) continue; // a solid's directions: either way along a line, and any way where two values are one
                         if (mine[i] == "Ratio" && (m[i].Length == 0 || b > 1e6)) continue; // over nothing
                         values++;
+                        if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
                         // the others are shown to digits of their own, a stiffness and a ratio over values that are
-                        var near = forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
+                        var near = name is EarlySolids.Strains or EarlySolids.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
                         if (Math.Abs(a - b) <= near) same++; else odd ??= $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
                     }
                 }
