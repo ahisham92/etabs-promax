@@ -1142,7 +1142,8 @@ static class RunMonitorTests
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
             int At(string words) => run.IndexOf(words, StringComparison.Ordinal);
             Check(At("CutTables(slow: false)") > 0 && At("Combos.CheckTables(") > At("CutTables(slow: false)") && At("numeric.ProveModes(") > At("Combos.CheckTables(")
-                && At("CutTables(slow: true)") > At("numeric.ProveModes(") && At("ResultsCheck.Run(") > At("CutTables(slow: true)"), "the tables the program may not come back from are read after the combinations and the modes are checked");
+                && At("CutTables(slow: true)") > At("numeric.ProveModes(") && At("ResultsCheck.Run(") > At("CutTables(slow: true)")
+                && At("numeric.ProveWhole(") > At("ResultsCheck.Run(") && At("numeric.ProveWhole(") > At("Saving the run copy to read the steel connection design"), "the tables the program may not come back from are read after the combinations and the modes are checked");
             Check(run.Contains("ResultsMissing(missing, program.Name) is { } few) trouble.Add(few);") && run.Contains("Lines.Clear(); _short.Clear();"), "the report has them, and each run starts anew");
         });
 
