@@ -643,64 +643,27 @@ static class SapRunTests
         if (Environment.GetEnvironmentVariable("CPM_SAP_NUMBERS") is { Length: > 0 } ran)
             yield return ("sap2000's own numbers: every element of a small model of our own in every load case (CPM_SAP_NUMBERS)", () =>
             {
-                var (model, solved) = Open(Directory.GetFiles(ran, "*.sdb").Single(), Path.Combine(ran, "results"));
-                foreach (var (name, why) in solved.Members.Frames.Select(f => (f.Frame.Name, f.Frame.Why)).Concat(solved.Members.Shells.Select(s => (s.Name, s.Why))).Concat(solved.Members.Solids.Select(s => (s.Name, s.Why))).Concat(solved.Members.Planes.Select(s => (s.Name, s.Why))))
-                    if (why is not null) Console.WriteLine($"      {name}: {why}");
-                var all = new List<string>();
-                foreach (var file in Directory.GetFiles(Path.Combine(ran, "numbers")).Order(StringComparer.Ordinal))
-                {
-                    var call = Path.GetFileNameWithoutExtension(file);
-                    if (!call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
-                    if (call == "AreaJointForcePlane")
-                    {
-                        var (pf, theirs) = Table(Path.Combine(ran, "numbers"), call);
-                        foreach (var g in theirs.GroupBy(r => r[Array.IndexOf(pf, "LoadCase")]))
-                        {
-                            if (solved.PlaneForces(g.Key) is not { } mine) { Console.WriteLine($"      {call} {g.Key}: not worked out"); continue; }
-                            var own = Enumerable.Range(0, mine.Rows).ToLookup(i => mine.Texts.First(t => t.Item1 == "Elm").Item2[i] + "|" + mine.Texts.First(t => t.Item1 == "PointElm").Item2[i]);
-                            double most = g.Max(r => new[] { "F1", "F2", "F3" }.Max(q => Math.Abs(Num(r[Array.IndexOf(pf, q)])))), far = 0;
-                            foreach (var r in g)
-                                foreach (var q in new[] { "F1", "F2", "F3" })
-                                    far = Math.Max(far, Math.Abs(Num(r[Array.IndexOf(pf, q)]) - mine.Numbers.First(t => t.Item1 == q).Item2[own[r[Array.IndexOf(pf, "Elm")] + "|" + r[Array.IndexOf(pf, "PointElm")]].Single()]));
-                            if (far > 2e-6 * most + 1e-9) { all.Add(g.Key); Console.WriteLine($"      {call} {g.Key}: {far:G4} away (the largest {most:G4})"); } else Console.WriteLine($"      {call} {g.Key}: the same");
-                        }
-                        continue;
-                    }
-                    if (call is "SolidJointForce" or "SolidStress" or "SolidStrain" or "AreaStressPlane")
-                    {
-                        var fields = call == "SolidJointForce" ? new[] { "F1", "F2", "F3" } : call == "SolidStrain" ? ["E11", "E22", "E33", "G12", "G13", "G23"] : call == "SolidStress" ? ["S11", "S22", "S33", "S12", "S13", "S23"] : ["S11", "S22", "S33", "S12"];
-                        var name = call switch { "SolidJointForce" => EarlySolids.Forces, "SolidStress" => EarlySolids.Stresses, "SolidStrain" => EarlySolids.Strains, _ => EarlyPlanes.Stresses };
-                        var made = call == "AreaStressPlane" ? EarlyPlanes.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()) : EarlySolids.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()).FirstOrDefault(x => x.Name == name).Data;
-                        if (made is null) { Console.WriteLine($"      {call}: {new SolvedSolids(solved.Members).Why ?? new SolvedPlanes(solved.Members).Why ?? "nothing made"}"); continue; }
-                        var (tf, theirs) = Table(Path.Combine(ran, "numbers"), call);
-                        int el = Array.IndexOf(tf, "Elm"), jt = Array.IndexOf(tf, "PointElm"), lc = Array.IndexOf(tf, "LoadCase"), st = Array.IndexOf(tf, "StepType"), sn = Array.IndexOf(tf, "StepNum");
-                        var ours = made.Rows.ToLookup(r => $"{r[1]}|{r[2]}|{r[3]}|{r[5]}|{(r[5] == "Mode" ? r[6] : "")}");
-                        foreach (var g in theirs.GroupBy(r => r[lc]))
-                        {
-                            double most = g.Max(r => fields.Max(q => Math.Abs(Num(r[Array.IndexOf(tf, q)])))), far = 0; string worst = ""; var none = 0;
-                            foreach (var r in g)
-                            {
-                                if (ours[$"{r[el]}|{r[jt]}|{g.Key}|{r[st]}|{(r[st] == "Mode" ? r[sn] : "")}"].FirstOrDefault() is not { } own) { none++; continue; }
-                                foreach (var q in fields)
-                                {
-                                    var away = Math.Abs(Num(r[Array.IndexOf(tf, q)]) - Num(own[made.Fields.ToList().IndexOf(q)]));
-                                    if (away > far) (far, worst) = (away, $"{r[el]} {r[jt]} {q}: {own[made.Fields.ToList().IndexOf(q)]}, SAP2000 gave {r[Array.IndexOf(tf, q)]}");
-                                }
-                            }
-                            if (none > 0) Console.WriteLine($"      {call} {g.Key}: {none} rows not worked out");
-                            else if (far > 2e-6 * most + 1e-9) { all.Add(g.Key); Console.WriteLine($"      {call} {g.Key}: {worst} (the largest {most:G4})"); }
-                        }
-                        continue;
-                    }
-                    if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
-                    var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
-                    var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
-                    var bad = odd.Select(o => o.Split(' ')[1].TrimEnd(':')).ToHashSet();
-                    Console.WriteLine($"      {call}: same {string.Join(" ", n.Keys.Where(k => !bad.Contains(k)))}; not worked out {string.Join(" ", cases.Except(n.Keys))}; differ {string.Join(" ", bad)}{string.Concat(odd.GroupBy(o => o.Split(' ')[1]).SelectMany(g => g.Take(4)).Select(o => "\n          " + o))}");
-                    all.AddRange(odd);
-                }
+                var (all, _) = Numbers(ran);
                 Check(all.Count == 0, $"{all.Count} differ");
             });
+        yield return ("sap2000's own run: pressure on faces and edges, pressure in the pores, warmth and given strains on solids and planes, by a joint pattern or not, are SAP2000's own (RSK2, RSK3, 26.3, 2027-01-01)", () =>
+        {
+            var here = Path.Combine(Path.GetTempPath(), "cpm-sap-loads-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-loads.zip"), here);
+                var many = 0;
+                foreach (var folder in Directory.GetDirectories(here).Order(StringComparer.Ordinal))
+                {
+                    var (all, same) = Numbers(folder, c => c.StartsWith("Solid", StringComparison.Ordinal) || c.EndsWith("Plane", StringComparison.Ordinal));
+                    Check(all.Count == 0, $"{Path.GetFileName(folder)}: {string.Join(", ", all)} differ");
+                    many += same;
+                }
+                Console.WriteLine($"      {many} tables of a load case are the same");
+                Check(many > 200, $"only {many} were worked out");
+            }
+            finally { try { Directory.Delete(here, true); } catch (IOException) { } }
+        });
         if (Environment.GetEnvironmentVariable("CPM_SAP_SMALL") is { Length: > 0 } others)
             yield return ("sap2000's own runs: the smaller tables of other models (CPM_SAP_SMALL: folders of a run with its tables)", () =>
             {
@@ -751,6 +714,69 @@ static class SapRunTests
             (model.Model.Materials[0].Tables ??= [])["Damping Parameters"] = [new() { ["ModalRatio"] = "0.02" }];
             Check(SolvedResults.DampsModes(model.Model) && SolvedResults.SpectraOf(model.Model)["SPX"].Damped, "a material's own modal damping");
         }, "solved-sap-links"));
+    }
+
+    /// <summary>A small model's run against the numbers SAP2000's API gave for it, call by call: the load cases that differ, and how many of solids and planes are the same.</summary>
+    static (List<string> Odd, int Same) Numbers(string ran, Func<string, bool>? of = null)
+    {
+        var (model, solved) = Open(Directory.GetFiles(ran, "*.sdb").Single(), Path.Combine(ran, "results"));
+        foreach (var (name, why) in solved.Members.Frames.Select(f => (f.Frame.Name, f.Frame.Why)).Concat(solved.Members.Shells.Select(s => (s.Name, s.Why))).Concat(solved.Members.Solids.Select(s => (s.Name, s.Why))).Concat(solved.Members.Planes.Select(s => (s.Name, s.Why))))
+            if (why is not null) Console.WriteLine($"      {name}: {why}");
+        var all = new List<string>(); var same = 0;
+        foreach (var file in Directory.GetFiles(Path.Combine(ran, "numbers")).Order(StringComparer.Ordinal))
+        {
+            var call = Path.GetFileNameWithoutExtension(file);
+        if (of?.Invoke(call) == false) continue;
+            if (!call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
+            if (call == "AreaJointForcePlane")
+            {
+                var (pf, theirs) = Table(Path.Combine(ran, "numbers"), call);
+                foreach (var g in theirs.GroupBy(r => r[Array.IndexOf(pf, "LoadCase")]))
+                {
+                    if (solved.PlaneForces(g.Key) is not { } mine) { Console.WriteLine($"      {call} {g.Key}: not worked out"); continue; }
+                    var own = Enumerable.Range(0, mine.Rows).ToLookup(i => mine.Texts.First(t => t.Item1 == "Elm").Item2[i] + "|" + mine.Texts.First(t => t.Item1 == "PointElm").Item2[i]);
+                    double most = g.Max(r => new[] { "F1", "F2", "F3" }.Max(q => Math.Abs(Num(r[Array.IndexOf(pf, q)])))), far = 0;
+                    foreach (var r in g)
+                        foreach (var q in new[] { "F1", "F2", "F3" })
+                            far = Math.Max(far, Math.Abs(Num(r[Array.IndexOf(pf, q)]) - mine.Numbers.First(t => t.Item1 == q).Item2[own[r[Array.IndexOf(pf, "Elm")] + "|" + r[Array.IndexOf(pf, "PointElm")]].Single()]));
+                    if (far > 2e-6 * most + 1e-9) { all.Add(g.Key); Console.WriteLine($"      {call} {g.Key}: {far:G4} away (the largest {most:G4})"); } else same++;
+                }
+                continue;
+            }
+            if (call is "SolidJointForce" or "SolidStress" or "SolidStrain" or "AreaStressPlane")
+            {
+                var fields = call == "SolidJointForce" ? new[] { "F1", "F2", "F3" } : call == "SolidStrain" ? ["E11", "E22", "E33", "G12", "G13", "G23"] : call == "SolidStress" ? ["S11", "S22", "S33", "S12", "S13", "S23"] : ["S11", "S22", "S33", "S12"];
+                var name = call switch { "SolidJointForce" => EarlySolids.Forces, "SolidStress" => EarlySolids.Stresses, "SolidStrain" => EarlySolids.Strains, _ => EarlyPlanes.Stresses };
+                var made = call == "AreaStressPlane" ? EarlyPlanes.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()) : EarlySolids.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()).FirstOrDefault(x => x.Name == name).Data;
+                if (made is null) { Console.WriteLine($"      {call}: {new SolvedSolids(solved.Members).Why ?? new SolvedPlanes(solved.Members).Why ?? "nothing made"}"); continue; }
+                var (tf, theirs) = Table(Path.Combine(ran, "numbers"), call);
+                int el = Array.IndexOf(tf, "Elm"), jt = Array.IndexOf(tf, "PointElm"), lc = Array.IndexOf(tf, "LoadCase"), st = Array.IndexOf(tf, "StepType"), sn = Array.IndexOf(tf, "StepNum");
+                var ours = made.Rows.ToLookup(r => $"{r[1]}|{r[2]}|{r[3]}|{r[5]}|{(r[5] == "Mode" ? r[6] : "")}");
+                foreach (var g in theirs.GroupBy(r => r[lc]))
+                {
+                    double most = g.Max(r => fields.Max(q => Math.Abs(Num(r[Array.IndexOf(tf, q)])))), far = 0; string worst = ""; var none = 0;
+                    foreach (var r in g)
+                    {
+                        if (ours[$"{r[el]}|{r[jt]}|{g.Key}|{r[st]}|{(r[st] == "Mode" ? r[sn] : "")}"].FirstOrDefault() is not { } own) { none++; continue; }
+                        foreach (var q in fields)
+                        {
+                            var away = Math.Abs(Num(r[Array.IndexOf(tf, q)]) - Num(own[made.Fields.ToList().IndexOf(q)]));
+                            if (away > far) (far, worst) = (away, $"{r[el]} {r[jt]} {q}: {own[made.Fields.ToList().IndexOf(q)]}, SAP2000 gave {r[Array.IndexOf(tf, q)]}");
+                        }
+                    }
+                    if (none > 0) Console.WriteLine($"      {call} {g.Key}: {none} rows not worked out");
+                    else if (far > 2e-6 * most + 1e-9) { all.Add(g.Key); Console.WriteLine($"      {call} {g.Key}: {worst} (the largest {most:G4})"); } else same++;
+                }
+                continue;
+            }
+            if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
+            var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
+            var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
+            var bad = odd.Select(o => o.Split(' ')[1].TrimEnd(':')).ToHashSet();
+            Console.WriteLine($"      {call}: same {string.Join(" ", n.Keys.Where(k => !bad.Contains(k)))}; not worked out {string.Join(" ", cases.Except(n.Keys))}; differ {string.Join(" ", bad)}{string.Concat(odd.GroupBy(o => o.Split(' ')[1]).SelectMany(g => g.Take(4)).Select(o => "\n          " + o))}");
+            all.AddRange(odd);
+        }
+        return (all, same);
     }
 
     /// <summary>Every row of a table made here against SAP2000's own, by the columns before its values: to 6 figures of the value, or of what the row is made of.</summary>
