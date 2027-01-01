@@ -259,8 +259,9 @@ static partial class SolvedResultsTests
                 foreach (var (n, type) in new[] { ("NLS", "Nonlinear Static"), ("PDG", "Nonlinear Static"), ("H1", "Linear Modal History"), ("H2", "Linear Modal History") }) m.LoadCases.Add(new CsiProMax.Model.LoadCase { Name = n, Lines = [["TYPE", $"\"{type}\""]] });
                 var defs = new Dictionary<string, Combos.Def>(StringComparer.Ordinal);
                 foreach (var (n, a, b) in new[] { ("SNN", "NLS", "PDG"), ("HH", "H1", "H2"), ("HN", "H1", "NLS") }) defs[n] = new Combos.Def(n, "linear", [(a, false, 1.0), (b, false, 1.0)]);
+                defs["HHN"] = new Combos.Def("HHN", "linear", [("H1", false, 1.0), ("H2", false, 1.0), ("NLS", false, 1.0)]); // RX7M
                 var whole = string.Join(" ", Combos.Whole(Combos.Mark(defs, m)).Order(StringComparer.Ordinal));
-                Check(whole == (target == "etabs" ? "HH" : "HH HN SNN"), $"{target}: added step by step: {whole}");
+                Check(whole == (target == "etabs" ? "HH HHN" : "HH HHN HN SNN"), $"{target}: added step by step: {whole}");
             }
         });
         yield return ("results worked out at once: a combination the program is asked for whole is read, kept and shown beside the load cases, and read again by a next run (Ahmed 2027-01-01)", () => With((folder, fake, link) =>
