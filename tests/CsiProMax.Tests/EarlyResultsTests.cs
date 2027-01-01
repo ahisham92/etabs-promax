@@ -469,7 +469,7 @@ static partial class SolvedResultsTests
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("tables: {...st.more_tables, ...engine.res.tables}"), "the page keeps the program's own beside them");
             // the run copy is another program's: nothing is made
-            var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Sap2000, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
+            var none = new MadeTables(); none.Cuts("x.SDB", new OfflineEtabs(OwnModel(["Dead"])), CsiProgram.Safe, false, (_, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException()); none.Stop();
         });
 
         yield return ("results right after the program: the design's tables are read before any other, the summaries and envelopes first, and stay on the model (Ahmed 2027-01-01)", () =>
