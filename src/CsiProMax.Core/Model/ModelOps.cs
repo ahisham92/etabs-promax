@@ -412,7 +412,7 @@ public static partial class ModelOps
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Divide Frames divides frames.");
         var line = m.Line(o.Label)!;
         // ETABS divides columns and braces as well, and shares out what lies along the frame (DIV1 of refused-5, 2027-01-01).
-        var etabs = Etabs(m);
+        var etabs = Shares(m);
         if (line.Kind != LineKind.Beam && !etabs) throw new ArgumentException($"{o} is a {line.Kind.ToString().ToLowerInvariant()}; the Modeler divides beams (a column or brace is divided at its stories).");
         var loads = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).ToList();
         if (loads.FirstOrDefault(l => etabs ? !Placed(l) : !WholeLength(l)) is { } placed)
@@ -422,7 +422,8 @@ public static partial class ModelOps
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // A curved beam is divided along its curve, each part a curve of the same kind (ETABS's Divide Frames on a curved beam).
         var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
-        if (curve is not null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
+        var arc = curve is not null && curve.Type is SapCurve.CircularArc3rdPoint or SapCurve.PlanarRadius; // SAP2000's own
+        if (curve is not null && !arc && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
         // The new joints lie on the frame: one below its level (any SAP2000 frame between two levels) was cut at the level itself (2026-12-31).
@@ -430,7 +431,13 @@ public static partial class ModelOps
         var (levelI, levelJ) = (onStory - line.BelowI, onStory - line.BelowJ);
         // Each joint of the parts, with its story: one between two levels hangs under the level above it.
         List<(PlanPoint Point, int Level)> places = [];
-        if (etabs && line.Kind != LineKind.Beam || levelI != levelJ)
+        if (arc)
+        {
+            var spots = cuts.Select(t => SapCurve.At(curve!, t)).ToList();
+            var held = m.PlacesOf([.. spots.Select(q => q[2])]);
+            places = [(i, levelI), .. spots.Select((q, k) => (m.PointAt(q[0], q[1], held[k].Below), held[k].Level)), (j, levelJ)];
+        }
+        else if (etabs && line.Kind != LineKind.Beam || levelI != levelJ)
         {
             var (zi, zj) = (m.Elevation(levelI) - i.Below, m.Elevation(levelJ) - j.Below);
             var own = m.PlacesOf([.. cuts.Select(t => zi + (zj - zi) * t)]);
@@ -453,7 +460,7 @@ public static partial class ModelOps
                 m.LineAssigns.Add(piece);
                 var (from, to) = (bounds[k], bounds[k + 1]);
                 foreach (var l in loads) if (Between(l, from, to) is { } share) { (share.Object, share.Story) = (on.Label, story); m.LineLoads.Add(share); }
-                if (curve is not null) { var bent = EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
+                if (curve is not null) { var bent = arc ? SapCurve.Part(curve, on.Label, story, from, to) : EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
                 var it = new Obj(true, on.Label, story);
                 PutHinges(m, it, HingesAt(m, o, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
                 made.Add(it);
@@ -500,7 +507,7 @@ public static partial class ModelOps
         var line = m.Line(o.Label)!;
         var n = Math.Abs(line.StoriesBelowI);
         if (n < 2) throw new ArgumentException($"{o} spans one story: no story level lies between its ends.");
-        if (Etabs(m))
+        if (Shares(m))
         {
             var at = m.StoryIndex(o.Story);
             double zi = m.Elevation(at - line.BelowI) - m.Point(line.PointI)!.Below, zj = m.Elevation(at - line.BelowJ) - m.Point(line.PointJ)!.Below;
@@ -784,7 +791,7 @@ public static partial class ModelOps
     {
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
-        if (Etabs(m) && (line.StoriesBelowI != 0 || line.Kind == LineKind.Column)) return ReverseUpright(m, o);
+        if (Shares(m) && (line.StoriesBelowI != 0 || line.Kind == LineKind.Column)) return ReverseUpright(m, o);
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
         // A force of one size along the whole beam is the same from either end, also where its line gives it as a
         // trapezoid: ETABS 23.2 kept its record (X06 of FINALSAVES3, 2026-12-22: B1@Story2's Dead 12 to 12, 0 to 1).
@@ -795,13 +802,13 @@ public static partial class ModelOps
         // (Y03a/Y03b of FINALSAVES4, 2026-12-22: B412@LVL 04-TOC's Facade 43 in direction 1 on the run copy).
         // The load's TYPE that is not kept as it is names the refusal.
         // Since REV1 of refused-5 (2027-01-01): every load of an ETABS frame stays at the relative distance it had.
-        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story && !Etabs(m) && !(pointForcesStay && Even(l))).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
+        var held = m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story && !Shares(m) && !(pointForcesStay && Even(l))).Select(l => E2k.E2kText.Unquote(E2k.E2kText.Value(l.Tokens, "TYPE") ?? ""))
             .FirstOrDefault(t => !(t.Equals("UNIFF", StringComparison.OrdinalIgnoreCase) || (pointForcesStay && (t.Equals("POINTF", StringComparison.OrdinalIgnoreCase) || t.Equals("UNIFM", StringComparison.OrdinalIgnoreCase))) || t.Equals("TEMPERATURE", StringComparison.OrdinalIgnoreCase) || t.Equals("TEMP", StringComparison.OrdinalIgnoreCase)));
         if (held is not null)
             throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // ETABS's own hinge lines hold more than the plain hinge does: they go over whole.
-        var tails = Etabs(m) ? HingesAt(m, o, d => 1 - d) : [];
+        var tails = Shares(m) ? HingesAt(m, o, d => 1 - d) : [];
         var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();
         var shared = m.LineAssigns.Count(a => a.Label == o.Label) > 1;
         var target = line;
@@ -831,7 +838,7 @@ public static partial class ModelOps
     /// </summary>
     public static List<Obj> Join(StructuralModel m, IReadOnlyList<Obj> objects)
     {
-        if (Etabs(m)) return JoinEtabs(m, objects);
+        if (Shares(m)) return JoinEtabs(m, objects);
         var beams = objects.Where(o => o.Line && m.Line(o.Label)!.Kind == LineKind.Beam).ToList();
         var made = new List<Obj>();
         foreach (var story in beams.Select(b => b.Story).Distinct().ToList())
