@@ -444,7 +444,7 @@ public static partial class ModelOps
         var arc = curve is not null && curve.Type is SapCurve.CircularArc3rdPoint or SapCurve.PlanarRadius; // SAP2000's own
         // A spline is made a multilinear curve first, as ETABS does (B17 of DIV1). The cut is at its place along the curve: ETABS's own
         // halves met 131 mm past the middle of a 4.3 m curve and its second one started by going back, which is not copied.
-            if (curve is not null && !arc) curve = EtabsObjects.Flat(curve, m.FromMetres(0.3048));
+        if (curve is not null && !arc) curve = EtabsObjects.Flat(curve, m.FromMetres(0.3048));
         if (curve is not null && !arc && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
