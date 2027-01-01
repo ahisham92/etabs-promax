@@ -249,6 +249,50 @@ static class SolvedEndsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        // RX7N, analysed by ETABS 23.2 on Ahmed's PC: a wall, a slab and frames of an anisotropic material, and frames that change along their length. Until 0.5.2 the
+        // first were left to ETABS, and the second in a time history's reactions. In SAFE, whose own numbers have not been seen, all of them still are (2027-01-01).
+        yield return ("frame ends: anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and are left to SAFE (RX7N)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-aslant-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-aslant.zip"), folder);
+                var m = SolvedMembers.Open(Path.Combine(folder, "ways.Y_")); m.LeaveAway();
+                // kN and m in the tables, N and mm in the run's own files
+                List<string[]> Table(string name) => [.. File.ReadLines(Path.Combine(folder, name + ".txt")).Skip(1).Select(l => l.Split('\t'))];
+                static double N(string s) => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
+                var joints = m.JointNames.Select((n, i) => (n.Trim(), i)).ToDictionary(x => x.Item1, x => x.i);
+                var moved = Table("JointDispl").GroupBy(r => r[1]).ToDictionary(g => g.Key, g =>
+                {
+                    var u = m.JointNames.Select(_ => new double[6]).ToArray();
+                    foreach (var r in g) for (var k = 0; k < 6; k++) u[joints[r[0]]][k] = N(r[2 + k]) * (k < 3 ? 1000 : 1);
+                    return u;
+                });
+                double[] Factors(string pattern) => [.. m.Patterns.Select(p => p.Trim() == pattern ? 1.0 : 0)];
+                var frames = new SolvedFrames(m); var shells = new SolvedShells(m, true, ThickPlate.Ways[0]);
+                var bad = new List<string>(); var same = 0; var met = new HashSet<string>();
+                void Set(string table, int per, Func<string, string, double[]?> ours, Func<int, double> unit)
+                {
+                    foreach (var g in Table(table).GroupBy(r => (Element: r[0], Case: r[2])))
+                    {
+                        met.Add(g.Key.Element);
+                        if (ours(g.Key.Element, g.Key.Case) is not { } o) { bad.Add($"{table} {g.Key}: left to ETABS"); continue; }
+                        var theirs = g.SelectMany(r => Enumerable.Range(0, per).Select(k => N(r[3 + k]))).ToArray(); var most = theirs.Max(Math.Abs);
+                        for (var k = 0; k < theirs.Length; k++) if (Math.Abs(o[k] * unit(k % per) - theirs[k]) <= 1e-9 + 1e-6 * most) same++; else bad.Add($"{table} {g.Key} {k}: {o[k] * unit(k % per):G7}, ETABS {theirs[k]:G7}");
+                    }
+                }
+                static double Ends(int k) => k < 3 ? 1e-3 : 1e-6;
+                Set("FrameJointForce", 6, (e, c) => { var o = new double[12]; return frames.Work(m.Frames.FindIndex(f => f.Frame.Name.Trim() == e), moved[c], Factors(c), default, default, o) ? o : null; }, Ends);
+                Set("AreaJointForceShell", 6, (e, c) => { var o = new double[24]; return shells.Joints(m.Shells.FindIndex(x => x.Name.Trim() == e), moved[c], null, Factors(c), o) ? o : null; }, Ends);
+                Set("AreaForceShell", 8, (e, c) => { var o = new double[32]; return shells.Work(m.Shells.FindIndex(x => x.Name.Trim() == e), moved[c], Factors(c), o) ? o : null; }, k => k is 3 or 4 or 5 ? 1e-3 : 1);
+                Check(bad.Count == 0 && same > 1000, $"{same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
+                var safe = SolvedMembers.Open(Path.Combine(folder, "ways.Y_")); safe.LeaveAway(safe: true);
+                var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).Where(met.Contains).Order(StringComparer.Ordinal).ToList();
+                Check(kept.Count == 0 || kept.All(n => n.StartsWith("PGA", StringComparison.Ordinal) && !n.Contains('B')), "left to SAFE but for the plain columns: " + string.Join(" ", kept));
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         // The PC check of 2026-12-30, model RM in SAP2000 26.3: areas named "RM-2L00" were taken for pieces of an object "RM"
         yield return ("frame ends: an element's object is found when its own name has a dash", () =>
         {

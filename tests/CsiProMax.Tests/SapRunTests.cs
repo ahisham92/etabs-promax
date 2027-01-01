@@ -814,7 +814,7 @@ static class SapRunTests
                     foreach (var r in g) { for (var k = 0; k < each; k++) if (Math.Abs(ours[(force ? 8 : 6) * q + from + k] - Num(r[first + k])) <= 1e-7 * Math.Max(1, most)) same++; else odd.Add($"{g.Key.Element} {g.Key.Case} {f[first + k]}: {ours[(force ? 8 : 6) * q + from + k]}, SAP2000 gave {r[first + k]}"); q++; }
                 }
                 Console.WriteLine($"      {call} {head}: {same:N0} values, {odd.Count} differ; left to SAP2000 in some load cases: {string.Join(" ", left)}");
-                Check(odd.Count == 0 && same > 4000 && left.SetEquals(["LQ", "LQH", "LR", "LRH"]), $"{call} {head}: {same} same, {odd.Count} differ{Few(odd)}");
+                Check(odd.Count == 0 && same > 4000 && left.SetEquals(["LQ", "LQH"]), $"{call} {head}: {same} same, {odd.Count} differ{Few(odd)}");
             }
         }, "solved-sap-warped"));
 

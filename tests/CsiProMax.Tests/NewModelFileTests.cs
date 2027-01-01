@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -109,13 +110,20 @@ static class NewModelFileTests
         return link;
     }
 
-    static void Saves(OfflineEtabs link, string extension, Action<OfflineEtabs>? after = null)
+    static void Saves(OfflineEtabs link, string extension, Action<OfflineEtabs>? after = null, string? keep = null)
     {
         var dir = Directory.CreateTempSubdirectory("cpm-new-").FullName;
         try
         {
             var path = Path.Combine(dir, "Untitled" + extension);
             link.SaveAsProgramFile(path);
+            // Kept to be opened and run in the program itself, with the counts it has to show (gaps of 0.5.3, 2027-01-01).
+            if (keep is not null && Environment.GetEnvironmentVariable("CPM_NEW_OUT") is { Length: > 0 } folder)
+            {
+                File.Copy(path, Path.Combine(folder, keep + extension), true);
+                var k = link.Model;
+                File.AppendAllText(Path.Combine(folder, "expect-" + extension[1..].ToLowerInvariant() + ".txt"), $"{keep}|{k.LineAssigns.Count}|{k.AreaAssigns.Count}\n");
+            }
             void Same(string when)
             {
                 var (back, m) = (ProgramModelOpen.Open(path).Model, link.Model);
@@ -184,9 +192,40 @@ static class NewModelFileTests
         foreach (var program in new[] { "sap2000", "safe" })
             yield return ($"new model file: the Engine started for {program} saves as its own file with nothing drawn", () => { var o = new OfflineEtabs(); o.StartFor(program); Saves(o, program == "safe" ? ".FDB" : ".SDB"); });
         foreach (var template in new[] { "empty", "blank", "grid_only", "concrete_frame", "steel_deck", "staggered_truss", "flat_slab", "flat_slab_perimeter_beams", "waffle_slab", "two_way_or_ribbed_slab" })
-            yield return ($"new model file: a new ETABS model ({template}) saves as .EDB", () => Saves(New("etabs", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : Floor), ".EDB"));
+            yield return ($"new model file: a new ETABS model ({template}) saves as .EDB", () => Saves(New("etabs", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : Floor), ".EDB", keep: template));
         foreach (var template in (string[])["empty", "blank", "grid_only", "concrete_frame", .. SapTemplates.Kinds])
-            yield return ($"new model file: a new SAP2000 model ({template}) saves as .SDB", () => Saves(New("sap2000", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : template.StartsWith("sap_") || template == "empty" ? "" : Grids), ".SDB"));
+            yield return ($"new model file: a new SAP2000 model ({template}) saves as .SDB", () => Saves(New("sap2000", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : template.StartsWith("sap_") || template == "empty" ? "" : Grids), ".SDB", keep: template));
+        // Four of the six could not be saved: their water and soil push on the walls' faces, and no surface pressure on an area was written (found with the gaps of 0.5.3, 2027-01-01).
+        yield return ("new model file: every Underground Concrete template of a new SAP2000 model saves as .SDB, with its pressures on the walls", () =>
+        {
+            foreach (var type in SapTemplates.Types[SapUnderground.Kind])
+                Saves(New("sap2000", SapUnderground.Kind, "\"sap\":" + JsonSerializer.Serialize(new { type }) + ","), ".SDB");
+        });
+        // The model made by our script RSK2 in SAP2000 26.3 has a pressure on each face of an area, with and without a joint pattern.
+        const string faces = "/mnt/project-files/pc-captures/one-check/results/RSK2.zip";
+        if (File.Exists(faces))
+            yield return ("sdb edits: surface pressures on every face of an area are read, and written as SAP2000 26.3 has them (RSK2, 2027-01-01)", () =>
+            {
+                var dir = Directory.CreateTempSubdirectory("cpm-faces-").FullName;
+                try
+                {
+                    var (file, to) = (Path.Combine(dir, "RSK2.sdb"), Path.Combine(dir, "made.sdb"));
+                    using (var zip = System.IO.Compression.ZipFile.OpenRead(faces)) zip.Entries.First(e => e.FullName == "RSK2.sdb").ExtractToFile(file);
+                    const string table = "AREA LOADS - SURFACE PRESSURE";
+                    List<Dictionary<string, string>> Rows(string f) => [.. CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(f)).Text)[table].Select(r => r.ToDictionary())];
+                    var rows = Rows(file);
+                    Check(rows.Count == 24 && rows.Select(r => r["Face"]).Distinct().Order(StringComparer.Ordinal).SequenceEqual(["1", "2", "3", "4", "Bottom", "Top"]), $"{rows.Count} rows, faces {string.Join(" ", rows.Select(r => r["Face"]).Distinct())}");
+                    var (theirs, ours) = (ProgramModel.Open(ProgramFile.Read(file)), ProgramModel.Open(ProgramFile.Read(file)));
+                    var e = new SdbEdits(ours); e.ClearResults();
+                    foreach (var area in rows.Select(r => r["Area"]).Distinct()) e.ClearAreaList(area, "AreaPressureLoads");
+                    foreach (var r in rows) e.AddAreaOther(r["Area"], "AreaPressureLoads", r);
+                    List<string> Records(ProgramModel m) => [.. m.Section(1).Field("AreaPressureLoads")!.Items!.Select(l => string.Join(" ", l.Items!.Select(v => v.Kind == RecordLayouts.Kind.Double ? v.Double.ToString("R") : v.Number.ToString())))];
+                    Check(Records(ours).SequenceEqual(Records(theirs)), "not SAP2000's own records: " + string.Join(" | ", Records(ours).Zip(Records(theirs)).Where(p => p.First != p.Second).Take(3)));
+                    File.WriteAllBytes(to, ours.Write());
+                    Check(Rows(to).Select(r => string.Join(" ", r)).SequenceEqual(rows.Select(r => string.Join(" ", r))), "the written file reads otherwise");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
         yield return ("new model file: a concrete slab of a new SAP2000 model says Concrete Shell Design, as SAP2000 26.3 put it (2027-01-01)", () =>
         {
             var to = Path.Combine(Path.GetTempPath(), "cpm-shell-" + Guid.NewGuid().ToString("N")[..8] + ".sdb");
