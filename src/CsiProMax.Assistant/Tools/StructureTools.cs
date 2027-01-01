@@ -336,6 +336,13 @@ public static class StructureTools
         raw.Lines.Insert(raw.Lines.FindLastIndex(l => Tokenize(l) is { Count: >= 4 } t && t[2] == "COLOR") + 1, "  " + Line(["GROUP", Quote(name), "COLOR", Quote(color ?? "Red")]));
     }
 
+    /// <summary>Puts an object in a group, made when it is not there (a DXF's layer, as SAP2000's own import makes one of each). Type is LINE, AREA, POINT or a word of GroupDefs.Others.</summary>
+    internal static void PutInGroup(StructuralModel m, string group, string type, string label, string story)
+    {
+        SetGroup(m, group, null);
+        m.Passthrough.First(r => r.Heading == GroupHeading).Lines.Add(GroupDefs.MemberLine(group, type, label, story));
+    }
+
     private static JsonNode AssignGroup(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);

@@ -302,6 +302,27 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("edit sweep: a drawing's layers go into a .sdb as SAP2000's own import puts them: plain frames and an area, no support, a group a layer (L418-dxf, 2026-12-31)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-dxf-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "d.sdb");
+                Build("sap2000", file);
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model); var m = link.Model;
+                var (frames, areas, held) = (m.LineAssigns.Count, m.AreaAssigns.Count, m.PointAssigns.Count(x => x.Restraint is { Length: > 0 }));
+                var (beam, slab) = (m.FrameSections[0].Name, m.ShellSections[0].Name);
+                double[][] lines = [[0, 220, 3.5, 8, 220, 3.5], [0, 222, 3.5, 8, 222, 3.5], [4, 221, 3.5, 4, 223, 3.5], [0, 220, 0, 0, 220, 3.5], [8, 222, 0, 8, 222, 3.5]];
+                double[][][] faces = [[[10, 220, 3.5], [14, 220, 3.5], [14, 224, 3.5], [10, 224, 3.5]]];
+                EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new { kind = "3d", frames = lines, areas = faces, frame_layers = lines.Select(_ => "BEAM"), area_layers = new[] { "SLAB" }, beam, column = beam, brace = beam, floor = slab }), link);
+                if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said);
+                var n = ProgramModelOpen.ReadItself(file)!.Model;
+                var groups = StructureTools.Groups(n).Where(g => g.Name is "BEAM" or "SLAB").Select(g => $"{g.Name} {g.Members.Count}").Order();
+                var got = $"{n.LineAssigns.Count - frames} frames, {n.AreaAssigns.Count - areas} areas, {n.PointAssigns.Count(x => x.Restraint is { Length: > 0 }) - held} supports, {string.Join(", ", groups)}";
+                if (got != "5 frames, 1 areas, 0 supports, BEAM 5, SLAB 1") throw new Exception(got + ". " + said);
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         foreach (var program in new[] { "sap2000", "safe" })
             yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}", () =>
             {
