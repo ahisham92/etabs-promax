@@ -243,7 +243,7 @@ static class EngineLookTests
                 """;
             if (SpectrumFormCurveTests.Node(js, "") is { } output)
                 Check(output == "#4050a0 #4050a0 #ff0000 #ffffff 0.3|#00ff00 #ffff00 #ff0000 #000000 0.5|#5b77a0 #5b77a0 #ccd6e0 #ffffff 0.3|#000000 #000000 #c0c0c0 #ffffff 0.5|#2a7ed4 #609dd0 #ff6260 #ffffff 0.3|#446050 #539e37 #ff6260 #ffffff 0.3|#928952 #ca9900 #75ff74 #ffffff 0.3", output);
-            Check(page.Contains("drawPicked(p, g, M, T);") && page.Contains("pick: program === \"sap2000\" ? \"#e6007a\" : \"#000000\""), "a selected object is not dashed black as ETABS draws it");
+            Check(page.Contains("drawPicked(p, g, M, T);") && page.Contains("pick: program === \"sap2000\" ? \"#e6007a\" : \"#000000\""), "a selected floor is not dashed black as ETABS draws it");
             Check(page.Contains("column: \"#00ff00\", beam: \"#ffff00\", brace: \"#ffff00\""), "the black view does not have ETABS's colours");
         });
 

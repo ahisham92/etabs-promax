@@ -3755,14 +3755,14 @@ void main(){
 }`;
 const LINE_FS = `#version 300 es
 precision highp float; precision highp int;
-uniform int uMode; uniform vec3 uPickCol; uniform vec3 uPickGap; uniform float uAlpha;
+uniform int uMode; uniform vec3 uPickCol; uniform int uPickOwn; uniform float uAlpha;
 in vec3 vCol; flat in int vId; flat in int vFlag; in float vS; flat in float vDash;
 out vec4 o;
 void main(){
   if (uMode == 1) { o = vec4(float(vId & 255) / 255.0, float((vId >> 8) & 255) / 255.0, float((vId >> 16) & 255) / 255.0, 1.0); return; }
   if (vDash > 0.0) { float m = mod(vS, vDash); if (m > vDash * 0.62 && !(m > vDash * 0.74 && m < vDash * 0.84)) discard; }
   vec3 c = vCol;
-  if ((vFlag & 2) != 0) c = mod(vS, 10.0) < 6.0 ? uPickCol : uPickGap.r < 0.0 ? c * 0.6 : uPickGap;
+  if ((vFlag & 2) != 0) c = uPickOwn == 1 ? (mod(vS, 9.0) < 4.5 ? vec3(1.0) : c) : mod(vS, 10.0) < 6.0 ? uPickCol : c * 0.6;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.45);
   if ((vFlag & 16) != 0) c = vec3(1.0, 0.45, 0.0);
   o = vec4(c, uAlpha);
@@ -4661,7 +4661,7 @@ function setCommon(pr, M, R, dpr, mode) {
   if (pr.u.uDpr) gl.uniform1f(pr.u.uDpr, dpr);
   if (pr.u.uPickCol) gl.uniform3fv(pr.u.uPickCol, rgb(theme().pick));
   if (pr.u.uPickFill) gl.uniform1i(pr.u.uPickFill, pickDashed() ? 0 : 1);
-  if (pr.u.uPickGap) gl.uniform3fv(pr.u.uPickGap, program === "sap2000" ? [-1, -1, -1] : theme().canvas);
+  if (pr.u.uPickOwn) gl.uniform1i(pr.u.uPickOwn, program === "sap2000" ? 0 : 1);
   if (pr.u.uAlpha) gl.uniform1f(pr.u.uAlpha, 1);
   if (pr.u.uColor) gl.uniform4f(pr.u.uColor, 0, 0, 0, 0);
 }
@@ -4861,9 +4861,9 @@ function drawDims(g, to, T, bub) {
   }
   g.restore();
 }
-// ETABS 23.2 shows a selected object by dashes along its edges, black on white and white on black, and leaves its fill as it
-// was; a wall's dashes are red on white (pictures view-colours-0101, 8 and 9; Ahmed 2027-01-01). A very large selection is hatched, which is quicker.
-// SAP2000 keeps its own.
+// ETABS 23.2 shows a selected object by dashes and leaves its fill as it was: a floor has them a little inside its edge, black
+// on white and white on black; a member and a wall keep their own colour with white dashes over it (pictures view-colours-0101,
+// 8, 8b and 9; Ahmed 2027-01-01). A very large selection is hatched, which is quicker. SAP2000 keeps its own.
 const pickDashed = () => program !== "sap2000" && sel.size <= 3000;
 function drawPicked(p, g, M, T) {
   if (!sel.size || !pickDashed()) return;
@@ -4873,7 +4873,10 @@ function drawPicked(p, g, M, T) {
     const a = p.vis && p.vis[id] && objOf(id); if (!a || a.type !== "a") continue;
     const pts = (a.wstrip ? a.wstrip.bot.concat(a.wstrip.top.slice().reverse()) : (a.draw || a.pts).map((q, i) => shiftOf(q, (a.draw ? a.didx : a.idx)[i]))).map(M.to); if (pts.some(q => !q[3])) continue;
     g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath();
-    g.setLineDash([]); g.strokeStyle = css(T.canvas); g.stroke(); g.setLineDash([6, 4]); g.strokeStyle = a.kind === "wall" && !T.dark ? T.wall : T.pick; g.stroke();
+    if (a.kind === "wall") { g.lineWidth = 2; g.setLineDash([]); g.strokeStyle = T.wall; g.stroke(); g.setLineDash([5, 4]); g.strokeStyle = "#ffffff"; g.stroke(); continue; }
+    // Inside the edge: the line is drawn twice as wide and cut off at the edge. A floor seen from its side has no inside.
+    const flat = Math.abs(pts.reduce((n, q, i) => { const k = pts[(i + 1) % pts.length]; return n + q[0] * k[1] - k[0] * q[1]; }, 0)) < 60;
+    g.save(); g.lineWidth = flat ? 2 : 6; if (!flat) g.clip(); g.setLineDash([5, 4]); g.strokeStyle = T.pick; g.stroke(); g.restore();
   }
   g.restore();
 }
@@ -5230,7 +5233,7 @@ function drawSelJoints(p, g, to, T) {
   }
   if (!selJ.size) return;
   g.strokeStyle = T.pick; g.lineWidth = 2; g.setLineDash([]);
-  for (const n of selJ) { const at = pointXyz.get(n); if (!at) continue; const q = to(at); if (!q[3]) continue; g.strokeRect(q[0] - 5, q[1] - 5, 10, 10); g.beginPath(); g.moveTo(q[0] - 8, q[1]); g.lineTo(q[0] + 8, q[1]); g.moveTo(q[0], q[1] - 8); g.lineTo(q[0], q[1] + 8); g.stroke(); }
+  for (const n of selJ) { const at = pointXyz.get(n); if (!at) continue; const q = to(at); if (!q[3]) continue; if (program !== "sap2000") { g.save(); g.strokeStyle = T.dark ? T.pick : "#0000ff"; g.lineWidth = 1.5; g.setLineDash([4, 3]); g.beginPath(); for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(q[0], q[1]); g.lineTo(q[0] + x * 9, q[1] + y * 9); } g.stroke(); g.restore(); continue; } g.strokeRect(q[0] - 5, q[1] - 5, 10, 10); g.beginPath(); g.moveTo(q[0] - 8, q[1]); g.lineTo(q[0] + 8, q[1]); g.moveTo(q[0], q[1] - 8); g.lineTo(q[0], q[1] + 8); g.stroke(); }
 }
 function arrow(g, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.moveTo(b[0], b[1]); g.lineTo(b[0] - ux * 7 - uy * 3.5, b[1] - uy * 7 + ux * 3.5); g.moveTo(b[0], b[1]); g.lineTo(b[0] - ux * 7 + uy * 3.5, b[1] - uy * 7 - ux * 3.5); g.stroke(); }
 function drawReactions(p, g, to, T, given) {
