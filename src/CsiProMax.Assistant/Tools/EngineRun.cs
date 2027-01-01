@@ -870,7 +870,7 @@ public static class EngineRun
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
             var ownTables = need > 0 && !CheckLoss && numeric is not null && copyName is not null && DiaphragmTable.Can(window.Link, SolvedResults.Of(NumericResults.Folder(folder, copyName)));
             if (ownTables) Pack.Made = DiaphragmTable.Is;
-            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
+            try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, zip: false, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
             {
@@ -897,8 +897,6 @@ public static class EngineRun
                 catch (Exception ex) when (!_cancel && ex is (EtabsException or InvalidOperationException)) { lock (Gate) Lines.Add("The result tables the time limit ended could not be read again: " + ex.Message); }
             }
             var comboLines = new List<string>();
-            var tablesBefore = built.Tables.Count;
-            var jointTables = false;
             IReadOnlyList<TableName>? known = null;
             try
             {
@@ -949,7 +947,6 @@ public static class EngineRun
                     var said = FrameStresses.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, ranCombos);
                     foreach (var line in said) Trace(folder, line); // why a large model's are read in full after all (S1, 2027-01-01)
                     lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
-                    jointTables |= said.Count > 0;
                 }
                 // Joint Drifts and Joint Design Reactions from the joint results, when one load case of ETABS's own is the same (2026-12-24).
                 if (numeric is not null && copyName is not null && !_cancel)
@@ -958,7 +955,6 @@ public static class EngineRun
                         using var steps = PackTables.MultistepEnvelopes(window.Link, null);
                         var said = JointTables.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, ranCombos);
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
-                        jointTables |= said.Count > 0;
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The joint tables could not be made from the joint results: " + ex.Message); }
                 // The forces the beams, columns and braces are designed for, from the frame forces: the program itself takes many minutes for them (Ahmed 2027-01-01).
@@ -967,7 +963,6 @@ public static class EngineRun
                     {
                         var said = DesignForces.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, _model!.Model, ranCombos);
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
-                        jointTables |= said.Count > 0;
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The forces of the designs could not be made from the frame forces: " + ex.Message); }
                 if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
@@ -1026,7 +1021,8 @@ public static class EngineRun
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
-            if (built.Tables.Count > tablesBefore || jointTables || built.Content["surfaces"] is not null) built = built with { Zip = Pack.ZipOf(built.Content) };
+            // Packed once, when everything is in it: packed before the checks too, S1's was made twice, about 12 s each (2027-01-02).
+            built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }
             lock (Gate)

@@ -1050,7 +1050,35 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (Exception ex) when (ex is COMException or ArgumentException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
     }
 
-    private TableData ReadTableNow(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) => On("read a table", m =>
+    /// <summary>The group the frames of <see cref="ReadTableOf"/> are in while their rows are read: a name no model has of its own.</summary>
+    private const string CheckGroup = "CSI ProMax check";
+
+    /// <summary>
+    /// The rows of some frames of a large SAP2000 model: it took 16 s to list the stresses of all 2,837 of S1 for one load case, where a fair
+    /// part of them is enough to check by (2027-01-02). In the Engine's own run copy only, which stays locked; the group is taken away after it.
+    /// </summary>
+    public TableData? ReadTableOf(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, IReadOnlyCollection<string> frames)
+    {
+        if (Program.Key != CsiProgram.Sap2000.Key || frames.Count == 0) return null;
+        var made = false;
+        try
+        {
+            var all = Convert.ToBoolean(On("put some frames in a group", m =>
+            {
+                int n = 0; string[] names = [];
+                if (Convert.ToInt32(m.GroupDef.GetNameList(ref n, ref names)) != 0 || names?.Contains(CheckGroup, StringComparer.OrdinalIgnoreCase) == true) return false;
+                made = Convert.ToInt32(m.GroupDef.SetGroup(CheckGroup)) == 0;
+                if (!made) return false;
+                foreach (var f in frames) if (Convert.ToInt32(m.FrameObj.SetGroupAssign(f, CheckGroup, false, 0)) != 0) return false;
+                return true;
+            }));
+            return all ? ReadTableNow(key, cases, combos, CheckGroup) : null;
+        }
+        catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or ArgumentException or InvalidCastException) { return null; }
+        finally { if (made) On("take the group away", m => m.GroupDef.Delete(CheckGroup)); }
+    }
+
+    private TableData ReadTableNow(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, string group = "") => On("read a table", m =>
     {
         // The display selection is set only when it changes: set before every one of a pack's 230 tables, ETABS 23 took
         // 2.3 s a table and up to 11 minutes for one (0.4.60 full test, pack trace), and the ETABS part ran out of time.
@@ -1088,7 +1116,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or System.Runtime.InteropServices.COMException or InvalidCastException or ArgumentException) { }
         string[] ask = None, fields = None, data = None; int version = 0, records = 0;
         LastRead = $"{Program.Name}'s '{key}' (being read)";
-        int ret = Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, "", ref version, ref fields, ref records, ref data));
+        int ret = Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, group, ref version, ref fields, ref records, ref data));
         // The answer is named when it is not 0: a table the program lists and then refuses is given as an empty one below,
         // and the field test says so when its field names came back blank (Ehab's SAP2000 24, issue #802, 2026-12-15).
         LastRead = $"{Program.Name}'s '{key}', {records:N0} rows of {fields?.Length ?? 0} fields" + (ret != 0 ? $" (GetTableForDisplayArray answered {ret})" : "");
