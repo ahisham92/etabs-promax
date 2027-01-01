@@ -108,7 +108,7 @@ internal static class StepRows
     internal static List<string> Add(OfflineEtabs model, CsiProgram program, SolvedResults solved, JsonObject tables, Func<bool>? stop = null)
     {
         var several = SolvedResults.CasesOf(model.Model).Where(n => solved.StepsOfCase(n) > 1 || solved.StepsShown("JointDispl", n) > 0).ToList();
-        if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key && program.Key != CsiProgram.Sap2000.Key) return [];
+        if (several.Count == 0 || program.Key != CsiProgram.Etabs.Key && program.Key != CsiProgram.Sap2000.Key && program.Key != CsiProgram.Safe.Key) return [];
         var edb = solved.ModelFile;
         var steps = new Dictionary<string, List<string[]>>(StringComparer.Ordinal);
         var own = EarlyResults.Tables(model, program, edb, [], steps, combine: false);

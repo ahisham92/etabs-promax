@@ -31,6 +31,9 @@ internal sealed class EarlyResults : IDisposable
             "Element Forces - Area Shells", "Element Stresses - Area Shells", "Element Strains - Area Shells", "Element Joint Forces - Shells"],
         [CsiProgram.Sap2000.Key] = ["Joint Displacements", "Joint Reactions", "Element Forces - Frames", "Element Joint Forces - Frames",
             "Element Forces - Area Shells", "Element Stresses - Area Shells", "Element Strains - Area Shells", "Element Joint Forces - Areas"],
+        // SAFE's names are taken to be ETABS's, which its versions 20 and later are made on; braces it has none (Ahmed 2027-01-01: build it, and check it when there is a SAFE)
+        [CsiProgram.Safe.Key] = ["Joint Displacements", "Joint Reactions", "Element Forces - Beams", "Element Forces - Columns", "Element Joint Forces - Frame",
+            "Element Forces - Area Shells", "Element Stresses - Area Shells", "Element Strains - Area Shells", "Element Joint Forces - Shells"],
     };
 
     /// <summary>How often the result files are looked at once the .LOG says the analysis is complete.</summary>
@@ -248,10 +251,18 @@ internal sealed class EarlyResults : IDisposable
         steps ??= new(StringComparer.Ordinal);
         var shears = new Dictionary<(string, int), double[]?[]>();
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
+        var safe = program.Key == CsiProgram.Safe.Key;
         var levels = etabs ? Levels(model) : [];
         var cases = SolvedResults.CasesOf(model.Model);
         var made = EarlyMembers.Make(solved, model, cases, levels, Ritz(model), stop, shears, steps);
         if (EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, steps) is { } cuts) made.Add((EarlyCuts.Name, cuts));
+        // SAFE's strips as ETABS's are made; its own table takes their place when it is read
+        if (safe)
+        {
+            if (EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } own) made.Add((EarlyStrips.Name, own));
+            if (defs.Count > 0) made = made.ConvertAll(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)));
+            return combine ? StepRows.Beside(made, steps, program) : made;
+        }
         if (!etabs && EarlyCuts.Make(solved, model, program, cases, Ritz(model), stop, design: true) is { } walls) made.Add((EarlyCuts.Design, walls));
         if (etabs && EarlyStrips.Make(solved, model, cases, Ritz(model), stop, steps, defs) is { } strips) made.Add((EarlyStrips.Name, strips));
         List<(string Name, TableData Data)> solids = etabs ? [] : EarlySolids.Make(solved, cases, defs, stop);

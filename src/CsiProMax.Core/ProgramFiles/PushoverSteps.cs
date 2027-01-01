@@ -48,7 +48,8 @@ public static class PushoverSteps
             for (var way = 0; way < 2; way++)
             {
                 var sum = bases.Select(b => -(b![way] - bases[0]![way]) * force).ToArray();
-                var load = Shear(factors, sum, baseMost?.GetValueOrDefault(c.Name)?[way], loads.Select(l => l[way]).ToList(), out fromLoad[way]);
+                var most = FromStart(baseMost?.GetValueOrDefault(c.Name)?[way], bases.Max(b => Math.Abs(b![way])) * force, sum);
+                var load = Shear(factors, sum, most, loads.Select(l => l[way]).ToList(), out fromLoad[way]);
                 // Across the push there is next to nothing: what the joints give is enough.
                 if (load is null && baseMost?.GetValueOrDefault(c.Name) is { } both && both[way] < 0.02 * both[1 - way]) load = sum;
                 if (load is null) { whole = false; break; }
@@ -74,6 +75,13 @@ public static class PushoverSteps
         }
         return made;
     }
+
+    /// <summary>
+    /// The table's largest base reaction as the case's own push has it. The table counts from nothing, the sum from the case's start: after gravity with
+    /// P-delta the two differ by what stood there (RS28, SAP2000 26.3, 2027-01-01), so where the table is the run's own largest, the sum's largest is the push's.
+    /// </summary>
+    public static double? FromStart(double? said, double stood, double[] sum) =>
+        said is { } m && Math.Abs(m - stood) <= 2e-3 * Math.Max(m, stood) ? sum.Max(Math.Abs) : said;
 
     /// <summary>
     /// The shear of each step. By the load when it can be: the one factor that changes in the case, times the load it is

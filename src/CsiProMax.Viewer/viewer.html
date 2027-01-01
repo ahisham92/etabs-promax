@@ -2430,7 +2430,9 @@ function famOf(name) {
 let design = [], dview = null;
 const isNum = v => v !== "" && v !== undefined && v !== null && !isNaN(parseFloat(v)) && isFinite(v);
 // The objects by their names, put together only when the first one is asked for: a model with no wall labels, design or curves asks for none.
-const byName = (list, only) => { let all; const m = () => all || (all = new Map((only ? list.filter(only) : list).map(o => [o.name, o]))); return {get: n => m().get(n), has: n => m().has(n)}; };
+// In the Engine a SAP2000 or SAFE object has the level it is drawn at after its name ("213@Z2"); the program's tables say 213, which is one object there. Without that the
+// design views had their legend and no value (S1 in the Engine, 2027-01-01). An ETABS label stands at many stories, so there it needs its story.
+const byName = (list, only) => { let all; const m = () => { if (all) return all; const of = only ? list.filter(only) : list; all = new Map(of.map(o => [o.name, o])); if (program !== "etabs") for (const o of of) { const n = String(o.name).replace(/@[^@]*$/, ""); if (!all.has(n)) all.set(n, o); } return all; }; return {get: n => m().get(n), has: n => m().has(n)}; };
 function readWallLabels() {
   const fBy = byName(frames), aBy = byName(areas);
   for (const o of frames.concat(areas)) { o.pier = ""; o.spandrel = ""; }
@@ -2956,8 +2958,8 @@ function sapDesignForm(key) {
     <fieldset><div class="sapD"><label><input type="radio" name="sdK" value="out"> Design Output</label><select id="sdO">${opts(outs, inNow ? undefined : now)}</select>
     <label class="in"><span><input type="checkbox" id="sdA"> Show Ratio Values Above</span><input id="sdV" style="width:110px"></label><label class="in"><span><input type="checkbox" id="sdS"> Select Frame Objects for which Ratios are Displayed</span></label>
     <label><input type="radio" name="sdK" value="in"> Design Input</label><select id="sdI">${opts(ins, inNow ? now : undefined)}</select></div></fieldset>`, [["OK", d => {
-      const out = q(d, "[name=sdK][value=out]").checked, pick = q(d, out ? "#sdO" : "#sdI").value, above = out && q(d, "#sdA").checked && !q(d, "#sdA").disabled, v = +q(d, "#sdV").value; if (above && (q(d, "#sdV").value.trim() === "" || !isFinite(v))) return formError(d, "Give the ratio above which values are shown.");
-      res.dabove = above ? v : null; res.dvalues = pick !== "dc:nov"; const chosen = out && q(d, "#sdS").checked && !q(d, "#sdS").disabled; showDesign(key, pick === "dc:nov" ? "dc" : pick); if (chosen && dview && dview.show.shown) { for (const o of dview.show.shown) sel.add(o.id); selChanged(); } }, true], ["Cancel"]], {width: 440});
+      const out = q(d, "[name=sdK][value=out]").checked, pick = q(d, out ? "#sdO" : "#sdI").value, above = out && q(d, "#sdA").checked && !q(d, "#sdA").disabled, v = +q(d, "#sdV").value; if (above && (q(d, "#sdV").value.trim() === "" || !isFinite(v))) { formError(d, "Give the ratio above which values are shown."); return false; }
+      res.dabove = above ? v : null; res.dvalues = pick !== "dc:nov"; const chosen = out && q(d, "#sdS").checked && !q(d, "#sdS").disabled; showDesign(key, pick === "dc:nov" ? "dc" : pick); if (chosen && dview && dview.show.shown) { for (const o of dview.show.shown) sel.add(o.id); selChanged(); } }], ["Cancel"]], {width: 440});
   const picked = {out: q(d, "#sdO").selectedIndex, in: q(d, "#sdI").selectedIndex}; // the list that is off stands empty, and has its choice again when it is on
   const grey = () => { const out = q(d, "[name=sdK][value=out]").checked; if (q(d, "#sdO").selectedIndex >= 0) picked.out = q(d, "#sdO").selectedIndex; if (q(d, "#sdI").selectedIndex >= 0) picked.in = q(d, "#sdI").selectedIndex; if (out && q(d, "#sdO").selectedIndex < 0) q(d, "#sdO").selectedIndex = Math.max(0, picked.out); const s = out && (lists ? (lists.find(x => "sap:" + x[0] === q(d, "#sdO").value) || [])[2] || {} : {}), ok = out && s.ratio && !s.bare; q(d, "#sdO").disabled = !out; q(d, "#sdI").disabled = out; for (const id of ["#sdA", "#sdS"]) { const on = ok && (id === "#sdA" || q(d, "#sdA").checked); q(d, id).disabled = !on; q(d, id).closest("label").classList.toggle("off", !on); } q(d, "#sdO").selectedIndex = out ? Math.max(0, picked.out) : -1; q(d, "#sdI").selectedIndex = out ? -1 : Math.max(0, picked.in); q(d, "#sdV").disabled = !ok || !q(d, "#sdA").checked; };
   q(d, `[name=sdK][value=${inNow ? "in" : "out"}]`).checked = true; if (!ins.length) q(d, "[name=sdK][value=in]").disabled = true; if (res.dabove != null) { q(d, "#sdA").checked = true; q(d, "#sdV").value = res.dabove; } d.querySelectorAll("input,select").forEach(x => x.addEventListener("change", grey)); grey(); return d;
@@ -4828,16 +4830,17 @@ function etrStoryHigh() {
 // ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
 // 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
 // The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
-// view its height and 0.407 of the longer side.
-function etrAutoK(p, top) {
+// view its height and 0.407 of the longer side. The deformed shape takes 7.8% and 0.68 of a story, with the
+// beams' own bending in the largest movement: the eleven factors ETABS's own form shows for AS0 to AS4 and TOWER, in 3-D and elevation, and RS1P's two cases.
+function etrAutoK(p, top, share = 0.0745, storyShare = 0.75) {
   if (!(top > 0)) return 0; let high = 0;
-  if (p.mode === "3d" || !p.mode) high = 0.83 * (hi[2] - lo[2]) + 0.53 * (hi[0] - lo[0] + hi[1] - lo[1]);
+  if (p.mode === "3d" || !p.mode) high = 1.07 * (hi[2] - lo[2]) + 0.357 * (hi[0] - lo[0] + hi[1] - lo[1]);
   else {
     const sig = [geometryStamp, p.visSig, p.mode, p.story, p.line ? p.line.dir + p.line.label : ""].join("|");
-    if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of visiblePoints(p)) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = Math.max(h + 0.407 * Math.max(h, w), 0.82 * w); p.fitSig = sig; }
+    if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of [...visiblePoints(p), ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [0, 1, 2].map(k => (i >> k & 1 ? hi : lo)[k]))]) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = Math.max(h + 0.407 * Math.max(h, w), 0.82 * w); p.fitSig = sig; }
     high = p.fitHigh;
   }
-  const story = etrStoryHigh(), x = Math.min(0.075 * (high || size), story ? 0.75 * story : 1e30) / top; if (!(x > 0)) return 0;
+  const story = etrStoryHigh(), x = Math.min(share * (high || size), story ? storyShare * story : 1e30) / top; if (!(x > 0)) return 0;
   const e = Math.pow(10, Math.floor(Math.log10(x) + 1e-9)); return Math.floor(x / e + 1e-9) * e;
 }
 function deformK(p = panes[active]) {
@@ -4845,7 +4848,7 @@ function deformK(p = panes[active]) {
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
-  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bent.on && !(res.anim && etrWalks()) ? bent.top : 0)) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
+  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.0782, 0.68) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
@@ -4874,38 +4877,35 @@ function bentCurve(ax, nodes, free, parts) {
   return out;
 }
 // ETABS draws how a member bends under its own loads between its joints, with released ends too (AS3's beams of 12 m, 2027-01-01): the moments of the case over
-// the section's EI, as the Member Diagram's deflection. EI is the model's own, so it is there when the model is open in the Engine; until then, and in a case
+// the section's EI, as the Member Diagram's deflection. EI is the run's own, so it is there while the model stands in the Engine with its run; until then, and in a case
 // without forces read, a member bends by the movements of its joints alone.
 const bendEI = {of: null, sig: "", by: null, busy: false};
 function bendForces() {
-  if (!etrOn() || !window.cpmLive || envOf(res.case).part) return null;
+  if (!etrOn() || !window.cpmLive || envOf(res.case).part !== "Max" || envHas("forces", casePart(res.case).base)) return null; // an envelope's moments do not stand together
   const go = () => { pointsDirty = true; panes.forEach(p => p.sig = ""); draw(); };
   if (!forces.has(res.case)) { const n = laterFor("forces"), key = res.case; if (n.length && bendEI.asked !== key) { bendEI.asked = key; laterAsk(n, casePart(key).base, go, true); } return null; }
   if (bendEI.of !== frames || bendEI.sig !== geometryStamp) { if (!bendEI.busy) readBendEI(frames, geometryStamp).then(go).catch(() => { bendEI.busy = false; }); return null; }
   return bendEI.by && bendEI.by.size ? forces.get(res.case) : null;
 }
 async function readBendEI(of, sig) {
-  bendEI.busy = true; const by = new Map(), U = etrUnits(), mu = hmU();
-  if (U.f.toLowerCase() === mu.f.toLowerCase() && U.l.toLowerCase() === mu.l) {
-    const pd = ((await hmPost({tool: "property_definitions", args: {objects: of.map(o => o.name)}}).catch(() => null)) || {}).result, defs = pd && await hmDefs();
-    if (pd) { const mats = new Map((defs.materials || []).map(x => [x.name, x])), own = new Map((pd.objects || []).map(x => [x.name, x])), secs = new Map((pd.frame_sections || []).map(x => [x.name, x])), one = (x, k) => { const v = +(((x || {}).modifiers || {})[k] ?? 1); return isFinite(v) ? v : 1; }, props = new Map();
-      for (const f of of) { const o = own.get(f.name) || {}, s = secs.get(o.section || f.section), m = s && mats.get(s.material), E = +(m || {}).elastic_modulus; if (!(E > 0) || !Object.keys(s.dims || {}).length) continue;
-        if (!props.has(s.name)) { const j = await hmRun("section_properties", {shape: s.shape, dims: s.dims}, true); props.set(s.name, j.ok ? j.result : null); } const q = props.get(s.name); if (!q) continue;
-        by.set(f.name, [["I33", "I3MOD"], ["I22", "I2MOD"]].map(([i, k]) => E * (+q[i] || 0) * one(s, k) * one(o, k))); } }
-  }
+  bendEI.busy = true; const by = new Map(), j = await enginePost({bending: true}).catch(() => null);
+  // The run names a member by its number; "Objects and Elements" says which member of the model that is.
+  const named = new Map(); for (const t of tablesLike(n => /^objectsandelements(frames|lines)$/.test(n))) { const e = col(t.fields, "ElmName", "ElemName", "FrameElem"), o = col(t.fields, "ObjName", "ObjectName", "FrameObject"); if (e >= 0 && o >= 0) for (const r of t.rows) { const k = String(r[e]), v = runName("f", r[o]); named.set(k, v); if (!named.has(k.replace(/-\d+$/, ""))) named.set(k.replace(/-\d+$/, ""), v); } }
+  for (const [n, v] of Object.entries((j && j.ok && j.ei) || {})) by.set(named.get(n) || runName("f", n), v); // from the run's own files, so an auto select list has the section it was analysed with
   Object.assign(bendEI, {of, sig, by, busy: false});
 }
-// The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there by the bending, u'' = M / EI along the axis the moment bends it towards.
+// The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there a cubic curve with the slopes its bending gives
+// the two ends, u'' = M / EI along the axis the moment bends it towards. The cubic is ETABS's "Cubic Curve": with the exact line the sizes of AS3 and AS4 in 3-D can't both come out.
 function loadedCurve(ax, nodes, rows, EI, parts) {
   const out = [], at = (s, m) => { let i = 1; while (i + 1 < rows.length && rows[i].s < s) i++; const a = rows[i - 1], b = rows[i], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0; return a[m] + (b[m] - a[m]) * t; };
   for (let i = 0; i + 1 < nodes.length; i++) { const [s0, u0] = nodes[i], [s1, u1] = nodes[i + 1], h = (s1 - s0) / parts;
-    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } return v.map((x, j) => x - v[parts] * j / parts); });
+    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } const L = s1 - s0, a = -v[parts], b = th * L - v[parts]; return v.map((x, j) => { const t = j / parts; return a * (t * t * t - 2 * t * t + t) + b * (t * t * t - t * t); }); });
     for (let j = i ? 1 : 0; j <= parts; j++) { const t = j / parts; out.push([s0 + h * j, [0, 1, 2].map(c => u0[c] + (u1[c] - u0[c]) * t + (way[0] ? ax.e2[c] * way[0][j] : 0) + (way[1] ? ax.e3[c] * way[1][j] : 0))]); } }
   return out;
 }
 // The lines of every member in pieces, whose places go behind the joints' own in the texture of movements: from is the first free one there.
 function bentRows(dm, from) {
-  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8, F = bendForces(); let at = from; bent.top = 0;
+  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8, F = bendForces(); let at = from; bent.top = 0; bent.topOf = res.case;
   for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = f.ia >= 0 && dm.get(String(points[f.ia][0])), u1 = f.ib >= 0 && dm.get(String(points[f.ib][0]));
     const put = (A, B, i, j) => { rows.need(LROW); rows.a.set([...A, ...B, i, j, w, f.id], rows.n); rows.n += LROW; }, ax = memberAxes(f);
     if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, g.ia, g.ib); continue; }
@@ -6149,7 +6149,7 @@ function viewTitle(p) {
 }
 function paneTitle(p) {
   const mine = etrOn() && (/^(deformed|contour|reactions)$/.test(res.mode) || res.mode === "energy" && etrEnergy || res.mode === "forces" || res.mode === "shell" && res.case !== etgShellCase && res.comp !== rwSoil && (casePart(res.case).by === "Mode" || res.etrS && (res.etrS.type === "forces" ? res.etrS.comp === res.comp : res.etrS.field === res.comp)));
-  const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp}   (Enveloped) [${(res.etgSh || {}).unit || ""}]` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? (res.etgSh || {}).title || `${res.comp}   (Enveloped) [${(res.etgSh || {}).unit || ""}]` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   if (p.mode === "plot") return viewTitle(p); const t = viewTitle(p);
   const own = program === "sap2000" ? sapResTitle() : ""; if (own) return own + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "");
   return what ? t + "\u00a0 " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "") : t;
@@ -9877,7 +9877,7 @@ function sapShellDesignForm() {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset id="srFf"><legend>Face</legend>${radio("srF", "Top", "Top")}${radio("srF", "Bottom", "Bottom")}</fieldset><fieldset id="srRf"><legend>Direction</legend>${radio("srI", "1", "Direction 1")}${radio("srI", "2", "Direction 2")}${radio("srI", "p", "Principal", true)}</fieldset></div></div></div>${sapFoot}</div>`, etrBtns(d => show(d)), {width: 760});
   const set = (n, v) => d.querySelectorAll(`[name=${n}]`).forEach(x => { x.checked = x.value === v; }), got = n => (q(d, `[name=${n}]:checked`) || {}).value;
   const grey = () => { const c = sapShellDes[got("srP")]; for (const [id, on] of [["#srFf", c[3]], ["#srRf", c[4]]]) { q(d, id).classList.toggle("off", !on); q(d, id).querySelectorAll("input").forEach(x => { x.disabled = !on || x.value === "p"; }); } q(d, "#srS").disabled = got("srA") !== "over"; };
-  const fill = first => { const S = !first && res.etgSh && res.etgSh.table ? res.etgSh : S0; set("srP", S.comp); set("srF", S.face); set("srI", S.dir); set("srA", first ? "all" : now ? sapR.avg : "all"); q(d, "#srQ").checked = !first && now && sapR.smooth; sapRangePut(d, first || !(res.mode === "shell" && res.case === etgShellCase), set); if (range) range(); grey(); };
+  const fill = first => { const S = !first && res.etgSh && res.etgSh.table && res.etgSh.comp ? res.etgSh : S0; set("srP", S.comp); set("srF", S.face); set("srI", S.dir); set("srA", first ? "all" : now ? sapR.avg : "all"); q(d, "#srQ").checked = !first && now && sapR.smooth; sapRangePut(d, first || !(res.mode === "shell" && res.case === etgShellCase), set); if (range) range(); grey(); };
   function show() { const said = sapShellDesign({comp: got("srP"), face: got("srF"), dir: got("srI")}, got("srA"), groups, q(d, "#srQ").checked, sapRange(d, got)); if (said) return formError(d, said); q(d, "#srO").disabled = false; }
   range = sapRangeWire(d); fill(!now); d.querySelectorAll("[name=srP],[name=srA]").forEach(x => { x.onchange = grey; }); q(d, "#srR").onclick = () => fill(true); q(d, "#srO").onclick = () => fill(false); q(d, "#srO").disabled = !now; q(d, "#srS").onclick = () => sapPickGroups(groups, g => { groups = g; }); return d;
 }
@@ -10440,18 +10440,22 @@ function rwnRowAt(rows, d) { const out = {}; for (const k of Object.keys(rows[0]
 // ---- SAP2000 26.3's own way to its pushover points, found from its tables for two demands of each kind to every printed digit (RS2W) and six more on a straight curve (RS2X)
 // and on one that bends (RS2Z, 2026-12-31). S = {v: the resultant shear of each step, d: the joint's movement from the unloaded model, u: the same from the case's start, sums: [sum of
 // m q, sum of m q2] of each step from the case's start, w: the weight, g}. All that a point needs is the run's own; nothing is analysed here. ----
-// The curve as its coefficient methods see it: gone along once, each point after which the slope rises is left out.
-function rwnSapSweep(c) { const h = [c[0]]; for (let i = 1; i < c.length; i++) { const p = c[i], n = c[i + 1], a = h[h.length - 1]; if (n && (n[1] - p[1]) / (n[0] - p[0]) > (p[1] - a[1]) / (p[0] - a[0])) continue; h.push(p); } return h; }
+// The curve as its coefficient methods see it: gone along once, each point after which the slope rises is left out, up to the largest shear; from there on every point stays (RS28).
+function rwnSapSweep(c) { const h = [c[0]], top = c.reduce((t, p, i) => p[1] > c[t][1] ? i : t, 0); for (let i = 1; i < c.length; i++) { const p = c[i], n = c[i + 1], a = h[h.length - 1]; if (n && i < top && (n[1] - p[1]) / (n[0] - p[0]) > (p[1] - a[1]) / (p[0] - a[0])) continue; h.push(p); } return h; }
 // FEMA 356 3.3.3.3.2 and ASCE 41-13 7.4.3.3.2. o = {sa(T) in g with the damping in it, ts, a the site factor; fema: true for FEMA 356}. vals null: SAP2000 finds none; straight: it can't be told; over: the demand lies past the last step.
 function rwnSapTarget(S, o) {
   const c = rwnCurve(S.d.slice(1).map((d, i) => [d, S.v[i + 1]])), h = rwnSapSweep(c), end = c[c.length - 1][0], c0 = S.u.map((u, i) => i ? S.sums[i][0] / S.sums[i][1] * Math.abs(u) : 0), k = T => S.g * T * T / (4 * Math.PI * Math.PI);
-  const at0 = S.d.map((d, i) => [d, c0[Math.max(1, i)]]), ki = c[1][1] / c[1][0], ke = h[1][1] / h[1][0], straight = c.every(p => Math.abs(p[0] - p[1] / ki) <= 1e-12 * end), ti = 2 * Math.PI * Math.sqrt(Math.abs(S.u[1]) / c0[1] / (S.v[1] * S.sums[1][1] / (S.sums[1][0] ** 2 * S.g)) / S.g), te = ti * Math.sqrt(ki / ke), sa = o.sa(te), cm = o.cm ?? 1;
+  // A step that does not go forward is left out of the curve, but SAP2000 leaves its C0 in the row: after it each point has the C0 of the step before (RS28, Q-SOFT2).
+  const at0 = S.d.slice(1).reduce((o, d, i) => d > o[o.length - 1][0] ? [...o, [d, c0[o.length]]] : o, [[0, c0[1]]]), ki = c[1][1] / c[1][0], k0 = h[1][1] / h[1][0], straight = c.every(p => Math.abs(p[0] - p[1] / ki) <= 1e-12 * end), ti = 2 * Math.PI * Math.sqrt(Math.abs(S.u[1]) / c0[1] / (S.v[1] * S.sums[1][1] / (S.sums[1][0] ** 2 * S.g)) / S.g), cm = o.cm ?? 1;
   // Before the first point kept the frame is elastic; past it equal areas up to d with that point's stiffness. A curve with no bend leaves only the rounding of the numbers
   // to make the line from: SAP2000 found a target on one such frame and none on another (RS2Y, RS2X), so none is given here.
-  const line = d => { if (d > c[1][0] && Math.abs(d - rwnAt(c, d) / ki) < 1e-12 * d) return {vy: NaN}; if (d <= h[1][0]) return {vy: h[1][1], alpha: 1}; const v = rwnAt(h, d), over = d - v / ke; if (Math.abs(over) < 1e-12 * d) return {vy: NaN}; const vy = 2 * (rwnArea(h, d) - v * d / 2) / over; return {vy, alpha: (v - vy) / (d - vy / ke) / ke}; };
+  const lay = (d, ke) => { if (d > c[1][0] && Math.abs(d - rwnAt(c, d) / ki) < 1e-12 * d) return {vy: NaN}; if (d <= h[1][0]) return {vy: h[1][1], alpha: 1, ke}; const v = rwnAt(h, d), over = d - v / ke; if (Math.abs(over) < 1e-12 * d) return {vy: NaN}; const vy = 2 * (rwnArea(h, d) - v * d / 2) / over; return {vy, alpha: (v - vy) / (d - vy / ke) / ke, ke}; };
+  // The line's stiffness goes through 0.6 of its own yield shear: from the first stiffness again and again until the next one would move by less than 1%. Where that gives a
+  // second line that falls, the program keeps the first stiffness (RS28: heavy P-delta, the curve bends before 0.6 Vy and comes down after its top, 2027-01-01).
+  const line = d => { let l = lay(d, k0); for (let i = 0; i < 50 && d > h[1][0] && isFinite(l.vy); i++) { const y = rwnFirst(h, 0.6 * l.vy), n = 0.6 * l.vy / y; if (!(y > h[1][0]) || Math.abs(n - l.ke) < 0.01 * l.ke) break; l = lay(d, n); if (l.alpha < 0) return lay(d, k0); } return l; };
   // Past the last step C0 goes on along the curve's last two steps; all else stays as the last step has it.
   const past = d => { const [p, n] = at0.slice(-2); return n[0] > p[0] ? n[1] + (d - n[0]) * (n[1] - p[1]) / (n[0] - p[0]) : n[1]; };
-  const at = d => { const l = line(Math.min(d, end)), r = sa * S.w * cm / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.c2 ?? (o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800), c3 = o.c3 ?? 1, C0 = d > end ? past(d) : rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: c3, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: cm, t: C0 * c1 * c2 * c3 * sa * k(te)}; };
+  const at = d => { const l = line(Math.min(d, end)), ke = l.ke, te = ti * Math.sqrt(ki / ke), sa = o.sa(te), r = sa * S.w * cm / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.c2 ?? (o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800), c3 = o.c3 ?? (o.fema && l.alpha < 0 && r > 1 ? 1 + Math.abs(l.alpha) * (r - 1) ** 1.5 / te : 1), C0 = d > end ? past(d) : rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: c3, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: cm, t: C0 * c1 * c2 * c3 * sa * k(te)}; };
   let d = 1.2 * o.sa(ti) * k(ti), far = Math.min(d, end), i = 0; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; far = Math.min(end, Math.max(far, d)); }
   // A demand past the last step: SAP2000 names the end of the curve as its target (RS2Z, ASCE 41-13 with Ss 5), with the factors its search stopped at.
   return i === 200 ? {far, vals: null, over: true} : {far, over: d > end, vals: {...at(d), TDDispl: Math.min(d, end), TDShear: rwnAt(h, Math.min(d, end))}};
@@ -10459,22 +10463,25 @@ function rwnSapTarget(S, o) {
 // ATC-40 8.2.2.1 (o.kind = its behaviour type, A, B or C) and FEMA 440 6.4 (without o.kind), with the ATC-40 spectrum of Ca
 // and Cv. o = {ca, cv, damp in %}. Each step's demand has the step's own secant period; the point is where demand less capacity comes to 0 between two steps.
 // ATC-40 Table 8-1 (the damping factor kappa) and Table 8-2 (the least SRA and SRV) by behaviour type. SAP2000 follows 8-1 for A, B and C and 8-2's SRV of type A
-// (RS2Z); a step that needs one of the other least values, or a damping past 45%, was not seen: unsure.
-const rwnAtc = {A: {k: 1, from: 16.25, a: 1.13, b: 0.51, least: [0.33, 0.5]}, B: {k: 0.67, from: 25, a: 0.845, b: 0.446, least: [0.44, 0.56]}, C: {k: 0.33, from: Infinity, a: 0.33, b: 0, least: [0.56, 0.67]}};
+// (RS2Z), with every least value and a damping past 45% too (RS28, 2027-01-01).
+const rwnAtc = {A: {k: 1, end: 0.77, from: 16.25, a: 1.13, b: 0.51, least: [0.33, 0.5]}, B: {k: 0.67, end: 0.53, from: 25, a: 0.845, b: 0.446, least: [0.44, 0.56]}, C: {k: 0.33, end: 0.33, from: Infinity, a: 0.33, b: 0, least: [0.56, 0.67]}};
 // ATC-40 8.2.2.1.1: SRA and SRV of a damping in %, without their least values. SAP2000 takes 1 at 5% itself and goes on by the formula under it, down to 1% (REF6S, 2027-01-01).
 const rwnSapSrv = b => (2.31 - 0.41 * Math.log(Math.max(1, b))) / 1.65;
 function rwnSapCut(b) { const l = Math.log(Math.max(1, b)); return Math.abs(b - 5) < 1e-7 ? [1, 1] : [(3.21 - 0.68 * l) / 2.12, (2.31 - 0.41 * l) / 1.65]; }
 function rwnSapSpectral(S, o) {
   const cap = [[0, 0]]; for (let i = 1; i < S.v.length; i++) { const [a, b] = S.sums[i]; cap.push([b / a, S.v[i] / (a * a / b * S.g)]); }
-  const ki = cap[1][1] / cap[1][0], cut = rwnSapCut, lin = rwnLinearize(cap, {sa: () => 1, b0: o.damp, g: S.g, k: o.k}).rows, own = o.own, need = (T, ra, rv) => o.fn ? o.fn.at(T) * (rv === 1 ? rwnSapSrv(5) : rv) / rwnSapSrv(o.fn.damp) : Math.min(2.5 * o.ca * ra, o.cv / T * rv); let unsure = null;
-  const rows = lin.map((r, i) => { const T = 2 * Math.PI * Math.sqrt(r.d / r.a / S.g); let b = r.beff, m = r.m; if (o.slip) b = rwnEffective(r.mu, r.alpha, 1, o.damp, {...o.k, A: i && lin[i - 1].mu > 1 ? lin[i - 1].alpha : 0}).beff;
-    if (o.kind) { const K = rwnAtc[o.kind], dy = r.d / r.mu, b0 = Math.max(0, i ? 63.7 * (dy * ki * r.d - dy * r.a) / (r.a * r.d) : 0); if (b0 > 45) unsure = unsure ?? i + 1; b = o.damp + Math.min(b0, 45) * (own ? rwnAt([[0, own[0][1]], ...own], Math.min(b0, own[1][0])) : b0 <= K.from ? K.k : K.a - K.b * Math.min(b0, 45) / 63.7); m = 1; }
-    if (!o.kind && m < 0.64) { if (!o.k || Math.abs(o.k.K - 0.8) > 1e-9) unsure = unsure ?? i + 1; m = 0.64; } // its least with K = 0.8 (T4); whether it is K squared was not seen
-    let [ra, rv] = cut(b); if (o.kind) { const [fa, fv] = rwnAtc[o.kind].least; if (ra < fa || rv < fv && o.kind !== "A") unsure = unsure ?? i + 1; ra = Math.max(ra, fa); rv = Math.max(rv, fv); } const sa = m * need(T, ra, rv); return {SdCapacity: r.d, SaCapacity: r.a, SdDemand: sa * S.g * (T / 2 / Math.PI) ** 2, SaDemand: sa, Teff: o.kind ? T : r.teff, Tsecant: T, Beff: b / 100, Ductility: r.mu, Alpha: o.kind ? S.sums[i + 1][0] ** 2 / S.sums[i + 1][1] * S.g / S.w : r.mu > 1 ? r.alpha : 0, PFPhi: Math.abs(S.u[i + 1]) / r.d, ModFactor: m, D: S.d[i + 1], V: S.v[i + 1]}; });
-  const T0 = rows[0].Tsecant, [ra, rv] = cut(o.damp), s0 = need(T0, ra, rv), zero = {...rows[0], SdCapacity: 0, SaCapacity: 0, SaDemand: s0, SdDemand: s0 * S.g * (T0 / 2 / Math.PI) ** 2, D: S.d[0], V: 0, Beff: o.damp / 100, Ductility: 1, ModFactor: 1, Alpha: o.kind ? 1 : 0, PFPhi: 1}, all = [zero, ...rows];
-  const i = all.findIndex((r, j) => j && r.SdCapacity >= r.SdDemand); if (i < 0) return {far: Infinity, rows: all, vals: null, unsure: unsure !== null};
+  const ki = cap[1][1] / cap[1][0], cut = rwnSapCut, lin = rwnLinearize(cap, {sa: () => 1, b0: o.damp, g: S.g, k: o.k}).rows, own = o.own, need = (T, ra, rv) => o.fn ? o.fn.at(T) * (rv === 1 ? rwnSapSrv(5) : rv) / rwnSapSrv(o.fn.damp) : Math.min(2.5 * o.ca * ra, o.cv / T * rv);
+  // A step stiffer than the first is elastic to SAP2000, with the first step's period (RS28). ATC-40's b0 has no top of its own: only kappa stays what it is at 45%.
+  // The least SRA and SRV of its type hold for every row, the unloaded one too; the user's own type has none.
+  const least = ([a, v]) => { if (!o.kind || own) return [a, v]; const [fa, fv] = rwnAtc[o.kind].least; return [Math.max(a, fa), Math.max(v, fv)]; };
+  const T1 = 2 * Math.PI * Math.sqrt(1 / (ki * S.g)), rows = lin.map((r, i) => { const up = !o.kind && r.a >= r.d * ki * (1 - 1e-9); if (up) r = {...r, mu: 1, alpha: i ? 0 : r.alpha, beff: o.damp, teff: T1, m: 1}; const T = up ? T1 : 2 * Math.PI * Math.sqrt(r.d / r.a / S.g); let b = r.beff, m = r.m; if (o.slip) b = rwnEffective(r.mu, r.alpha, 1, o.damp, {...o.k, A: i && lin[i - 1].mu > 1 ? lin[i - 1].alpha : 0}).beff;
+    if (o.kind) { const K = rwnAtc[o.kind], dy = r.d / r.mu, b0 = Math.max(0, i ? 63.7 * (dy * ki * r.d - dy * r.a) / (r.a * r.d) : 0); b = o.damp + b0 * (own ? rwnAt([[0, own[0][1]], ...own], Math.min(b0, own[1][0])) : b0 <= K.from ? K.k : b0 > 45 ? K.end : K.a - K.b * b0 / 63.7); m = 1; }
+    if (!o.kind) m = Math.max(m, 0.64); // its least, whatever K is (T4, RS28)
+    const [ra, rv] = least(cut(b)), sa = m * need(T, ra, rv); return {SdCapacity: r.d, SaCapacity: r.a, SdDemand: sa * S.g * (T / 2 / Math.PI) ** 2, SaDemand: sa, Teff: o.kind ? T : r.teff, Tsecant: T, Beff: b / 100, Ductility: r.mu, Alpha: o.kind ? S.sums[i + 1][0] ** 2 / S.sums[i + 1][1] * S.g / S.w : r.mu > 1 ? r.alpha : 0, PFPhi: Math.abs(S.u[i + 1]) / r.d, ModFactor: m, D: S.d[i + 1], V: S.v[i + 1]}; });
+  const T0 = rows[0].Tsecant, [ra, rv] = least(cut(o.damp)), s0 = need(T0, ra, rv), zero = {...rows[0], SdCapacity: 0, SaCapacity: 0, SaDemand: s0, SdDemand: s0 * S.g * (T0 / 2 / Math.PI) ** 2, D: S.d[0], V: 0, Beff: o.damp / 100, Ductility: 1, ModFactor: 1, Alpha: o.kind ? 1 : 0, PFPhi: 1}, all = [zero, ...rows];
+  const i = all.findIndex((r, j) => j && r.SdCapacity >= r.SdDemand); if (i < 0) return {far: Infinity, rows: all, vals: null};
   const p = all[i - 1], n = all[i], z = (p.SdDemand - p.SdCapacity) / (p.SdDemand - p.SdCapacity + n.SdCapacity - n.SdDemand), at = k => p[k] + (n[k] - p[k]) * z;
-  return {far: n.D, rows: all, unsure: unsure !== null && unsure <= i, vals: {PPtDispl: at("D"), PPtShear: at("V"), PPtSD: at("SdCapacity"), PPtSA: at("SaCapacity"), PPtTeff: at("Teff"), PPtTSecant: at("Tsecant"), PPtDuctility: at("Ductility"), PPtBeff: at("Beff"), PPtModFact: at("ModFactor")}};
+  return {far: n.D, rows: all, vals: {PPtDispl: at("D"), PPtShear: at("V"), PPtSD: at("SdCapacity"), PPtSA: at("SaCapacity"), PPtTeff: at("Teff"), PPtTSecant: at("Tsecant"), PPtDuctility: at("Ductility"), PPtBeff: at("Beff"), PPtModFact: at("ModFactor")}};
 }
 // The options of its four forms, as SAP2000 26.3's own tables have them (REF6S: thirty settings of one frame, 2027-01-01). R = the parameters' row, x = {g, ft: feet in the model's length,
 // spectrum: ASCE 7's of the row or null, fn: {points, damping}, soil: its row}. {o: what rwnSapTarget or rwnSapSpectral takes, fresh: the options not compared yet, told: what SAP2000 does
@@ -10484,9 +10491,9 @@ function rwnSapAsk(kind, R, x) {
   let damp = 100 * n(spec ? "AddDamp" : "Beff"); if (!(damp >= 0 && damp < 100)) return {why: "The parameters have no damping between 0 and 1."};
   let fn = null; const o = {};
   if (spec && yes("IncludeSSI")) told.push("SAP2000 leaves the soil-structure interaction out of this point");
-  // ASCE 41-13: the spectrum of the frame's own damping, brought to the foundation's by ATC-40's velocity factors, times what the foundation's stiffness takes off (S9, T1 to T8, 2027-01-01).
+  // ASCE 41-13: the spectrum of the frame's own damping, brought to the foundation's by ATC-40's velocity factors, times what the foundation's stiffness takes off (S9, T1 to T8, 2027-01-01), for a spectrum function too (RS28).
   let soil = () => 1; if (!spec && yes("IncludeSSI")) { const q = x.soil || {}, v = (k, d) => { const a = parseFloat(q[k]); return isFinite(a) ? a : d; }, on = k => !/^no$/i.test(String(q[k] ?? "Yes"));
-    const kin = on("KinEffects") ? rwnSapSoil(v("EffSize", 70 / x.ft) * x.ft, v("Embedment", 0) * x.ft, v("SWaveVel", 2000 / x.ft) * x.ft, v("SWaveFact", 0.65)) : () => 1, less = on("FndDamp") ? rwnSapSrv(100 * v("BetaZero", 0.07)) / rwnSapSrv(damp) : 1; soil = T => less * kin(T); if (R.DemandFrom === "Function") fresh.push("a function together with soil-structure interaction"); }
+    const kin = on("KinEffects") ? rwnSapSoil(v("EffSize", 70 / x.ft) * x.ft, v("Embedment", 0) * x.ft, v("SWaveVel", 2000 / x.ft) * x.ft, v("SWaveFact", 0.65)) : () => 1, less = on("FndDamp") ? rwnSapSrv(100 * v("BetaZero", 0.07)) / rwnSapSrv(damp) : 1; soil = T => less * kin(T); }
   if (R.DemandFrom === "Function") { const p = x.fn && x.fn.points; if (!p || p.length < 2) return {why: "The points of this spectrum function were not found."}; const k = (isFinite(n("FuncSF")) ? n("FuncSF") : 1) / x.g; fn = {at: T => k * rwnAt(p, Math.min(T, p[p.length - 1][0])), damp: 100 * (x.fn.damping > 0 ? x.fn.damping : 0.05)}; }
   if (spec) {
     Object.assign(o, {ca: n("Ca"), cv: n("Cv"), damp, fn}, kind === "ATC40" ? {kind: /^[ABC]$/.test(R.StructType) ? R.StructType : "B"} : {}); if (!fn && !(o.ca > 0 && o.cv > 0)) return {why: "The parameters have no Ca and Cv."};
@@ -10501,7 +10508,7 @@ function rwnSapAsk(kind, R, x) {
   const turned = fn && (T => fn.at(T) * (Math.abs(fn.damp - damp) < 1e-7 ? 1 : rwnSapSrv(damp) / rwnSapSrv(fn.damp))), E = x.spectrum, [bs, b1] = rwnFema356B(damp);
   if (!fn && !E) return {why: "The site factors of this demand could not be found."};
   // A function's site class is not asked for then: the softest, as the form's D.
-  if (fema) { o.fema = true; if (fn) { o.ts = n("FuncTs") > 0 ? n("FuncTs") : 1; o.sa = turned; if (Math.abs(damp - 5) > 1e-7) fresh.push("a function together with a damping other than 5%"); } else { o.ts = E.b * bs / E.a / b1; o.sa = T => Math.min(E.a / bs, E.b / b1 / T); } }
+  if (fema) { o.fema = true; if (fn) { o.ts = n("FuncTs") > 0 ? n("FuncTs") : 1; o.sa = turned; } else { o.ts = E.b * bs / E.a / b1; o.sa = T => Math.min(E.a / bs, E.b / b1 / T); } }
   else { o.a = rwnSite["41"][R.SiteClass] || 60; const b = rwnB(damp); o.sa = fn ? T => soil(T) * turned(T) : T => soil(T) * E.sa(T) / b; }
   return {o, fresh, told};
 }
@@ -11505,14 +11512,12 @@ function sapPcDraw(c, p) {
 function sapPcWork(kind, R, e, soil) {
   const spec = /ATC40|440/.test(kind);
   const own = e && e.own, m = e && e.u.get(e.joint), sums = own && own[e.dir ? "y" : "x"]; if (!own || !own.mass_whole || !m || !sums || sums.length < 3) return {why: "The results have too few digits to work it out: run the analysis from the Engine, or open the results with the run's files beside the model."};
-  const U = etrUnits(), g = 9.80665 / (lenM(U.l) || 1), at = (own.starts[Object.keys(own.starts).find(k => runName("p", k) === e.joint)] || [0, 0])[e.dir] * e.kl, d = [...m.values()].map(x => x[e.dir]), sign = Math.sign(d[d.length - 1] - at) || 1, S = {v: own.shear.map(x => Math.hypot(...x) * e.kf), d: d.map(x => sign * x), u: d.map(x => sign * (x - at)), sums: sums.map(([a, b]) => [a * e.kf, b * e.kf * e.kl]), w: e.all[e.dir] * g, g};
+  // SAP2000 takes the movement's size at every step: one that gravity moved the other way first comes back through nothing (RS28).
+  const U = etrUnits(), g = 9.80665 / (lenM(U.l) || 1), at = (own.starts[Object.keys(own.starts).find(k => runName("p", k) === e.joint)] || [0, 0])[e.dir] * e.kl, d = [...m.values()].map(x => x[e.dir]), sign = Math.sign(d[d.length - 1] - at) || 1, S = {v: own.shear.map(x => Math.hypot(...x) * e.kf), d: d.map(Math.abs), u: d.map(x => sign * (x - at)), sums: sums.map(([a, b]) => [a * e.kf, b * e.kf * e.kl]), w: e.all[e.dir] * g, g};
   // FEMA 356 Tables 1-4 and 1-5 give the site classes the same factors as ASCE 7-10 Tables 11.4-1 and 11.4-2.
   const f = R.DemandFrom === "Function" ? ((hm.defs || {}).functions || []).find(x => String(x.name).toLowerCase() === String(R.Function).toLowerCase()) : null, a = rwnSapAsk(kind, R, {g, ft: 3.280839895 * (lenM(U.l) || 1), spectrum: spec || R.DemandFrom === "Function" ? null : rwAsceSpectrum({ss: R.Ss, s1: R.S1, site: R.SiteClass, tl: R.Tl ?? 8}), fn: f && {points: f.points, damping: f.damping}, soil}); if (a.why) return a;
   const r = spec ? rwnSapSpectral(S, a.o) : rwnSapTarget(S, a.o); r.fresh = a.fresh; r.told = a.told;
-  // A curve that loses strength has not been seen in SAP2000's tables: every step up to the last one it looks at must hold what the one before had.
-  const till = S.d.findIndex(x => x >= r.far * (1 - 1e-9)); if (S.v.some((v, i) => i && (till < 0 || i <= till) && v < S.v[i - 1] * (1 - 1e-9))) return {why: "The frame loses strength on the way to this demand."};
-  if (r.over && !r.vals) return {why: "The search for a target does not come to an end at this demand."}; if (r.over) r.told = ["The demand goes past the end of the curve (push the model further for a target on it): SAP2000 then names its last step as the target", ...r.told];
-  if (r.unsure) return {why: "The frame's damping at this demand is past what has been compared with SAP2000."};
+  if (r.over && !r.vals) return {why: "SAP2000 finds no target at this demand: its search goes round without coming to an end, because the curve loses strength. The ATC-40 and FEMA 440 points do not depend on that search."}; if (r.over) r.told = ["The demand goes past the end of the curve (push the model further for a target on it): SAP2000 then names its last step as the target", ...r.told];
   return r.straight ? {why: "The curve is still one straight line at this demand, and then SAP2000's own answer hangs on the last digits of its numbers."} : r;
 }
 const poOn = (R, k) => !/^no$/i.test(String(R[k] ?? "Yes"));
@@ -15743,12 +15748,45 @@ function etgSlabDisplay() {
   const paint = () => { q(d, ".etgR").innerHTML = etgOptIn + `<div style="display:grid;grid-template-columns:1fr 1.05fr;gap:10px">${S.basis === "fe" ? fe() : strip()}</div>`; q(d, ".etgR").querySelectorAll(":scope>div>div").forEach(x => { x.style.cssText = "display:flex;flex-direction:column"; });
     q(d, "#sdB").onchange = () => { keep(); S.basis = q(d, "#sdB").value; if (S.basis === "fe") S.type = "flex"; paint(); }; d.querySelectorAll("[name=sdA],[name=sdT],[name=sdN],#sdPk").forEach(x => x.onchange = () => { keep(); paint(); }); if (d.querySelector("#sdG")) q(d, "#sdG").onclick = () => etrSelectGroups(); };
   const go = x => { keep(); S.basis = q(x, "#sdB").value; res.etgS = S;
-    if (S.basis === "fe") return etgNoValues(`Slab Finite Element Design - Direction ${S.dir[0]} - ${S.dir[1] === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural)`, A[1], "The program gives finite element based slab reinforcing in its own window only, not in its tables: open this model there to see the values. Strip Based shows the strips' reinforcing here.", S.range);
+    if (S.basis === "fe") { S.bars = bars; if (S.above === "typ") five(); const said = slabFemShow(S); if (!said) return; if (slabFemTable()) return etgNone(said); return etgNoValues(`Slab Finite Element Design - Direction ${S.dir[0]} - ${S.dir[1] === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural)`, A[1], said, S.range); }
     if (!fam || !fam.list.some(i => i.key.startsWith("strip:"))) return etgNone("The results hold no strip based slab design. Draw design strips, then run the analysis and Start Design.");
     if (S.above === "obj") return etgNone("Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing.");
     S.bars = bars; if (S.above === "typ") five(); showDesign("slab", "etg:strips"); };
   hmRun("definition_data", {}, true).then(j => { bars = (j.result || {}).rebar_sizes || []; paint(); }); paint();
   return d;
+}
+// Slab design by finite elements, from whichever table of the results gives reinforcing at the joints of the slabs' elements (Ahmed 2027-01-01: what
+// waits for a program is built, so that it only needs a check). No such table has been seen from SAFE or ETABS: it is known by its columns, not by a
+// and without one nothing is drawn. Areas are per unit width, in the model's own units, as the programs' other design tables hold them.
+function slabFemTable() {
+  for (const t of tablesLike(n => /slab/.test(n) && /(design|reinf|rebar)/.test(n) && !/(overwrite|preference|combination|punch|strip)/.test(n))) {
+    if (!t.rows || !t.fields || !t.rows.length) continue;
+    const f = t.fields, j = col(f, "Joint", "Point", "PointElm", "JointLabel", "Node"), a = col(f, "UniqueName", "Unique Name", "Area", "Shell", "Slab"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm"); if (j < 0 || a < 0) continue;
+    const steel = n => /(area|reinf|rebar|steel|^as|as$|intensity)/.test(n), no = n => /(combo|comb|case|ratio|name|elem|object|size|spacing)/.test(n), at = {}, one = {};
+    f.forEach((x, i) => { const n = norm(x), side = /top/.test(n) ? "t" : /bot/.test(n) ? "b" : "", dir = /(1|dira)/.test(n) ? "1" : /(2|dirb)/.test(n) ? "2" : ""; if (i === a || i === e || i === j || no(n) || !steel(n)) return; const min = /min/.test(n) ? "min" : "";
+      if (side && dir) { const k = dir + side + min; if (at[k] === undefined) at[k] = i; } else if (!side && !dir && one["v" + min] === undefined && t.rows.some(r => isNum(r[i]))) one["v" + min] = i; });
+    if (["1t", "1b", "2t", "2b"].some(k => at[k] !== undefined)) return {t, j, a, e, at};
+    // Or a row for each face and direction, with one column of areas.
+    const face = f.findIndex(x => /^(face|location|layer|rebarlocation|rebarface)$/.test(norm(x))), dir = f.findIndex(x => /^(dir|direction|rebardir|rebardirection)$/.test(norm(x)));
+    if (one.v !== undefined && face >= 0 && dir >= 0) return {t, j, a, e, at: one, face, dir};
+  }
+  return null;
+}
+// Draws it as the concrete shell design's contours are drawn; the answer is what is wrong, if it cannot.
+function slabFemShow(S) {
+  const T = slabFemTable(); if (!T) return "The results hold no slab design by finite elements: the program has listed no table of reinforcing at the joints of the slabs' elements. Its own window shows it; Strip Based shows the strips' reinforcing here.";
+  if (S.above === "obj") return "Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing."; if (S.peak) return "Averaging at peaks is done by the program in its own window: take Average At Peaks off to see the table's own values here.";
+  const A = etgAreaU(), side = S.dir[1], rowOf = r => T.face === undefined || (/top/i.test(r[T.face]) ? "t" : /bot/i.test(r[T.face]) ? "b" : "") === side && (/(1|a$)/i.test(String(r[T.dir])) ? "1" : "2") === S.dir[0], i = T.face === undefined ? T.at[S.dir] : T.at.v, m = T.face === undefined ? T.at[S.dir + "min"] : T.at.vmin; if (i === undefined) return "The design's table does not have this direction and face.";
+  let less = 0; if (S.above === "typ") { const size = S.typ !== "area", a = size ? +((S.bars || []).find(b => b.name === S[side + "1"]) || {}).area : +etDU("rebarArea").back(S[side + "a"]), sp = +etDU("secLen").back(S[side + "2"]); if (!(a > 0 && sp > 0)) return "Give the typical reinforcing and its spacing."; less = a / sp; }
+  const by = new Map(), one = /^(1|1t|1b)$/.test(S.dir) ? "1" : "2";
+  for (const r of T.t.rows) { if (!rowOf(r)) continue; let v = parseFloat(r[i]); if (isNaN(v)) continue; if (S.min && m !== undefined && isNum(r[m])) v = Math.max(v, +r[m]); v = Math.max(0, v - less) * A[0]; const k = `${r[T.a]}\u0001${T.e >= 0 ? r[T.e] : ""}\u0001${r[T.j]}`, had = by.get(k); if (had === undefined || v > had) by.set(k, v); } // a row of each combination: the largest counts
+  if (!by.size) return "The design's table has no value of this direction and face.";
+  const rows = [...by].map(([k, v]) => [...k.split("\u0001"), v]), own = `Slab design Direction ${one} ${side === "t" ? "Top" : "Bottom"}`, at = new Map();
+  for (const [, , n, v] of rows) { const pn = runName("p", n); if (!at.has(pn)) at.set(pn, {[own]: [0, 0]}); const w = at.get(pn)[own]; w[0] += v; w[1]++; }
+  res.etgSh = {table: {name: "", fields: ["Area", "AreaElem", "Joint", "V"], rows}, stamp: Math.random(), title: `Slab Design - Finite Element Based - Direction ${one} ${side === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural) [${A[1]}]`};
+  shellRes.set(etgShellCase, at); if (!shellFields.some(x => x.name === own)) shellFields.push({name: own, derived: true}); shellPartsKept = null;
+  res.etrS = {...(res.etrS || {type: "forces", face: "Visible Face", comp: "F11", scale: "auto", sf: 1, copt: "Display on Undeformed Shape", fill: true, transp: "0.0"}), avg: {none: "None", obj: "By Objects", grp: "By Selected Groups"}[S.avg] || "By Objects"};
+  res.mode = "shell"; syncResults(); res.case = etgShellCase; res.comp = own; res.range = etrRange(...S.range); $("case").value = res.case; geometryDirty = true; geometryStamp++; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw(); return "";
 }
 function etgStripView(fam) {
   const S = res.etgS || {}, A = etgAreaU(), bar = n => (S.bars || []).find(b => b.name === n) || {}, labels = [], strips = [], shear = S.type === "shear"; let hi = 0;
@@ -15798,7 +15836,7 @@ for (const k of ["N11", "N22", "N12", "NDes", "Nc", "fc", "LayerT"]) etgShellOf[
   return [Array.isArray(at) ? at[n - 1] : at, `${c[0]} - ${f === "Bot" ? "Bottom" : "Top"}${c[4] ? " Direction " + n : ""}`, l => c[1] === "f" ? `${F}/${l}` : c[1] === "s" ? `${F}/${l}²` : l];
 };
 function etgShellDisplay() {
-  const S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
+  const S = res.etgSh && res.etgSh.comp ? res.etgSh : {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
   const cols = [[["N11", "N11"], ["N22", "N22"], ["N12", "N12"]], [["NDes", "NDes"], ["Nc", "Nc"], ["fc", "fc"], ["PhiMax", "Crack Phi"]], [["As", "As"], ["LayerT", "Layer Thickness"], ["VRdc", "Vo/VRdc"], ["VRdmax", "Vo/VRdmax"], ["AsWs", "Asw/s"]]];
   const d = dialog("Concrete Shell Design Results", `<div class="etr"><fieldset><legend>Component</legend><div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:0 8px">${cols.map(c => `<div>${c.map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="comp" value="${v}" ${S.comp === v ? "checked" : ""}>${t}</label>`).join("")}</div>`).join("")}</div></fieldset>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset><legend>Face</legend>${[["Top", "Top"], ["Bot", "Bottom"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shF" value="${v}" ${S.face === v ? "checked" : ""}>${t}</label>`).join("")}</fieldset>
@@ -45768,23 +45806,46 @@ function etabsCaseModelArgs(st, name, was) {
     : /^Load/i.test(l.LoadType || "Load Pattern") && l.LoadName ? [{pattern: l.LoadName, factor: +(l.LoadSF ?? 1) || 0}] : []);
   const dt = st.vt[etabsDampModal] || {};
   return {name, was, type, loads, initial_case: (/^Continue/i.test(v.InitialCond || "") || program === "safe" && v.StiffType === "Nonlinear Case") && v.NonlinCase && v.NonlinCase !== "None" ? v.NonlinCase : undefined,
-    max_modes: parseInt(v.MaxModes) || undefined, min_modes: parseInt(v.MinModes) || undefined, modal_case: v.ModalCase || undefined, modal_combo: v.ModalCombo || undefined, dir_combo: v.DirCombo || undefined,
+    max_modes: parseInt(v.MaxModes) || undefined, min_modes: parseInt(v.MinModes) || undefined, ...(st.form === "Modal - Eigen" && v.FreqShift !== undefined ? {eigen_shift: +v.FreqShift || 0, eigen_cutoff: +v.CutoffFreq || 0, eigen_tolerance: +v.ConvTol || 1e-9} : {}), modal_case: v.ModalCase || undefined, modal_combo: v.ModalCombo || undefined, dir_combo: v.DirCombo || undefined,
     damping: dt.ConstDamp !== undefined ? +dt.ConstDamp : undefined, eccentricity: v.EccenRatio !== undefined ? +v.EccenRatio : undefined, steps: parseInt(v.NumSteps) || undefined, step_size: v.StepSize !== undefined ? +v.StepSize : undefined,
     geometric: v.GeoNonlin === "P-Delta plus Large Displacements" ? "P-Delta and Large Displacements" : v.GeoNonlin || undefined};
 }
 
-// SAFE has none of ETABS's load case tables: what its Load Case Data sets is the case itself (define_load_case). What was
-// changed beyond that has no place in SAFE's file yet, so OK names it and changes nothing, instead of a case that no save takes.
-const safeCaseHeld = new Set(["StiffType", "InitialCond", "NonlinCase", "GeoNonlin", "ModalCase", "ModalCombo", "DirCombo", "EccenRatio", "NumSteps", "StepSize", "MaxModes", "MinModes", "Notes"]);
+// SAFE has none of ETABS's load case tables: what its Load Case Data sets is the case itself (define_load_case) and, since 2027-01-01, a
+// row of what it sets beside it (safeCaseMore): the save writes what has a place into SAFE's file and keeps the rest beside it
+// (EdbCaseMore.cs, not proven). A field in neither is named by OK, which then changes nothing.
+const safeCaseMore = {MassSource: "Mass Source", GeoNonlin: "Geometric Nonlinearity", ResultsType: "Results Type", MinStates: "Min States", MaxStates: "Max States", MaxTotal: "Max Total Steps", MaxNull: "Max Null Steps", MaxCSIters: "Max CS Iterations", MaxNRIters: "Max NR Iterations",
+  IterTol: "Iteration Tolerance", LineSearch: "Line Search?", MaxSearches: "Max Searches", SearchTol: "Search Tolerance", SearchFact: "Search Factor", MinInstant: "Min Instantaneous", MinTimeDep: "Min Time Dependent", AutoShift: "Auto Shift?",
+  DesignType: "Design Type", UserDesType: "User Design Type"};
+const safeCaseByLoad = {TargetRatio: ["Target Mass Participation Ratios", "99"], StatCorr: ["Static Corrections", "No"], MaxCycles: ["Maximum Cycles", "0"]};
+const safeLoadName = n => ({U1: "UX", U2: "UY", U3: "UZ"})[n] || n;
+// The row of a case's further values; null when it says nothing. had: the row it had before.
+function safeCaseMoreRow(st, had) {
+  const staged = st.form === "Nonlinear Staged Construction", base = {...etabsCaseState(st.form, "\u0000", {}).v}, row = {}, same = (a, b) => String(a) === String(b) || String(a) !== "" && String(b) !== "" && +a === +b;
+  for (const x of Object.values(etabsCaseForms.sub)) for (const [k, d] of Object.entries(x.def || {})) if (!(k in base)) base[k] = d;
+  for (const [k, f] of Object.entries(safeCaseMore)) {
+    const x = st.v[k]; if (x === undefined || x === null || String(x) === "") continue;
+    if (k === "MassSource") { if (/^Nonlinear S/.test(st.form) && (x !== "Previous" || had && had[f] && had[f] !== x)) row[f] = x; continue; }
+    if (k === "GeoNonlin" ? !staged || x === "None" : k === "UserDesType" ? st.v.DesignType !== "User Defined" : staged && (/^Max(Total|Null)$/.test(k) || k === "ResultsType" && !/^Two/.test(x))) continue;
+    if (/^M(in|ax)States$/.test(k) ? st.v.ResultsType !== "Multiple States" : /^Min(Instant|TimeDep)$/.test(k) ? !/^Two/.test(st.v.ResultsType || "") : k !== "UserDesType" && same(x, base[k] ?? "")) continue;
+    row[f] = String(x);
+  }
+  if (/^Modal/.test(st.form) && !(st.form === "Modal - Eigen" && st.v._Advanced !== "Yes"))
+    for (const [k, [f, d]] of Object.entries(safeCaseByLoad)) { const said = (st.lists.loads || []).filter(l => l.LoadName && l[k] !== undefined && l[k] !== "" && !same(l[k], d)).map(l => safeLoadName(l.LoadName) + "=" + l[k]); if (said.length) row[f] = said.join("; "); }
+  return Object.keys(row).length ? row : null;
+}
+function safeCaseMoreTake(st, row) {
+  for (const [k, f] of Object.entries(safeCaseMore)) if (row[f]) st.v[k] = row[f];
+  for (const [k, [f]] of Object.entries(safeCaseByLoad)) for (const p of (row[f] || "").split(";")) { const i = p.lastIndexOf("="); if (i < 0) continue; const l = (st.lists.loads || []).find(l => safeLoadName(l.LoadName) === p.slice(0, i).trim()); if (l) l[k] = p.slice(i + 1).trim(); }
+}
+const safeCaseHeld = new Set(["StiffType", "InitialCond", "NonlinCase", "GeoNonlin", "ModalCase", "ModalCombo", "DirCombo", "EccenRatio", "NumSteps", "StepSize", "MaxModes", "MinModes", "FreqShift", "CutoffFreq", "ConvTol", "Notes", ...Object.keys(safeCaseMore)]);
 function safeCaseNotHeld(st) {
   const base = {}, labels = {}, same = (a, b) => String(a) === String(b) || String(a) !== "" && String(b) !== "" && +a === +b;
   for (const x of Object.values(etabsCaseForms.sub)) Object.assign(base, x.def || {});
   Object.assign(base, etabsCaseState(st.form, "\u0000", {}).v);
   const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") { const k = x.num || x.sel || x.chk || x.rad || x.out || x.text; if (typeof k === "string" && x.l && !labels[k]) labels[k] = x.rad ? "" : x.l; Object.values(x).forEach(walk); } };
   walk(safeCaseSpec(etabsCaseForms.forms[st.form]).cols); walk(Object.values(etabsCaseForms.sub));
-  const own = {TargetRatio: ["99", "Target Mass Participation Ratio"], StatCorr: ["No", "Static Correction"], MaxCycles: ["0", "Maximum Cycles"]};
-  const perLoad = st.form === "Modal - Eigen" && st.v._Advanced !== "Yes" ? [] : (st.lists.loads || []).flatMap(l => Object.entries(own).filter(([k, [d]]) => l[k] !== undefined && !same(l[k], d)).map(([k, [, n]]) => `${n} ${l[k]}`));
-  return perLoad.concat(Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {DesignType: "Design Load Type", ResultsType: "Results Saved", LoadAppType: "Load Application"}[k] || k) + " " + x));
+  return (Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {LoadAppType: "Load Application"}[k] || k) + " " + x));
 }
 
 // The model's lists a form's drop-downs name ("@patterns", "@modal-cases", ...).
@@ -46097,7 +46158,7 @@ async function hmEtabsCase(c, form, after, copy) {
   if (mc && !((tables[etabsCaseForms.forms[form].table] || {}).rows || []).some(r => r.Name === c.name)) {
     if (mc.loads.length) st.lists.loads = mc.loads.map(l => l.accel ? {LoadType: "Acceleration", LoadName: l.accel, LoadSF: String(l.factor), Function: l.function || undefined, Angle: l.angle ? String(l.angle) : undefined} : {LoadType: "Load Pattern", LoadName: l.pattern, LoadSF: String(l.factor)});
     const set = (k, x) => { if (x !== undefined && x !== null && x !== "") st.v[k] = String(x); };
-    set("MaxModes", mc.max_modes); set("MinModes", mc.min_modes); set("ModalCase", mc.modal_case); set("ModalCombo", mc.modal_combo); set("DirCombo", mc.dir_combo); set("EccenRatio", mc.eccentricity); set("NumSteps", mc.steps); set("StepSize", mc.step_size);
+    set("MaxModes", mc.max_modes); set("MinModes", mc.min_modes); if (form === "Modal - Eigen") { set("FreqShift", mc.eigen_shift); set("CutoffFreq", mc.eigen_cutoff); set("ConvTol", mc.eigen_tolerance); if (program === "safe" && mc.loads.length) st.v._Advanced = "Yes"; } set("ModalCase", mc.modal_case); set("ModalCombo", mc.modal_combo); set("DirCombo", mc.dir_combo); set("EccenRatio", mc.eccentricity); set("NumSteps", mc.steps); set("StepSize", mc.step_size);
     if (mc.geometric) st.v.GeoNonlin = mc.geometric === "P-Delta and Large Displacements" ? "P-Delta plus Large Displacements" : mc.geometric;
     if (mc.initial_case) { st.v.InitialCond = "Continue from State"; st.v.NonlinCase = mc.initial_case; if (program === "safe" && "StiffType" in st.v) st.v.StiffType = "Nonlinear Case"; }
     if (mc.damping !== undefined && mc.damping !== null) st.vt[etabsDampModal] = Object.assign({DampType: "Constant", ConstDamp: String(mc.damping)}, st.vt[etabsDampModal] || {});
@@ -46110,6 +46171,7 @@ async function hmEtabsCase(c, form, after, copy) {
     ctx.lists["@cases"] = a.load_cases.filter(x => x.type === "Linear Static").map(x => x.name); if (!c && !ctx.lists["@cases"].includes(st.v.BaseCase)) st.v.BaseCase = ctx.lists["@cases"][0] || "";
     const r = c ? await safeKeptRow("Load Case Definitions - Hyperstatic", c.name) : {}; if (r["Restraint Type"]) st.v.RestType = "Advanced"; [1, 2, 3].forEach(i => { if (r["User Point " + i]) st.v["UserPoint" + i] = r["User Point " + i]; });
   }
+  const hadMore = program === "safe" && c ? await safeKeptRow("Load Case Data", c.name) : {}; safeCaseMoreTake(st, hadMore);
   let d;
   const open = () => {
     const spec = etabsCaseForms.forms[st.form], b = etabsCaseBody(spec, st, ctx, false);
@@ -46154,9 +46216,10 @@ async function hmEtabsCase(c, form, after, copy) {
     if (c && !copy && c.form !== st.form && etabsCaseForms.forms[c.form]) await hmRun("define_table_rows", {table: etabsCaseForms.forms[c.form].table, name: nm, rows: []}, true);
     for (const [table, rows0] of program === "safe" && (args || st.form === "Hyperstatic") ? [] : Object.entries(etabsCaseRows(st))) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
-      const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
+      const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), safeStaged = program === "safe" && st.form === "Nonlinear Staged Construction", rows = rows0.map(r => safeStaged ? Object.fromEntries(Object.entries(r).filter(([k, x]) => !(k in safeCaseMore) || /^Max(Total|Null)$/.test(k) || k === "ResultsType" && !/^Two/.test(x))) : r).map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
       const j = await hmRun("define_table_rows", {table, name: nm, rows, ...(program === "safe" && was ? {was} : {})}, true); if (!j.ok) return formError(d, program === "safe" ? j.error : table + ": " + j.error); } // SAFE's staged case is the model's own (StagedCases.cs)
     if (program === "safe" && /^Nonlinear S/.test(st.form) && (st.v._FloorCrack || hadCrack)) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
+    if (program === "safe") { const more = safeCaseMoreRow(st, hadMore); if (more || Object.keys(hadMore).length) { const j = await safeKeptSet("Load Case Data", nm, more); if (!j.ok) return formError(d, j.error); } }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();
   };

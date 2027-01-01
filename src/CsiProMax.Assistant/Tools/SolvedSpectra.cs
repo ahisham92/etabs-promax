@@ -82,8 +82,33 @@ internal sealed partial class SolvedResults
 
     /// <summary>The nonlinear load cases of a model in which the axial forces bend the members (P-delta).</summary>
     internal static List<string> BendsOf(StructuralModel model) => [.. model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)
-        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name]),
-        .. model.ShellSections.Where(p => p.Get("SLABTYPE") is "Ribbed" or "Waffle").Select(p => p.Name + Ribs + RibTops(p))];
+        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name]), .. model.ShellSections.Where(p => p.Get("SLABTYPE") is "Ribbed" or "Waffle").Select(p => p.Name + Ribs + RibTops(p)),
+        .. CracksOf(model).Select(n => n + Cracks)];
+
+    /// <summary>SAFE's load cases with a floor cracking analysis, short or long term.</summary>
+    private static IEnumerable<string> CracksOf(StructuralModel model) => (model.DefinitionTables?.GetValueOrDefault(SafeKept.Prefix + SafeKept.CrackedCase) ?? [])
+        .Where(r => r.GetValueOrDefault("Cracking Analysis")?.StartsWith("Cracked", StringComparison.OrdinalIgnoreCase) == true).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0);
+
+    /// <summary>After the name of a SAFE case whose slabs crack, in the same list.</summary>
+    internal const string Cracks = "\u0001cracks";
+
+    /// <summary>
+    /// Whether the slabs of a load case have SAFE's cracked stiffness: its own, or that of the case it starts from. SAFE finds it element by element as the load grows and no
+    /// file says where it keeps it, so forces from the movements and the whole section would be wrong: the slabs of such a case are read from SAFE, and its
+    /// joints and frames, whose stiffness stays, come as in any nonlinear case.
+    /// </summary>
+    private bool Cracked(string loadCase)
+    {
+        if (!_bends.Any(b => b.EndsWith(Cracks, StringComparison.Ordinal))) return false;
+        var c = HistoryOf(loadCase)?.Modal ?? Parts(loadCase)?.Modal ?? _y.Case(loadCase);
+        for (var k = 0; k < 20 && c is not null; k++)
+        {
+            if (_cases.FirstOrDefault(x => _y.Case(x) == c) is { } name && _bends.Contains(name + Cracks)) return true;
+            var before = c.From.Length > 0 ? c.From : c.After;
+            c = before.Length > 0 ? _y.Case(before) : null;
+        }
+        return false;
+    }
 
     /// <summary>After the name of a case with large displacements, in the list of those with P-delta: a model without frames has nothing else that tells it.</summary>
     internal const string Far = "\u0001far";

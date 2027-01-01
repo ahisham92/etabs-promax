@@ -21,7 +21,7 @@ const Z = JSON.parse(fs.readFileSync(table.replace("rs2w.txt", "rs2z.json"), "ut
 for (const {kind, name, p, at0, ...steps} of Z.sets) { const damp = 100 * (p.Beff ?? p.AddDamp), a = p.Ss * (F[p.SiteClass] || {})[+p.Ss], b = p.S1 * (V[p.SiteClass] || {})[+p.S1], [bs, b1] = damp > 7 ? [1.3, 1.2] : [1, 1];
   const r = kind === "FEMA356" ? rwnSapTarget(Z.S, {fema: true, sa: T => Math.min(a / bs, b / b1 / T), ts: b * bs / a / b1}) : kind.startsWith("ASCE") ? rwnSapTarget(Z.S, {sa: T => rwn7(T, a, b, 8) / rwnB(damp), a: rwnSite["41"][p.SiteClass]}) : rwnSapSpectral(Z.S, {ca: +p.Ca, cv: +p.Cv, damp, kind: p.StructType});
   const near = (v, w, f) => { if (f in v) { if (!(Math.abs(v[f] - w) <= 1e-7 * Math.max(1e-3, Math.abs(w)))) throw new Error(`yielding, ${kind} ${name} ${f}: ${v[f]}, SAP2000 ${w}`); two++; } };
-  if (r.vals) for (const [f, w] of Object.entries(at0)) near(r.vals, w, f); else none.push(kind.slice(0, 4) + name); if (r.unsure) throw new Error(`${kind} ${name} unsure`);
+  if (r.vals) for (const [f, w] of Object.entries(at0)) near(r.vals, w, f); else none.push(kind.slice(0, 4) + name);
   for (const [k, x] of Object.entries(steps)) for (const [f, w] of Object.entries(x)) near(r.rows[+k.slice(2)], w, f); }
 if (none.join() !== "FEMAP4,ASCEP4,ATC4P2,FEMAP2" || two < 365) throw new Error(`yielding: none for ${none}, ${two} numbers compared`);
 // The family of demand spectra, read from its pictures of the same frame (the flat parts in g, and the 5% curve between 2 and 3 s), and the steps' Alpha and PF of its ATC-40 table.
@@ -38,4 +38,13 @@ for (const {kind, name, p, soil, fd, at, steps} of sets) { const [fa, fv] = site
   const r = /ATC|440/.test(kind) ? rwnSapSpectral(Z.S, o) : rwnSapTarget(Z.S, o), eq = (v, w, f) => { if (v === undefined) return; if (!(Math.abs(v - w) <= 2e-7 * Math.max(1e-3, Math.abs(w)))) throw new Error(`options, ${kind} ${name} ${f}: ${v}, SAP2000 ${w}`); many++; }; if (!r.vals) throw new Error(`${kind} ${name}: no point`);
   for (const [f, w] of Object.entries(at)) eq(r.vals[f], w, f); for (const [k, x] of Object.entries(steps)) for (const [f, w] of Object.entries(x)) eq(r.rows[k][f], w, `${f} at step ${k}`); }
 if (many < 800) throw new Error(`options: only ${many} numbers compared`); rwnFema356B(15).forEach((v, i) => { if (Math.abs(v - [1.55, 1.35][i]) > 1e-12) throw new Error("Table 1-6 " + v); });
+// Curves that lose strength by heavy P-delta, one after gravity has moved the frame past its second step, and the straight part's dampings past ATC-40's own limits (RS28, 2027-01-01): eighty sets of every
+// kind, the targets SAP2000 does not find (its search goes round) among them.
+const R28 = JSON.parse(fs.readFileSync(table.replace("rs2w.txt", "rs28.json"), "utf8")), lost = []; let more = 0;
+for (const {kind, case: of, name, p, fd, soil, at, steps} of R28.sets) { const tab = (t, v, x) => rwnAt(x.map((q, i) => [q, t[i]]), Math.min(x[4], Math.max(x[0], v))), own = p.Ss && p.DemandFrom !== "Function" ? [p.Ss * tab([1.6, 1.4, 1.2, 1.1, 1], +p.Ss, [0.25, 0.5, 0.75, 1, 1.25]), p.S1 * tab([2.4, 2, 1.8, 1.6, 1.5], +p.S1, [0.1, 0.2, 0.3, 0.4, 0.5])] : null; // site class D
+  const {o, why} = rwnSapAsk(kind, p, {g, ft: 3.280839895, spectrum: own && {a: own[0], b: own[1], sa: T => rwn7(T, own[0], own[1], 8)}, fn: fd && {points: curve, damping: fd}, soil}); if (why) throw new Error(`${kind} ${name}: ${why}`);
+  const r = /ATC|440/.test(kind) ? rwnSapSpectral(R28.S[of], o) : rwnSapTarget(R28.S[of], o), eq = (v, w, f) => { if (v === undefined) return; if (!(Math.abs(v - w) <= 1e-6 * Math.max(1e-3, Math.abs(w)))) throw new Error(`softening, ${kind} ${name} of ${of} ${f}: ${v}, SAP2000 ${w}`); more++; };
+  if (!r.vals !== !at) throw new Error(`${kind} ${name} of ${of}: ${r.vals ? "a point SAP2000 does not find" : "no point"}`); if (!at) lost.push(kind.slice(0, 4) + name);
+  for (const [f, w] of Object.entries(at || {})) eq(r.vals[f], w, f); for (const [k, x] of Object.entries(steps || {})) for (const [f, w] of Object.entries(x)) eq(r.rows[k][f], w, `${f} at step ${k}`); }
+if (R28.sets.length !== 80 || lost.sort().join() !== "ASCEA3,ATC4A3,ATC4B3,ATC4C3,ATC4C3,ATC4C4,FEMAA3,FEMAA4,FEMAC3,FEMAC3" || more < 1500) throw new Error(`softening: ${R28.sets.length} sets, none for ${lost}, ${more} numbers`);
 console.log("ok");

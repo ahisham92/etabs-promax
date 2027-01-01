@@ -250,10 +250,10 @@ static class SolvedEndsTests
         });
 
         // RX7N, analysed by ETABS 23.2 on Ahmed's PC: a wall, a slab and frames of an anisotropic material, and frames that change along their length. Until 0.5.2 the
-        // first were left to ETABS, and the second in a time history's reactions. In SAFE, whose own numbers have not been seen, all of them still are (2027-01-01).
+        // first were left to ETABS, and the second in a time history's reactions. In SAFE, whose own numbers have not been seen, they go the same way, and have every load case checked (2027-01-01).
         // RX10 the same way: membranes of concrete, orthotropic and anisotropic materials with modifiers unlike each way. The tie in a wall's plane goes by its f12 (until 0.5.2 by f22).
-        foreach (var (name, zip, file, count) in new[] { ("anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and are left to SAFE (RX7N)", "solved-aslant.zip", "ways.Y_", 1000),
-            ("membrane walls and slabs, and walls whose three modifiers are unlike, have ETABS 23.2's own forces, and are left to SAFE (RX10)", "solved-membrane.zip", "membrane.Y_", 800) })
+        foreach (var (name, zip, file, count) in new[] { ("anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and go the same way in SAFE with every load case checked (RX7N)", "solved-aslant.zip", "ways.Y_", 1000),
+            ("membrane walls and slabs, and walls whose three modifiers are unlike, have ETABS 23.2's own forces, and go the same way in SAFE with every load case checked (RX10)", "solved-membrane.zip", "membrane.Y_", 800) })
         yield return ("frame ends: " + name, () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-aslant-" + Guid.NewGuid().ToString("N")[..8]);
@@ -291,8 +291,12 @@ static class SolvedEndsTests
                 Set("AreaForceShell", 8, (e, c) => { var o = new double[32]; return shells.Work(m.Shells.FindIndex(x => x.Name.Trim() == e), moved[c], Factors(c), o) ? o : null; }, k => k is 3 or 4 or 5 ? 1e-3 : 1);
                 Check(bad.Count == 0 && same > count, $"{same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
                 var safe = SolvedMembers.Open(Path.Combine(folder, file)); safe.LeaveAway(safe: true);
-                var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).Where(met.Contains).Order(StringComparer.Ordinal).ToList();
-                Check(kept.Count == 0 || kept.All(n => n.StartsWith("PGA", StringComparison.Ordinal) && !n.Contains('B') || n is "MWC0A" or "MWCMA"), "left to SAFE but for the plain columns and the walls of plain concrete: " + string.Join(" ", kept));
+                var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).ToHashSet(StringComparer.Ordinal);
+                // what is left to ETABS itself, a membrane that a degree shears, is left to SAFE as well
+                var etabs = SolvedMembers.Open(Path.Combine(folder, file)); etabs.LeaveAway();
+                var away = etabs.Shells.Where(x => x.Why is not null).Select(x => x.Name.Trim()).ToHashSet(StringComparer.Ordinal);
+                var gone = met.Where(e => !kept.Contains(e) && !away.Contains(e)).ToList();
+                Check(safe.Assumed && gone.Count == 0, "left to SAFE: " + string.Join(" ", gone));
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
