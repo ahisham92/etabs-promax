@@ -458,8 +458,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var index = m.StoryIndex(top);
         if (index < 1 || m.IsBase(index) || Math.Abs(m.Elevation(index - 1) - Math.Min(z1, z2)) > 1e-4)
             throw new EtabsException("A column or brace runs from one story level to the next one above. Add it story by story.");
-        if (same) return Name(m.AddColumn(x1, y1, top, section).Label, top);
-        return z1 < z2 ? Name(m.AddBrace(x1, y1, x2, y2, top, section).Label, top) : Name(m.AddBrace(x2, y2, x1, y1, top, section).Label, top);
+        var held = m.NewAtBase(index, z1 < z2 ? (x1, y1) : (x2, y2));
+        var made = same ? m.AddColumn(x1, y1, top, section) : z1 < z2 ? m.AddBrace(x1, y1, x2, y2, top, section) : m.AddBrace(x2, y2, x1, y1, top, section);
+        m.PinAtBase(index, held);
+        return Name(made.Label, top);
     });
 
     public string AddArea(IReadOnlyList<(double X, double Y, double Z)> corners, string section) => Edit(m =>
@@ -475,7 +477,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var index = m.StoryIndex(top);
         if (corners.Count != 4 || upper.Count != 2 || index < 1 || m.IsBase(index) || corners.Any(c => Math.Abs(c.Z - high) > 1e-4 && Math.Abs(c.Z - m.Elevation(index - 1)) > 1e-4))
             throw new EtabsException("A wall panel has four corners: two on a story level and two on the level below. Add it story by story.");
-        return Name(m.AddWall(upper[0].X, upper[0].Y, upper[1].X, upper[1].Y, top, section).Label, top);
+        // From the first corner given along its own level, as ETABS keeps it: read off the top corners, a wall ran the other way, and
+        // so did its axis 1 (F1 and F11 of refused-3, 2026-12-31).
+        var run = corners.Where(c => Math.Abs(c.Z - corners[0].Z) <= 1e-4).ToList();
+        var held = m.NewAtBase(index, (run[0].X, run[0].Y), (run[1].X, run[1].Y));
+        var made = m.AddWall(run[0].X, run[0].Y, run[1].X, run[1].Y, top, section);
+        m.PinAtBase(index, held);
+        return Name(made.Label, top);
     });
 
     public void SetFrameSection(string name, string section)
