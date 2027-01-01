@@ -292,7 +292,11 @@ static class SolvedEndsTests
                 Check(bad.Count == 0 && same > count, $"{same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
                 var safe = SolvedMembers.Open(Path.Combine(folder, file)); safe.LeaveAway(safe: true);
                 var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).ToHashSet(StringComparer.Ordinal);
-                Check(safe.Assumed && met.All(kept.Contains), "left to SAFE: " + string.Join(" ", met.Where(e => !kept.Contains(e))));
+                // what is left to ETABS itself, a membrane that a degree shears, is left to SAFE as well
+                var etabs = SolvedMembers.Open(Path.Combine(folder, file)); etabs.LeaveAway();
+                var away = etabs.Shells.Where(x => x.Why is not null).Select(x => x.Name.Trim()).ToHashSet(StringComparer.Ordinal);
+                var gone = met.Where(e => !kept.Contains(e) && !away.Contains(e)).ToList();
+                Check(safe.Assumed && gone.Count == 0, "left to SAFE: " + string.Join(" ", gone));
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
