@@ -465,6 +465,22 @@ static partial class SolvedResultsTests
             Check(lines.Count == 2 && lines.All(l => l.Contains("is the same as") && l.Contains("JointDispl") && l.Contains("FrameForce") && l.Contains("AreaForceShell") && !l.Contains("no rows")), string.Join(" / ", lines));
         }));
 
+        yield return ("a joint of the mesh that is held itself has its row in Joint Design Reactions, named by its label as ETABS writes it (large building, 2027-01-01)", () =>
+        {
+            var read = new NumericResults.Read { Rows = 2 };
+            read.Texts.Add(("Obj", ["5", ""]));
+            read.Texts.Add(("Elm", ["5", "~12"]));
+            read.Texts.Add(("StepType", ["", ""]));
+            foreach (var (n, k) in new[] { "F1", "F2", "F3", "M1", "M2", "M3" }.Select((n, k) => (n, k))) read.Numbers.Add((n, [k, 10 + k]));
+            var rows = JointTables.Rows("Joint Design Reactions", read, "D", [new("Base", "1", "5", "", 0), new("Base", "~12", "", "", 0)]);
+            Check(rows.Count == 2 && rows[1].Key[1] == "~12" && rows[1].Values[2] == 12, "the mesh's joint has no row");
+            var theirs = new TableData(["Story", "Label", "UniqueName", "OutputCase", "StepType", "StepNumber", "FX", "FY", "FZ", "MX", "MY", "MZ"],
+                [["Base", "1", "5", "D", "", "", "0", "1", "2", "3", "4", "5"], ["Base", "~12", "", "D", "", "", "10", "11", "12", "13", "14", "15"]]);
+            Check(JointTables.Differs("Joint Design Reactions", theirs, rows) is null, JointTables.Differs("Joint Design Reactions", theirs, rows) ?? "");
+            theirs.Rows[1][8] = "99";
+            Check(JointTables.Differs("Joint Design Reactions", theirs, rows) is { } off && off.Contains("~12") && off.Contains("99"), "a wrong value of the mesh's joint was not seen");
+        });
+
         yield return ("Joint Drifts and Joint Design Reactions made from the joint results are ETABS's own rows, every mode too, after one load case was checked (large model, 2026-12-24)", () => With((folder, fake, plain) =>
         {
             var w = Writer(folder);
@@ -929,6 +945,44 @@ static partial class SolvedResultsTests
             Check(tied.Frames.Count == 0, $"{tied.Frames.Count} frames still have results of their own");
             Check(tied.Framed.SequenceEqual(m.Framed), "the same corners are held");
         }));
+
+        // ES3, 2027-01-01: concretes set to a Poisson's ratio of 0, 0.3 and 0.4 kept 0.2 in the other two, and their walls were left to ETABS.
+        yield return ("an isotropic material is worked with its first E and Poisson's ratio, whatever older values stand beside them", () => With((folder, _, _) =>
+        {
+            var file = Path.Combine(folder, "m5.Y_");
+            var of = CsiProMax.ProgramFiles.SolvedMembers.Open(file).Materials.First(m => m.Why is null && Math.Abs(m.Nu - 0.2) < 1e-12);
+            var b = File.ReadAllBytes(file);
+            byte[] had = [.. BitConverter.GetBytes(of.Name.Length), .. System.Text.Encoding.Unicode.GetBytes(of.Name)];
+            var changed = new List<int>();
+            for (int at = 0, i; (i = b.AsSpan(at).IndexOf(had)) >= 0; at += i + 1)
+                if (at + i + had.Length is var q && q + 142 <= b.Length && BitConverter.ToDouble(b, q + 78) == of.E && BitConverter.ToDouble(b, q + 134) == of.Nu) { BitConverter.GetBytes(0.3).CopyTo(b, q + 134); changed.Add(q); }
+            Check(changed.Count > 0, "its record");
+            File.WriteAllBytes(file, b);
+            var now = CsiProMax.ProgramFiles.SolvedMembers.Open(file).Materials.First(m => m.Name == of.Name);
+            Check(now.Why is null && now.Nu == 0.3 && now.E == of.E && Math.Abs(now.G - of.E / 2.6) < 1e-9 * of.E, $"{now}");
+            foreach (var q in changed) b[q + 1] = 1; // of another kind than isotropic
+            File.WriteAllBytes(file, b);
+            Check(CsiProMax.ProgramFiles.SolvedMembers.Open(file).Materials.First(m => m.Name == of.Name).Why is not null, "one that is not isotropic is left out");
+        }));
+
+        // ES3, 2027-01-01: the shares of a case of two or three patterns were read from where a case of four has them.
+        yield return ("a nonlinear case's load factors at each step stand where its number of patterns puts them", () =>
+        {
+            foreach (var n in new[] { 1, 2, 3, 4 })
+            {
+                var b = new byte[156 + 4 * n + 4 * (152 + 8 * n)];
+                BitConverter.GetBytes(n).CopyTo(b, 0);
+                for (var k = 0; k < n; k++)
+                {
+                    BitConverter.GetBytes(k + 5).CopyTo(b, 4 + 4 * k);
+                    for (var s = 0; s < 4; s++) BitConverter.GetBytes(10.0 * s + k).CopyTo(b, 156 + 4 * n + s * (152 + 8 * n) + 8 * k);
+                }
+                var read = CsiProMax.ProgramFiles.RunResults.Factors(b, 3) ?? throw new Exception($"{n} patterns are not read");
+                Check(read.Patterns.SequenceEqual(Enumerable.Range(5, n)) && read.Start.SequenceEqual(Enumerable.Range(0, n).Select(k => (double)k)), $"the start with {n}");
+                for (var s = 0; s < 3; s++) Check(read.Steps[s].SequenceEqual(Enumerable.Range(0, n).Select(k => 10.0 * (s + 1) + k)), $"step {s} with {n}");
+                Check(CsiProMax.ProgramFiles.RunResults.Factors(b, 4) is null, "a record without all its steps");
+            }
+        });
 
         yield return ("a triangle takes three quarters of the membrane force of the P-delta case it starts from", () => With((folder, _, _) =>
         {

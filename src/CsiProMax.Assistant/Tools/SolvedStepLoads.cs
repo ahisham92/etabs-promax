@@ -42,13 +42,14 @@ internal sealed partial class SolvedResults
     internal static List<string> CasesOf(StructuralModel m) => [.. m.LoadCases.Select(c => c.Name).Concat(StepLoadsOf(m).Keys).Where(n => n.Length > 0).Distinct(StringComparer.Ordinal)];
 
     /// <summary>
-    /// How much of each load pattern acts at a step (counted from 0). A pattern of one step acts at the step it starts at, and after it when
-    /// its last step stays on. Null for what no run has shown yet: a pattern of several steps of its own, a range of its steps, one that repeats.
+    /// How much of each load pattern acts at a step (counted from 0). A pattern of one step acts at the step it starts at, and after it when its last step
+    /// stays on or its steps repeat. A range of its steps that starts past its only one is empty: such a load never acts, but one that stays on or repeats acts from its
+    /// start all the same (MR1 to MR8 of RS10, SAP2000 26.3, 2027-01-01: every step of eight load cases). Null for a word not known.
     /// </summary>
     internal static List<(string Pattern, double Factor)>? LoadsAt(IReadOnlyList<SdbEdits.StepLoad> loads, int step)
     {
-        if (loads.Count == 0 || loads.Any(l => l.User || l.Extrapolate is not ("None" or "Last Step"))) return null;
-        return [.. loads.Where(l => step + 1 == l.Start || step + 1 > l.Start && l.Extrapolate == "Last Step").Select(l => (l.Pattern, l.Factor))];
+        if (loads.Count == 0 || loads.Any(l => l.Extrapolate is not ("None" or "Last Step" or "Repeat Range"))) return null;
+        return [.. loads.Where(l => l.Extrapolate == "None" ? step + 1 == l.Start && !(l.User && l.First > 1) : step + 1 >= l.Start).Select(l => (l.Pattern, l.Factor))];
     }
 
     private JsonObject StepLoadsJson() => new(_stepLoads.Select(c => KeyValuePair.Create(c.Key, (JsonNode?)new JsonArray(c.Value.Select(l => (JsonNode)new JsonArray(l.Pattern, l.Factor, l.User, l.First, l.Last, l.Start, l.Extrapolate)).ToArray()))));

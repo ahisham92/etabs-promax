@@ -25,6 +25,9 @@ internal static class EarlySolids
     private static readonly string[] StrainFields = [.. Named, "E11", "E22", "E33", "G12", "G13", "G23", "EMax", "EMid", "EMin", "EVM", .. Ways];
     private static readonly string[] ForceFields = [.. Named, "F1", "F2", "F3", "M1", "M2", "M3"];
 
+    /// <summary>SAP2000 calls its modes by Ritz vectors as the others.</summary>
+    internal static readonly HashSet<string> Ritz = [];
+
     /// <summary>Whether the model has solids, or an area section that can be a plane's (the Engine shows those as membranes).</summary>
     internal static bool Any(StructuralModel m) => SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("solid")).Count > 0 || m.ShellSections.Any(s => s.Get("MODELINGTYPE") == "Membrane");
 
@@ -44,7 +47,7 @@ internal static class EarlySolids
             foreach (var (step, number, values) in all)
             {
                 if (rows[0].Count + 8L * m.Solids.Count > Most) return [];
-                var type = solved.IsModes(name) ? "LinModal" : solved.IsSpectrum(name) ? "LinRespSpec" : solved.HistoryOf(name) is not null ? "LinModHist" : "LinStatic";
+                var type = solved.TypeOf(name, Ritz);
                 var made = new string[3][][];
                 for (var t = 0; t < 3; t++) made[t] = new string[8 * m.Solids.Count][];
                 Parallel.For(0, m.Solids.Count, i =>
@@ -58,8 +61,8 @@ internal static class EarlySolids
                         made[2][8 * i + c] = [.. who, Text(v[12]), Text(v[13]), Text(v[14]), "0", "0", "0"];
                     }
                 });
-                // the elements' own masses, pushed along with the ground, are in the forces at their joints and not in the files: a time history's are the program's own
-                for (var t = 0; t < (type == "LinModHist" ? 2 : 3); t++) rows[t].AddRange(made[t]);
+                // the elements' own masses, pushed along with the ground, are in the forces at their joints: when those are not known, a time history's are the program's own
+                for (var t = 0; t < (solved.HistoryOf(name) is not null && !Pushed(name) ? 2 : 3); t++) rows[t].AddRange(made[t]);
             }
         }
         if (rows[0].Count == 0) return [];
@@ -76,14 +79,22 @@ internal static class EarlySolids
         })];
 
         List<(string Step, string Number, double[][] Values)>? Of(string name) => Worked(solved, name, m.Solids.Count, SolvedSolids.Values, (i, u, f, v) => work.Work(i, u, f, v),
-            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force);
+            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force, Pushed(name) ? Push : null);
+
+        // each joint's share of a solid's own mass pushed along with the ground, as a frame's and a shell's is (RS8; of solids RS10)
+        bool Pushed(string name) => solved.HistoryOf(name)?.Ground is { } ground && (ground.Count == 0 || solved.SolidMasses() is not null);
+        void Push(int i, double[] way, double[] v)
+        {
+            var mass = solved.SolidMasses()![i];
+            for (var c = 0; c < 8; c++) for (var k = 0; k < 3; k++) v[c * SolvedSolids.PerJoint + 12 + k] = mass[c] * way[k] * force;
+        }
     }
 
     /// <summary>Works out an element's values for the joints' movements and how much of each load pattern there is; false when it can't.</summary>
     internal delegate bool Worker(int element, double[][] moved, double[] factors, double[] values);
 
     /// <summary>A load case's values of each element, a set for each mode, or the largest and smallest; null when it is not worked out.</summary>
-    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale)
+    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale, Action<int, double[], double[]>? push = null, int only = 0)
     {
         double[][]? At(double[][] u, double[] factors)
         {
@@ -105,6 +116,8 @@ internal static class EarlySolids
             if (history.Loads is null) return null;
             var own = solved.LoadsOn(history).ConvertAll(l => (Rows: At(solved.Still(), l.Factors), l.Of));
             if (own.Exists(l => l.Rows is null)) return null;
+            foreach (var (way, of) in push is null ? [] : history.Ground ?? [])
+                own.Add((Enumerable.Range(0, count).Select(i => { var v = new double[values]; push!(i, way, v); return v; }).ToArray(), of));
             own.RemoveAll(l => l.Rows!.All(r => r.All(x => x == 0)));
             var at = 0;
             double[][]? high = null, low = null;
@@ -113,12 +126,26 @@ internal static class EarlySolids
                 var v = modes;
                 if (own.Count > 0) v = [.. modes.Select((row, i) => row.Select((x, k) => x + own.Sum(l => l.Rows![i][k] * l.Of[at])).ToArray())];
                 at++;
+                if (only > 0 && at < only) continue;
+                if (only > 0) return [("", "", v)];
                 high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
             }
             return high is null ? null : [("Max", "", high), ("Min", "", low!)];
         }
         if (!solved.HasShellForces(name)) return null;
-        if (!solved.IsModes(name)) return Math.Max(1, solved.StepsOfCase(name)) == 1 && solved.Moved(name, 0) is { } one && At(one.U, one.Factors) is { } still ? [("", "", still)] : null;
+        if (only > 0) return solved.Moved(name, only - 1) is { } that && At(that.U, solved.IsModes(name) ? none : that.Factors) is { } picked ? [solved.IsModes(name) ? ("Mode", only.ToString(CultureInfo.InvariantCulture), picked) : ("", "", picked)] : null;
+        if (!solved.IsModes(name) && Math.Max(1, solved.StepsOfCase(name)) is > 1 and var steps)
+        {
+            // a static case of several steps: the largest and the smallest of each value, as a history's (RS10, 26.3, 2027-01-01)
+            double[][]? most = null, least = null;
+            for (var s = 0; s < steps; s++)
+            {
+                if (solved.Moved(name, s) is not { } then || At(then.U, then.Factors) is not { } v) return null;
+                most = most is null ? v : [.. most.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; least = least is null ? v : [.. least.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
+            }
+            return [("Max", "", most!), ("Min", "", least!)];
+        }
+        if (!solved.IsModes(name)) return solved.Moved(name, 0) is { } one && At(one.U, one.Factors) is { } still ? [("", "", still)] : null;
         return [.. Enumerable.Range(0, solved.ModesOfCase(name)).Select(s => ("Mode", (s + 1).ToString(CultureInfo.InvariantCulture), At(solved.Moved(name, s)!.Value.U, none)!))];
     }
 

@@ -1378,6 +1378,9 @@ internal static class NumericResults
             List<string>? fields = null;
             var rows = new JsonArray();
             var written = new List<string>();
+            // SAP2000's plane areas are rows of its table of the shells' joint forces too, and its API gives the two apart (Ahmed 2027-01-01)
+            var flat = new List<string>();
+            Read Whole(Read read, string loadCase, int only = 0) => SolvedResults.WithPlanes(g.Key == "AreaJointForceShell" ? SolvedResults.Of(folder) : null, g.Key, loadCase, read, only, flat);
             foreach (var c in cases)
             {
                 Read read;
@@ -1390,7 +1393,7 @@ internal static class NumericResults
                     if (IsStep(c, modal))
                     {
                         // one step of a wind of several directions: from the program's own files only, as the run reads the largest and smallest
-                        read = OfMode(folder, g.Key, at, c, modal, mode) ?? new Read();
+                        read = OfMode(folder, g.Key, at, c, modal, mode) is { } step1 ? Whole(step1, modal, mode) : new Read();
                         if (read.Rows == 0) { notes.Add($"{name} for {c} is not in the results the run read: only its largest and smallest values are."); continue; }
                         if (Worked(folder, g.Key, at)?.From.UnprovenStep(g.Key, modal) is { } step) notes.Add($"{name} for {c}: {step}.");
                     }
@@ -1401,6 +1404,7 @@ internal static class NumericResults
                         if (by.From.Unproven(g.Key, modal, oneMode: true) is { } still) notes.Add($"{name} for {c}: {still}.");
                     }
                     else read = new Read();
+                    if (!IsStep(c, modal) && read.Rows > 0) read = Whole(read, modal, mode);
                     if (read.Rows == 0) { notes.Add($"{name} for {c} is not in the results the run read."); continue; }
                 }
                 else if (at >= 0)
@@ -1410,7 +1414,7 @@ internal static class NumericResults
                         notes.Add(complete ? $"{name} for {c} could not be read from the program in the run (the run report says why)." : $"{name} for {c} is still being read; shown when it is in.");
                         continue;
                     }
-                    read = Load(folder, g.Key, at);
+                    read = Whole(Load(folder, g.Key, at), c);
                     if (!InFolder(folder, g.Key, at) && Worked(folder, g.Key, at) is { } worked && worked.From.Unproven(g.Key, c) is { } unproven) notes.Add($"{name} for {c}: {unproven}.");
                 }
                 else if (combos is not null && combos.TryGetValue(c, out var def))
@@ -1423,7 +1427,7 @@ internal static class NumericResults
                             var i = index.Cases.IndexOf(lc);
                             if (i < 0 || !Have(folder, g.Key, i)) throw new KeyNotFoundException(complete ? "not read in the run" : "still being read");
                             if (!InFolder(folder, g.Key, i) && Worked(folder, g.Key, i) is { } from) waits ??= from.From.Unproven(g.Key, lc);
-                            return Load(folder, g.Key, i);
+                            return Whole(Load(folder, g.Key, i), lc);
                         });
                     }
                     catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not built: {ex.Message}."); continue; }
@@ -1463,6 +1467,7 @@ internal static class NumericResults
                 }
                 given[c] = given.GetValueOrDefault(c) + 1;
             }
+            foreach (var say in flat.Distinct()) notes.Add($"{name}: {say}.");
             // A row read before a later field was added is as long as the fields it had: the Viewer reads it by index.
             tables[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray((fields ?? []).Select(f => (JsonNode)f).ToArray()), [text ? "text" : "rows"] = text ? string.Join("\n", written.Where(w => w.Length > 0)) : rows };
             // The joint displacements asked for under both their names: the same rows, under each.

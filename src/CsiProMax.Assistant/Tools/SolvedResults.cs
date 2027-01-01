@@ -745,10 +745,12 @@ internal sealed partial class SolvedResults
         var stepped = _stepLoads.GetValueOrDefault(loadCase);
         if ((stepped is null ? _loads.GetValueOrDefault(loadCase) : LoadsAt(stepped, step)) is not { } loads) return null;
         var f = new double[_m.Patterns.Count];
+        // the files keep 32 characters of a name: two that start alike cannot be told apart
+        int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
+        // a pattern of several steps of its own is there under other names: when it acts is not known, also where a range leaves it out
+        if (stepped?.Exists(l => Find(l.Pattern) < 0) == true) return null;
         foreach (var (pattern, factor) in loads)
         {
-            // the files keep 32 characters of a name: two that start alike cannot be told apart
-            int Find(string name) { var hits = Enumerable.Range(0, _m.Patterns.Count).Where(i => string.Equals(_m.Patterns[i], name.Trim(), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); return hits.Count == 1 && name.Trim().Length <= 32 ? hits[0] : -1; }
             int at;
             if (c.Kind == RunCaseKind.LinearMultiStep && stepped is null)
             {
@@ -980,7 +982,7 @@ internal sealed partial class SolvedResults
         finally { lock (_lock) _y.Dispose(); }
     }
 
-    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false, double[][]? pushed = null)
+    private double[]?[] EndForces(RunCase c, double[][] u, double[] factors, IReadOnlyList<int> frames, IReadOnlyList<int> shells, (FrameWork Frames, ShellWork Shells)? state = null, bool inside = false, double[][]? pushed = null, Func<List<double[]>>? leant = null)
     {
         if (inside) return ShellForces(u, factors, shells);
         var made = new double[]?[frames.Count + shells.Count];
@@ -988,9 +990,20 @@ internal sealed partial class SolvedResults
             var loadCase = c.Name;
             var (framed, plates) = state ?? WorkOf(c);
             double force = _force, moment = _force * _length;
+            var held = frames.Any(f => f >= _m.Frames.Count + _m.JointNames.Count);
+            var tied = held && leant is null ? TiedFor(c) : [];
+            var leaning = held ? leant?.Invoke() : null;
             Parallel.For(0, made.Length, i =>
             {
                 var isFrame = i < frames.Count;
+                if (isFrame && frames[i] - _m.Frames.Count - _m.JointNames.Count is >= 0 and var tie)
+                {
+                    // a tie's beam: its forces on its first end, the joint it holds and its last end
+                    var on = leaning?[tie] ?? On(tied[tie].Joints, tied[tie].Pulls, u);
+                    for (var r = 0; r < 18; r++) on[r] *= r % 6 < 3 ? force : moment;
+                    made[i] = on;
+                    return;
+                }
                 if (isFrame && frames[i] >= _m.Frames.Count)
                 {
                     // a joint's own mass: what moving it takes, as an end that pulls back; at rest nothing, and not known in a case that moves with time
@@ -1005,6 +1018,55 @@ internal sealed partial class SolvedResults
             });
         }
         return made;
+    }
+
+    private readonly List<(int[] Joints, Func<double[][]?, double[,]> Pulls)> _tied = [];
+    private readonly Dictionary<string, List<(int[] Joints, double[,] Pulls)>> _tiedFrom = new(StringComparer.Ordinal);
+
+    /// <summary>Keeps the beam that ties a joint to an edge's two ends (<see cref="Ties"/>), and gives the number its forces are asked by among the frames: past the last frame and a number for each joint.</summary>
+    /// <param name="joints">The edge's first end, the joint and the edge's last end.</param>
+    /// <param name="pulls">Its forces on the three from how the three are moved, in the file's units, by where the P-delta case a load case starts from moved the joints (null for none).</param>
+    internal int TieBeam(int[] joints, Func<double[][]?, double[,]> pulls)
+    {
+        lock (_tied) { _tied.Add((joints, pulls)); return _m.Frames.Count + _m.JointNames.Count + _tied.Count - 1; }
+    }
+
+    /// <summary>The ties' beams as they pull in one load case, worked out once for all that start from the same P-delta case.</summary>
+    private List<(int[] Joints, double[,] Pulls)> TiedFor(RunCase c)
+    {
+        var start = c.Kind == RunCaseKind.NonlinearStatic ? null : StartOf(c)?.Start;
+        lock (_tied)
+        {
+            var from = start is null ? "" : c.From;
+            if (!_tiedFrom.TryGetValue(from, out var had)) _tiedFrom[from] = had = [];
+            for (var i = had.Count; i < _tied.Count; i++) had.Add((_tied[i].Joints, _tied[i].Pulls(start)));
+            return [.. had]; // another thread can be keeping more meanwhile
+        }
+    }
+
+    /// <summary>A tie's forces on its three joints, in the file's units.</summary>
+    private static double[] On(int[] joints, double[,] pulls, double[][] u)
+    {
+        var on = new double[18];
+        for (var r = 0; r < 18; r++) for (var k = 0; k < 18; k++) on[r] += pulls[r, k] * u[joints[k / 6]][k % 6];
+        return on;
+    }
+
+    /// <summary>
+    /// The ties' forces at a step of a nonlinear case with P-delta: each leans by its own pull at that step, and what the lean where P-delta began made of what
+    /// had moved by then is taken off, as the shells' is (ES3, 2027-01-01).
+    /// </summary>
+    private List<double[]> Leaning(double[][] u, double[][] now, double[][]? before)
+    {
+        lock (_tied)
+            return [.. _tied.AsParallel().AsOrdered().Select(t =>
+            {
+                var on = On(t.Joints, t.Pulls(now), u);
+                if (before is null) return on;
+                double[] bent = On(t.Joints, t.Pulls(before), before), straight = On(t.Joints, t.Pulls(null), before);
+                for (var r = 0; r < 18; r++) on[r] -= bent[r] - straight[r];
+                return on;
+            })];
     }
 
     /// <summary>The joints that have a mass, by their place; null when the files do not say.</summary>
@@ -1030,7 +1092,7 @@ internal sealed partial class SolvedResults
         if (modes is null) return null; // Ritz modes keep no eigenvalues where the others do
         of ??= [.. Enumerable.Range(0, only + 1).Select(m => m == only ? 1.0 : 0)];
         var moved = Shape("JointDispl", modal, [.. of.Select((f, m) => f * modes[m].Eigenvalue)]);
-        return [.. frames.Select(f => f < _m.Frames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
+        return [.. frames.Select(f => f < _m.Frames.Count || f >= _m.Frames.Count + _m.JointNames.Count ? [] : Enumerable.Range(0, 6).Select(k => -mass[6 * (f - _m.Frames.Count) + k] * moved[f - _m.Frames.Count][k] * (k < 3 ? _force : _force * _length)).ToArray())];
     }
 
     private double[]?[] ShellForces(double[][] u, double[] factors, IReadOnlyList<int> shells)

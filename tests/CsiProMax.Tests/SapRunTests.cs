@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.ProgramFiles;
@@ -82,7 +83,7 @@ static class SapRunTests
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
-        foreach (var t in More().Concat(Cuts()).Concat(Etabs())) yield return t;
+        foreach (var t in More().Concat(Cuts()).Concat(Etabs()).Concat(Solids())) yield return t;
     }
 
     static IEnumerable<(string, Action)> More()
@@ -132,6 +133,122 @@ static class SapRunTests
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
+    }
+
+    /// <summary>Solids that are shaken and loaded in time histories, and load cases whose loads have a range of steps or repeat: RS10.</summary>
+    static IEnumerable<(string, Action)> Solids()
+    {
+        yield return ("sap2000's own run: solids' joint forces, stresses and strains and planes' stresses in time histories of the ground and of loads on them and in load cases of several steps, largest and smallest, are SAP2000's own (RS10, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var tables = EarlySolids.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>());
+            if (EarlyPlanes.Make(solved, SolvedResults.CasesOf(model.Model), new Dictionary<string, Combos.Def>()) is { } planes) tables.Add((EarlyPlanes.Stresses, planes));
+            foreach (var (call, name, fields) in new[] { ("SolidJointForce", EarlySolids.Forces, new[] { "F1", "F2", "F3" }), ("SolidStress", EarlySolids.Stresses, ["S11", "S22", "S33", "S12", "S13", "S23"]), ("SolidStrain", EarlySolids.Strains, ["E11", "E22", "E33", "G12", "G13", "G23"]), ("AreaStressPlane", EarlyPlanes.Stresses, ["S11", "S22", "S33", "S12"]) })
+            {
+                var (f, rows) = Table(folder, call);
+                int elm = Array.FindIndex(f, x => x.Equals("Elm", StringComparison.OrdinalIgnoreCase)), point = Array.IndexOf(f, "PointElm"), at = Array.IndexOf(f, "LoadCase");
+                var made = tables.First(t => t.Name == name).Data;
+                Check(made.Rows.All(r => !r[3].StartsWith("MR", StringComparison.Ordinal) || r[4] == "LinMSStat"), $"{name}: the kind of a case of several steps");
+                var mine = made.Fields.ToList();
+                var by = made.Rows.ToDictionary(r => $"{r[1]}|{r[2]}|{r[3]}|{r[5]}|{r[6]}");
+                int same = 0; var odd = new List<string>(); var cases = new HashSet<string>();
+                foreach (var g in rows.Where(r => solved.HistoryOf(r[at]) is not null || r[at].StartsWith("MR", StringComparison.Ordinal)).GroupBy(r => r[at]))
+                    foreach (var field in fields)
+                    {
+                        int c = Array.IndexOf(f, field), m = mine.IndexOf(field);
+                        var most = g.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var who in g.GroupBy(r => $"{r[elm].Trim()}|{r[point].Trim()}"))
+                            foreach (var (word, v) in new[] { ("Max", who.Max(r => Num(r[c]))), ("Min", who.Min(r => Num(r[c]))) })
+                            {
+                                if (!by.TryGetValue($"{who.Key}|{g.Key}|{word}|", out var ours)) { odd.Add($"{g.Key} {who.Key}: no row"); continue; }
+                                cases.Add(g.Key);
+                                if (Math.Abs(Num(ours[m]) - v) <= 1e-9 + 2e-6 * most) same++; else odd.Add($"{call} {g.Key} {who.Key} {field} {word}: {ours[m]}, SAP2000 gave {v:R}");
+                            }
+                    }
+                Console.WriteLine($"      RS10 {call}: {string.Join(" ", cases)}, {same:N0} values, {odd.Count} differ");
+                Check(odd.Count == 0 && cases.Count == 14, $"{odd.Count} differ{Few(odd)}");
+            }
+        }));
+        yield return ("sap2000's own run: load cases whose loads have a range of their steps, or repeat, every step of every frame is SAP2000's own (RS10, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            foreach (var call in new[] { "FrameForce", "FrameJointForce" })
+            {
+                var odd = Compare(folder, call, solved, _ => true, c => c.StartsWith("MR", StringComparison.Ordinal), out var n);
+                Console.WriteLine($"      RS10 {call}: {string.Join(", ", n.Select(x => $"{x.Key} {x.Value}"))}, {odd.Count} differ");
+                Check(odd.Count == 0 && n.Count == 8, $"{odd.Count} differ{Few(odd)}");
+            }
+        }));
+        yield return ("sap2000's own run: plane areas' joint forces stand in the table of the shells', each load case, mode, step and combination as in SAP2000's own (RS10, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            const string name = EarlyPlanes.Forces;
+            var (f, rows) = Table(folder, name);
+            int At(string n) => Array.IndexOf(f, n);
+            int oc = At("OutputCase"), st = At("StepType"), f1 = At("F1");
+            // as a run leaves it: the results folder beside the analysed copy
+            var results = Path.Combine(folder, "../results");
+            (model, solved) = Open(Directory.GetFiles(Path.Combine(folder, ".."), "*.sdb").Single(), results);
+            if (solved.Take("AreaJointForceShell") is { } not) throw new Exception(not);
+            var names = SolvedResults.CasesOf(model.Model).ToList();
+            File.WriteAllText(Path.Combine(results, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray(names.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray("AreaJointForceShell") }.ToJsonString());
+            solved.Save();
+            var odd = new List<string>(); var same = 0; var seen = new HashSet<string>();
+            foreach (var g in rows.Where(r => r.Length > f1 + 5).GroupBy(r => r[oc]))
+            {
+                // a load case of several steps is asked for a step at a time, as the Engine's page does, and for its largest and smallest
+                var many = g.Any(r => r[st] is "Step" or "Time"); var order = g.Select(r => r[st + 1]).Distinct().OrderBy(Num).ToList();
+                var asked = many ? order.Select((x, i) => (Name: $"{g.Key} \u00B7 Step {i + 1}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
+                foreach (var (ask, own) in asked)
+                {
+                    var notes = new List<string>(); var served = new List<string>();
+                    var t = NumericResults.Tables(results, "S", [name], [ask], notes, served, Combos.Of(model.Model.Combos))![name]!;
+                    var m = t["fields"]!.AsArray().Select(x => x!.ToString()).ToList(); var mine = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(x => x!.ToString()).ToArray()).ToList();
+                    Check(served.Count == 1 && notes.Any(n => n.Contains("third and fourth", StringComparison.Ordinal)), $"{ask}: {string.Join("; ", notes)}");
+                    string Mine(string[] r) => $"{r[m.IndexOf("Element")].Trim()}|{r[m.IndexOf("Joint")].Trim()}|{(many || r[m.IndexOf("StepType")] == "Single Value" ? "" : r[m.IndexOf("StepType")] + (r[m.IndexOf("StepType")] == "Mode" ? r[m.IndexOf("StepNum")] : ""))}";
+                    var by = mine.ToDictionary(Mine);
+                    var most = own.Max(r => Enumerable.Range(0, 3).Max(k => Math.Abs(Num(r[f1 + k]))));
+                    foreach (var r in own)
+                    {
+                        if (!by.Remove($"{r[1]}|{r[2]}|{(many ? "" : r[st] + (r[st] == "Mode" ? r[st + 1] : ""))}", out var o)) { odd.Add($"{ask} {r[1]} {r[2]} {r[st]}: no row"); continue; }
+                        for (var k = 0; k < 6; k++) if (Math.Abs(Num(r[f1 + k]) - Num(o[m.IndexOf(f[f1 + k])])) <= 1e-7 + 2e-6 * most) same++; else odd.Add($"{ask} {r[1]} {r[2]} {r[st]} {f[f1 + k]}: {o[m.IndexOf(f[f1 + k])]}, SAP2000 gave {r[f1 + k]}");
+                    }
+                    odd.AddRange(by.Keys.Select(x => $"{ask}: {x} is not in SAP2000's"));
+                }
+                seen.Add(g.Key);
+            }
+            // and as a table of their own, which a model without shells has: the largest and smallest of a load case of several steps
+            var own1 = EarlyPlanes.JointForces(solved, names, Combos.Of(model.Model.Combos), alone: true) ?? throw new Exception("no table of the planes alone");
+            var g1 = own1.Fields.ToList();
+            foreach (var r in rows.Where(r => r.Length > f1 + 5 && r[0].StartsWith("PL", StringComparison.Ordinal) && r[st] is not ("Step" or "Time")))
+            {
+                var o = own1.Rows.Where(x => x[1] == r[1] && x[2] == r[2] && x[3] == r[oc] && x[5] == r[st] && x[6] == r[st + 1]).ToList();
+                if (o.Count != 1) { odd.Add($"alone: {o.Count} rows of {string.Join(" ", r.Take(f1))}"); continue; }
+                for (var k = 0; k < 3; k++) if (Math.Abs(Num(r[f1 + k]) - Num(o[0][g1.IndexOf("F1") + k])) <= 1e-6 + 2e-6 * Math.Abs(Num(r[f1 + k]))) same++; else odd.Add($"alone: {string.Join(" ", r.Take(f1))} {f[f1 + k]}: {o[0][g1.IndexOf("F1") + k]}, SAP2000 gave {r[f1 + k]}");
+            }
+            Console.WriteLine($"      RS10 {name}: {string.Join(" ", seen)}, {same:N0} values, {odd.Count} differ");
+            Check(odd.Count == 0 && seen.Count >= 20, $"{odd.Count} differ{Few(odd)}");
+        }));
+    }
+
+    static void Each10(Action<string, OfflineEtabs, SolvedResults> use)
+    {
+        var here = Path.Combine(Path.GetTempPath(), "cpm-rs10-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(here);
+            var root = Environment.GetEnvironmentVariable("CPM_SAP_RS10");
+            if (root is not { Length: > 0 }) System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-solids.zip"), root = Path.Combine(here, "run"));
+            var (model, solved) = Open(Directory.GetFiles(root, "*.sdb").Single(), Path.Combine(here, "results"));
+            use(Path.Combine(root, "numbers"), model, solved);
+        }
+        finally { try { Directory.Delete(here, true); } catch (IOException) { } }
+    }
+
+    static (OfflineEtabs, SolvedResults) Open(string file, string results)
+    {
+        var model = new OfflineEtabs(SdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file))));
+        model.ShowIn(new() { Force = "kN", Length = "m" });
+        var solved = SolvedResults.Early(file, Directory.CreateDirectory(results).FullName, SolvedResults.CasesOf(model.Model), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why) ?? throw new Exception(why);
+        solved.Give(model.Model);
+        return (model, solved);
     }
 
     /// <summary>The section cuts made from a run's files against the program's own table of it, a case of many steps by its largest and smallest.</summary>

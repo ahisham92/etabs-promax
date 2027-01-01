@@ -172,8 +172,17 @@ static partial class SolvedResultsTests
                 if (own.Fields.Count < t.Fields.Count) own = ([.. t.Fields], own.Rows.Select(r => { var x = r.ToList(); foreach (var f in steps) x.Insert(t.Fields.ToList().IndexOf(f), ""); return x.ToArray(); }).ToList());
                 // the first 12 modes are made; a run whose window was told to show more lists more
                 own.Rows = own.Rows.Where(r => own.Fields.IndexOf("StepNumber") is var n && !(n >= 0 && r[n - 1] == "Mode" && ETABSv1.SolvedFake.Number(r[n]) > 12)).ToList();
-                own.Rows = Enveloped(own.Fields, own.Rows, own.Fields.IndexOf(name == "Integrated Wall Reactions" ? "FX" : name == EarlyCuts.Name ? "F1" : "P"));
                 var from = own.Fields.IndexOf(name == "Integrated Wall Reactions" ? "FX" : name == EarlyCuts.Name ? "F1" : "P");
+                // the steps made beside the table are set against the program's steps, its largest and smallest against those of its steps
+                int on = own.Fields.IndexOf("OutputCase"), kind = own.Fields.IndexOf("StepType");
+                if (mine.FirstOrDefault(m => m.Name == name + PackTables.StepSuffix).Data is { } each && kind >= 0)
+                {
+                    var stepped = each.Rows.Select(r => r[on]).ToHashSet();
+                    var ranged = t.Rows.Where(r => r[kind] is "Max" or "Min").Select(r => r[on]).ToHashSet();
+                    own.Rows = [.. own.Rows.Where(r => stepped.Contains(r[on]) && r[kind] == StepRows.Type), .. Enveloped(own.Fields, own.Rows.Where(r => ranged.Contains(r[on]) || !stepped.Contains(r[on])).ToList(), from)];
+                    t = new(t.Fields, [.. t.Rows, .. each.Rows]);
+                }
+                else own.Rows = Enveloped(own.Fields, own.Rows, from);
                 string Key(string[] r) => string.Join("|", r.Take(from).Where((_, i) => own.Fields[i] != "CaseType"));
                 var by = t.Rows.GroupBy(Key).ToDictionary(g => g.Key, g => g.First());
                 int same = 0, values = 0, absent = 0; var odd = new List<string>();
@@ -361,26 +370,31 @@ static partial class SolvedResultsTests
             Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((4, 0), (9, 0))], touching: false, 1e-3) is null, "and members over each other");
         });
 
-        yield return ("results before the program answers: two walls that hold each other's joints share their forces as ties do, with what comes round (2027-01-01)", () =>
+        yield return ("results before the program answers: a joint on a wall's side is held by a beam from end to joint to end, less one from end to end (2027-01-01)", () =>
         {
-            // ES1's walls: a joint 2/3 of the way up the side of the one that stops, whose top is half way up an element of the one that goes through
-            double[] up = [0, 0, 3.5], other = [0, 0, 7.0 / 3];
-            double[] f = [3, -2, 5, 1, 4, -6];
-            double[] To(double[] way) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * f[c]))];
-            // both ends together carry the place's forces, and its moments about the place
-            var (top, foot) = (To(Ties.Carried(up, 2.0 / 3)), To(Ties.Carried([0, 0, -3.5], 1.0 / 3)));
-            double a = 3.5 / 3, b = -7.0 / 3; // from the place up to the top, and down to the foot
-            double[] all = [top[0] + foot[0], top[1] + foot[1], top[2] + foot[2], top[3] + foot[3] - a * top[1] - b * foot[1], top[4] + foot[4] + a * top[0] + b * foot[0], top[5] + foot[5]];
-            Check(all.Zip(f).All(p => Math.Abs(p.First - p.Second) < 1e-12), "in balance: " + string.Join(" ", all));
-            // the place gives the top 2/3 of an upright force, and the top gives half of what it has back: 1 / (1 - 2/3 x 1/2) = 1.5
-            var ways = Ties.Together(2, [(1, 0, Ties.Carried(other, 0.5)), (0, 1, Ties.Carried(up, 2.0 / 3))])!;
-            Check(Math.Abs(ways[0][14] - 1.5) < 1e-12 && Math.Abs(ways[1][14] - 0.75) < 1e-12, $"upright: {ways[0][14]} and {ways[1][14]}");
-            // and the same as going round it again and again
-            double[] had = [.. f], once = [.. f];
-            double[] By(double[] way, double[] v) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * v[c]))];
-            for (var i = 0; i < 200; i++) { once = By(Ties.Carried(other, 0.5), By(Ties.Carried(up, 2.0 / 3), once)); had = [.. had.Zip(once, (x, y) => x + y)]; }
-            Check(To(ways[0]).Zip(had).All(p => Math.Abs(p.First - p.Second) < 1e-9), "all six: " + string.Join(" ", To(ways[0])) + " / " + string.Join(" ", had));
-            Check(Ties.Together(2, [(1, 0, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)]), (0, 1, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)])]) is null, "joints that only hand it back have no answer");
+            // an edge of 3.5 m with a joint 2/3 of the way up, a tenth of a millimetre beside it; a wall 0.3 thick and 1.2 wide of E = 30 GPa
+            double[] first = [0.0001, 0, 7.0 / 3], last = [-0.0001, 0, 3.5 / 3], across = [0, 1, 0];
+            double[][] at = [[0, 0, 0], first, [0, 0, 3.5]];
+            double[] On(double[,] pulls, double[][] moved) => [.. Enumerable.Range(0, 18).Select(r => Enumerable.Range(0, 18).Sum(c => pulls[r, c] * moved[c / 6][c % 6]))];
+            double[][] Turned(double[] by, double[] to) => [.. at.Select(p => new[] { to[0] + by[1] * p[2] - by[2] * p[1], to[1] + by[2] * p[0] - by[0] * p[2], to[2] + by[0] * p[1] - by[1] * p[0], by[0], by[1], by[2] })];
+            var pulls = Ties.Pulls(first, last, across, 3e7, 0.3, 1.2);
+            var size = pulls.Cast<double>().Max(Math.Abs);
+            Check(On(pulls, Turned([0.01, -0.02, 0.03], [0.1, 0.2, -0.3])).All(f => Math.Abs(f) < 1e-9 * size), "moved as one piece it pulls nowhere");
+            // whatever the joint does, the three stay in balance
+            var some = On(pulls, [[0.001, 0.002, 0, 0, 0.001, 0], [-0.002, 0.001, 0.0005, 0.001, 0, 0.002], [0, 0.001, 0.001, 0, 0.002, 0]]);
+            for (var k = 0; k < 3; k++)
+            {
+                var (i, j) = ((k + 1) % 3, (k + 2) % 3);
+                Check(Math.Abs(Enumerable.Range(0, 3).Sum(p => some[6 * p + k])) < 1e-9 * size, "forces in balance along " + "XYZ"[k]);
+                Check(Math.Abs(Enumerable.Range(0, 3).Sum(p => some[6 * p + 3 + k] + at[p][i] * some[6 * p + j] - at[p][j] * some[6 * p + i])) < 1e-9 * size, "moments in balance about " + "XYZ"[k]);
+            }
+            // on the edge itself: pushed along it the joint gives the nearer end twice what it gives the other
+            double[] still = [0, 0, 0, 0, 0, 0];
+            var straight = Ties.Pulls([0, 0, 7.0 / 3], [0, 0, 3.5 / 3], across, 3e7, 0.3, 1.2);
+            var pushed = On(straight, [still, [0, 0, 0.001, 0, 0, 0], still]);
+            Check(Math.Abs(pushed[2] / pushed[8] + 1.0 / 3) < 1e-12 && Math.Abs(pushed[14] / pushed[8] + 2.0 / 3) < 1e-12, $"{pushed[2]} and {pushed[14]} of {pushed[8]}");
+            // and ends that move with the joint just where the edge's own line takes it put nothing on each other
+            Check(On(straight, [still, [0, 0, 0.002, 0, 0, 0], [0, 0, 0.003, 0, 0, 0]]).All(f => Math.Abs(f) < 1e-9 * size), "an edge drawn out evenly pulls nowhere");
         });
 
         yield return ("results before the program answers: pier, spandrel, wall and story forces are the program's own tables' in every run we have both of (CPM_CUTS)", () =>
