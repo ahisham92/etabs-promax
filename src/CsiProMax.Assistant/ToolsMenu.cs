@@ -300,7 +300,9 @@ public static class ToolsMenu
     /// A program that goes by the list in its .settings file. SAP2000 26.3 takes only the name and menu text from a line of
     /// ours in its .ini, not the file: Tools > CSI ProMax was there, and picking it said "Cannot create ActiveX component";
     /// with the file given in Add/Show Plugins it opened (Ahmed's PC, 2027-01-01). So for SAP2000 26 and later our entry,
-    /// with its file, is kept in .settings and out of the .ini. In an older SAP2000, where its own .settings list shows
+    /// with its file, is kept in .settings and out of the .ini. It is only ever put right there, never made up: an entry with
+    /// another ClassVersion and no m_Info made SAP2000 26.3 end while starting. SAP2000 writes one itself, without the file,
+    /// when it closes after a start with our line in the .ini; the next look gives that one its file. In an older SAP2000, where its own .settings list shows
     /// CSI ProMax with its file, it is left so; otherwise the .ini names it, as before. Null: this rule does not hold here.
     /// </summary>
     private static State? ByItsList(string folder, string ini, PlugIn plugIn, int number, string? path, Func<bool> open, bool change, bool prefer)
@@ -345,16 +347,21 @@ public static class ToolsMenu
         return raw.Trim();
     }
 
+    /// <summary>What CsiProMaxSapPlugin.dll says of itself (cPlugin.Info), which SAP2000 keeps in the entry.</summary>
+    internal const string SapInfo = "CSI ProMax: an AI assistant beside SAP2000. Ask about the model, read results and design from SAP2000, and add or change joints, frames, areas, supports and loads. It runs on Claude Code on your own Claude plan.";
+
     private static bool IsOurs(string entry, PlugIn plugIn) => EntryValue(entry, "m_Path") is { Length: > 0 } path
         ? FileName(path).Equals(plugIn.Dll, StringComparison.OrdinalIgnoreCase) : EntryValue(entry, "m_name").Equals(plugIn.Name, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The .settings text with one entry of ours at the end of the list, shown and naming <paramref name="path"/>, written as ETABS 23.2 writes one; null when the list is not understood.</summary>
+    /// <summary>The .settings text with one entry of ours at the end of the list, shown and naming <paramref name="path"/>, written as SAP2000 26.3 writes one. Its ClassVersion is the one this program gave our entry or another in the list; null when there is none to go by.</summary>
     internal static string? WithOurs(string text, PlugIn plugIn, string path)
     {
+        var entries = SettingsEntry.Matches(SettingsList.Match(text).Value).Select(m => m.Groups[1].Value).ToList();
+        if ((entries.Find(e => IsOurs(e, plugIn)) ?? entries.FirstOrDefault()) is not { } written || EntryValue(written, "ClassVersion") is not { } version || !Regex.IsMatch(version, @"^\d+$")) return null;
         text = WithoutOurs(text, plugIn) ?? text;
         var list = SettingsList.Match(text);
         static string Xml(string s) => s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
-        var entry = "\uFEFF" + Xml($"<?xml version=\"1.0\" encoding=\"utf-8\"?><PlugIn><ClassID>S_PlugIn</ClassID><ClassVersion>1</ClassVersion><m_name>{plugIn.Name}</m_name><m_Path>{Xml(path)}</m_Path><m_Text>{MenuText}</m_Text><m_found>true</m_found><m_Info /><m_Hide>false</m_Hide></PlugIn>");
+        var entry = "\uFEFF" + Xml($"<?xml version=\"1.0\" encoding=\"utf-8\"?><PlugIn><ClassID>S_PlugIn</ClassID><ClassVersion>{version}</ClassVersion><m_name>{plugIn.Name}</m_name><m_Path>{Xml(path)}</m_Path><m_Text>{MenuText}</m_Text><m_found>true</m_found><m_Info>{SapInfo}</m_Info><m_Hide>false</m_Hide></PlugIn>");
         entry = Encoding.Latin1.GetString(Encoding.UTF8.GetBytes("  " + Xml($"<string>{entry}</string>") + "\r\n"));
         var held = Regex.Replace(list.Value, @"(&lt;ArrayOfString[^&]*?)\s*/&gt;", "$1&gt;\r\n&lt;/ArrayOfString&gt;");
         const string end = "&lt;/ArrayOfString&gt;";

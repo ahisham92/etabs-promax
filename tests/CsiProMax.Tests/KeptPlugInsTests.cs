@@ -131,7 +131,7 @@ static class KeptPlugInsTests
                     var (ini, file) = (Path.Combine(folder, program + ".ini"), Path.Combine(folder, $"{program}v{number}.settings"));
                     var listed = $"[PlugIn]\r\n NumberPlugIns=1\r\n PlugInName={name}\r\n PlugInMenuText=CSI ProMax\r\n PlugInPath={dll}\r\n\r\n[Graphics]\r\n";
                     string Ours(bool hide) => Entry(name, dll.Replace("&", "&amp;amp;amp;"), hide);
-                    var written = Ours(false).Replace("m_found&amp;gt;false", "m_found&amp;gt;true");
+                    var written = Ours(false).Replace("m_found&amp;gt;false", "m_found&amp;gt;true").Replace("&amp;lt;m_Info /&amp;gt;", $"&amp;lt;m_Info&amp;gt;{ToolsMenu.SapInfo}&amp;lt;/m_Info&amp;gt;");
                     var pathless = Entry(name, "x", false).Replace("&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;", "&amp;lt;m_Path /&amp;gt;");
                     void Put(string inIni, string inList, int ago = 60) { File.WriteAllText(ini, inIni, System.Text.Encoding.Latin1); File.WriteAllText(file, inList, utf8); foreach (var f in new[] { ini, file }) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddSeconds(-ago)); }
                     ToolsMenu.State Look(bool open = true, bool change = true) => ToolsMenu.Repair(install, settings, (_, _) => open, change).Single(e => e.Label == $"{program} {number}").State;
@@ -146,6 +146,18 @@ static class KeptPlugInsTests
                         Check(File.ReadAllText(ini, System.Text.Encoding.Latin1) == good.Item1, $"{program} {number}, {why}: the .ini is {File.ReadAllText(ini)}");
                         Check(File.ReadAllText(file) == good.Item2 && File.ReadAllBytes(file)[0] == 0xEF, $"{program} {number}, {why}: the list is {File.ReadAllText(file)}");
                         Check(Look() == ToolsMenu.State.Already, $"{program} {number}, {why}: a second look finds something to do");
+                    }
+                    if (program == "SAP2000" && number == 26)
+                    {
+                        // SAP2000 26.3's own ClassVersion is kept: another one made it end while starting (2027-01-01).
+                        static string Two(string e) => e.Replace("ClassVersion&amp;gt;1", "ClassVersion&amp;gt;2");
+                        Put(none, SettingsText(Two(pathless)));
+                        Check(Look() == ToolsMenu.State.Shown && File.ReadAllText(file) == SettingsText(Two(written)), "the entry is not the one SAP2000 26.3 writes: " + File.ReadAllText(file));
+                        // No entry to go by: none is made up. The .ini names us, SAP2000 writes its own entry from that.
+                        Put(none, SettingsText());
+                        Check(Look() == ToolsMenu.State.Added && File.ReadAllText(file) == SettingsText() && File.ReadAllText(ini, System.Text.Encoding.Latin1) == listed, "an entry was made up with nothing to go by");
+                        Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Plugin.Sap", "cPlugin.cs")).Contains('"' + ToolsMenu.SapInfo + '"'), "the plug-in says something else of itself");
+                        Check(File.ReadAllText(Path.Combine(SourceText.Root(), "keep-plugins.ps1")).Contains("'" + ToolsMenu.SapInfo + "'"), "keep-plugins.ps1 says something else");
                     }
                     Put(listed, SettingsText(Ours(true)), 0);
                     Check(Look() == ToolsMenu.State.Open && File.ReadAllText(ini, System.Text.Encoding.Latin1) == listed, $"{program} {number}: files an open program wrote just now did not wait");

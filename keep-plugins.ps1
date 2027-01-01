@@ -215,14 +215,27 @@ function Get-EntryValue([string]$entry, [string]$word) {
 
 function ConvertTo-Xml([string]$text) { $text.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;') }
 
-# The .settings text with one entry of ours at the end of its list, shown and naming $path, written as ETABS 23.2 and SAP2000 26.3 write
-# one. Nothing is returned when the list is not understood. The same rule as ToolsMenu.cs.
+# The .settings text with one entry of ours at the end of its list, shown and naming $path, written as SAP2000 26.3 writes
+# one. Its ClassVersion is the one this program gave our entry or another in the list; nothing is returned when there is
+# none to go by: an entry with another ClassVersion and no m_Info made SAP2000 26.3 end while starting (2027-01-01).
+# SAP2000 writes one itself, without the file, when it closes after a start with our line in the .ini, and the next look
+# gives that one its file. The same rule as ToolsMenu.cs.
 function Edit-SettingsAdd([string]$text, $plugin, [string]$path) {
+    $version = $null
+    foreach ($m in [regex]::Matches([regex]::Match($text, '(?s)<PlugIn>.*?</PlugIn>').Value, '(?s)&lt;string&gt;(.*?)&lt;/string&gt;')) {
+        $entry = $m.Groups[1].Value
+        $named = Get-EntryValue $entry 'm_Path'
+        if ($named) { $ours = (Leaf $named) -ieq $plugin.Dll } else { $ours = (Get-EntryValue $entry 'm_name') -ieq $plugin.Name }
+        if ($ours -or $null -eq $version) { $version = Get-EntryValue $entry 'ClassVersion' }
+        if ($ours) { break }
+    }
+    if ($version -notmatch '^\d+$') { return $null }
+    $info = 'CSI ProMax: an AI assistant beside SAP2000. Ask about the model, read results and design from SAP2000, and add or change joints, frames, areas, supports and loads. It runs on Claude Code on your own Claude plan.'
     $without = Edit-SettingsList $text $plugin
     if ($without) { $text = $without }
     $list = [regex]::Match($text, '(?s)<PlugIn>.*?</PlugIn>')
     if (-not $list.Success) { return $null }
-    $inner = '<?xml version="1.0" encoding="utf-8"?><PlugIn><ClassID>S_PlugIn</ClassID><ClassVersion>1</ClassVersion><m_name>' + $plugin.Name + '</m_name><m_Path>' + (ConvertTo-Xml $path) + '</m_Path><m_Text>' + $menuText + '</m_Text><m_found>true</m_found><m_Info /><m_Hide>false</m_Hide></PlugIn>'
+    $inner = '<?xml version="1.0" encoding="utf-8"?><PlugIn><ClassID>S_PlugIn</ClassID><ClassVersion>' + $version + '</ClassVersion><m_name>' + $plugin.Name + '</m_name><m_Path>' + (ConvertTo-Xml $path) + '</m_Path><m_Text>' + $menuText + '</m_Text><m_found>true</m_found><m_Info>' + $info + '</m_Info><m_Hide>false</m_Hide></PlugIn>'
     $entry = '  ' + (ConvertTo-Xml ('<string>' + [char]0xFEFF + (ConvertTo-Xml $inner) + '</string>')) + "`r`n"
     $held = [regex]::Replace($list.Value, '(&lt;ArrayOfString[^&]*?)\s*/&gt;', "`$1&gt;`r`n&lt;/ArrayOfString&gt;")
     $at = $held.LastIndexOf('&lt;/ArrayOfString&gt;', [StringComparison]::Ordinal)

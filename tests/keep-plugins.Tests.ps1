@@ -130,13 +130,21 @@ try {
     $sapXml = Join-Path (Split-Path -Parent $sap) 'SAP2000v26.settings'
     $noPath = (Entry 'CsiProMaxSapPlugin' 'x' 'false').Replace('&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;', '&amp;lt;m_Path /&amp;gt;')
     $elseNoPath = $noPath.Replace('CsiProMaxSapPlugin', 'Else')
-    $right = (Entry 'CsiProMaxSapPlugin' (Join-Path $folder 'CsiProMaxSapPlugin.dll') 'false').Replace('m_found&amp;gt;false', 'm_found&amp;gt;true')
+    $right = (Entry 'CsiProMaxSapPlugin' (Join-Path $folder 'CsiProMaxSapPlugin.dll') 'false').Replace('m_found&amp;gt;false', 'm_found&amp;gt;true').Replace('&amp;lt;m_Info /&amp;gt;', '&amp;lt;m_Info&amp;gt;' + [regex]::Match((Get-Content -Raw -LiteralPath $keeperFile), "info = '(.*?)'").Groups[1].Value + '&amp;lt;/m_Info&amp;gt;')
     $want = $xmlHead + "&gt;`r`n" + $elseNoPath + $right + '&lt;/ArrayOfString&gt;' + $xmlTail
     foreach ($start in @(@('with no path', ($elseNoPath + $noPath)), @('missing', $elseNoPath), @('twice', ($elseNoPath + $right + $right)))) {
         [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $start[1] + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
         & $keeper @common
         Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) "SAP2000 26, ours $($start[0]) in the list: named once with its file there, out of the .ini, and another plug-in with no path stays"
     }
+    # Its own ClassVersion is kept, and with no entry to go by none is made up: another one made SAP2000 26.3 end.
+    [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $noPath.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
+    & $keeper @common
+    Check ([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + "&gt;`r`n" + $right.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $xmlTail)) 'SAP2000 26: the entry keeps the ClassVersion SAP2000 gave it'
+    [IO.File]::WriteAllText($sapXml, ($xmlHead + ' /&gt;' + $xmlTail), $mark)
+    & $keeper @common
+    Check (([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + ' /&gt;' + $xmlTail)) -and ((Text $sap) -match 'PlugInName=CsiProMaxSapPlugin')) 'SAP2000 26: with no entry to go by none is made up, and the .ini names CSI ProMax'
+    [IO.File]::WriteAllText($sapXml, $want, $mark)
     & $keeper @common
     Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) 'SAP2000 26: a second look changes neither file'
     $source = Get-Content -Raw -LiteralPath $keeperFile
