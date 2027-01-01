@@ -58,6 +58,8 @@ static class SapRunTests
                             var c = At(name);
                             if (!most.TryGetValue(c, out var big)) most[c] = big = of.Max(x => Math.Abs(Num(x[c])));
                             var theirs = Num(r[c]);
+                            // where a shell's largest and smallest are the same it has no direction, and 90 degrees one way is 90 the other
+                            if (name is "FAngle" or "MAngle" && (Math.Abs(Num(r[At(name[0] + "Max")]) - Num(r[At(name[0] + "Min")])) <= 1e-9 * (1 + big) || Math.Abs(Math.Abs(values[i] - theirs) - 180) <= 1e-6)) continue;
                             if (!(Math.Abs(values[i] - theirs) <= 5e-9 + 2e-6 * big)) odd.Add($"{call} {of.Key} {g.Key} {key.Key} {name}: {values[i]:R}, SAP2000 gave {theirs:R}");
                         }
                     }
@@ -360,6 +362,27 @@ static class SapRunTests
             Check(wanted.Count == 0, $"not compared: {string.Join(" ", wanted)}");
             Check(solved.Odd("FrameJointForce").Count == 4 && solved.Odd("AreaForceShell").Count == 0, $"left: {string.Join(" ", solved.Odd("FrameJointForce").Concat(solved.Odd("AreaForceShell")))}");
         }, "solved-sap-special"));
+
+        yield return ("sap2000's own run: a linear case and modes that start from a nonlinear case without P-delta are not pulled sideways by it (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            var odd = new List<string>(); var all = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" })
+            {
+                solved.Take(call); // it names the members of RS18's kinds that are not worked out
+                var left = solved.Odd(call).Select(n => n.Trim()).ToHashSet();
+                odd.AddRange(Compare(folder, call, solved, e => !left.Contains(e.Trim()), c => c is "LU" or "MU", out var compared).Where(o => !o.Contains(": only SAP2000's", StringComparison.Ordinal)));
+                Check(compared.GetValueOrDefault("LU") > 50 && compared.GetValueOrDefault("MU") > 300, $"{call}: only {compared.GetValueOrDefault("LU")} and {compared.GetValueOrDefault("MU")} values were compared");
+            }
+            var solids = EarlySolids.Make(solved, ["LU", "MU"], new Dictionary<string, Combos.Def>()).First(t => t.Name == "Element Joint Forces - Solids").Data.Rows; var same = 0;
+            foreach (var g in Table(folder, "SolidJointForce").Rows.GroupBy(r => (Case: r[3], Step: r[5])))
+            {
+                static string By(string[] r) => r[1] + "|" + r[2];
+                var mine = solids.Where(r => r[3] == g.Key.Case && (r[6].Length == 0 ? "0" : r[6]) == g.Key.Step).OrderBy(By, StringComparer.Ordinal).ToList(); var own = g.OrderBy(By, StringComparer.Ordinal).ToList(); var most = own.Max(r => r.Skip(6).Take(3).Max(x => Math.Abs(Num(x))));
+                if (!mine.Select(By).SequenceEqual(own.Select(By))) { odd.Add($"solids {g.Key}: {mine.Count} rows of {own.Count}"); continue; }
+                for (var i = 0; i < own.Count; i++) for (var k = 0; k < 3; k++) if (Math.Abs(Num(mine[i][7 + k]) - Num(own[i][6 + k])) <= 1e-9 + 2e-6 * most) same++; else odd.Add($"solids {g.Key} {By(own[i])} F{k + 1}: {mine[i][7 + k]}, SAP2000 gave {own[i][6 + k]}");
+            }
+            Check(odd.Count == 0 && same == 1008, $"{same} of the solids' 1,008 values equal, {odd.Count} differ{Few(odd)}");
+        }, "solved-sap-upright"));
     }
 
     /// <summary>Nonlinear static cases, with and without P-delta, of a model with frames, shells, solids and planes: RS14.</summary>
