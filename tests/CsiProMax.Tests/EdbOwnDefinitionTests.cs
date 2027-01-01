@@ -240,9 +240,17 @@ static class EdbOwnDefinitionTests
                         if (how == "triangle") curves.RemoveAt(curves.FindIndex(c => c.Items![6].Items![0].Double > 1));
                         if (how == "corner thicknesses") e.SetAreaThicknesses(area.Items[1].Text, Enumerable.Range(1, 4).ToDictionary(k => k, k => curves[k - 1].Items![6].Items![0].Double > 1 ? 300.0 : 400.0));
                         var label = model.Section(8).Items![pier ? 9 : 10].Items![0].Field("Name")!.Text;
+                        // CPM_WALLS_OUT: the wall alone, and with our pier and overwrite, for ETABS to do the same itself (gaps of 0.5.3, 2027-01-01).
+                        var (keep, one) = (Environment.GetEnvironmentVariable("CPM_WALLS_OUT"), (how == "leans" ? "leans" : "corners") + (pier ? "-pier" : "-spandrel"));
+                        if (keep is { Length: > 0 } && how is "leans" or "corner thicknesses") File.WriteAllBytes(Path.Combine(keep!, one + "-wall.EDB"), model.Write());
                         if (pier) e.SetAreaPier(area.Items[1].Text, label); else e.SetAreaSpandrel(area.Items[1].Text, label);
                         var story = model.Section(1).All("Story").Select(x => x.Field("Name")!.Text).ElementAt((int)section.Items[7].Number - 1);
                         e.SetWallOverwrites(pier, story, label, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
+                        if (keep is { Length: > 0 } && how is "leans" or "corner thicknesses")
+                        {
+                            File.WriteAllBytes(Path.Combine(keep!, one + "-ours.EDB"), model.Write());
+                            File.AppendAllText(Path.Combine(keep!, "walls.txt"), $"{one}|{area.Items[1].Text}|{label}|{story}\n");
+                        }
                         double[] Of(int k) => [.. WallRecords(model, "WallSection")[^1].Items![k].Items!.Select(v => v.Double)];
                         var made = string.Join(" ", new[] { 11, 13, 22, 23 }.Select(k => string.Join(",", Of(k).Select(v => Math.Round(v, 3)))));
                         var wanted = (how, pier) switch

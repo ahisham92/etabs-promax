@@ -32,7 +32,7 @@ public sealed partial class EdbEdits
 
     /// <summary>The triangles ETABS cuts an outline into: from the first corner on, the first three corners in a row that make
     /// a triangle with no other corner in or on it are cut off, and the search starts at the first corner again.</summary>
-    static List<(double X, double Y)[]> OutlineTriangles((double X, double Y)[] clockwise)
+    internal static List<(double X, double Y)[]> OutlineTriangles((double X, double Y)[] clockwise)
     {
         static double Turn((double X, double Y) a, (double X, double Y) b, (double X, double Y) c) => (b.Y - a.Y) * (c.X - a.X) - (b.X - a.X) * (c.Y - a.Y);
         var left = clockwise.ToList();
