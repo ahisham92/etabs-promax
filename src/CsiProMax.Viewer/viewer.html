@@ -2661,7 +2661,7 @@ function buildDesignView() {
   if (show.id.startsWith("sap:")) sapDesignPaint(fam, show, byObj, labels);
   const vs = [...byObj.values(), ...labels.filter(l => l.pt && !l.words).map(l => l.v)].filter(v => isFinite(v));
   dview = {fam, show, byObj, labels, lo: vs.length ? Math.min(...vs) : 0, hi: vs.length ? Math.max(...vs) : 1, k, suffix, limit: show.ratio ? designLimit(fam) : 0, code: designCode(fam), sap: show.title || show.name,
-    title: fam.key === "compcol" && show.id === "dc" ? "Composite Column Ratios" : fam.key === "pier" && program === "etabs" && /^(long|pmm)$/.test(show.id) ? "Pier Longitudinal Reinforcing Areas" : (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
+    title: fam.key === "compcol" && show.id === "dc" ? "Composite Column Ratios" : fam.key === "pier" && program === "etabs" && /^(long|pmm)$/.test(show.id) ? "Pier Longitudinal Reinforcing Areas" + suffix : (show.id.startsWith("field:") ? show.name : designOutputName(fam, show)) + (show.ratio ? "" : suffix)};
   // ETABS's view of its connections: the members in their own colour, each ratio in a ring at its end (connDraw), and this title with nothing behind it (views-last 10e, 2027-01-01). // ETABS itself
   if (program === "etabs" && fam.key === "connection" && show.ratio && connEnds().some(e => typeof e[1] === "number" || typeof e[2] === "number")) { byObj.clear(); labels.length = 0; dview.title = "Connection Design - "; dview.code = ""; }
 }
