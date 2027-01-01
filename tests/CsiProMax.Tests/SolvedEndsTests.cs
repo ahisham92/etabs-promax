@@ -297,6 +297,38 @@ static class SolvedEndsTests
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
 
+        // RX11, analysed by ETABS 23.2 on Ahmed's PC: ribbed and waffle slabs of every size, along either axis, turned and with modifiers (gap 117).
+        yield return ("frame ends: the stresses and strains of ribbed and waffle slabs are ETABS 23.2's own (RX11, 2027-01-01)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-ribs-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-ribs.zip"), folder);
+                var m = SolvedMembers.Open(Path.Combine(folder, "ribs.Y_"));
+                var file = CsiProMax.ProgramFiles.EdbSave.Open(Path.Combine(folder, "ribs.EDB"));
+                var tops = file.ShellSections.Where(p => p.Get("SLABTYPE") is "Ribbed" or "Waffle").ToDictionary(p => p.Name, p => SolvedResults.RibTops(p).Split('\u0001', StringSplitOptions.RemoveEmptyEntries).Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray());
+                // element, then its 8 forces, 8 stresses and 8 strains (x 1000) in kN and m
+                var (same, bad, slabs) = (0, new List<string>(), new HashSet<string>());
+                foreach (var r in File.ReadLines(Path.Combine(folder, "ribs.txt")).Skip(1).Select(l => l.Split('\t')))
+                {
+                    var v = r.Skip(2).Select(x => double.Parse(x, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                    var sec = m.ShellSections[m.Shells.First(s => s.Name.Trim() == r[0]).Section];
+                    slabs.Add(sec.Name);
+                    foreach (var (call, from) in new[] { ("AreaStressShell", 8), ("AreaStrainShell", 16) })
+                    {
+                        if (sec.Thick && from == 16) continue; // a thick shell's strains change across it less than its forces do (ThickStrain)
+                        // N and mm in the run's own files
+                        var o = v.Take(8).Select((x, k) => k is 3 or 4 or 5 ? x * 1000 : x).ToArray();
+                        SolvedResults.Face(call, m, sec, (tops[sec.Name][0], tops[sec.Name][1]), o);
+                        var most = v.Skip(from).Take(8).Max(Math.Abs);
+                        for (var k = 0; k < 8; k++) if (Math.Abs(o[k] * 1000 - v[from + k]) <= 1e-9 * most) same++; else bad.Add($"{r[0]} {sec.Name} {r[1]} {call} {k}: {o[k] * 1000:G9}, ETABS {v[from + k]:G9}");
+                    }
+                }
+                Check(bad.Count == 0 && slabs.Count == 19 && same > 3000, $"{slabs.Count} slabs, {same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
+
         // The PC check of 2026-12-30, model RM in SAP2000 26.3: areas named "RM-2L00" were taken for pieces of an object "RM"
         yield return ("frame ends: an element's object is found when its own name has a dash", () =>
         {

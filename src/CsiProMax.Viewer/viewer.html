@@ -12389,7 +12389,7 @@ const infoOffsets = {Mirror2: "No", Mirror3: "No", OffsetCSys: "Local", NoTransf
 const infoInsertion = now => { const w = now.words || {}, r = infoTable(now, "Frame Assignments - Insertion Point")[0]; return {...infoOffsets, ...(infoYes(w.TRANSFORMSTIFF) ? {NoTransform: "No"} : {}), ...(/global/i.test(w.OFFSETSYS || "") ? {OffsetCSys: "Global"} : {}), ...(r || {})}; };
 // A concrete column's and a wall's reinforcement for creep (103-column-assignments, 103-wall-assignments, 2027-01-01); what stands under the closed row is in no picture.
 const infoConcrete = (o, L) => { const m = ((L.pd.frame_sections || []).find(s => s.name === o.section) || {}).material; return /^concrete/i.test(((L.defs.materials || []).find(x => x.name === m) || {}).type || ""); };
-const infoCreep = (row, form) => { const own = /^user/i.test(row.RebarOpt || row.RebarOption || ""); return pr("Rebar Ratio", own ? "User Specified" : "From Design", [pr("User Specified Ratio", own ? infoNum(row.UserRatio) : "None", null, null, {form})], null, {form}); };
+const infoCreep = (row, form, design) => { const own = /^user/i.test(row.RebarOpt || row.RebarOption || ""), from = own ? "User Specified" : "From Design"; return pr("Rebar Ratio", from, [pr("Rebar Ratio from", from, null, null, {form}), pr("Rebar Ratio", own ? infoNum(row.UserRatio) : design > 0 ? infoNum(design) : "", null, null, {form})], null, {form}); };
 function infoFrameRows(o, L, now) {
   const w = now.words || {}, T = "Frame Assignments - ", tb = t => infoTable(now, T + t)[0] || {}, etabs = program === "etabs", DS = etDU("secLen"), DM = infoMass("massLen"), F = infoUnits().f;
   const sections = L.defs.frame_sections.map(s => s.name), ends = ["P", "V2", "V3", "T", "M2", "M3"], ri = now.release_i || [], rj = now.release_j || [], fix = Object.entries(now.partial_fixity || {});
@@ -12401,6 +12401,8 @@ function infoFrameRows(o, L, now) {
   const conn = tb("Moment Frame Beam Connection Type").Type || (/rbs/i.test(w.SPECMOMENTBEAM || "") ? "Reduced Beam Section" : w.SPECMOMENTBEAM ? "Sideplate" : ""), inm = tb("Frame Floor Meshing Option").MeshOption || (w.FLOORMESH === undefined ? "" : infoYes(w.FLOORMESH) ? "Include" : "Exclude");
   const hinges = now.hinges || [], sp = L.pd.springs.filter(x => x.kind === "line").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name), mat = tb("Material Overwrites").Material || "None";
   const labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), yes = b => b ? "Yes" : "No", user = now.offset_user ?? !!(now.offset_i || now.offset_j), eo = tb("End Length Offsets"), slab = infoTable(now, "Area Assignments - Slab Line Releases")[0] || {};
+  // Automatic end offsets: ETABS's own, kept in its file as shares of the length (C2 of C1.EDB: 0 and 600); blank when the file has none.
+  const endsOf = now.worked_out || {}, whole = o.curve ? o.curve.slice(1).reduce((t, q, i) => t + len(sub(q, o.curve[i])), 0) : o.a && o.b ? len(sub(o.b, o.a)) : 0, autoEnd = e => endsOf.offset_i !== undefined ? infoNum(DS.show(endsOf["offset_" + e] * whole)) : "";
   const card = String(now.cardinal || 10), cards = cardinals.map((t, i) => [String(i + 1), t.replace(/^(\d+) (.*)$/, "$1 - $2")]), wall = o.kind === "column", U = (n, v, more) => pr(n, v, null, null, {...infoRo, ...more});
   return infoHead("Assignments", [
     pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
@@ -12410,7 +12412,7 @@ function infoFrameRows(o, L, now) {
     pr("End Releases", ri.length || rj.length ? "Yes" : "None", ends.map(k => pr(relName[k], startEnd(ri.includes(k), rj.includes(k)), [pr("Start", yes(ri.includes(k)), null, infoYesNo("reli:" + k)), pr("End", yes(rj.includes(k)), null, infoYesNo("relj:" + k)),
       ...fix.filter(([n]) => n.replace(/[ _]?(I|J|Start|End)$/i, "") === k).map(([n, v]) => U("Spring " + n, infoNum(v)))])), null, {form: "fReleases"}),
     etabs && o.kind === "beam" ? pr("Slab Line Releases", ["ShearL", "MomentL", "ShearR", "MomentR"].some(k => infoYes(slab[k])) ? "Yes" : "None", [["Left Vert. Disp. (Shear)", "ShearL"], ["Left Rotn. (Moment)", "MomentL"], ["Right Vert. Disp. (Shear)", "ShearR"], ["Right Rotn. (Moment)", "MomentR"]].map(([n, k]) => pr(n, yes(infoYes(slab[k])), null, infoYesNo("slr:" + k)))) : null,
-    pr("End Length Offsets", user ? "User" : "Auto", [pr("Auto from Connectivity", yes(!user), null, null, {form: "fOffsets"}), ...["i", "j"].map(e => user ? pr("End " + e.toUpperCase(), infoNum(DS.show(now["offset_" + e] || 0)), null, {key: "offset_" + e, type: "num"}, {unit: DS.label}) : U("End " + e.toUpperCase(), now["offset_" + e] ? infoNum(DS.show(now["offset_" + e])) : "", {unit: DS.label})),
+    pr("End Length Offsets", user ? "User" : "Auto", [pr("Auto from Connectivity", yes(!user), null, null, {form: "fOffsets"}), ...["i", "j"].map(e => user ? pr("End " + e.toUpperCase(), infoNum(DS.show(now["offset_" + e] || 0)), null, {key: "offset_" + e, type: "num"}, {unit: DS.label}) : U("End " + e.toUpperCase(), autoEnd(e), {unit: DS.label})),
       pr("Rigid Zone Factor", infoNum(now.rigid_zone || 0), null, {key: "rigid_zone", type: "num"}), pr("Self Weight Option", eo.SelfWtOpt || "Auto", null, null, {form: "fOffsets"})], null, {form: "fOffsets"}),
     pr("Insertion Point", "CP at " + cards[card - 1][1], [pr("Cardinal Point", card, [pr("Mirror about 2", yes(infoYes(ins.Mirror2)), null, infoYesNo("mirror2")), pr("Mirror about 3", yes(infoYes(ins.Mirror3)), null, null, {form: "fInsertion"})], infoPick("cardinal", cards)),
       pr("Joint Offsets", moved ? "Yes" : "None", ["I", "J"].map(e => U("End " + e, off(e))), null, {form: "fInsertion"}), etabs ? pr("Transform Frame Stiffness", yes(!infoYes(ins.NoTransform)), null, infoYesNo("trf")) : null].filter(Boolean), null, {form: "fInsertion"}),
@@ -12423,7 +12425,7 @@ function infoFrameRows(o, L, now) {
     // A column's form has Pier and a beam's Spandrel; a brace's neither, unless it has the label.
     etabs && (wall || now.pier) ? pr("Pier", now.pier || "None", null, labels("pier")) : null, etabs && (o.kind === "beam" || now.spandrel) ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
     pr("Material Overwrite", mat, null, infoPick("material", ["None"].concat(mats))),
-    etabs && o.kind === "column" && infoConcrete(o, L) ? infoCreep(tb("Rebar Ratio For Creep Analysis"), "fCreep") : null,
+    etabs && o.kind === "column" && infoConcrete(o, L) ? infoCreep(tb("Rebar Ratio For Creep Analysis"), "fCreep", (now.worked_out || {}).rebar_ratio) : null,
     pr("Auto Mesh", auto ? "Yes" + (atJt || atInt ? ": " + [atJt ? "Jt" : "", atInt ? "Int" : ""].filter(Boolean).join(", ") : "") : "No", [["Auto Mesh", auto], ["Mesh at Joints", atJt], ["Mesh at Intersections", atInt], ["Consider Min # Segments", least], ["Consider Max Seg Length", most]].map(([n, b]) => pr(n, yes(b), null, null, {form: "fAutoMesh"})), null, {form: "fAutoMesh"}),
     pr("Include in Analysis Mesh", /^not|exclude|do not/i.test(inm) ? "No" : /include/i.test(inm) ? "Yes" : "Program Determined", null, infoPick("inmesh", ["Program Determined", "Yes", "No"])),
     etabs && o.kind === "beam" ? pr("Consider for Floor Cracking", yes(infoYes(tb("Floor Cracking").Consider)), null, null, {grey: true, ro: true}) : null,
@@ -12503,7 +12505,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     hole ? null : pr("Create Auto Edge Constraints", con === undefined || infoYes(con) ? "Yes" : "No", null, infoYesNo("edgec")),
     pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", etabs && !edge.some(r => freed(r).length) ? [] : o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
     hole ? null : pr("Material Overwrite", one("Material Overwrites").Material || "None", null, infoPick("material", ["None"].concat(mats))),
-    wall && etabs && !hole ? infoCreep(one("Wall Rebar Ratio for Creep Analysis"), "aCreep") : null,
+    wall && etabs && !hole ? infoCreep(one("Wall Rebar Ratio for Creep Analysis"), "aCreep", (now.worked_out || {}).rebar_ratio) : null,
     infoGroups(now.groups || []),
     wall && etabs && !hole ? pr("Hinge Reinforcement", Object.keys(steel).length ? "User" : "Current design", null, null, {form: "aWallHingeRebar"}) : null,
     !wall && etabs && !hole ? pr("Consider for Floor Cracking", infoYes(one("Floor Cracking").Consider) ? "Yes" : "No", null, null, {grey: true, ro: true}) : null]);
