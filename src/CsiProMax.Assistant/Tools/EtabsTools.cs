@@ -76,7 +76,7 @@ public static class EtabsTools
             {"type":"object","required":["outlines","section"],"properties":{
               "outlines":{"type":"array","description":"Each outline as [[x, y], [x, y], ...], three points or more, in order.","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}}},
               "stories":{"type":"array","items":{"type":"string"},"description":"Story names. Default: every story."},
-              "section":{"type":"string","description":"A slab section name."}}}
+              "section":{"type":"string","description":"A slab section name, or None for an area with no section where the program has one (its null area)."}}}
             """, Ask.Changes, AddSlabs, a => $"Add slabs ({a.Text("section")}), {Count(a, "outlines")} per story"),
 
         new("add_walls",
@@ -85,7 +85,7 @@ public static class EtabsTools
             {"type":"object","required":["lines","section"],"properties":{
               "lines":{"type":"array","description":"Each line as [x1, y1, x2, y2].","items":{"type":"array","items":{"type":"number"}}},
               "stories":{"type":"array","items":{"type":"string"},"description":"Story names. Default: every story."},
-              "section":{"type":"string","description":"A wall section name."}}}
+              "section":{"type":"string","description":"A wall section name, or None for an area with no section where the program has one (its null area)."}}}
             """, Ask.Changes, AddWalls, a => $"Add walls ({a.Text("section")}) on {Count(a, "lines")} lines"),
 
         new("set_section",
@@ -465,6 +465,9 @@ public static class EtabsTools
             ?? throw new ToolInputException($"There is no {what} section '{section}'. The model has: {string.Join(", ", known)}.");
     }
 
+    /// <summary>Property None of ETABS's Draw Floor: a level area with no section, its null area (F6 of refused-3, 2026-12-31).</summary>
+    internal static bool NoSection(JsonElement a, ICsiLink e) => (e is OfflineEtabs own ? own.Model.Target is "" or "etabs" : e.Program.Key == CsiProgram.Etabs.Key) && string.Equals(a.Text("section"), "None", StringComparison.OrdinalIgnoreCase);
+
     private static (double X1, double Y1, double X2, double Y2) Line(JsonElement l)
     {
         if (l.ValueKind != JsonValueKind.Array || l.GetArrayLength() < 4) throw new ToolInputException("A line is [x1, y1, x2, y2].");
@@ -502,7 +505,7 @@ public static class EtabsTools
 
     private static JsonNode AddSlabs(JsonElement a, ICsiLink e)
     {
-        var section = Section(a, e.AreaSections(), "slab");
+        var section = NoSection(a, e) ? "None" : Section(a, e.AreaSections(), "slab");
         var outlines = a.Items("outlines").Select(o => o.EnumerateArray().Select(p => p.Point()).ToList()).ToList();
         if (outlines.Any(o => o.Count < 3)) throw new ToolInputException("A slab outline needs three points or more.");
         var names = new List<string>();
@@ -513,7 +516,7 @@ public static class EtabsTools
 
     private static JsonNode AddWalls(JsonElement a, ICsiLink e)
     {
-        var section = Section(a, e.AreaSections(), "wall");
+        var section = NoSection(a, e) ? "None" : Section(a, e.AreaSections(), "wall");
         var lines = a.Items("lines").Select(Line).ToList();
         var names = new List<string>();
         foreach (var (story, below) in Levels(a, e))
@@ -543,19 +546,39 @@ public static class EtabsTools
         // forms recount): SAP2000 takes it, ETABS and SAFE keep a section on every object.
         var none = SapNone(a, e);
         var frameSection = frames.Count == 0 ? "" : none ? "None" : Section(a, e.FrameSections(), "frame");
-        var areaSection = areas.Count == 0 ? "" : none ? "None" : Section(a, e.AreaSections(), "slab or wall");
+        // ETABS's Shell Assignment - Slab Section > None, and a slab section on an area that has none: it takes a label of the other
+        // kind (N3 to N5 of refused-4, 2027-01-01). On a model in the Engine the areas of one call change together.
+        var noArea = frames.Count == 0 && NoSection(a, e);
+        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" } open)
+        {
+            var named = areas.Select(x => x.LastIndexOf('@') is var at and > 0 ? (x[..at], x[(at + 1)..]) : (x, "")).ToList();
+            if (named.TrueForAll(x => open.Model.AreaOn(x.Item1, x.Item2) is not null) && (noArea || named.Exists(x => open.Model.AreaOn(x.Item1, x.Item2) is { Section: "None" } n && !Model.SlabDefs.IsOpening(n))))
+            {
+                var given = noArea ? "None" : Section(a, e.AreaSections(), "slab or wall");
+                try
+                {
+                    var now = open.Edit(m => Model.NoSectionAreas.SetSection(m, named, given));
+                    e.Refresh();
+                    return new JsonObject { ["done"] = areas.Count, ["failed"] = new JsonArray(), ["areas"] = new JsonArray(now.Select(n => (JsonNode)(n.Label + "@" + n.Story)).ToArray()) };
+                }
+                catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+            }
+        }
+        var areaSection = areas.Count == 0 ? "" : none || noArea ? "None" : Section(a, e.AreaSections(), "slab or wall");
         // ETABS 23 answers "done" to a section set on a frame or area that is not there (field test of 0.4.9,
         // 2026-11-25), so the names are checked against the model first and a missing one is reported as failed.
-        var knownFrames = frames.Count > 0 ? e.Frames().Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
-        var knownAreas = areas.Count > 0 ? e.Areas().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        // The Engine's own model finds one object by its name; the list of all of a tower's 51,240 frames took a third of an edit (2026-12-31).
+        var own = e as OfflineEtabs;
+        var knownFrames = own is null && frames.Count > 0 ? e.Frames().Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        var knownAreas = own is null && areas.Count > 0 ? e.Areas().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
         return Each(e, frames.Select(f => (f, (Action)(() =>
             {
-                if (!knownFrames.Contains(f)) throw new EtabsException($"there is no frame '{f}' in the model.");
+                if (!(own is not null ? own.HasFrame(f) : knownFrames.Contains(f))) throw new EtabsException($"there is no frame '{f}' in the model.");
                 e.SetFrameSection(f, frameSection);
             })))
             .Concat(areas.Select(x => (x, (Action)(() =>
             {
-                if (!knownAreas.Contains(x)) throw new EtabsException($"there is no slab or wall '{x}' in the model.");
+                if (!(own is not null ? own.HasArea(x) : knownAreas.Contains(x))) throw new EtabsException($"there is no slab or wall '{x}' in the model.");
                 e.SetAreaSection(x, areaSection);
             })))));
     }

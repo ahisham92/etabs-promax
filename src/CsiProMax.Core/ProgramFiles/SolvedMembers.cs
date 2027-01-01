@@ -54,6 +54,8 @@ public sealed class SolvedMembers
         public double[]? Springs { get; init; }
         public double[]? Modifiers { get; init; }
         public bool Let { get; init; }
+        /// <summary>It has hinges and nothing else that is not known (<see cref="LetHinges"/>).</summary>
+        public bool Hinged { get; init; }
     }
 
     /// <summary>A shell element: 3 or 4 joints round its edge, section, local axes (9 values; null for the global ones) and loads.</summary>
@@ -101,7 +103,18 @@ public sealed class SolvedMembers
     public List<int> Unmet { get; } = [];
     private static readonly HashSet<int> Met = [0xBB80, TagJoint, 0x4A39, 0x1B5A, TagFrame, TagShell, 0x1B5B, TagPattern, TagMaterial, TagSection, TagShellSection];
 
-    private const string Released = "it has end releases or a spring at its end";
+    private const string Released = "it has end releases or a spring at its end", Within = "it has springs, hinges or tendons";
+    private const int Hinge = 22002; // in the second list of a frame's record, one for each hinge (RS7, 2027-01-01)
+
+    /// <summary>
+    /// SAP2000 takes a hinge as rigid in a linear static load case, so its frame is an elastic one there: all 5,580 values of its seventeen frames, fifteen
+    /// with hinges, are its own in RS7 (SAP2000 26.3, 2027-01-01). Nothing is said of its modes, or of a case that goes on from a nonlinear one.
+    /// </summary>
+    public void LetHinges()
+    {
+        for (var k = 0; k < Frames.Count; k++)
+            if (Frames[k].Frame is { Hinged: true, Let: false } f) Frames[k] = (Frames[k].Index, f with { Why = null });
+    }
 
     /// <summary>
     /// Fills in the end releases of the elements whose record says they have some, from what the model itself has for the
@@ -120,7 +133,7 @@ public sealed class SolvedMembers
         for (var k = 0; k < Frames.Count; k++)
         {
             var (index, f) = Frames[k];
-            if (!f.Let) continue;
+            if (!f.Let || f.Hinged) continue;
             // a frame that is not cut can have a dash in a name of its own
             var (o, n) = Of(f.Name);
             var whole = ends(f.Name);
@@ -528,7 +541,8 @@ public sealed class SolvedMembers
         p += lists;
         List<(int Tag, int At, int Size)> first = [], second = [], loads = [], last = [];
         if (!Nested(b, ref p, end, first) || !Nested(b, ref p, end, second) || !Nested(b, ref p, end, loads) || !Nested(b, ref p, end, last) || p != end) return No("its record is not laid out as expected");
-        if (first.Count + second.Count + last.Count > 0) return No("it has springs, hinges or tendons");
+        var hinged = first.Count + last.Count == 0 && second.Count > 0 && second.All(x => x.Tag == Hinge && x.Size == 28);
+        if (!hinged && first.Count + second.Count + last.Count > 0) return No(Within);
         var list = new List<Load>(loads.Count);
         foreach (var (tag, t, n) in loads)
         {
@@ -558,7 +572,7 @@ public sealed class SolvedMembers
                     break;
             }
         }
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], let ? Released : null) { Rigid = rigid, Let = let, Springs = springs, Modifiers = own };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)

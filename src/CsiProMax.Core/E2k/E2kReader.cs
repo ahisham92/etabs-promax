@@ -75,6 +75,7 @@ public static class E2kReader
         Towers.Read(model);
         PanelObjectsText.Take(model); // strain gauges
         SoilText.Take(model); // soil profiles and column footings
+        foreach (var m in model.Materials) TimeDependentText.Take(m);
         ProgramFiles.WallAcceptance.Take(model); // pier and spandrel force acceptance criteria
         foreach (var line in panels) PanelsKept.TakeLine(model, line);
         if (panels.Count > 0) PanelsKept.DropWords(model);

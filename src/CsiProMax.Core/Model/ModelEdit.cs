@@ -216,7 +216,9 @@ public static class ModelEdit
     }
 
     /// <summary>What ETABS itself writes on a new slab's or wall's assignment.</summary>
-    public static List<string> AreaAssignDefaults(AreaKind kind) => kind == AreaKind.Wall
+    public static List<string> AreaAssignDefaults(AreaKind kind) => kind == AreaKind.Null
+        ? ["CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
+        : kind == AreaKind.Wall
         ? ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"MIDDLE\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""]
         : ["OBJMESHTYPE", "\"DEFAULT\"", "ADDRESTRAINT", "\"No\"", "CARDINALPOINT", "\"TOP\"", "TRANSFORMSTIFFNESSFOROFFSETS", "\"No\""];
 
@@ -331,10 +333,18 @@ public static class ModelEdit
 
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)
     {
+        // An area drawn with Property None is ETABS's null area: AREA "A1" AREA, its own labels, MIDDLE and no mesh words
+        // (W13 of 2026-12-17 and F6 of refused-3, level; N2 of refused-4, an upright one from a story to the next).
+        if (section == "None" && m.Target is "" or "etabs")
+        {
+            var upright = kind == AreaKind.Wall && below.SequenceEqual([1, 1, 0, 0]) && names[0] == names[3] && names[1] == names[2];
+            if (!upright && (kind != AreaKind.Floor || below.Any(b => b != 0))) throw new ArgumentException("An area with no section is level, or an upright rectangle from one story to the next.");
+            (kind, prefix, diaphragm) = (AreaKind.Null, "A", null);
+        }
         var area = m.Areas.Find(a => a.Kind == kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below));
         if (area is null)
         {
-            area = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
+            area = new AreaObject { Label = NextName(kind == AreaKind.Null ? m.Areas.Select(a => a.Label).Concat(SlabDefs.OpeningLineLabels(m)) : m.Areas.Select(a => a.Label), prefix), Kind = kind, PointNames = names, StoriesBelow = below };
             m.Areas.Add(area);
         }
         var assign = m.AreaOn(area.Label, story);

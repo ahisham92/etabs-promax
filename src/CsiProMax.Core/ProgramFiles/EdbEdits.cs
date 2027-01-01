@@ -867,7 +867,7 @@ public sealed partial class EdbEdits
         var template = (noSection ? NoSectionFloorTemplate(shells) : null)
             ?? shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SProperty].Number == propertyIndex && s.Items[SNumPoints].Number == 4)
             ?? LikeFloor(shells, propertyIndex) ?? LikeFloor(ShapesList(ObjectsSection, ShellList), propertyIndex, shapes)
-            ?? (first = FirstFloor(propertyIndex)) ?? throw NoTemplate($"a four-joint floor of {property}");
+            ?? (first = noSection ? FirstArea("slab", 0) : FirstFloor(propertyIndex)) ?? throw NoTemplate($"a four-joint floor of {property}");
 
         var bays = noSection ? NullAreaBays() : FloorBays();
         var planPoints = corners.Select(c => c.Items![JNumber].Number).ToArray();
@@ -1089,7 +1089,11 @@ public sealed partial class EdbEdits
         var length = Math.Sqrt((c[1].X - c[0].X) * (c[1].X - c[0].X) + (c[1].Y - c[0].Y) * (c[1].Y - c[0].Y));
         double cx = (c[1].X - c[0].X) / length, cy = (c[1].Y - c[0].Y) / length;
         if (odd is { } run) (cx, cy) = run;
-        var propertyIndex = ShellPropertyIndex(property);
+        // Draw Wall with Property None (N2 of refused-4, 2027-01-01): a wall's record but for its bay, which is a null area's, no property
+        // and no slab design record.
+        var noSection = !opening && IsNoSectionFloor(property);
+        if (noSection && (!IsEtabsFile || sloped || piece || odd is not null)) throw Refused("an area with no section that is not an upright rectangle from one story to the next");
+        var propertyIndex = noSection ? 0 : ShellPropertyIndex(property);
         name ??= FirstFreeNumber(shells, SName);
         Unique(shells, SName, name, "area");
         // A floor with a slab design record to copy (on Ahmed's run copy the last floor has none, R14 2026-12-05).
@@ -1102,7 +1106,7 @@ public sealed partial class EdbEdits
         var template = safe20 ? shells.LastOrDefault(Safe20Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Safe20Floor) ?? throw NoTemplate("a four-joint floor")
             : shells.LastOrDefault(Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Floor)
             ?? (first = FirstArea("slab", propertyIndex)) ?? throw NoTemplate("a four-joint floor");
-        var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening ? NullAreaBayList : WallBayList];
+        var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening || noSection ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
         // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
         // walls of one label on several stories of Ahmed's run copy share theirs, and keeps the bay's label (0.4.115
@@ -1131,14 +1135,14 @@ public sealed partial class EdbEdits
         {
             var b = bay.Items!;
             SetText(b[0], Guid.NewGuid().ToString("D"));
-            SetText(b[1], BayLabel(bays.Items, opening ? "A" : "W"));
+            SetText(b[1], BayLabel(bays.Items, opening || noSection ? "A" : "W"));
             b[2].Number = 1;
             bay.Field("Selected")!.Number = 1;
             bay.Field("NumPoints")!.Number = c.Length;
             b[5].Items = (opening || piece || sloped || odd is not null ? c.Select(x => x.Point) : new[] { c[0].Point, c[1].Point, c[1].Point, c[0].Point }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
             b[6].Items = (opening ? new long[] { 0, 0, 0, 0 } : odd is not null ? c.Select(x => x.Story - topStory).ToArray() : piece ? c.Select(x => x.Story - c[2].Story).ToArray() : new long[] { c[0].Story - c[2].Story, c[1].Story - c[2].Story, 0, 0 }).Select(n => new Value { Kind = Kind.Int32, Number = n }).ToList();
-            bay.Field("PanelPointI")!.Number = opening ? 0 : c[0].Point;
-            bay.Field("PanelPointJ")!.Number = opening ? 0 : c[1].Point;
+            bay.Field("PanelPointI")!.Number = opening || noSection ? 0 : c[0].Point;
+            bay.Field("PanelPointJ")!.Number = opening || noSection ? 0 : c[1].Point;
             bays.Items.Add(bay);
         }
 
@@ -1149,7 +1153,7 @@ public sealed partial class EdbEdits
         f[SBay].Number = shared >= 0 ? shared + 1 : bays.Items.Count;
         f[SStory].Number = topStory;
         f[SKind].Number = WallKind;
-        f[SBayList].Number = opening ? NullAreaBayKind : WallBayKind;
+        f[SBayList].Number = opening || noSection ? NullAreaBayKind : WallBayKind;
         if (opening) shell.Field("Opening")!.Number = 1;
         if (!safe20 && !IsSafe227 && shell.Format >= 28 && f[SWallEdgeRestraints].Kind == Kind.Byte) f[SWallEdgeRestraints].Number = 1; // as every wall drawn in ETABS
         f[SNewAreaFlag].Number = safe20 ? 0 : 7;
@@ -1185,7 +1189,7 @@ public sealed partial class EdbEdits
         // Local axes as a 3 x 3 table whose columns are axes 1, 2, 3: 1 along the wall, 2 up, 3 = 1 x 2.
         if (f[SAxes].Kind != Kind.Table || f[SAxes].Items?.Count != 9) throw NoTemplate("an area's local axes");
         double[] axes = [cx, up[0], cy * up[2] - 0 * up[1], cy, up[1], 0 * up[0] - cx * up[2], 0, up[2], cx * up[1] - cy * up[0]];
-        if (safe20) axes[6] = -0.0; // SAFE 20.1 keeps a negative zero there (safe20-edits3/03)
+        if (safe20 || noSection) axes[6] = -0.0; // N2 has one too; SAFE 20.1 keeps a negative zero there (safe20-edits3/03)
         for (var k = 0; k < 9; k++) SetDouble(f[SAxes].Items![k], axes[k]);
         f[SProperty].Number = opening ? 0 : propertyIndex;
         f[SProperty2].Number = propertyIndex;
@@ -1217,6 +1221,7 @@ public sealed partial class EdbEdits
             for (var k = 5; k <= 8; k++) SetDouble(design[k], 25.4 / MillimetresPerUnit());
             }
         }
+        if (noSection && shell.Field("SlabDesign") is { } none) f[f.IndexOf(none)] = new Value { Kind = none.Kind, Name = none.Name, Class = RecordReader.NothingObject };
         NoAssignmentsOfCopiedArea(shell);
         shells.Add(shell);
         foreach (var j in corners)
@@ -2936,7 +2941,9 @@ public sealed partial class EdbEdits
     public void SetAreaProperty(string area, string property)
     {
         var record = FindArea(area);
+        if (IsNoSectionFloor(property)) { TurnToNoSection(record); return; }
         var index = ShellPropertyIndex(property);
+        if (IsEtabsFile && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSection(record, index); return; }
         record.Items![SProperty].Number = index;
         // SAFE 20.1 changes the one field (its own save 10 of 2026-12-06: Section 5 to 6, field 29 left at 5).
         if (record.Format != Safe20Shell) record.Items[SProperty2].Number = index;

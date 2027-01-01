@@ -20,6 +20,17 @@ public static partial class EdbSave
     /// no slope, its points stand on lines of their own (CUSER in tables-a), and the energy factor is the Concrete hysteresis's.</summary>
     static List<List<string>> OtherCurve() => [["STRAIN", "-1", "STRESS", "-1"], ["STRAIN", "0", "STRESS", "0", "POINTID", E2kText.Quote("A")], ["STRAIN", "1", "STRESS", "1"]];
 
+    /// <summary>A concrete's time dependent code stands twice: as the form's own (Concrete Data's TimeType) and as the text file's word. The form's is the one
+    /// followed, unless <paramref name="given"/> names the text's own word.</summary>
+    internal static void TimeCodeLine(Material m, string? given)
+    {
+        var row = m.Tables?.GetValueOrDefault("Concrete Data") is [var r] ? r : null;
+        if (given is { Length: > 0 } && EdbEdits.TimeCodeName(given) is { } name) { if (row?.ContainsKey("TimeType") == true) row["TimeType"] = name; return; }
+        if (row?.GetValueOrDefault("TimeType") is not { Length: > 0 } type || EdbEdits.TimeCodeWord(type) is not { } word) return;
+        if (m.Lines.Find(l => l.Count > 1 && l[0] == "TIMEDEPCONCCODE") is { } line) line[1] = E2kText.Quote(word);
+        else m.Lines.Insert(m.Lines.FindIndex(l => l.Count > 0 && l[0] == "HYSTYPE") is >= 0 and var at ? at : m.Lines.Count, ["TIMEDEPCONCCODE", E2kText.Quote(word)]);
+    }
+
     static void MaterialFormWords(StructuralModel m)
     {
         foreach (var x in m.Materials)
@@ -38,6 +49,7 @@ public static partial class EdbSave
                 x.Lines.AddRange(OtherCurve());
                 continue;
             }
+            if (x.IsConcrete && m.Target != ProgramOptions.Sap2000) TimeCodeLine(x, null);
             if (line is null) continue;
             void Off(string word) { for (var i = line.Count - 2; i >= 0; i -= 2) if (line[i] == word) line.RemoveRange(i, 2); }
             if (x.Tables?.GetValueOrDefault("Hysteresis Parameters - Concrete") is [var energy] && energy.GetValueOrDefault("EnrgyDegFac") is { } factor && E2kText.TryNumber(factor, out var e) && x.Get("HYSTYPE") == "Concrete")
@@ -239,6 +251,8 @@ public static partial class EdbSave
     /// a model read from it, so a form opened again shows what was set (2026-12-23). The colour is left out, as a section's is.</summary>
     public static void TakeMaterialValues(StructuralModel model, ProgramModel records)
     {
+        foreach (var m in model.Materials.Where(m => m.IsConcrete))
+            foreach (var (table, rows) in EdbEdits.UserTimeDependence(records, m.Name)) (m.Tables ??= new(StringComparer.OrdinalIgnoreCase))[table] = rows;
         foreach (var m in model.Materials)
             foreach (var place in EdbEdits.MaterialPlaces)
             {
@@ -251,12 +265,12 @@ public static partial class EdbSave
                     general[place.Key] = EdbModel.ColourNames.TryGetValue((int)colour, out var word) ? word : E2kText.Number(colour);
                     continue;
                 }
-                if (place.Start is not { } start || EdbEdits.MaterialValueAt(records, m.Name, m.Type, place) is not { } held || !double.IsFinite(held) || SameNumber(held, start)) continue;
+                if ((place.Start ?? (place.Key == "Slump" ? model.FromMetres(0.06858) : null)) is not { } start || EdbEdits.MaterialValueAt(records, m.Name, m.Type, place) is not { } held || !double.IsFinite(held) || SameNumber(held, start)) continue;
                 if (place.Table.StartsWith("Time", StringComparison.Ordinal) && !m.IsConcrete || place.Table == "Concrete Data" && !m.IsConcrete) continue;
                 if (place.Table.StartsWith("Hysteresis", StringComparison.Ordinal) && !place.Table.EndsWith(" - " + m.Get("HYSTYPE"), StringComparison.Ordinal)) continue;
                 var tables = m.Tables ??= new(StringComparer.OrdinalIgnoreCase);
                 if (tables.GetValueOrDefault(place.Table) is not [var row]) tables[place.Table] = [row = []];
-                row[place.Key] = place.Kind == EdbEdits.MaterialValueKind.YesNo ? held != 0 ? "Yes" : "No" : E2kText.Number(held);
+                row[place.Key] = EdbEdits.MaterialTextOf(place, held);
                 if (place.Key == "IsUserFr" && EdbEdits.MaterialPlaces.First(p => p.Key == "UserFr") is var fr && EdbEdits.MaterialValueAt(records, m.Name, m.Type, fr) is { } rupture) row["UserFr"] = E2kText.Number(rupture);
             }
     }

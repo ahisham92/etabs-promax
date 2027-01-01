@@ -165,6 +165,25 @@ static class EditSpeedTests
             answer = System.Text.Encoding.UTF8.GetString(view.Answer(e, $"rev={rev}&late={rev}"));
             Check(answer.Length < 1500, $"{answer.Length} characters for one deleted frame: {answer[..Math.Min(1500, answer.Length)]}");
         });
+        yield return ("undo steps: long lists compared in pieces side by side differ where they do", () =>
+        {
+            var random = new Random(5);
+            for (var round = 0; round < 60; round++)
+            {
+                var was = Enumerable.Range(0, 20_000 + round).ToList(); var now = was.ToList();
+                for (var k = random.Next(4); k > 0; k--)
+                {
+                    var at = random.Next(now.Count);
+                    switch (random.Next(3)) { case 0: now[at] = -1 - k; break; case 1: now.RemoveAt(at); break; default: now.Insert(at, -100 - k); break; }
+                }
+                var made = new List<int>(); var from = 0;
+                var runs = ListRuns.Of(was, now, (x, y) => x == y);
+                foreach (var r in runs) { while (from < r.WasAt) made.Add(was[from++]); Check(made.Count == r.NowAt, "a run is not where it says"); made.AddRange(now.GetRange(r.NowAt, r.Put)); from += r.Gone; }
+                while (from < was.Count) made.Add(was[from++]);
+                Check(made.SequenceEqual(now), $"round {round}: the runs do not make the newer list");
+                Check(runs.Count <= 3, $"{runs.Count} runs for three changes at most");
+            }
+        });
         yield return ("undo steps: a step holds only what changed, also for items deleted all over the list", () =>
         {
             var e = new OfflineEtabs(Tower());
