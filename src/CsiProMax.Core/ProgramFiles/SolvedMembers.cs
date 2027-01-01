@@ -345,6 +345,10 @@ public sealed class SolvedMembers
     /// <summary>Whether a shell has a layer that goes along its material's curve, or is idle.</summary>
     public bool HasCurved(Shell s) => s.Section >= 0 && s.Section < ShellSections.Count && ShellSections[s.Section].Layers is { } layers && layers.Any(l => !l.Straight);
 
+    /// <summary>Whether a layered shell is warmed, and then whether warmth stretches its layers differently.</summary>
+    public (bool Warmed, bool Uneven) WarmLayers(Shell s) => s.Section >= 0 && s.Section < ShellSections.Count && ShellSections[s.Section].Layers is { } layers && s.Loads.Any(l => l.Kind == LoadKind.Temperature)
+        ? (true, layers.Select(l => Materials[l.Material].Alpha).Distinct().Count() > 1) : (false, false);
+
     /// <summary>The kinds of the links' properties by their numbers. They stand in one list, each kind with a mark of its own (RS15 and RS20, SAP2000 26.3, 2027-01-01).</summary>
     private static Dictionary<int, int> LinkKinds(byte[] b)
     {
@@ -567,6 +571,10 @@ public sealed class SolvedMembers
                 j = j with { A = j.A * e, As2 = j.As2 * h, As3 = j.As3 * h, J = j.J * h, I22 = j.I22 * e, I33 = j.I33 * e };
             }
             if (double.IsInfinity(i.As2 + i.As3 + j.As2 + j.As3)) return No($"a part of section {s.Name} does not shear");
+            // where a bending stiffness hardly changes, SAP2000's own division by that change leaves it few digits: 1 part in 1000 off in a load's reactions where its root
+            // changes by 3 in 1000 (F2C of RS19, 26.3, 2027-01-01), so the numbers are its own there
+            static bool Hardly(double from, double to, int root) => Math.Abs(Math.Pow(to / from, 1.0 / root) - 1) is > 1e-9 and < 1e-2;
+            if (Hardly(i.I33, j.I33, g.Root33) || Hardly(i.I22, j.I22, g.Root22)) return No($"the bending stiffness of section {s.Name} hardly changes along it");
             a = Math.Max(a, 0); b = Math.Min(b, 1);
             Section Here(double t) => t == 0 ? i : t == 1 ? j : i with
             {

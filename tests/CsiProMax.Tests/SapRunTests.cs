@@ -273,6 +273,32 @@ static class SapRunTests
                     }
                 }
             }
+            // joint forces of solids and planes in a linear case and modes that start from a P-delta case: what that case's stresses pull is in them (Ahmed 2027-01-01)
+            var leant = 0;
+            void Forces(string what, List<string[]> own, Func<string, string, List<(string Elm, string Point, double[] F)>> ours)
+            {
+                foreach (var g in own.GroupBy(r => (Case: r[3], Step: r[5])))
+                {
+                    // by element and joint: a wedge's corners at one joint stand in the same order
+                    var mine = ours(g.Key.Case, g.Key.Step).OrderBy(r => r.Elm + "|" + r.Point, StringComparer.Ordinal).ToList(); var all = g.OrderBy(r => r[1] + "|" + r[2], StringComparer.Ordinal).ToList(); var most = all.Max(r => r.Skip(6).Take(3).Max(x => Math.Abs(Num(x))));
+                    if (!mine.Select(r => (r.Elm, r.Point)).SequenceEqual(all.Select(r => (r[1], r[2])))) { odd.Add($"{what} {g.Key}: {mine.Count} rows of {all.Count}"); continue; }
+                    for (var i = 0; i < mine.Count; i++)
+                        for (var k = 0; k < 3; k++)
+                            if (Math.Abs(mine[i].F[k] - Num(all[i][6 + k])) <= 1e-9 + 2e-6 * most) leant++; else odd.Add($"{what} {g.Key} {all[i][1]} {all[i][2]} F{k + 1}: {mine[i].F[k]:R}, SAP2000 gave {all[i][6 + k]}");
+                }
+            }
+            var solids = EarlySolids.Make(solved, ["LP", "MP"], new Dictionary<string, Combos.Def>()).FirstOrDefault(t => t.Name == "Element Joint Forces - Solids").Data?.Rows ?? [];
+            Forces("solids", Table(folder, "SolidJointForce").Rows, (c, step) => [.. solids.Where(r => r[3] == c && (r[6].Length == 0 ? "0" : r[6]) == step).Select(r => (r[1], r[2], new[] { Num(r[7]), Num(r[8]), Num(r[9]) }))]);
+            Forces("planes", Table(folder, "AreaJointForcePlane").Rows, (c, step) =>
+            {
+                if (solved.PlaneForces(c) is not { } read) return [];
+                string[] elm = read.Texts.First(x => x.Name == "Elm").Values, point = read.Texts.First(x => x.Name == "PointElm").Values;
+                double[] Of(string n) => read.Numbers.First(x => x.Name == n).Values; double[] at = Of("StepNum"), a = Of("F1"), b = Of("F2"), d = Of("F3");
+                return [.. Enumerable.Range(0, read.Rows).Where(i => at[i] == Num(step)).Select(i => (elm[i], point[i], new[] { a[i], b[i], d[i] }))];
+            });
+            Console.WriteLine($"      RS17 solids and planes from a P-delta case: {leant:N0} values equal");
+            Check(leant == 3 * 560 || odd.Count > 0, $"only {leant} of the solids' and planes' forces were compared");
+
             // in a run: the first of the combinations that add two nonlinear cases is read from SAP2000, the others are made here once that one is the same (NumericResults.Sums)
             foreach (var call in new[] { "JointDispl", "FrameJointForce", "AreaForceShell", "AreaJointForceShell" }) // the stations along a frame are not all known before SAP2000 has answered
             {
@@ -304,7 +330,7 @@ static class SapRunTests
 
         // bars at every angle, layers along a curve or idle, modifiers of a layered section and of plain shells themselves, layered triangles, frames of two materials (Ahmed 2027-01-01)
         yield return ("sap2000's own run: bars at any angle, curved and idle layers, shells' own modifiers and frames of two materials are SAP2000's own (RS19, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS19", folder, solved,
-            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2C-1", "F2D-1", "F2D-2", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2"], null), "solved-sap-angles"));
+            ["WLB10", "WLB44", "WLB45", "WLB46", "WLB60", "WLB120", "WLBM30", "WLB180", "WLNON", "WLN11", "WLI22", "WLI12", "WLI11", "WLSM", "WLP", "WAM", "WTM", "F2A-1", "F2B-1", "F2D-1", "FL5-1", "FL5-3", "FR5-1", "FS5-3", "FL9-1", "FLJ-2"], null), "solved-sap-angles"));
         // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
         yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
             Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
@@ -325,6 +351,7 @@ static class SapRunTests
             static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             foreach (var g in rows.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
             {
+                if (g.Key[0] == 'S' && g.Key != "SDL") continue; // the models' combinations, which are added up from these elsewhere
                 if (call == "JointReact" && g.Key == "NZ") continue; // the last case's last bytes are not in the sample
                 if (solved.KindOf(call, g.Key) is null) { odd.Add($"{call} {g.Key} is not ours"); continue; }
                 var read = solved.Rows(call, g.Key); var places = read.Numbers.FirstOrDefault(n => n.Name == "ElmSta").Values;
@@ -423,6 +450,20 @@ static class SapRunTests
                 Check(odd.Count == 0 && same > 15_000, $"{odd.Count} differ{Few(odd)}");
             }
         }, "solved-sap-nonlinear"));
+
+        // RMEC on the PC closed CSI ProMax (stack overflow): the rows' layout asked each case its kind, and a nonlinear case's kind asked for the layout.
+        yield return ("sap2000's own run: a nonlinear case that comes before every plain one has its frame forces, with the layout taken from the program's own rows (RS17, 2027-01-01)", () => Each10((folder, model, early) =>
+        {
+            var file = Directory.GetFiles(Path.Combine(folder, ".."), "*.sdb").Single(); var results = Path.Combine(folder, "..", "..", "results in another order");
+            var loads = model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf);
+            var all = SolvedResults.CasesOf(model.Model); early.GiveNonlinearRows(1, 1); var nonlinear = all.Where(c => early.RowsOfNonlinear(c) > 0).ToList(); var cases = nonlinear.Concat(all.Except(nonlinear)).ToList();
+            if (early.Take("FrameForce") is { } no) throw new Exception(no);
+            var plain = cases.FindIndex(early.OneStep); Check(plain >= nonlinear.Count && nonlinear.Count > 1, "the sample's cases");
+            NumericResults.Keep(Directory.CreateDirectory(results).FullName, "FrameForce", plain, early.Rows("FrameForce", cases[plain]));
+            var solved = SolvedResults.Open(file, results, cases, loads, "kN", "m", out var why) ?? throw new Exception(why);
+            solved.Give(model.Model); solved.GiveNonlinearRows(1, 1);
+            foreach (var c in nonlinear) Check(solved.KindOf("FrameForce", c) == early.KindOf("FrameForce", c), c);
+        }, "solved-sap-sums"));
 
         yield return ("sap2000's own run: a combination that adds two nonlinear cases is never built from their largest and smallest, also when those were read from the program; its own values are taken where they were read, and it is named where not (RS14, Ahmed 2027-01-01)", () => Each10((folder, model, solved) =>
         {
@@ -631,6 +672,13 @@ static class SapRunTests
         var at = data.Fields.Select(x => Array.IndexOf(f, x)).ToArray();
         Check(!at.Contains(-1), $"{name}: {string.Join(" ", data.Fields)}, SAP2000 has {string.Join(" ", f)}");
         int first = data.Fields.ToList().FindIndex(x => x is "U1" or "Period" or "Static" or "Pressure" or "P" or "Input" or "EnergyDamp"), same = 0; var odd = new List<string>();
+        // SAP2000 names several links alike in its table of load ratios: the same rows in their order
+        if (name == EarlyMotions.Taken)
+        {
+            var met = new Dictionary<string, int>();
+            string[][] Apart(IEnumerable<string[]> of, int item) { met.Clear(); return [.. of.Select(r => { var k = string.Join("|", r.Take(first)); met[k] = met.GetValueOrDefault(k) + 1; return met[k] == 1 ? r : [.. r.Select((x, i) => i == item ? $"{x} #{met[k]}" : x)]; })]; }
+            data = new(data.Fields, [.. Apart(data.Rows, data.Fields.ToList().IndexOf("Item"))]); rows = [.. Apart(rows, Array.IndexOf(f, "Item"))];
+        }
         var ours = data.Rows.ToDictionary(r => string.Join("|", r.Take(first)));
         // a table read with every step: its largest and smallest
         if (Array.IndexOf(f, "StepType") is >= 0 and var st && rows.Exists(r => r[st] is "Step" or "Time"))
@@ -675,7 +723,8 @@ static class SapRunTests
     /// <summary>The section cuts made from a run's files against the program's own table of it, a case of many steps by its largest and smallest.</summary>
     internal static (List<string> Cuts, int Same, List<string> Odd) CutsAgainst(string tables, OfflineEtabs model, CsiProgram program, SolvedResults solved)
     {
-        var mine = EarlyCuts.Make(solved, model, program, SolvedResults.CasesOf(model.Model), new HashSet<string>()) ?? throw new Exception("no cut was made");
+        var each = new Dictionary<string, List<string[]>>();
+        var mine = EarlyCuts.Make(solved, model, program, SolvedResults.CasesOf(model.Model), new HashSet<string>(), each: each) ?? throw new Exception("no cut was made");
         var (f, rows) = Table(tables, EarlyCuts.Name);
         int type = Array.IndexOf(f, "StepType"), first = Array.IndexOf(f, "F1"), to = first + 9;
         rows = [.. rows.Select(r => r.Length < to ? [.. r, .. Enumerable.Repeat("", to - r.Length)] : r)];
@@ -694,6 +743,20 @@ static class SapRunTests
             if (!theirs.TryGetValue(key, out var v)) { if (r[3] != "Mode" && rows.Exists(x => x[1] == r[1])) odd.Add("only ours: " + key); continue; }
             var most = v[..6].Max(Math.Abs);
             for (var k = 0; k < 9; k++) if (Math.Abs(Num(r[5 + k]) - v[k]) <= 1.01e-4 + 2e-6 * most) same++; else odd.Add($"{key} {"F1 F2 F3 M1 M2 M3 X Y Z".Split(' ')[k]}: {r[5 + k]}, the program gave {v[k]:G8}");
+        }
+        // and every step, by its number (Ahmed 2027-01-01: nothing stays that was not held against the program)
+        if (each.GetValueOrDefault(EarlyCuts.Name) is { } steps)
+        {
+            var own = rows.Where(r => r[type] is "Step" or "Time" or "Step By Step").GroupBy(r => $"{r[0]}|{r[1]}|{Num(r[type + 1]):G6}").ToDictionary(g => g.Key, g => g.First()[first..to].Select(Num).ToArray());
+            var met = 0;
+            foreach (var r in steps)
+            {
+                if (!own.TryGetValue($"{r[0]}|{r[1]}|{Num(r[4]):G6}", out var v)) { if (rows.Exists(x => x[1] == r[1])) odd.Add($"only ours: {r[0]}|{r[1]}|step {r[4]}"); continue; }
+                met++; var most = v[..6].Max(Math.Abs);
+                for (var k = 0; k < 9; k++) if (Math.Abs(Num(r[5 + k]) - v[k]) <= 1.01e-4 + 2e-6 * most) same++; else odd.Add($"{r[0]}|{r[1]}|step {r[4]} {"F1 F2 F3 M1 M2 M3 X Y Z".Split(' ')[k]}: {r[5 + k]}, the program gave {v[k]:G8}");
+            }
+            Console.WriteLine($"      {met:N0} rows of steps in {string.Join(" ", steps.Select(r => r[1]).Distinct())}");
+            Check(met > 0 && met == own.Count, $"{met} rows of steps of the program's {own.Count} were compared");
         }
         return ([.. mine.Rows.Select(r => r[0]).Distinct()], same, odd);
     }

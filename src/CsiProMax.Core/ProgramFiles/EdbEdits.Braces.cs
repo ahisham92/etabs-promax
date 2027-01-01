@@ -13,7 +13,7 @@ public sealed partial class EdbEdits
     /// (axis 1 along it, axis 2 in its vertical plane pointing up, axis 3 = 1 x 2: matches the run copy's braces to the
     /// 16th digit), and both joints' connected objects.</summary>
     /// <returns>The frame's name.</returns>
-    public string AddBrace(string jointBelow, string jointAbove, string section, string? name = null)
+    public string AddBrace(string jointBelow, string jointAbove, string section, string? name = null, bool beam = false, bool line = false)
     {
         var joints = List(ObjectsSection, JointList, "joints");
         var frames = List(ObjectsSection, FrameList, "frames");
@@ -26,14 +26,23 @@ public sealed partial class EdbEdits
         // the bay's story delta is then the number of stories, as the run copy's columns C3-C8 keep 2 (field test
         // 2026-12-06: a brace from the base to the top drawn by points).
         var delta = fi[JStory].Number - fj[JStory].Number;
-        if (delta < 0) throw Refused("a brace whose first joint is above its second");
+        // One that runs downwards, as Reverse Frame Connectivity leaves it, has the number negative and is on its upper end's story all
+        // the same (REV1 of refused-5, 2027-01-01).
+        // SAFE keeps the same record: assumed from ETABS's, not seen in SAFE (docs/NOT-PROVEN.md, Ahmed 2027-01-01).
+        if (delta < 0 && !IsEtabsFile) NotProven("a column or brace running downwards, written as ETABS keeps it");
+        var upper = delta < 0 ? i : j;
+        var top = upper.Items!;
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         var h = Math.Sqrt((xj - xi) * (xj - xi) + (yj - yi) * (yj - yi));
         // ETABS makes a vertical member drawn with a brace section a column (R32 on Ahmed's run copy, 2026-12-05).
         // Kept as a column: a column bay labelled C, frame kind column, axis 1 up, 2 along X, 3 along Y, the curve's end
         // flags of a column and the top joint's column mark (R32, D900 from z = 29.7 to 31.2 at (990, 990) on ROOF-TOC).
         var vertical = h == 0;
-        if (vertical && zj <= zi) throw Refused("a vertical brace drawn downwards");
+        // A beam or a null line between two heights, or an upright null line: the same frame on the list of its own kind (F02 to F04, F06, F07, F12
+        // and F17 of refused-5, ETABS 23.2's own, 2027-01-01).
+        var other = line || beam && !vertical;
+        int ownList = line ? NullLineBayList : beam && !vertical ? BeamBayList : vertical ? ColumnBayList : BraceBayList;
+        if (vertical && zj == zi) throw Refused("a vertical brace drawn downwards");
         var fresh = new List<Value>();
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
@@ -46,7 +55,7 @@ public sealed partial class EdbEdits
                 lonely.Add((joint, like.Types.Items![0], like.Numbers.Items![0]));
                 joint.Items![JUserJoint].Number = 0;
             }
-        var sectionIndex = SectionIndex(section);
+        var sectionIndex = line ? 0 : SectionIndex(section);
         name ??= NextNumber(frames, FName);
         Unique(frames, FName, name, "frame");
 
@@ -72,9 +81,9 @@ public sealed partial class EdbEdits
         if (template is null) throw NoTemplate("a brace");
         // The first brace bay of a model with none: ETABS's D1 (B01, B02) is a column bay with its label, its J point and
         // left selected, which the lines below set.
-        var bayList = Model.Section(BaysSection).Items![vertical ? ColumnBayList : BraceBayList];
-        if (!vertical && bayList.Kind is Kind.List or Kind.ListNoFlag && bayList.Items is null) bayList.Items = [];
-        var braceBays = List(BaysSection, vertical ? ColumnBayList : BraceBayList, vertical ? "column bays" : "brace bays");
+        var bayList = Model.Section(BaysSection).Items![ownList];
+        if ((!vertical || other) && bayList.Kind is Kind.List or Kind.ListNoFlag && bayList.Items is null) bayList.Items = [];
+        var braceBays = List(BaysSection, ownList, line ? "null lines" : ownList == BeamBayList ? "beam bays" : vertical ? "column bays" : "brace bays");
         int pi = (int)fi[JNumber].Number, pj = (int)fj[JNumber].Number;
         var bay = braceBays.FindIndex(b => Is(b, "LineBay", 1) && b.Items![4].Number == pi && b.Items[5].Number == pj && b.Items[6].Number == delta) + 1;
         if (bay == 0)
@@ -82,7 +91,7 @@ public sealed partial class EdbEdits
             var bayTemplate = braceBays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == delta) ?? braceBays.LastOrDefault(b => Is(b, "LineBay", 1))
                 ?? (braceBays.Count == 0 ? List(BaysSection, ColumnBayList, "column bays").Concat(ShapesList(BaysSection, ColumnBayList)).FirstOrDefault(b => Is(b, "LineBay", 1)) : null) ?? throw NoTemplate("a brace bay");
             var newBay = Fresh(bayTemplate);
-            SetText(newBay.Items![1], BayLabel(braceBays, vertical ? "C" : "D"));
+            SetText(newBay.Items![1], BayLabel(braceBays, line ? "L" : ownList == BeamBayList ? "B" : vertical ? "C" : "D"));
             newBay.Items[4].Number = pi;
             newBay.Items[5].Number = pj;
             newBay.Items[6].Number = delta;
@@ -100,7 +109,7 @@ public sealed partial class EdbEdits
         foreach (var k in new[] { FAt(FPointLoads), FAt(FLoads), FAt(FLoads2) }) f[k].Items = null;
         SetText(f[FName], name);
         f[FBay].Number = bay;
-        f[FStory].Number = fj[JStory].Number;
+        f[FStory].Number = top[JStory].Number;
         SetInts(f[FJoints], joints.IndexOf(i) + 1, joints.IndexOf(j) + 1);
         StraightCurve(f[FCurve], xi, yi, zi, xj, yj, zj);
         var length = Math.Sqrt(h * h + (zj - zi) * (zj - zi));
@@ -120,9 +129,9 @@ public sealed partial class EdbEdits
         {
             f[FKind].Number = BraceKind;
             frame.Field("Kind2")!.Number = 3;
-            f[FAt(127)].Items![0].Number = fj[JStory].Number == 1 ? 1 : 0;
+            f[FAt(127)].Items![0].Number = top[JStory].Number == 1 ? 1 : 0;
         }
-        GiveSection(f, sectionIndex);
+        if (!line) GiveSection(f, sectionIndex);
         if (f[FAt(FAutoMesh)].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Field("Section") is { } meshSection) meshSection.Number = sectionIndex;
         if (f[FStationsByLength].Number == 1)
             f[FStations].Number = NewStations(length, f);
@@ -131,16 +140,27 @@ public sealed partial class EdbEdits
             f[FKind].Number = ColumnKind;
             frame.Field("Kind2")!.Number = 1;
             if (f[FAt(127)].Items is { Count: > 1 } ends) { ends[0].Number = 1; ends[1].Number = 1; } else throw NoTemplate("a frame's curve end flags");
-            if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's column mark");
+            if (top[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's column mark");
         }
         // A brace ETABS draws onto the top story (story 1) gets the top story's flags: field 127's first, and the first of
         // field 20 on its new top joint as every joint of the top story has (R40, D21 from the base to ROOF-TOC, 2026-12-06:
         // the base joint keeps 0; R23, a brace on a story below the top, has neither).
-        else if (fj[JStory].Number == 1)
+        else if (top[JStory].Number == 1)
         {
             if (f[FAt(127)].Items is { Count: > 0 } ends) ends[0].Number = 1; else throw NoTemplate("a frame's curve end flags");
-            if (fresh.Contains(j)) { if (fj[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's flags"); }
+            if (fresh.Contains(upper)) { if (top[20].Items is { Count: > 0 } mark) mark[0].Number = 1; else throw NoTemplate("a joint's flags"); }
         }
+        if (line)
+        {
+            f[FSection].Number = 0;
+            f[FDesignProcedure].Number = NoDesign;
+            SetDouble(f[FAutoList], 0);
+            for (var k = 31; k <= 46; k++) f[k].Number = 0;
+            frame.Field("CardinalPoint")!.Number = 10;
+        }
+        // A sloped one keeps the brace's kind and an upright one the column's; only the list its bay is in tells it is a beam or a
+        // null line (F02 to F17 of refused-5, 2027-01-01).
+        if (other) frame.Field("Kind2")!.Number = line ? NullLineKind2 : 2;
         frames.Add(frame);
         // A joint that held one object and takes the brace as its second gets field 20's flags 2 to 9, as ETABS gave base
         // joint 1 of 00-base with its column C1 and the new brace (B02 of braces-first), the flags its joints with several
@@ -149,7 +169,8 @@ public sealed partial class EdbEdits
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
         foreach (var x in single) if (x.Items![JConnected].Number == 2) for (var k = 2; k <= 9; k++) x.Items[20].Items![k].Number = 1;
-        if (vertical) NotProven($"column {name} drawn between two points");
+        if (other) { }
+        else if (vertical) NotProven($"column {name} drawn between two points");
         else NotProvenIn227($"brace {name}");
         Changed();
         return name;

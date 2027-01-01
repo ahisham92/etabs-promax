@@ -466,7 +466,7 @@ public static class EtabsTools
     }
 
     /// <summary>Property None of ETABS's Draw Floor: a level area with no section, its null area (F6 of refused-3, 2026-12-31).</summary>
-    internal static bool NoSection(JsonElement a, ICsiLink e) => (e is OfflineEtabs own ? own.Model.Target is "" or "etabs" : e.Program.Key == CsiProgram.Etabs.Key) && string.Equals(a.Text("section"), "None", StringComparison.OrdinalIgnoreCase);
+    internal static bool NoSection(JsonElement a, ICsiLink e) => (e is OfflineEtabs own ? own.Model.Target is "" or "etabs" or "safe" : e.Program.Key == CsiProgram.Etabs.Key) && string.Equals(a.Text("section"), "None", StringComparison.OrdinalIgnoreCase);
 
     private static (double X1, double Y1, double X2, double Y2) Line(JsonElement l)
     {
@@ -543,13 +543,13 @@ public static class EtabsTools
         var areas = a.Texts("areas");
         if (frames.Count + areas.Count == 0) throw new ToolInputException("Give 'frames' or 'areas' to change.");
         // SAP2000's Assign Frame Sections / Assign Area Sections list "None" (no section) beside the names (Ahmed 2026-12-14,
-        // forms recount): SAP2000 takes it, ETABS and SAFE keep a section on every object.
+        // forms recount): SAP2000 takes it.
         var none = SapNone(a, e);
-        var frameSection = frames.Count == 0 ? "" : none ? "None" : Section(a, e.FrameSections(), "frame");
+        var frameSection = frames.Count == 0 ? "" : none || areas.Count == 0 && NoSection(a, e) ? "None" : Section(a, e.FrameSections(), "frame");
         // ETABS's Shell Assignment - Slab Section > None, and a slab section on an area that has none: it takes a label of the other
         // kind (N3 to N5 of refused-4, 2027-01-01). On a model in the Engine the areas of one call change together.
         var noArea = frames.Count == 0 && NoSection(a, e);
-        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" } open)
+        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" or "safe" } open)
         {
             var named = areas.Select(x => x.LastIndexOf('@') is var at and > 0 ? (x[..at], x[(at + 1)..]) : (x, "")).ToList();
             if (named.TrueForAll(x => open.Model.AreaOn(x.Item1, x.Item2) is not null) && (noArea || named.Exists(x => open.Model.AreaOn(x.Item1, x.Item2) is { Section: "None" } n && !Model.SlabDefs.IsOpening(n))))
@@ -563,6 +563,19 @@ public static class EtabsTools
                 }
                 catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
             }
+        }
+        // Assign > Frame > Section Property > None: each frame becomes a null line under a label of its own (F06 of refused-5, 2027-01-01).
+        if (areas.Count == 0 && NoSection(a, e) && e is OfflineEtabs mine)
+        {
+            var named = frames.Select(x => x.LastIndexOf('@') is var at and > 0 ? (x[..at], x[(at + 1)..]) : (x, "")).ToList();
+            foreach (var (label, story) in named) if (mine.Model.LineOn(label, story) is null) throw new ToolInputException($"There is no frame '{label}@{story}' in the model.");
+            try
+            {
+                var now = mine.Edit(m => named.Select(x => Model.NullFrames.TakeSection(m, x.Item1, x.Item2)).ToList());
+                e.Refresh();
+                return new JsonObject { ["done"] = frames.Count, ["failed"] = new JsonArray(), ["frames"] = new JsonArray(now.Select(n => (JsonNode)(n.Label + "@" + n.Story)).ToArray()) };
+            }
+            catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
         }
         var areaSection = areas.Count == 0 ? "" : none || noArea ? "None" : Section(a, e.AreaSections(), "slab or wall");
         // ETABS 23 answers "done" to a section set on a frame or area that is not there (field test of 0.4.9,

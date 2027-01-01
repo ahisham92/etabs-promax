@@ -571,6 +571,40 @@ public static class SapOtherObjects
         return solids;
     }
 
+    /// <summary>
+    /// Make Best Shape of that form: the second area's corners paired with the first's so that the solids between them are twisted the least
+    /// (of the four starting corners and two ways round, the pairing with the shortest edges across; the corners' own order when it is as good).
+    /// As SAP2000 makes it of a straight pair and of one with a corner moved (Ahmed's PC, 2027-01-01, EX6 and EX8); a turned pair was not seen.
+    /// </summary>
+    public static List<double[]> BestPairing(IReadOnlyList<double[]> first, IReadOnlyList<double[]> second)
+    {
+        if (first.Count != 4 || second.Count != 4) throw new ArgumentException("Solids go between two four-sided areas.");
+        double Far(int[] o) => Enumerable.Range(0, 4).Sum(c => Enumerable.Range(0, 3).Sum(k => Math.Pow(second[o[c]][k] - first[c][k], 2)));
+        int[][] ways = [.. Enumerable.Range(0, 4).SelectMany(t => new[] { 1, -1 }.Select(w => Enumerable.Range(0, 4).Select(c => ((t + w * c) % 4 + 4) % 4).ToArray())).OrderBy(o => o.SequenceEqual(new[] { 0, 1, 2, 3 }) ? 0 : 1)];
+        var best = ways[0];
+        foreach (var o in ways) if (Far(o) < Far(best) * (1 - 1e-9) - 1e-12) best = o;
+        return [.. best.Select(c => second[c])];
+    }
+
+    /// <summary>
+    /// Regular Shape (Block) of that form: the two opposite faces of the upright block that holds both areas, the first on the first area's side.
+    /// <paramref name="normal"/> is the axis the faces look along: 2 for the form's XY, 1 for its XZ, 0 for its last one (labelled XZ too, taken as YZ).
+    /// Of areas that are not two faces of a block SAP2000 makes nothing, without a message (EX9 to EX11, 2027-01-01). Of two that are it makes the solids Make Best Shape does (EX12, its first direction).
+    /// </summary>
+    public static (List<double[]> First, List<double[]> Second) Block(IReadOnlyList<double[]> first, IReadOnlyList<double[]> second, int normal)
+    {
+        if (first.Count != 4 || second.Count != 4) throw new ArgumentException("Solids go between two four-sided areas.");
+        if (normal is < 0 or > 2) throw new ArgumentException("The block's normal is X, Y or Z.");
+        var all = first.Concat(second).ToList();
+        double[] lo = [.. Enumerable.Range(0, 3).Select(k => all.Min(p => p[k]))], hi = [.. Enumerable.Range(0, 3).Select(k => all.Max(p => p[k]))];
+        if (Enumerable.Range(0, 3).Any(k => hi[k] - lo[k] < 1e-9)) throw new ArgumentException("The two areas lie in one plane, so there is no block between them.");
+        if (all.Any(p => Enumerable.Range(0, 3).Any(k => p[k] - lo[k] > 1e-6 && hi[k] - p[k] > 1e-6))) throw new ArgumentException("The two areas are not two faces of an upright block, and then SAP2000 makes no solids with Regular Shape (Block). Untick it to fill the space corner for corner.");
+        var (u, v) = normal == 2 ? (0, 1) : normal == 1 ? (0, 2) : (1, 2);
+        List<double[]> Face(double at) => [.. new[] { (lo[u], lo[v]), (hi[u], lo[v]), (hi[u], hi[v]), (lo[u], hi[v]) }.Select(c => { var p = new double[3]; p[normal] = at; p[u] = c.Item1; p[v] = c.Item2; return p; })];
+        var up = first.Average(p => p[normal]) <= second.Average(p => p[normal]);
+        return (Face(up ? lo[normal] : hi[normal]), Face(up ? hi[normal] : lo[normal]));
+    }
+
     private static List<double[][]> Extrude(IReadOnlyList<double[]> area, int number, Func<double[], int, double[]> at, string? zero)
     {
         if (area.Count != 4) throw new ArgumentException($"SAP2000's solid has 8 corners, so only a four-sided area extrudes to solids; this one has {area.Count}.");

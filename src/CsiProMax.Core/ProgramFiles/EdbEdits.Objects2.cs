@@ -266,6 +266,8 @@ public sealed partial class EdbEdits
         {
             case ("AUTOMESH", { } v, { } h): SetWallMesh(area, (int)v, (int)h); return;
             case ("AUTOMESH", null, null): field.Number = -2; break;
+            // An upright area with no section has no wall mesh in SAFE: its record keeps what the floor it is copied from holds (not proven).
+            case (null or "DEFAULT", null, null) when IsSafeFile && shell.Items![SBayList].Number == NullAreaBayKind: return;
             case (null or "DEFAULT", null, null): if (field.Number is -1 or -2) throw Refused($"wall {area}'s mesh DEFAULT on a copy of an auto meshed wall"); return;
             default: throw Refused($"wall mesh option {mesh.Type} on a new wall");
         }
