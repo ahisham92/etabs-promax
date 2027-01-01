@@ -18,7 +18,7 @@ internal static class DesignForces
     /// <summary>The preferences' way for load cases of several steps that the rules here were found with.</summary>
     private const string StepByStep = "Step-by-Step - All";
     /// <summary>The other ways seen (REF6, ETABS 23.2, 2027-01-01): Step-by-Step gave every row of Step-by-Step - All, and both Envelopes the eight sets of a
-    /// largest and smallest. Last Step is not among them: there a wind load of several steps counted for nothing, and no case with a last step was in the model.</summary>
+    /// largest and smallest. Last Step: a nonlinear case by its last step, one of wind or earthquake with several steps by nothing (RX6, 2027-01-01).</summary>
     private static readonly string[] BySteps = [StepByStep, "Step-by-Step"], ByEnvelope = ["Envelopes", "Envelopes - All"];
     private const char ByFactor = '\u0001', AsLive = '\u0002', NotLive = '\u0003';
     private const string StateFile = "design forces.json", Call = "FrameForce";
@@ -34,6 +34,28 @@ internal static class DesignForces
         new("Composite", ["Composite Beam Design Summary"], "DCmpS", null),
         new("Composite Column", ["Composite Column Filled Summary", "Composite Column Encased Summary", "Composite Column Design Summary"], "DCmcS", "Composite Column Design Preferences"),
     ];
+
+    /// <summary>One design as the Run kept it: the live load's part by turns, how it takes several steps, its combinations and members.</summary>
+    private sealed record Taken(string Word, double Pattern, string Method, HashSet<string> Crack, HashSet<string> Combos, List<Member> Members);
+
+    private const string LastStep = "Last Step";
+
+    /// <summary>The load cases under a combination.</summary>
+    private static IEnumerable<string> Under(string name, IReadOnlyDictionary<string, Combos.Def> defs, int deep = 0) => deep < 20 && defs.TryGetValue(name, out var d) ? d.Parts.SelectMany(p => Under(p.Name, defs, deep + 1)) : [name];
+
+    /// <summary>The same places with other forces: for each force, its name, the row and what it was.</summary>
+    private static NumericResults.Read With(NumericResults.Read r, Func<string, int, double, double> to) => new() { Rows = r.Rows, Width = r.Width, Nonlinear = r.Nonlinear, Texts = r.Texts, Numbers = [.. r.Numbers.Select(n => Forces.Contains(n.Name) ? (n.Name, n.Values.Select((v, i) => to(n.Name, i, v)).ToArray()) : n)] };
+
+    /// <summary>A nonlinear case's forces at its last step, as its largest and as its smallest.</summary>
+    private static NumericResults.Read AtEnd(string name, NumericResults.Read r, IReadOnlyList<NumericResults.Read> steps)
+    {
+        if (Text(r, "StepType")?.Contains("Min") != true) return r; // the run kept its last step only
+        if (steps.Count < 2) throw new Combos.NotBuilt($"its design takes the last step of {name}, and the run did not keep the steps one by one");
+        var (end, from) = (Places(steps[^1], ""), new int[r.Rows]); Array.Fill(from, -1);
+        foreach (var type in new[] { "Max", "Min" }) foreach (var (frame, rows) in Places(r, type).Frames) if (end.Frames.TryGetValue(frame, out var at) && at.Length == rows.Length) for (var i = 0; i < rows.Length; i++) from[rows[i]] = at[i];
+        var values = Forces.ToDictionary(f => f, f => Number(steps[^1], f));
+        return With(r, (f, i, _) => from[i] < 0 ? throw new Combos.NotBuilt($"its design takes the last step of {name}, and the run did not keep it for every frame") : values[f][from[i]]);
+    }
 
     private sealed record Member(string Story, string Label, string Name, double Length = 0);
 
@@ -84,7 +106,7 @@ internal static class DesignForces
         }
         var ready = names.Where(n => made[ResultTools.Norm(n)]!.AsArray().Count > 0).ToList();
         if (ready.Count == 0) return said;
-        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))) }.ToJsonString());
+        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))), ["types"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c)))) }.ToJsonString());
         for (var i = cut.Count - 1; i >= 0; i--) if (ready.Contains(cut[i]?.ToString() ?? "")) cut.RemoveAt(i);
         if (cut.Count == 0) manifest.Remove("left_out_for_time");
         if (manifest["deferred"] is not JsonArray later) manifest["deferred"] = later = [];
@@ -208,6 +230,8 @@ internal static class DesignForces
         private readonly Dictionary<NumericResults.Read, double[][]> _forces = new(ReferenceEqualityComparer.Instance);
         /// <summary>Whether the combination has a load case of several steps, and whether it has live load of its own.</summary>
         public bool Stepped { get; private set; }
+        /// <summary>Whether it has the eight sets of a largest and a smallest.</summary>
+        public bool Eight => _built is not null;
         public bool HasLive => _live.Count > 0;
         /// <summary>Whether it has a live load that is reduced.</summary>
         public bool Reduces { get; }
@@ -389,9 +413,10 @@ internal static class DesignForces
     internal static JsonObject Table(string folder, string stamp, List<string> all, string name, IReadOnlyList<string> cases, List<string> notes, List<string> served, bool text, IReadOnlyDictionary<string, Combos.Def>? defs = null, Func<string, IReadOnlyList<NumericResults.Read>>? steps = null)
     {
         var state = State(folder, stamp)!;
-        var designs = state["tables"]![ResultTools.Norm(name)]!.AsArray().Select(d => (
+        var designs = state["tables"]![ResultTools.Norm(name)]!.AsArray().Select(d => new Taken(
             Word: d!["word"]?.ToString() ?? "", Pattern: d["pattern"]!.GetValue<double>(), Method: d["method"]!.ToString(), Crack: d["crack"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal), Combos: d["combinations"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal),
             Members: d["members"]!.AsArray().Select(m => new Member(m![0]!.ToString(), m[1]!.ToString(), m[2]!.ToString(), m.AsArray().Count > 3 ? m[3]!.GetValue<double>() : 0)).ToList())).ToList();
+        var types = (state["types"] as JsonObject)?.ToDictionary(t => t.Key, t => t.Value!.ToString(), StringComparer.Ordinal);
         var loads = state["loads"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToString(), StringComparer.Ordinal);
         var factors = (state["reduced"] as JsonObject)?.ToDictionary(f => f.Key, f => f.Value!.GetValue<double>(), StringComparer.Ordinal);
         string[] fields = ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces];
@@ -428,25 +453,45 @@ internal static class DesignForces
             }
             try
             {
-                Sets By(bool envelope) => new(c, defs, Load, steps ?? Steps, x => loads.GetValueOrDefault(x, Other), factors is null ? null : Reduce, envelope);
-                var one = By(ByEnvelope.Contains(of[0].Method));
-                if (one.Stepped && of.FirstOrDefault(d => !BySteps.Contains(d.Method) && !ByEnvelope.Contains(d.Method)) is { Method: not null } way) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{way.Method}\", and how that is done is not known here");
+                var every = steps ?? Steps;
+                bool Nonlinear(string of) => types?.GetValueOrDefault(of)?.StartsWith("Nonlinear Static", StringComparison.OrdinalIgnoreCase) == true;
+                Sets Plain(bool envelope, IReadOnlyDictionary<string, Combos.Def>? by = null, Func<string, NumericResults.Read>? read = null) => new(c, by ?? defs, read ?? Load, every, x => loads.GetValueOrDefault(x, Other), factors is null ? null : Reduce, envelope);
+                // The combination with some load cases that count for nothing: no part of an envelope, and 0 in a sum.
+                Sets Less(Func<string, bool> gone, Func<string, NumericResults.Read> read)
+                {
+                    bool All(string of, int deep) => deep < 20 && (defs.TryGetValue(of, out var d) ? d.Parts.TrueForAll(p => All(p.Name, deep + 1)) : gone(of));
+                    var by = defs.ToDictionary(d => d.Key, d => d.Value.Type == "linear" || All(d.Key, 0) ? d.Value : d.Value with { Parts = [.. d.Value.Parts.Where(p => !All(p.Name, 0))] }, StringComparer.Ordinal);
+                    return Plain(true, by, x => gone(x) ? With(read(x), (_, _, _) => 0) : read(x));
+                }
+                Sets By(Taken d)
+                {
+                    var made = Plain(ByEnvelope.Contains(d.Method));
+                    if (!made.Stepped) return made;
+                    if (!BySteps.Contains(d.Method) && !ByEnvelope.Contains(d.Method))
+                    {
+                        if (d.Method != LastStep || types is null) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{d.Method}\", and how that is done is not known here");
+                        if (Under(c, defs).FirstOrDefault(x => types.GetValueOrDefault(x)?.Contains("History", StringComparison.OrdinalIgnoreCase) == true) is { } history) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{LastStep}\", and what that takes of the time history {history} is not known here");
+                        var ends = new Dictionary<string, NumericResults.Read>(StringComparer.Ordinal);
+                        return Less(x => !Nonlinear(x) && Text(Load(x), "StepType")?.Contains("Min") == true, x => !Nonlinear(x) ? Load(x) : ends.TryGetValue(x, out var end) ? end : ends[x] = AtEnd(x, Load(x), every(x)));
+                    }
+                    // A composite beam's eight sets have nothing of a nonlinear case, whatever its first step; its sets for each step of one have all of it (RX2 and RX5, 2027-01-01).
+                    return d.Word == "Composite" && made.Eight && Under(c, defs).Any(Nonlinear) ? Less(Nonlinear, Load) : made;
+                }
+                var one = By(of[0]);
                 if (one.Reduces && factors is null) throw new Combos.NotBuilt("it has a live load that is reduced, by a factor for each member that is not known here");
                 var without = new List<string>();
                 var left = new List<string>();
-                var mixed = new List<string>();
+                
                 var made = new List<string[]>();
                 var unsure = false;
                 foreach (var d in of)
                 {
-                    var sets = ByEnvelope.Contains(d.Method) == ByEnvelope.Contains(of[0].Method) ? one : By(ByEnvelope.Contains(d.Method));
-                    unsure |= sets.Unsure || sets.HasLive && d.Crack.Contains(c);
+                    var sets = d.Method == of[0].Method && d.Word == of[0].Word ? one : By(d);
+                    unsure |= sets.Unsure; // crack width combinations are as the others (RX5, 2027-01-01)
                     foreach (var m in d.Members)
                     {
                         if (sets.Reduces && Kind(name) != "Brace" && !factors!.ContainsKey(m.Name)) { left.Add(m.Name); continue; }
                         if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length) is not { } got) { without.Add(m.Name); continue; }
-                        // a composite beam in the eight sets of a largest and smallest is not as another member there (CB1 of RX2 with a nonlinear case, 2027-01-01)
-                        if (d.Word == "Composite" && got.Of.Count == 8 && got.Of.Exists(x => x.Forces.Zip(got.Of[0].Forces).Any(z => z.First.Zip(z.Second).Any(v => Math.Abs(v.First - v.Second) > 1e-6)))) { mixed.Add(m.Name); continue; }
                         foreach (var set in got.Of)
                             for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
                     }
@@ -454,7 +499,6 @@ internal static class DesignForces
                 rows.AddRange(made);
                 if (without.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", without.Take(8))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
                 if (left.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", left.Take(8))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}: its live load is reduced there in a way that was not held against a design yet.");
-                if (mixed.Count > 0) notes.Add($"{name} for {c} is without the composite beams {string.Join(", ", mixed.Take(8))}{(mixed.Count > 8 ? $" and {mixed.Count - 8} more" : "")}: how the program takes a largest and smallest there is not known.");
                 if (unsure) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
                 served.Add(c);
             }
