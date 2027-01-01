@@ -710,9 +710,10 @@ step's rows only where the plain rows and the largest and smallest made the same
 | --- | --- | --- |
 | Spandrels step by step | The building has none | A small building with a spandrel and a wind of several directions, its tables with every step |
 | Section cuts step by step | The building has none; the same sum gives their plain, largest and smallest rows, which are held against the program's before the steps are shown | A run with a cut by a group and a wind of several directions, its table with every step |
-| A Run on a PC that shows the steps | Only tested on the files of a run that was done | One Run with a wind of several directions |
+| The steps of one table in the large building: largest over average displacements | Its Run of 2027-01-01 showed every step of five load cases in the base reactions, story drifts and centres of mass. One of its 1,993 plain rows of this table is another (0.000046, ETABS 0.000044), so the table's steps are left out there | That load case's joint displacements (asked for, F1) |
 | The forces that tie a slab's edge to other joints, on slopes of 16 to 30 degrees | ETABS is asked for the diaphragm forces of such a slope | One small run with such a slope (the thread of the diaphragm forces has it) |
-| SAP2000's and SAFE's steps | No solved model of theirs with such a load case; their steps are read as before | One solved model of each |
+| SAP2000's multi-step static load cases | Built on the same files; no solved SAP2000 model with one has been seen, nor the word its tables use for a step. Base reactions and section cuts show their steps only where the other rows made the same way are SAP2000's own | The small run asked for (RS7) |
+| SAFE's steps | No solved model of SAFE's with such a load case; its steps are read as before | One solved model |
 
 ## A large ETABS model's results shown right after a Run
 

@@ -2674,7 +2674,7 @@ function readCaseSteps() {
   caseSteps = new Set();
   for (const t of Object.values((P && P.tables) || {})) {
     if (!stepTable(t) || !t.rows) continue; const c = caseCol(t.fields), ty = col(t.fields, "CaseType", "Case Type"), sn = stepNumCol(t.fields); if (c < 0 || ty < 0 || sn < 0) continue;
-    for (const r of t.rows) if (r[ty] === "LinStatic" && isNum(r[sn])) caseSteps.add(r[c] + " \u00B7 Step " + parseInt(r[sn], 10));
+    for (const r of t.rows) if ((r[ty] === "LinStatic" || r[ty] === "LinMSStat") && isNum(r[sn])) caseSteps.add(r[c] + " \u00B7 Step " + parseInt(r[sn], 10));
   }
 }
 // A table's rows with those of its steps, by the table's name.

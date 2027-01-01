@@ -91,7 +91,7 @@ internal static class EarlyTables
                 {
                     max = max is null ? r : max.Zip(r, Math.Max).ToArray();
                     min = min is null ? r : min.Zip(r, Math.Min).ToArray();
-                    if (!sap) reactionSteps.Add([called[c], "LinStatic", StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), .. r.Select(F), "0", "0", z]);
+                    reactionSteps.Add([called[c], sap ? Type(c) : "LinStatic", StepRows.Type, (s + 1).ToString(CultureInfo.InvariantCulture), .. r.Select(F), "0", "0", z]);
                 }
                 else reactions.Add([called[c], Type(c), c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? "Mode" : "", c.Kind == CsiProMax.ProgramFiles.RunCaseKind.Modal ? (s + 1).ToString(CultureInfo.InvariantCulture) : "", .. r.Select(F), "0", "0", z]);
             }
@@ -312,7 +312,7 @@ internal static class EarlyTables
                     foreach (var (d, most, average, _) in Listed(count, (j, d) => moved(from + j, d)))
                         ofPlaces.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, both[d], Length(most), Length(average), Ratio(most, average)]));
             }
-            string Length(double v) => Math.Round(v * length, 6).ToString("G7", CultureInfo.InvariantCulture);
+            string Length(double v) => StepRows.Six(v * length); // an average of 4.832E-07 is shown so, not as 0 (the large building's Run, 2027-01-01)
             static string Small(double drift) => drift < 1e-6 ? drift.ToString("G4", CultureInfo.InvariantCulture) : Math.Round(drift, 6).ToString("G7", CultureInfo.InvariantCulture); // 0.011333 in a pushover (RS1P, 2026-12-31)
             static string Ratio(double most, double average) => average > 0 ? Math.Round(most / average, 3).ToString("G7", CultureInfo.InvariantCulture) : "";
             string[] Where(CsiProMax.ProgramFiles.RunJoint joint) => [label?.Invoke(joint.X * length, joint.Y * length) ?? joint.Name, .. new[] { joint.X, joint.Y, joint.Z }.Select(v => Math.Round(v * length, 4).ToString("G10", CultureInfo.InvariantCulture))];

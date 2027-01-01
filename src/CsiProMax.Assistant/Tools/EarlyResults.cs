@@ -221,7 +221,7 @@ internal sealed class EarlyResults : IDisposable
         if (defs.Count > 0) made = made.AsParallel().AsOrdered().Select(t => (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name))).ToList();
         if (made.Any(t => t.Name == "Story Forces") && EarlyTables.Stiffness(model, solved.ModelFile, levels, shears) is { } stiff) made.Add(("Story Stiffness", stiff));
         made.AddRange(solids);
-        return combine ? StepRows.Beside(made, steps) : made;
+        return combine ? StepRows.Beside(made, steps, program) : made;
     }
 
     private static HashSet<string> Ritz(OfflineEtabs model) => model.Model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Ritz", StringComparison.OrdinalIgnoreCase)).Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
@@ -248,7 +248,7 @@ internal sealed class EarlyResults : IDisposable
         var defs = combine ? Combos.Of(model.Model.Combos.Where(c => !left.Contains(c.Name))) : [];
         steps ??= new(StringComparer.Ordinal);
         var made = EarlyTables.Make(files, program, model.LoadCases(), times.Force, times.Length, levels, (x, z) => plan.GetValueOrDefault(At(x, z)), defs, Ritz(model), EarlyTables.Uprights(model), program.Key == CsiProgram.Etabs.Key ? EarlyTables.Diaphragms(model) : null, steps, spectra: SolvedResults.SpectraOf(model.Model), histories: SolvedResults.TimesOf(model.Model));
-        return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps);
+        return !combine ? made : StepRows.Beside(made.Select(t => t.Name == "Base Reactions" && defs.Count > 0 ? (t.Name, Combos.WithCombos(t.Data, defs, [.. defs.Keys], [], t.Name)) : t), steps, program);
     }
 
     /// <summary>Takes a run copy's folder away (a file still open goes with the next run's).</summary>
