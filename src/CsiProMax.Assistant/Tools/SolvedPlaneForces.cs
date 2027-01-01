@@ -45,13 +45,13 @@ internal sealed partial class SolvedResults
     {
         var work = new SolvedPlanes(_m);
         var history = HistoryOf(loadCase);
-        if (work.Why is not null || Pulls(loadCase) || history is not null && (history.Ground is null || history.Ground.Count > 0 && PlaneMasses() is null)) return null;
+        if (work.Why is not null || history is not null && (history.Ground is null || history.Ground.Count > 0 && PlaneMasses() is null)) return null;
         const int Each = SolvedPlanes.PerJoint;
         var steps = EarlySolids.Worked(this, loadCase, _m.Planes.Count, 4 * Each, (i, u, f, v) => work.Work(i, u, f, v), k => k % Each < 4 ? 1 : ForceScale, history is null ? null : (i, way, v) =>
         {
             var mass = PlaneMasses()![i];
             for (var c = 0; c < mass.Length; c++) for (var k = 0; k < 3; k++) v[c * Each + 4 + k] = mass[c] * way[k] * ForceScale;
-        }, only);
+        }, only, (i, u, f, from, v) => work.Pull(i, u, f, v, from?.Moved, from?.Factors));
         if (steps is null) return null;
         var objects = ObjectsOf(_m.Planes.Select(p => p.Name).ToList(), always: false);
         List<string> obj = [], elm = [], point = [], type = []; List<double> number = [];

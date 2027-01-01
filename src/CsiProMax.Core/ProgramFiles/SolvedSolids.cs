@@ -30,7 +30,9 @@ public sealed class SolvedSolids(SolvedMembers members)
     {
         var x = Places(s);
         Span<double> slope = stackalloc double[24];
-        for (var c = 0; c < 8; c++) if (!(Slopes(x, Corner[c][0], Corner[c][1], Corner[c][2], slope, default) > 0)) return true;
+        // where corners are one joint there is no volume at the corner itself: looked at where the stresses are
+        var at = s.Joints.Distinct().Count() == 8 ? 1 : 1 / Math.Sqrt(3);
+        for (var c = 0; c < 8; c++) if (!(Slopes(x, at * Corner[c][0], at * Corner[c][1], at * Corner[c][2], slope, default) > 0)) return true;
         return false;
     }
 
@@ -85,15 +87,14 @@ public sealed class SolvedSolids(SolvedMembers members)
     /// A solid's values for the joints' movements <paramref name="u"/>, in the file's units; <paramref name="factors"/> is how much of each load pattern
     /// the load case has. False when a load on it is of a kind not worked out yet.
     /// </summary>
-    public bool Work(int at, double[][] u, double[] factors, Span<double> values)
+    public bool Work(int at, double[][] u, double[] factors, Span<double> values, Span<double> points = default)
     {
         var solid = members.Solids[at];
         if (solid.Why is not null) return false;
         var m = members.Materials[solid.Material];
         double two = m.E / (1 + m.Nu), lam = two * m.Nu / (1 - 2 * m.Nu), g = m.G;
         // warmed, it grows alike each way: that part of its strain makes no stress
-        var warm = 0.0;
-        foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * m.Alpha;
+        var warm = Warm(solid, factors);
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0)
         {
             var all = lam * (e[0] + e[1] + e[2]) - (3 * lam + two) * warm;
@@ -144,6 +145,7 @@ public sealed class SolvedSolids(SolvedMembers members)
             Modes(axes, r, v, t, mean, inner);
             e.Clear(); Strain(slope, d, e); Strain(inner, one, e); Stress(e, s, warm);
             e.CopyTo(inside[(6 * n)..]);
+            if (!points.IsEmpty) s.CopyTo(points[(6 * n)..]);
             Push(slope, s, here, force);
             for (var a = 0; a < 8; a++) part[a] += here * (1 + Corner[a][0] * r) * (1 + Corner[a][1] * v) * (1 + Corner[a][2] * t) / 8;
         }
@@ -166,9 +168,87 @@ public sealed class SolvedSolids(SolvedMembers members)
             }
             Stress(row[..6], row.Slice(6, 6), warm);
             for (var k = 0; k < 3; k++) row[k] -= warm; // the program lists the strain that makes stress, without what warmth alone gives
+            if (solid.Axes is { } own) { Turned(own, row[..6], 0.5); Turned(own, row.Slice(6, 6), 1); }
             force.Slice(3 * c, 3).CopyTo(row[12..]);
         }
+        Gather(solid.Joints, values, true);
         return true;
+    }
+
+    /// <summary>
+    /// Where corners of a wedge, a pyramid or a solid of four faces are one joint, the program gives the joint's whole force to the first of them and nothing to the
+    /// others, and the same strain and stress, their mean, to all of them: RS17's wedge, SAP2000 26.3, every value to the last digit (Ahmed 2027-01-01).
+    /// </summary>
+    private static void Gather(int[] joints, Span<double> values, bool stresses)
+    {
+        for (var c = 0; c < 8; c++)
+        {
+            if (joints.AsSpan(0, c).Contains(joints[c])) continue;
+            var many = joints.Count(j => j == joints[c]);
+            if (many == 1) continue;
+            for (var k = stresses ? 0 : 12; k < PerJoint; k++)
+            {
+                var sum = 0.0;
+                for (var o = c; o < 8; o++) if (joints[o] == joints[c]) sum += values[o * PerJoint + k];
+                for (var o = c; o < 8; o++) if (joints[o] == joints[c]) values[o * PerJoint + k] = k < 12 ? sum / many : o == c ? sum : 0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Adds to a solid's joint forces what its stresses pull it sideways with under P-delta: the stress times the slope of all that it moved, less what warmth
+    /// alone makes it grow. Unlike a frame's and a shell's it is whole also where P-delta begins after a case without it: RS14, SAP2000 26.3, 2027-01-01, every force to the
+    /// last digit its API gives. In a linear case or modes that start from a P-delta case it is the stress at that case's end, which the joints had moved
+    /// <paramref name="from"/> to under <paramref name="held"/> of the load patterns, times the whole slope of what they move now, warmth's too: RS17, 26.3, 2027-01-01.
+    /// </summary>
+    public bool Pull(int at, double[][] u, double[] factors, Span<double> values, double[][]? from = null, double[]? held = null)
+    {
+        var solid = members.Solids[at];
+        Span<double> own = stackalloc double[Values], points = stackalloc double[48], slope = stackalloc double[24], g = stackalloc double[9];
+        if (!Work(at, from ?? u, held ?? factors, own, points)) return false;
+        var warm = from is null ? Warm(solid, factors) : 0;
+        var x = Places(solid);
+        var place = 1 / Math.Sqrt(3);
+        for (var n = 0; n < 8; n++)
+        {
+            var here = Slopes(x, Corner[n][0] * place, Corner[n][1] * place, Corner[n][2] * place, slope, default);
+            g.Clear();
+            for (var a = 0; a < 8; a++) for (var k = 0; k < 3; k++) for (var j = 0; j < 3; j++) g[3 * k + j] += slope[3 * a + j] * u[solid.Joints[a]][k];
+            for (var k = 0; k < 3; k++) g[4 * k] -= warm;
+            var s = points.Slice(6 * n, 6);
+            Lean(slope, [s[0], s[3], s[4], s[3], s[1], s[5], s[4], s[5], s[2]], g, here, values, 3, PerJoint, 12);
+        }
+        Gather(solid.Joints, values, false);
+        return true;
+    }
+
+    /// <summary>Strains or stresses (11, 22, 33, 12, 13, 23) along other axes; <paramref name="shear"/> is how much of a shear the tensor has.</summary>
+    private static void Turned(ReadOnlySpan<double> axes, Span<double> s, double shear)
+    {
+        ReadOnlySpan<double> t = [s[0], s[3] * shear, s[4] * shear, s[3] * shear, s[1], s[5] * shear, s[4] * shear, s[5] * shear, s[2]];
+        ReadOnlySpan<(int I, int J)> of = [(0, 0), (1, 1), (2, 2), (0, 1), (0, 2), (1, 2)];
+        for (var k = 0; k < 6; k++)
+        {
+            var sum = 0.0;
+            for (var a = 0; a < 3; a++) for (var b = 0; b < 3; b++) sum += axes[3 * of[k].I + a] * t[3 * a + b] * axes[3 * of[k].J + b];
+            s[k] = k < 3 ? sum : sum / shear;
+        }
+    }
+
+    private double Warm(SolvedMembers.Solid solid, double[] factors)
+    {
+        var warm = 0.0;
+        foreach (var load in solid.Loads) if (load.Kind == SolvedMembers.LoadKind.Temperature) warm += factors[load.Pattern] * load.Values[0] * members.Materials[solid.Material].Alpha;
+        return warm;
+    }
+
+    /// <summary>What the stresses (<paramref name="ways"/> by as many) at a point pull each joint with, for the slopes of the three movements there.</summary>
+    internal static void Lean(ReadOnlySpan<double> slope, ReadOnlySpan<double> stress, ReadOnlySpan<double> moved, double volume, Span<double> values, int ways, int each, int first)
+    {
+        for (var a = 0; a * ways < slope.Length; a++)
+            for (var i = 0; i < ways; i++)
+                for (var j = 0; j < ways; j++)
+                    for (var k = 0; k < 3; k++) values[a * each + first + k] += volume * slope[ways * a + i] * stress[ways * i + j] * moved[ways * k + j];
     }
 
     /// <summary>How much of a solid's volume moves with each of its joints: shared by the squares of the shapes, not by the shapes as its weight is (the joint masses of

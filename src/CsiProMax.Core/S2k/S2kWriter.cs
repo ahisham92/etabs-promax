@@ -674,7 +674,7 @@ public static class S2kWriter
                 }
                 case "TEMP":
                     frameTemps.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Type", "Temperature"), ("Temp", N(E2kText.Value(load.Tokens, "T") is not null ? T("T") : T("TEMP")))));
-                    if (T("TEMPGRAD") != 0) frameTemps.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Type", "Gradient2"), ("Temp", N(T("TEMPGRAD")))));
+                    if (T("TEMPGRAD") != 0) frameTemps.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Type", "Gradient2"), ("TempGrad2", N(T("TEMPGRAD")))));
                     continue;
                 case "STRAIN":
                     frameStrains.Add(Row(("Frame", frame), ("LoadPat", load.Pattern), ("Component", "Strain" + E2kText.Unquote(E2kText.Value(load.Tokens, "COMPONENT") ?? "11")), ("Strain", N(T("STRAIN")))));
@@ -703,7 +703,7 @@ public static class S2kWriter
             if (type.Equals("TEMP", StringComparison.OrdinalIgnoreCase))
             {
                 areaTemps.Add(Row(("Area", area), ("LoadPat", load.Pattern), ("Type", "Temperature"), ("Temp", N(E2kText.Value(load.Tokens, "T") is not null ? T("T") : T("TEMP")))));
-                if (T("TEMPGRAD") != 0) areaTemps.Add(Row(("Area", area), ("LoadPat", load.Pattern), ("Type", "Gradient3"), ("Temp", N(T("TEMPGRAD")))));
+                if (T("TEMPGRAD") != 0) areaTemps.Add(Row(("Area", area), ("LoadPat", load.Pattern), ("Type", "Gradient"), ("TempGrad3", N(T("TEMPGRAD")))));
                 continue;
             }
             if (type.Equals("STRAIN", StringComparison.OrdinalIgnoreCase))

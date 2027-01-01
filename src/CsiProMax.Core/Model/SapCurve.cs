@@ -70,6 +70,24 @@ public static class SapCurve
         return [.. Enumerable.Range(0, segments + 1).Select(k => -half + 2 * half * k / segments).Select(t => Add(c, Add(Scale(along, radius * Math.Sin(t)), Scale(up, -radius * Math.Cos(t)))))];
     }
 
+    /// <summary>A place along a circular curve of either type, as a share of its arc.</summary>
+    public static double[] At(CurveData c, double t)
+    {
+        var (i, j) = (c.Points[0], c.Points[1]);
+        if (t <= 0) return i;
+        if (t >= 1) return j;
+        var third = c.Type == PlanarRadius ? Points(c.Type, i, c.Points[2], j, 2, Radius(c) ?? 0)[1] : c.Points[2];
+        return Points(i, third, j, [0, t, 1])[1];
+    }
+
+    /// <summary>The part of a circular curve between two places along it: an arc of the same circle through its own middle, cut into its share
+    /// of the segments.</summary>
+    public static CurveData Part(CurveData c, string label, string story, double from, double to) => new()
+    {
+        Kind = c.Kind, Label = label, Story = story, Type = CircularArc3rdPoint, Points = [At(c, from), At(c, to), At(c, (from + to) / 2)],
+        Extra = ["NUMSEGS", Math.Max(1, (int)Math.Round(Segments(c) * (to - from))).ToString(System.Globalization.CultureInfo.InvariantCulture)],
+    };
+
     /// <summary>The curve's segments (NUMSEGS in its Extra), the default when it has none.</summary>
     public static int Segments(CurveData c)
     {
@@ -79,9 +97,11 @@ public static class SapCurve
 
     /// <summary>The arc's points from <paramref name="i"/> to <paramref name="j"/> through <paramref name="third"/>, each
     /// [x, y, z]: <paramref name="segments"/> + 1 of them, equally spaced in angle. Throws when the three points are in one line.</summary>
-    public static List<double[]> Points(double[] i, double[] third, double[] j, int segments)
+    public static List<double[]> Points(double[] i, double[] third, double[] j, int segments) =>
+        segments < 1 ? throw new ArgumentException("A curved frame has one segment or more.") : Points(i, third, j, [.. Enumerable.Range(0, segments + 1).Select(k => (double)k / segments)]);
+
+    private static List<double[]> Points(double[] i, double[] third, double[] j, double[] places)
     {
-        if (segments < 1) throw new ArgumentException("A curved frame has one segment or more.");
         var a = Sub(third, i); var b = Sub(j, i); var n = Cross(a, b);
         var nn = Dot(n, n);
         if (!(nn > 1e-18 * Dot(a, a) * Dot(b, b)) || Dot(b, b) == 0) throw new ArgumentException("The third point is on the straight line between the frame's ends: that is a straight frame.");
@@ -94,10 +114,10 @@ public static class SapCurve
         var dj = Sub(j, c);
         var sweep = Math.Atan2(Dot(dj, v), Dot(dj, u));
         if (sweep < 0) sweep += 2 * Math.PI;
-        var list = new List<double[]>(segments + 1);
-        for (var k = 0; k <= segments; k++)
+        var list = new List<double[]>(places.Length);
+        foreach (var place in places)
         {
-            var t = sweep * k / segments;
+            var t = sweep * place;
             list.Add(Add(c, Add(Scale(u, r * Math.Cos(t)), Scale(v, r * Math.Sin(t)))));
         }
         return list;

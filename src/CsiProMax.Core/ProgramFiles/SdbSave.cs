@@ -863,6 +863,15 @@ public static partial class SdbSave
                     if (S(r, option) != "User Vector" && Same(r, old, option) && new[] { "X", "Y", "Z" }.Any(x => !Same(r, old, vector + x))) r[option] = "User Vector";
 
         // The distance along the frame typed on a load placed by relative distances: the relative distance that gives it.
+        var framesNow = new Lazy<Dictionary<string, Dictionary<string, string>>>(() => Now("CONNECTIVITY - FRAME").GroupBy(r => S(r, "Frame"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal));
+        var jointsNow = new Lazy<Dictionary<string, Dictionary<string, string>>>(() => Now("JOINT COORDINATES").GroupBy(r => S(r, "Joint"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal));
+        double? LengthOf(string frame)
+        {
+            if (!framesNow.Value.TryGetValue(frame, out var f)) return null;
+            double[]? At(string end) => jointsNow.Value.TryGetValue(S(f, end), out var j) && S(j, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(j, "CoordType").StartsWith("Cart", StringComparison.OrdinalIgnoreCase)
+                && new[] { "XorR", "Y", "Z" }.All(k => S(j, k).Length > 0) ? [D(j, "XorR"), D(j, "Y"), D(j, "Z")] : null;
+            return At("JointI") is { } i && At("JointJ") is { } k && Math.Sqrt(i.Zip(k).Sum(x => (x.First - x.Second) * (x.First - x.Second))) is > 0 and var length ? length : null;
+        }
         foreach (var table in new[] { "FRAME LOADS - DISTRIBUTED", "FRAME LOADS - POINT" })
         {
             static string Load(Dictionary<string, string> r) => S(r, "Frame") + "\n" + S(r, "LoadPat");
@@ -873,9 +882,11 @@ public static partial class SdbSave
                     if (!S(r, "DistType").StartsWith("Rel", StringComparison.OrdinalIgnoreCase)) continue;
                     var ends = old.Keys.Where(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).Select(k => (Abs: k, Rel: "Rel" + k[3..])).ToList();
                     if (ends.Find(e => D(old, e.Rel) > 0 && D(old, e.Abs) > 0) is not { Abs: { } a, Rel: { } b }) continue;
-                    var length = D(old, a) / D(old, b);
+                    // A frame whose end moved has its new length there: a beam aligned to another joint had the end of its load past its own
+                    // end, and the save was refused (the 0.5.2 test on s5.sdb, 2027-01-01).
+                    var length = LengthOf(S(r, "Frame")) ?? D(old, a) / D(old, b);
                     foreach (var (abs, rel) in ends)
-                        if (S(r, abs).Length > 0 && !Same(r, old, abs) && Same(r, old, rel)) r[rel] = N(D(r, abs) / length);
+                        if (S(r, abs).Length > 0 && !Same(r, old, abs) && Same(r, old, rel) && Math.Abs(D(r, abs) / length - D(r, rel)) > 1e-6) r[rel] = N(D(r, abs) / length);
                 }
         }
 
@@ -1404,18 +1415,19 @@ public static partial class SdbSave
                     var twice = table.EndsWith("PLAN POINTS", StringComparison.Ordinal) || Row(made[^1]) == Row(made[^2]);
                     if (twice) all.Insert(last + 1, new(made[^1], StringComparer.OrdinalIgnoreCase));
                 }
-        List<Dictionary<string, string>> Gone(string table, string key)
-        {
-            var kept = (engine.GetValueOrDefault(table) ?? []).Select(r => S(r, key)).ToHashSet(StringComparer.Ordinal);
-            return (file.GetValueOrDefault(table) ?? []).Where(r => !kept.Contains(S(r, key))).ToList();
-        }
-        if (!readBack && Gone("CONNECTIVITY - SOLID", "Solid").Concat(Gone("CONNECTIVITY - CABLE", "Cable")).Concat(Gone("CONNECTIVITY - TENDON", "Tendon")).ToList() is { Count: > 0 } goneObjects)
+        // A joint of the file that only objects now deleted or moved away stood on goes with its support, as SAP2000 takes off a joint made
+        // with its objects (pile P02); one drawn on its own (SpecialJt) stays. First for solids, cables and tendons, then for every object:
+        // a column, brace or wall standing on a support could not be deleted or moved (68 refused edits, Ahmed 2027-01-01).
+        if (!readBack)
         {
             static IEnumerable<string> JointsOf(Dictionary<string, string> r) => r.Where(kv => kv.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase) && kv.Value.Length > 0).Select(kv => kv.Value);
-            var held = engine.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
-            var own = goneObjects.SelectMany(JointsOf).Where(j => !held.Contains(j)).ToHashSet(StringComparer.Ordinal);
-            own.IntersectWith((file.GetValueOrDefault(jointTable) ?? []).Where(r => S(r, "SpecialJt") is "" or "No").Select(r => S(r, "Joint")));
-            foreach (var rows in engine.Values) rows.RemoveAll(r => r.TryGetValue("Joint", out var j) && own.Contains(j));
+            static HashSet<string> Held(Dictionary<string, List<Dictionary<string, string>>> from) => from.Where(t => t.Key.StartsWith("CONNECTIVITY - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value).SelectMany(JointsOf).ToHashSet(StringComparer.Ordinal);
+            var own = Held(file);
+            own.ExceptWith(Held(engine));
+            if (own.Count > 0) own.IntersectWith((file.GetValueOrDefault(jointTable) ?? []).Where(r => S(r, "SpecialJt") is "" or "No").Select(r => S(r, "Joint")));
+            if (own.Count > 0)
+                foreach (var rows in engine.Values)
+                    rows.RemoveAll(r => r.TryGetValue("Joint", out var j) && own.Contains(j) || S(r, "ObjectType") == "Joint" && own.Contains(S(r, "ObjectLabel")));
         }
         // The Engine's end offsets row names its fields as the older .s2k does (Offset1, Offset2, RZ); SAP2000 26's export
         // and the .SDB reader say LengthI, LengthJ (button test, Ahmed 2026-12-05), with the rigid zone factor.
@@ -1752,6 +1764,8 @@ public static partial class SdbSave
             // (SdbModel.MassSource, x032), which a file whose mass sources take no loads has not got. Dropping them took the
             // Engine's patterns away and the change was not written (define_mass_source, 0.4.115 every-command test).
             if (fields is not null && OnlyWhenUsed.TryGetValue(table, out var extra)) fields.UnionWith(extra);
+            // An area of more corners than any in the file: every corner has its column (a rounded floor lost its sixth, 2027-01-01).
+            if (fields is not null && table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Keys).Where(k => JointField().IsMatch(k)));
             // A design overwrite SAP2000 leaves out of its rows until it is set (concrete torsion): set on a frame that has a record already, it was dropped
             // here without a word (DR.sdb, 2026-12-30).
             if (fields is not null && table.StartsWith("OVERWRITES - ", StringComparison.OrdinalIgnoreCase) && SapDesign.Of(table) is { } own)
@@ -1771,6 +1785,9 @@ public static partial class SdbSave
             if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
             // So are a frame's insertion point and end offsets, by the rules above.
             if (table.ToUpperInvariant() is "FRAME INSERTION POINT ASSIGNMENTS" or "FRAME OFFSET ALONG LENGTH ASSIGNMENTS") fields = null;
+            // A temperature load's value is in a column of its type: on a model whose every one is a plain temperature, a gradient lost its value
+            // here and the save was refused (the 0.5.2 test on s5.sdb, 2027-01-01).
+            if (table.ToUpperInvariant() is "FRAME LOADS - TEMPERATURE" or "AREA LOADS - TEMPERATURE") fields = null;
             // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
             // a file with no tension limit on any tendon has no Tension column (TQ2D).
             // An automatic hinge too: one with a typed ratio on a model whose other hinge has none was refused, its ratio dropped here (NPQ8 A1, 2026-12-31).
@@ -1914,6 +1931,13 @@ public static partial class SdbSave
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
+        // A curved frame made straight has its design procedure and load transfer rows again, as SAP2000's straight frames do (F1b).
+        static HashSet<string> Curved(Dictionary<string, List<Dictionary<string, string>>> t) => [.. (t.GetValueOrDefault(CurveTable) ?? []).Select(r => S(r, "Frame"))];
+        var straight = Curved(was); straight.ExceptWith(Curved(engine));
+        if (straight.Count > 0)
+            foreach (var t in new[] { "FRAME DESIGN PROCEDURES", "FRAME LOAD TRANSFER OPTIONS" })
+                foreach (var r in (back.GetValueOrDefault(t) ?? []).Where(r => straight.Contains(S(r, "Frame")) && !(o.GetValueOrDefault(t) ?? []).Exists(x => S(x, "Frame") == S(r, "Frame"))))
+                    (o.TryGetValue(t, out var rows) ? rows : o[t] = []).Add(r);
         // What an auto wind takes from a new diaphragm is SAP2000's own to work out (SdbEdits.WindsTakeDiaphragms).
         if (NewDiaphragms(was, engine) is { Count: > 0 } made && back.TryGetValue(SdbWind.ExposureTable, out var exposures))
         {
@@ -2594,7 +2618,7 @@ public static partial class SdbSave
                 // does it in place (SdbEdits.ReverseFrame, Model-B N08): its groups, insertion point and loads stay.
                 var swapped = S(old, "JointI") == S(r, "JointJ") && S(old, "JointJ") == S(r, "JointI")
                     && Row(old.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary()) == Row(r.Where(kv => kv.Key is not ("JointI" or "JointJ")).ToDictionary());
-                if (section.Length == 0 || Yes(r, "IsCurved") || Yes(old, "IsCurved") || S(r, "JointI").Length == 0 || S(r, "JointJ").Length == 0) { No($"a change to frame {name}'s joints"); continue; }
+                if (section.Length == 0 || Yes(r, "IsCurved") != Yes(old, "IsCurved") || S(r, "JointI").Length == 0 || S(r, "JointJ").Length == 0) { No($"a change to frame {name}'s joints"); continue; }
                 var (ri, rj) = (S(r, "JointI"), S(r, "JointJ"));
                 if (!swapped)
                 {
@@ -2626,6 +2650,9 @@ public static partial class SdbSave
             }
         }
         foreach (var (step, edit) in curveSteps) Do(step, edit);
+        // A new frame whose output stations the model gives (Extrude along a path: 9, as SAP2000's own extrusion).
+        foreach (var r in T(now, "FRAME OUTPUT STATION ASSIGNMENTS").Where(r => nowFrames.ContainsKey(S(r, "Frame")) && !wasFrames.ContainsKey(S(r, "Frame"))))
+            Do($"frame {S(r, "Frame")}: output stations", e => e.SetOutputStations(S(r, "Frame"), S(r, "StationType").Equals("MaxStaSpcg", StringComparison.OrdinalIgnoreCase) ? D(r, "MaxStaSpcg") : null, S(r, "MinNumSta").Length > 0 ? (long)D(r, "MinNumSta") : 0, S(r, "AddAtElmInt") != "No", S(r, "AddAtPtLoad") != "No"));
         var drawnAt = plan.Count; // new cables and tendons go in here, before the loads on them
         void Draw(string what, Action<SdbEdits> step) { plan.Insert(drawnAt++, (what, step)); edits.Add(what); }
         foreach (var name in wasFrames.Keys.Where(n => !nowFrames.ContainsKey(n)).OrderByDescending(n => n, Numeric))

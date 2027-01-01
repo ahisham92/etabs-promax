@@ -149,8 +149,18 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         var now = Environment.TickCount64;
         if (_unitsSet != 0 && now - _unitsSet < 1000) return;
         EditableTables.SetUnitsAgain((dynamic)m);
-        _unitsSet = now;
+        _unitsSet = Environment.TickCount64; // from its end: on the large building it takes ETABS 2.3 s
     }
+
+    /// <summary>
+    /// Whether a call's numbers go by the present units. A table's do not: ETABS gives it in units of its own, right also while the present
+    /// ones are wrong inside (<see cref="EditableTables.SetUnitsAgain"/>). On the analysed large building setting them takes 2.3 s, and as
+    /// each table took longer than a second they were set before every one: 30 of the 49 s its 13 design tables took (Run of 2027-01-01).
+    /// The reads of <see cref="Tools.NumericResults"/> set them themselves, each time.
+    /// Nor do names: the load cases and combinations asked for before the first design table cost another 2.3 s.
+    /// </summary>
+    internal static bool ByUnits(string what) =>
+        what is not ("read a table" or "list the tables" or "read the fields of a table" or "count the objects" or "list the load cases" or "list the load combinations") && !Tools.NumericResults.SetsUnits(what);
 
     /// <summary>
     /// Runs one piece of work on the program's thread and waits for it, for at most <see cref="CallLimit"/>
@@ -173,7 +183,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         catch (InvalidOperationException) { throw new EtabsException($"The link to {app} was closed."); }
         void Job()
         {
-            try { var m = Model(); UnitsAgain(m); done.SetResult(body(m)); }
+            try { var m = Model(); if (ByUnits(what)) UnitsAgain(m); done.SetResult(body(m)); }
             catch (EtabsException ex) { done.SetException(ex); }
             // Out of memory stays itself: a table read then reads a load case at a time (ReadTable).
             catch (OutOfMemoryException ex) { done.SetException(ex); }
@@ -949,6 +959,9 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         return at >= 0 && page.Rows.Count > 0 && page.Rows.All(r => at < r.Length && r[at].StartsWith(NoReinforcement, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Whether the pieces left of a table are read within <see cref="PagedTableBudget"/>, at the pace of those read.</summary>
+    internal static bool InTime(TimeSpan taken, int read, int left) => taken + taken / Math.Max(read, 1) * left <= PagedTableBudget;
+
     private TableData ReadParts(string key, List<(string Name, bool IsCase)> parts, TableData? first = null, int atOnce = 1)
     {
         var all = new TablePieces();
@@ -978,10 +991,13 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             }
             all.Add(page);
             read += some.Count;
-            if (page.Rows.Count > 0 && NothingDesigned(page) && ++empty > 1 && read < parts.Count)
+            // Only when the rest would not be read in time. The rows also hold the forces of each combination: of SAP2000's 7 combinations
+            // in model P01 only 2 came back, and the Run did not say so (since 0.5.0, found 2027-01-01).
+            if (page.Rows.Count > 0 && NothingDesigned(page) && ++empty > 1 && read < parts.Count && !InTime(watch.Elapsed, read - 1, parts.Count - read))
             {
+                var left = parts.Skip(read).Select(p => p.Name).ToList();
                 _cuts.Enqueue($"'{key}': {Program.Name} designed no shell joint, because it found no reinforcement (\"{NoReinforcement}\"), so there is no design result in it for any load case or combination. " +
-                              $"It was asked for {read} of {parts.Count}, which all say so. Give the shells' sections their rebar in the model, then run again.");
+                              $"It was read for {read} of {parts.Count}, which all say so, as the others would take longer than one table may; left out: {string.Join(", ", left.Take(12))}{(left.Count > 12 ? $" and {left.Count - 12} more" : "")}. Give the shells' sections their rebar in the model, then run again.");
                 break;
             }
         }

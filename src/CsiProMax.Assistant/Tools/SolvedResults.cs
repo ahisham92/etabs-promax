@@ -92,7 +92,7 @@ internal sealed partial class SolvedResults
     private readonly bool _heatFrames, _heatShells;
     private readonly HashSet<int> _heatFramePatterns = [], _heatShellPatterns = [], _pressedPatterns = [], _pointPatterns = [];
     private readonly Dictionary<string, int> _frameAt = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start, double[][]? Grown)> _starts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (SolvedFrames Frames, double[][]? Start, double[][]? Grown, double[]? On)> _starts = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _lock = new();
     private string _edb = "";
     /// <summary>The model file its result files stand beside.</summary>
@@ -106,6 +106,7 @@ internal sealed partial class SolvedResults
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         if (_sap) m.LetHinges();
+        else m.LeaveAway(); // members whose ends are away from their joints were held against SAP2000's own numbers only (RS16, 2027-01-01)
         _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {
@@ -304,7 +305,7 @@ internal sealed partial class SolvedResults
             if (_steps.Count > 0) o["histories"] = TimesJson();
             if (_stepLoads.Count > 0) o["step_loads"] = StepLoadsJson();
             if (_nonlinearRows != default) o["nonlinear_rows"] = new JsonArray(_nonlinearRows.Static, _nonlinearRows.Direct);
-            if (_bends.Count > 0) o["bends"] = new JsonArray(_bends.Select(b => (JsonNode)b).ToArray());
+            if (_bendsKnown) o["bends"] = new JsonArray(_bends.Select(b => (JsonNode)b).ToArray());
             if (_releases.Count > 0) o["releases"] = new JsonObject(_releases.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)new JsonArray(x.Value.Select(v => (JsonNode)(double.IsPositiveInfinity(v) ? -1 : v)).ToArray()))));
             var file = Path.Combine(_folder, FileName);
             File.WriteAllText(file + ".part", o.ToJsonString());
@@ -478,7 +479,7 @@ internal sealed partial class SolvedResults
                 }
                 var v = floors.Work(factors,
                     (e, o) => Given(false, _m.Frames[e].Frame.Name.Trim(), 2, o) || from.Frames.Work(e, u, factors, default, default, o),
-                    (e, o) => Given(true, _m.Shells[e].Name.Trim(), _m.Shells[e].Joints.Length, o) || shells.Joints(e, u, from.Start, factors, o), out var failed);
+                    (e, o) => Given(true, _m.Shells[e].Name.Trim(), _m.Shells[e].Joints.Length, o) || shells.Joints(e, u, from.Start, factors, o, from.On), out var failed);
                 if (v is null) return $"element {failed} could not be worked out";
                 for (var i = 0; i < v.Length; i++) v[i] *= _force;
                 use(step, v);
@@ -499,7 +500,7 @@ internal sealed partial class SolvedResults
         // SAP2000's element joint forces of one also have the elements' own masses, pushed along (SolvedMasses.cs)
         if (HasOwnMass(call) && HistoryOf(loadCase) is { } own && !OwnMassKnown(own)) return null;
         if (!IsJoint(call) && HistoryOf(loadCase) is { } loaded && !LoadsKnown(call, loaded)) return null;
-        if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
+        if (HistoryOf(loadCase) is { } history) return IsReaction(call) ? history.Ground is not null && Pushed(_y, history) is not null && OnSupports(history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
         {
@@ -617,7 +618,7 @@ internal sealed partial class SolvedResults
         lock (_lock) if (_calls.TryGetValue(call, out var had) && had.Values.Any(v => v is Waiting or Proven)) return null; // proven by an earlier run of this same analysis
         if (!IsJoint(call) && Odd(call) is var odd && (odd.Count > MostOdd * (IsShell(call) ? _m.Shells.Count : _m.Frames.Count) || IsShell(call) && _m.Shells.Any(s => s.Why is not null && s.Joints.Length == 0)))
         {
-            var why = IsShell(call) ? _m.Shells.Where(s => s.Why is not null).GroupBy(s => s.Why!).OrderByDescending(g => g.Count()).FirstOrDefault() is { } a ? $"{a.Count():N0} shell elements: {a.Key}" : null
+            var why = IsShell(call) ? _m.Shells.Select(s => WhyOf(call, s)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).FirstOrDefault() is { } a ? $"{a.Count():N0} shell elements: {a.Key}" : null
                 : _m.Frames.Where(f => f.Frame.Why is not null).GroupBy(f => f.Frame.Why!).OrderByDescending(g => g.Count()).FirstOrDefault() is { } b ? $"{b.Count():N0} frame elements: {b.Key}" : null;
             if (why is not null) return why;
         }
@@ -636,7 +637,7 @@ internal sealed partial class SolvedResults
     /// <summary>The share of a call's elements that may be read from the program while the others are worked out; more, and the whole call is.</summary>
     internal const double MostOdd = 0.5;
     private const string OddOf = " of the other elements";
-    private readonly Dictionary<bool, HashSet<string>> _odd = [];
+    private readonly Dictionary<string, HashSet<string>> _odd = [];
 
     /// <summary>
     /// The elements of a frame or shell call that are not worked out here (end releases, springs, layered shells): only
@@ -648,15 +649,19 @@ internal sealed partial class SolvedResults
         if (IsJoint(call)) return new HashSet<string>();
         lock (_lock)
         {
-            if (!_odd.TryGetValue(IsShell(call), out var odd))
-                _odd[IsShell(call)] = odd = (IsShell(call) ? _m.Shells.Where(s => s.Why is not null).Select(s => s.Name) : _m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name)).ToHashSet(StringComparer.Ordinal);
+            var kind = IsShell(call) ? call : "";
+            if (!_odd.TryGetValue(kind, out var odd))
+                _odd[kind] = odd = (IsShell(call) ? _m.Shells.Where(s => WhyOf(call, s) is not null).Select(s => s.Name) : _m.Frames.Where(f => f.Frame.Why is not null).Select(f => f.Frame.Name)).ToHashSet(StringComparer.Ordinal);
             return odd;
         }
     }
 
+    /// <summary>Why a shell is not worked out for a call. A layered one's forces, stresses and strains at its two faces are SAP2000's own (RS17 and RS18, 26.3, 2027-01-01).</summary>
+    private static string? WhyOf(string call, SolvedMembers.Shell s) => s.Why;
+
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>
-        (IsShell(call) ? _m.Shells.Select(s => s.Why) : _m.Frames.Select(f => f.Frame.Why)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).First().Key;
+        (IsShell(call) ? _m.Shells.Select(s => WhyOf(call, s)) : _m.Frames.Select(f => f.Frame.Why)).OfType<string>().GroupBy(w => w).OrderByDescending(g => g.Count()).First().Key;
 
     /// <summary>The objects those elements are parts of, which are selected in the program.</summary>
     internal IReadOnlyList<string> OddObjects(string call)
@@ -772,24 +777,28 @@ internal sealed partial class SolvedResults
     /// <summary>The frames with the axial forces of the P-delta case a load case starts from, and that case's displacements; null when it cannot be told.</summary>
     /// <remarks>Where P-delta begins only after other nonlinear cases, a frame is bent by what its axial force grew by since and a tie leans by what its joints moved since
     /// (Grown), while a shell is bent by all that the start moved: as the steps of that nonlinear case itself (case LPN of ES4, 2027-01-01).</remarks>
-    private (SolvedFrames Frames, double[][]? Start, double[][]? Grown)? StartOf(RunCase c)
+    private (SolvedFrames Frames, double[][]? Start, double[][]? Grown, double[]? On)? StartOf(RunCase c)
     {
         // The case's record in the .Y index: its name, then the case it starts from, 128 characters each.
         var from = c.From;
         lock (_lock)
         {
             if (_starts.TryGetValue(from, out var had)) return had;
-            if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null);
+            if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            // without P-delta nothing it holds pulls sideways: the case is as one that starts from nothing (LU and MU of SAP2000 26.3's RS19, 2027-01-01)
+            // only a case the model names and says so of: the program's own P-delta start is in no list, and where nothing was told every start pulls, as before
+            if (_bendsKnown && _cases.FirstOrDefault(x => _y.Case(x) == start) is { } named && !_bends.Contains(named)) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;
-            var axial = Axial(ends);
-            if (start.After.Length == 0) return _starts[from] = (new SolvedFrames(_m, axial), u, u);
+            var on = _y.StepFactors(start)?[start.Steps - 1]; // its loads: what they put inside a frame or a shell is no pull of its ends
+            var axial = SolvedFrames.Pulls(_m, ends, on);
+            if (start.After.Length == 0) return _starts[from] = (new SolvedFrames(_m, axial) { Leant = true }, u, u, on);
             // one that goes on from another: only with P-delta of its own, and where its own steps are what the program kept
-            if (NonlinearOf(c.From) is not { Geometric: true } on || !MostAre(on)) return null;
-            if (on.From is not { } before) return _starts[from] = (new SolvedFrames(_m, axial), u, u);
-            return _starts[from] = (new SolvedFrames(_m, [.. axial.Select((a, k) => a - before.Axial[k])]), u, Since(u, before.Moved));
+            if (NonlinearOf(c.From) is not { Geometric: true } goes || !MostAre(goes)) return null;
+            if (goes.From is not { } before) return _starts[from] = (new SolvedFrames(_m, axial) { Leant = true }, u, u, on);
+            return _starts[from] = (new SolvedFrames(_m, [.. axial.Select((a, k) => a - before.Axial[k])]) { Leant = true }, u, Since(u, before.Moved), on);
         }
     }
 
@@ -838,7 +847,9 @@ internal sealed partial class SolvedResults
             else if (_early && !Enumerable.Range(0, _cases.Count).Any(i => NumericResults.InFolder(_folder, call, i))) OwnLayout(call, l);
             else
             {
-                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => KindOf(call, _cases[i]) == Plain && NumericResults.InFolder(_folder, call, i), -1);
+                // Only a linear static case of one step is plain. A nonlinear case's own kind asks for this layout, round and round, and that closed the program
+                // after a Run of a model whose first such case came before a plain one (RMEC on the PC, 2027-01-01).
+                var plain = Enumerable.Range(0, _cases.Count).FirstOrDefault(i => OneStep(_cases[i]) && NumericResults.InFolder(_folder, call, i) && KindOf(call, _cases[i]) == Plain, -1);
                 if (plain < 0) throw new IOException($"the program's own rows of {call} are not in the results folder");
                 var api = NumericResults.Load(_folder, call, plain);
                 string[] T(string n) => api.Texts.FirstOrDefault(t => t.Name == n).Values ?? [];
@@ -1261,7 +1272,21 @@ internal sealed partial class SolvedResults
         double[]? read = null; double[][]? all = null;
         lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
         all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
-        if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
+        // with P-delta a spring under an area leans with its joint: where that is held sideways, half of what stands on it times the joint's turn is held there, which the
+        // files do not have (RS2U's pushover, all 20 values, SAP2000 26.3, 2027-01-01); a joint that is not held moves for it, and its displacements have it (RS17's NP),
+        // nor at the start of one that goes on from a case without P-delta
+        if (IsReaction(call) && _sap && _bends.Contains(c.Name) && !(step == 0 && Late(c)) && (_grounds ??= Grounds()).Count > 0)
+        {
+            double[]? moved; lock (_lock) moved = _y.JointValues("Displ", c, step);
+            if (moved is not null)
+                foreach (var (joint, ground) in _grounds)
+                {
+                    double on = all[ground][2] / 2;
+                    if (moved[6 * joint] == 0) all[joint][0] += on * moved[6 * joint + 4];
+                    if (moved[6 * joint + 1] == 0) all[joint][1] -= on * moved[6 * joint + 3];
+                }
+        }
+        if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += _sap && k > 2 ? -all[ground][k] : all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }
 
@@ -1293,9 +1318,9 @@ internal sealed partial class SolvedResults
     /// <summary>The frames and shells of a linear case or of modes, with the axial forces of the P-delta case it starts from.</summary>
     private (FrameWork Frames, ShellWork Shells) WorkOf(RunCase c)
     {
-        var (frames, start, _) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
+        var (frames, start, _, on) = StartOf(c) ?? throw new IOException($"the case {c.Name} starts from is not in the result files");
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
-        return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows));
+        return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows, on));
     }
 
     /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
@@ -1317,7 +1342,7 @@ internal sealed partial class SolvedResults
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null };
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {
@@ -1340,6 +1365,7 @@ internal sealed partial class SolvedResults
                     case "FrameJointForce" when ends.Length > 0 && kept!.Differ.Contains(at): ok = count == 2 && OfEnds(kept, ends[_m.Frames[at].Index], at, default, into, true); break;
                     case "FrameJointForce": ok = count == 2 && frames(at, u, factors, default, default, into); break;
                     case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
+                    case "AreaStressShell" or "AreaStrainShell" when _m.ShellSections[_m.Shells[at].Section].Layered: ok = shells.Faces(at, u, factors, into, call == "AreaStrainShell"); break;
                     default:
                         ok = shells.Work(at, u, factors, into);
                         if (ok && call == "AreaStrainShell") ThickStrain(at, into, count);

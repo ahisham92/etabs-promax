@@ -13,6 +13,10 @@ public static partial class ModelOps
 {
     static bool Etabs(StructuralModel m) => m.Target is "" or ProgramOptions.Etabs;
 
+    /// <summary>The programs whose frames share out what lies along them when divided, joined or reversed: all three. SAP2000 and SAFE follow
+    /// the rules ETABS's saves showed until their own saves say otherwise (Ahmed 2027-01-01).</summary>
+    static bool Shares(StructuralModel m) => Etabs(m) || m.Target is ProgramOptions.Sap2000 or ProgramOptions.Safe;
+
     static double? Word(List<string> tokens, string word) => E2kText.Value(tokens, word) is { } v && E2kText.TryNumber(v, out var n) ? n : null;
 
     static void SetWord(List<string> tokens, string word, double value)
@@ -112,7 +116,8 @@ public static partial class ModelOps
     static (LineObject Line, string Story) LineBetween(StructuralModel m, LineObject like, (string Point, int Level) i, (string Point, int Level) j)
     {
         var story = m.Stories[Math.Max(i.Level, j.Level)].Name;
-        var line = m.Lines.Find(l => l.Kind == like.Kind && l.Label != like.Label && l.StoriesBelowI == j.Level - i.Level && l.PointI == i.Point && l.PointJ == j.Point);
+        // Each SAP2000 frame is an object of its own: no label stands on two stories there.
+        var line = m.Target == ProgramOptions.Sap2000 ? null : m.Lines.Find(l => l.Kind == like.Kind && l.Label != like.Label && l.StoriesBelowI == j.Level - i.Level && l.PointI == i.Point && l.PointJ == j.Point);
         if (line is not null && m.LineOn(line.Label, story) is not null) throw new ArgumentException($"{line.Label}@{story} already stands where a frame of {like.Label} would go.");
         if (line is null)
             m.Lines.Add(line = new LineObject
@@ -212,6 +217,7 @@ public static partial class ModelOps
     {
         var (ri, rj) = PropertyDefs.ReleasesOf(assign);
         PropertyDefs.SetReleases(assign, rj, ri);
+        TurnRows(assign);
         foreach (var s in assign.Seconds ?? []) { var x = new LineAssign { Extra = s.Extra }; var (i2, j2) = PropertyDefs.ReleasesOf(x); PropertyDefs.SetReleases(x, j2, i2); }
         foreach (var l in assign.Extra.Concat((assign.Seconds ?? []).SelectMany(s => s.Extra)))
             for (var k = 0; k + 1 < l.Count; k += 2)
@@ -289,6 +295,8 @@ public static partial class ModelOps
                     var assign = Clone(aOn); (assign.Label, assign.Story) = (now.Label, now.Story);
                     if (same) { PropertyDefs.SetReleases(assign, ri, endB); PropertyDefs.Remove(assign.Extra, "LENGTHOFFJ"); }
                     else { PropertyDefs.SetReleases(assign, endB, rj); PropertyDefs.Remove(assign.Extra, "LENGTHOFFI"); }
+                    RowOffsets(assign, same, !same);
+                    PlaceRows(assign, (aOn, d => aFrom + (aTo - aFrom) * d), (bOn, d => bFrom + (bTo - bFrom) * d));
                     Remove(m, a); Remove(m, b);
                     m.LineAssigns.Add(assign);
                     m.LineLoads.AddRange(loads);

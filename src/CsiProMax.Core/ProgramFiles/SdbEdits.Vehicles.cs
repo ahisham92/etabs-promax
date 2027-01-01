@@ -11,8 +11,7 @@ public sealed partial class SdbEdits
     static readonly byte[] VehicleSeed = Convert.FromHexString("0109535F56656869636C65050000000843504D2D484C393306484C2D39334B0008000000000000000000000000000000010101000000000000000000000000000000000100000001000000000000000000F03F000000000000F03F0000010400000001040000000104535F57440100000001000000A6E850F7437AEE3FA3B4ED6AA8070D400300000002000000FCA9F1D24D620840FCCBEEC9C342FD3F000000000000000000000000000000000104535F57440100000003000000A6E850F7437AEE3FA3B4ED6AA8072D400300000002000000FCA9F1D24D620840FCCBEEC9C342FD3FFDF675E09C111140FDF675E09C1111400104535F57440100000004000000A6E850F7437AEE3FA3B4ED6AA8072D400300000002000000FCA9F1D24D620840FCCBEEC9C342FD3FFDF675E09C1111407D3F355EBA4922400104535F57440100000002000000A6E850F7437AEE3F00000000000000000300000002000000FCA9F1D24D620840FCCBEEC9C342FD3F0000000000000000000000000000000000000000000000000108535F43757276654D010000000000000000000108535F43757276654D0100000000000000000000000000000000F03FFD87F4DBD781D33FFD87F4DBD781E33F0000000000000F50726F6772616D2044656661756C74000000000000F03F000000000000F03F000000000000F03F01000000010000000000000000000000000000000000000000000000F03F00000000000000000000000000003440000000000000F03F000000000000000001000000010000000101000000000000000000D03F01010000000000000000000000000000000000D03F000000000000D03F000000000000000009000000");
     static readonly byte[] VehicleClassSeed = Convert.FromHexString("0108535F56436C617373010000000843504D2D484C393300010100000001010000000104535F56430100000001000000000000000000F03F");
 
-    /// <summary>P1's units (StartUp field 0): 12 is Tonf, m, C. The axle loads and spacings are kept in the model's units,
-    /// and no save shows them in another unit, so a model in other units is refused.</summary>
+    /// <summary>P1's units (StartUp field 0): 12 is Tonf, m, C. The axle loads and spacings are kept in the model's units.</summary>
     const long VehicleUnits = 12;
 
     /// <summary>Whether a vehicle record's bytes after its name are P1's HL-93K at scale 1 (the seed's header and name
@@ -32,7 +31,6 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         if (type != "HL-93K" || Math.Abs(scale - 1) > 1e-12) throw Refused($"vehicle {name}: {type} at scale {scale}; only HL-93K at scale 1 is in the saves (P1)");
-        if (root.Field("StartUp")?.Items?[0].Number != VehicleUnits) throw Refused($"vehicle {name} in a model whose units are not Tonf, m (the save's), since its axle loads are kept in the model's units");
         var misc = root.Field("BridgeMisc");
         var vehicles = misc?.Field("Vehicles") ?? throw NoTemplate("the vehicles' place");
         var classes = misc.Field("VehicleClasses") ?? throw NoTemplate("the vehicle classes' place");
@@ -40,7 +38,8 @@ public sealed partial class SdbEdits
         classes.Items ??= [];
         if (vehicles.Items.Any(v => v.Field("Name")?.Text == name) || classes.Items.Any(c => c.Field("Name")?.Text == name))
             throw new InvalidDataException($"The model already has a vehicle or vehicle class {name}.");
-        var v = Model.Layouts.ReadRecord(VehicleSeed, Model.Version);
+        var v = OwnHl93K();
+        VehicleInUnits(name);
         SetText(v.Field("Name")!, name);
         vehicles.Items.Add(v);
         Count(vehicles);

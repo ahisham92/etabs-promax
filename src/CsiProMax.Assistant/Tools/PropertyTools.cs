@@ -577,6 +577,8 @@ public static class PropertyTools
                 var x = m.AreaAssigns.First(y => y.Label == label && y.Story == story);
                 if (mods.Count > 0) PropertyDefs.SetModifiers(x.Extra, PropertyDefs.ShellModifiers, mods);
                 if (spring is not null) PropertyDefs.Put(x.Extra, "SPRINGPROP", spring.Length == 0 ? null : E2k.E2kText.Quote(spring));
+                // A wall of a stack or a floor repeated on other stories: the one made an opening gets a label of its own (SAFE, 2027-01-01).
+                if (opening == true && m.Target == ProgramOptions.Safe) SlabDefs.OwnLabel(m, x);
                 if (opening is { } op) PropertyDefs.Put(x.Extra, "OPENING", op ? "\"Yes\"" : null);
                 if (tables is not null) AssignTables.Set(x, tables);
                 if (unique is not null) x.UniqueName = unique;

@@ -204,7 +204,7 @@ static class DesignForcesTests
             Check(Notes("U03", 1).Count == 0, "beams whose factor is 1");
             Check(Notes("U03", 1, Names[1]).Count == 0, "live loads beside each other, one of them reduced, in no combination of their own (known since REF6, 2027-01-01)");
             Check(Notes("U10", 0).Single().Contains("\"Last Step\"", StringComparison.Ordinal), "steps");
-            Check(Notes("U04", 1).Single().Contains("not proven", StringComparison.Ordinal), "a snow load beside live load");
+            Check(Notes("U04", 1).Count == 0, "a snow load beside live load (known since RX2, 2027-01-01)");
             Check(Notes("U01", 1).Count == 0, "and the others are given");
 
             // the factors not read, or a factor of the engineer's own, or the moments of the columns to be reduced too: said
@@ -229,8 +229,15 @@ static class DesignForcesTests
             {
                 Make(s, folder, Content(s, method));
                 var parted = new List<string>();
-                Check(Same(s, folder, cases, 2e-3, parted) > 300 && parted.Single().StartsWith("Design Forces - Beams for UV15 is without frame QB3", StringComparison.Ordinal), "every row was compared, and the one not known is named: " + string.Join(" / ", parted));
+                Check(Same(s, folder, cases, 2e-3, parted) > 300 && parted.Count(p => p.StartsWith("Design Forces - Beams for UV15 is without frame QB3", StringComparison.Ordinal)) == 1 && parted.Count < 6, "every row was compared, and the one not known is named: " + string.Join(" / ", parted));
             }));
+        // RX2 of ETABS 23.2 (2027-01-01): snow beside a live load leaves the turns out, temperature and other loads do not; a combination in the combination that holds a live
+        // load is live load as a whole, and one two deep is neither that nor reduced. The load cases' forces are the program's own, to four decimals.
+        yield return ("design forces with snow, temperature, other loads and combinations in combinations two deep", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-kinds.tsv"), (s, folder, cases) =>
+        {
+            Make(s, folder, Content(s), s.Model(c => c switch { "SN" => "Snow", "TE" => "Temperature", _ => null! }));
+            Check(Same(s, folder, cases, 2e-3) > 500, "every row was compared");
+        }));
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES6") is { Length: > 0 } whole)
             foreach (var (method, file) in new[] { ("Step-by-Step - All", "f1.tsv"), ("Envelopes - All", "f2.tsv") })
                 yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); var parted = new List<string>(); Console.WriteLine($"  {Same(s, folder, cases, 2e-3, parted)} rows; {string.Join(" / ", parted)}"); }));

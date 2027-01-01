@@ -428,6 +428,9 @@ static class RunMonitorTests
             Check(u1[0] == 0.5 && u1[1] == -0.25, "the program's own displacements: " + string.Join(", ", u1));
             var com = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
             Check(com.Contains("UnitsAgain(m); done.SetResult(body(m))") && com.Contains("IsLong(what) ||"), "and every other call to the program, the first after an opening too");
+            // Not before a table, which has units of its own: 2.3 s of the large building's every table (Ahmed 2027-01-01).
+            foreach (var (what, by) in new[] { ("read a table", false), ("list the tables", false), ("read the fields of a table", false), ("list the load cases", false), ("list the load combinations", false), ("read JointDispl for DEAD", false), ("read a table for editing", true), ("read the joints", true), ("change a section", true), ("open the model", true) })
+                Check(CsiProMax.Assistant.Etabs.ComEtabs.ByUnits(what) == by, what);
         });
         yield return ("numeric results: results an older version kept a thousand times too small are known by the frames' stations and not shown (2027-01-01)", () =>
         {

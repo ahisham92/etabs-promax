@@ -69,11 +69,11 @@ public sealed partial class EdbEdits
         if (!OnBeamBays(record)) throw Refused($"reversing frame {frame}, which is not a beam; ETABS's own saves (X01, X02) reversed level beams");
         // One turned about its axis keeps its angle, its axes worked out again from the other end (B18 of REV1, 30 degrees, 2027-01-01).
         var angle = f[FAngle].Double;
-        if (angle != 0 && !IsEtabsFile) throw Refused($"reversing beam {frame}, turned about its axis; ETABS's own saves (X01, X02) reversed beams at 0");
+        // The same for a SAFE file, whose frame record is the same: assumed, not seen in SAFE (docs/NOT-PROVEN.md, Ahmed 2027-01-01).
+        if (angle != 0 && !IsEtabsFile) NotProven($"beam {frame}, turned about its axis, reversed as ETABS does it");
         if (angle != 0) SetFrameAngle(frame, 0);
         var curve = f[FCurve].Items!;
         var level = curve[6].Items![0].Double == curve[6].Items![1].Double;
-        if (!level && !IsEtabsFile) throw Refused($"reversing beam {frame}, which is not level");
         if (f[FJoints].Items is not { Count: 2 } ends) throw NoTemplate("a frame's two joints");
         var axes = f[FAxes].Items;
         if (axes is not { Count: 9 } || level && (axes[6].Double != 0 || axes[8].Double != 0)) throw Refused($"reversing beam {frame}, whose axis 1 is not level");

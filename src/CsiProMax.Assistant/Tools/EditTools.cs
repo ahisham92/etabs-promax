@@ -36,11 +36,11 @@ public static class EditTools
             """{"type":"object","required":["points","stories"],"properties":{"points":{"type":"array","items":{"type":"array","items":{"type":"number"},"description":"[x, y]"}},"stories":{"type":"array","items":{"type":"string"}}}}""",
             Ask.Changes, AddJoints, a => $"Draw {a.Items("points").Count()} joints"),
         new("add_frames_by_points",
-            "Draw Beam/Column/Brace in the 3-D view: a frame between two points in space, each [x1, y1, z1, x2, y2, z2]. In an ETABS model an end may be between two levels, above the top story or under the base, and the section may be None (a line with no section); in SAFE both ends are at story levels. Its type follows its inclination, by Options > Tolerances (within 1 degree of vertical a column, within 20 degrees of horizontal a beam, else a brace, by default); each is one object however many stories it spans. With 'brace' (Quick Draw Braces) each is a brace whatever its inclination, one with both ends on one level too (bracing in a floor's plane).", // ETABS itself
+            "Draw Beam/Column/Brace in the 3-D view: a frame between two points in space, each [x1, y1, z1, x2, y2, z2]. In an ETABS or SAFE model an end may be between two levels, above the top story or under the base, and the section may be None (a line with no section). Its type follows its inclination, by Options > Tolerances (within 1 degree of vertical a column, within 20 degrees of horizontal a beam, else a brace, by default); each is one object however many stories it spans. With 'brace' (Quick Draw Braces) each is a brace whatever its inclination, one with both ends on one level too (bracing in a floor's plane).", // ETABS itself
             """{"type":"object","required":["frames","section"],"properties":{"frames":{"type":"array","items":{"type":"array","items":{"type":"number"}},"description":"[x1, y1, z1, x2, y2, z2]"},"section":{"type":"string"},"brace":{"type":"boolean"}}}""",
             Ask.Changes, AddFramesByPoints, a => a.TryGetProperty("brace", out var b) && b.ValueKind == JsonValueKind.True ? $"Draw {a.Items("frames").Count()} braces" : $"Draw {a.Items("frames").Count()} frames"),
         new("add_areas_by_points",
-            "Draw Floor/Wall in the 3-D view: an area on its corners in space, each [[x, y, z], ...] in order round its edge, all in one plane. In an ETABS model a corner may be between two levels, a wall or ramp has three or four corners, and the section may be None; in SAFE every corner is at a story level. Its type follows its inclination, by Options > Tolerances (within 20 degrees of level a floor, within 1 degree of upright a wall, else a ramp, by default); each is one object however many stories it spans.", // ETABS itself
+            "Draw Floor/Wall in the 3-D view: an area on its corners in space, each [[x, y, z], ...] in order round its edge, all in one plane. In an ETABS or SAFE model a corner may be between two levels, a wall or ramp has three or four corners, and the section may be None. Its type follows its inclination, by Options > Tolerances (within 20 degrees of level a floor, within 1 degree of upright a wall, else a ramp, by default); each is one object however many stories it spans.", // ETABS itself
             """{"type":"object","required":["areas","section"],"properties":{"areas":{"type":"array","items":{"type":"array","items":{"type":"array","items":{"type":"number"}}},"description":"[[x, y, z], ...], three corners or more"},"section":{"type":"string","description":"The section, for a floor or ramp (and a wall when no wall_section is given)."},"wall_section":{"type":"string","description":"The section an area that comes out a wall takes."}}}""",
             Ask.Changes, AddAreasByPoints, a => $"Draw {a.Items("areas").Count()} areas"),
         new("replicate_objects",
@@ -126,7 +126,7 @@ public static class EditTools
         var braces = Numbers(a, "braces", 4);
         var stories = Stories(a, link.Model);
         var section = a.Need("section");
-        if (!link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
+        if (!NoFrameSection(link.Model, section) && !link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
         return Core(() => link.Edit(m =>
         {
             var made = new List<string>();
@@ -163,6 +163,9 @@ public static class EditTools
         }));
     }
 
+    /// <summary>A frame drawn with Property None, as SAP2000 keeps one (Ahmed 2027-01-01).</summary>
+    private static bool NoFrameSection(StructuralModel m, string section) => section == "None" && m.Target == ProgramOptions.Sap2000;
+
     private static JsonNode AddFramesByPoints(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -171,7 +174,7 @@ public static class EditTools
         var brace = a.TryGetProperty("brace", out var b) && b.ValueKind == JsonValueKind.True;
         // No section at all, a null line (Draw > Draw Beam/Column/Brace, Property None).
         if (EtabsTools.NoSection(a, e)) section = "None";
-        else if (!link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
+        else if (!NoFrameSection(link.Model, section) && !link.Model.FrameSections.Exists(s => s.Name == section)) throw new ToolInputException($"There is no frame section '{section}'.");
         return Core(() => link.Edit(m =>
         {
             var made = frames.Select(f => m.AddFrame(new Xyz(f[0], f[1], f[2]), new Xyz(f[3], f[4], f[5]), section, brace)).Select(x => (JsonNode)(x.Label + "@" + x.Story)).ToArray();
@@ -189,7 +192,7 @@ public static class EditTools
         var section = a.Need("section");
         var wall = a.Text("wall_section") is { Length: > 0 } w ? w : null;
         foreach (var name in new[] { section, wall }.OfType<string>())
-            if (!(name == "None" && link.Model.Target is "" or "etabs") && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
+            if (!(name == "None" && link.Model.Target is "" or "etabs" or "safe" or "sap2000") && !link.Model.ShellSections.Exists(s => s.Name == name)) throw new ToolInputException($"There is no slab or wall section '{name}'.");
         return Core(() => link.Edit(m =>
         {
             var diaphragm = m.NewFloorDiaphragm(); // a floor's, as Draw Floor gives it
@@ -546,7 +549,7 @@ public static class EditTools
                     break;
                 default:
                 {
-                    var t = ModelerTools.Quick(a, m.Title, kind);
+                    var t = ModelerTools.Quick(a, m.Title, kind, m.Target);
                     if (a.TryGetProperty("use", out var u) && u.ValueKind == JsonValueKind.Object)
                         foreach (var p in u.EnumerateObject()) if (p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() is { Length: > 0 } v) t.Use[p.Name] = v;
                     var areas = m.AreaAssigns.Count; var frames = m.LineAssigns.Count;
@@ -600,6 +603,15 @@ public static class EditTools
     {
         var link = Offline(e);
         var objects = Find(a, link.Model);
+        var hinged = objects.Where(o => ModelOps.LosesHinges(link.Model, o)).ToList();
+        // Named only when the frame was divided: one that nothing crosses stays whole, hinges and all.
+        JsonNode Done(StructuralModel m, List<ModelOps.Obj> made)
+        {
+            var r = new JsonObject { ["parts"] = Names(made) };
+            var gone = hinged.Where(o => !m.LineAssigns.Exists(x => x.Label == o.Label && x.Story == o.Story) || made.Contains(o)).ToList();
+            if (gone.Count > 0) r["note"] = $"{e.Program.Name} takes the hinges off a frame that is divided, and so did this: {string.Join(", ", gone)}. Assign them again to the parts that need them.";
+            return r;
+        }
         if (a.TryGetProperty("levels", out var lv) && lv.ValueKind == JsonValueKind.True)
             return Core(() => link.Edit(m =>
             {
@@ -607,7 +619,7 @@ public static class EditTools
                 bool Many(ModelOps.Obj o) => o.Line ? Math.Abs(m.Line(o.Label)!.StoriesBelowI) > 1 : m.Area(o.Label)!.StoriesBelow is { Count: > 0 } b && b.Max() - b.Min() > 1;
                 var many = objects.Where(Many).ToList();
                 if (many.Count == 0) throw new ArgumentException("None of the selected objects spans more than one story: no story level lies between their ends.");
-                return (JsonNode)new JsonObject { ["parts"] = Names(many.SelectMany(o => o.Line ? ModelOps.DivideAtLevels(m, o) : ModelOps.DivideAreaAtLevels(m, o)).ToList()) };
+                return Done(m, many.SelectMany(o => o.Line ? ModelOps.DivideAtLevels(m, o) : ModelOps.DivideAreaAtLevels(m, o)).ToList());
             }));
         if (a.TryGetProperty("points", out var pv) && pv.ValueKind == JsonValueKind.Array)
         {
@@ -625,10 +637,10 @@ public static class EditTools
                     if (at.Any(t => t > 1e-6 && t < 1 - 1e-6)) made.AddRange(ModelOps.DivideAt(m, o, at));
                 }
                 if (made.Count == 0) throw new ArgumentException("Nothing crosses the selected beams between their ends: they stay whole.");
-                return (JsonNode)new JsonObject { ["parts"] = Names(made) };
+                return Done(m, made);
             }));
         }
         var parts = a.Whole("parts", 2);
-        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["parts"] = Names(objects.SelectMany(o => ModelOps.Divide(m, o, parts)).ToList()) }));
+        return Core(() => link.Edit(m => Done(m, objects.SelectMany(o => ModelOps.Divide(m, o, parts)).ToList())));
     }
 }

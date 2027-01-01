@@ -114,7 +114,8 @@ internal static class EarlyTables
             if (cases.Contains(name) && SolvedResults.HistoryIn(y, name, t) is { } h) times.Add((name, y.Case(name)!.Code == 505 ? "LinModHist" : "NonModHist", h));
         foreach (var (name, type, of) in times)
         {
-            if (SolvedResults.Pushed(y, of) is not { } pushed) continue;
+            if (SolvedResults.Pushed(y, of) is not { } pushed || SolvedResults.OnSupports(y, of, !sap) is not { } loaded) continue;
+            pushed = [.. pushed, .. loaded];
             double[]?[] each = [.. Enumerable.Range(0, of.Of.Length).Select(m => y.GetBaseReaction(of.Modal, m)), .. pushed.Select(p => y.BaseOf(p.Shape))];
             double[][] amounts = [.. of.Of, .. pushed.Select(p => p.Of)];
             if (each.Any(r => r is null)) continue;

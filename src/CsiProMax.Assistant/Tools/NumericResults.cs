@@ -143,6 +143,10 @@ internal static class NumericResults
         return null;
     });
 
+    /// <summary>Whether a call to the program is one of <see cref="Call(ICsiLink, string, IReadOnlyList{string}, IReadOnlyList{string}, string, int)"/>'s, which set the units before each read.</summary>
+    internal static bool SetsUnits(string what) => 
+        what.Split(' ', 4) is ["read", var call, "for", _] && call.Length > 4 && char.IsUpper(call[0]) && call.All(char.IsLetter);
+
     /// <summary>The results of one load case by one call (see the overload for several).</summary>
     internal static Read Call(ICsiLink link, string call, string loadCase) => Call(link, call, [loadCase]);
 
@@ -260,6 +264,9 @@ internal static class NumericResults
         /// </summary>
         public IReadOnlySet<string> Combinations { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
+        /// <summary>The combinations' parts, for those of <see cref="Combinations"/> that are added up here step by step (<see cref="Sums"/>).</summary>
+        public IReadOnlyDictionary<string, Combos.Def>? Defs { get; init; }
+
         /// <summary>The first load case of each call, on the window that ran the model; the calls that worked.</summary>
         public HashSet<string> Probe(ICsiLink main, IEnumerable<string> calls)
         {
@@ -284,6 +291,7 @@ internal static class NumericResults
             var fromY = FromY(main, ordered.Where(c => _calls.Contains(c) && Solved?.Calls.Contains(c) != true).ToList(), keep);
             foreach (var c in ordered.Where(_calls.Contains))
             {
+                OwnSums(main, c);
                 var todo = new List<int>();
                 var solved = Solved?.Calls.Contains(c) == true;
                 for (var i = solved ? 0 : 1; i < cases.Count; i++)
@@ -300,6 +308,19 @@ internal static class NumericResults
         }
 
         private bool? _keep;
+
+        /// <summary>One call's combinations that add nonlinear load cases step by step, made here once the program's own of the first of them is the same (<see cref="Sums"/>).</summary>
+        private void OwnSums(ICsiLink main, string call)
+        {
+            if (Solved is not { } solved || Defs is not { } defs || Combinations.Count == 0 || solved.EachCase) return;
+            var (made, said) = Sums(call, [.. Enumerable.Range(0, cases.Count).Where(i => Combinations.Contains(cases[i]))], i => cases[i], defs, solved, main.Program.Name,
+                c => solved.Unproven(call, c) is null && (solved.StepsShown(call, c) < 2 || solved.UnprovenStep(call, c) is null),
+                i => (InFolder(folder, call, i) || Read(main, call, [i], out _, out _)) && InFolder(folder, call, i) ? Load(folder, call, i) : null,
+                (i, rows) => Keep(folder, call, i, rows));
+            if (said is null) return;
+            SolvedNotes.Add(said);
+            TraceLine($"{said} ({made} made)");
+        }
 
         /// <summary>Whether a call's load cases in the folder were read by this run to check them one by one (SAFE's), so they are not read again.</summary>
         private bool Checked(string call) => Solved is { EachCase: true } && SolvedResults.Fields.ContainsKey(call);
@@ -999,6 +1020,42 @@ internal static class NumericResults
         }
     }
 
+    /// <summary>
+    /// The combinations that add two or more nonlinear load cases step by step, added up from the steps the program's files hold instead of asked of the program
+    /// (Ahmed 2027-01-01: nothing of SAP2000's results is left to SAP2000). The first is read from the program and set against ours, every row and value; only when they
+    /// are the same are the others made here. One with a load case that is not proven, or whose steps are not here, is left to the program. How many were made, and what to say.
+    /// </summary>
+    internal static (int Made, string? Said) Sums(string call, IReadOnlyList<int> combinations, Func<int, string> name, IReadOnlyDictionary<string, Combos.Def> defs, SolvedResults solved, string program,
+        Func<string, bool> proven, Func<int, Read?> own, Action<int, Read> keep)
+    {
+        string? on = null; var made = 0;
+        foreach (var i in combinations)
+        {
+            Read ours;
+            try
+            {
+                ours = Combos.Build(call, name(i), defs,
+                    c => solved.Has(call, c) && proven(c) ? solved.Rows(call, c) : throw new KeyNotFoundException("not worked out here"),
+                    c => solved.StepsShown(call, c) is > 1 and var n ? new(n, s => solved.Step(call, c, s + 1)) : null);
+            }
+            catch (Exception ex) when (ex is Combos.NotBuilt or IOException or InvalidOperationException) { continue; }
+            if (ours.Rows == 0) continue;
+            if (on is null)
+            {
+                if (own(i) is not { } theirs) return (0, null);
+                var apart = Combos.Compare(ours, theirs);
+                var off = ours.Rows != theirs.Rows || apart.Count == 0 || apart.Any(f => f.Rows != ours.Rows) ? $"{theirs.Rows} rows of {program}'s against {ours.Rows}"
+                    : apart.FirstOrDefault(f => !Combos.Same(f.Diff, f.Scale)) is { Field: { } field } worst ? $"{field} by {worst.Diff.ToString("G4", CultureInfo.InvariantCulture)} of {worst.Scale.ToString("G4", CultureInfo.InvariantCulture)}" : null;
+                if (off is not null) return (0, $"{call} of the combinations that add nonlinear load cases step by step is read from {program}: what was added up for {name(i)} is not the same ({off}).");
+                on = name(i);
+                continue;
+            }
+            keep(i, ours);
+            made++;
+        }
+        return (made, on is null ? null : $"{call} of the combinations that add nonlinear load cases step by step is added up here and is {program}'s own, checked on {on}.");
+    }
+
     /// <summary>What is left on a disk before the read stops writing to it: 1 GB, room for Windows and the program.</summary>
     internal static long DiskReserve { get; set; } = 1L << 30;
 
@@ -1321,16 +1378,17 @@ internal static class NumericResults
     {
         /// <summary>Fewer rows are sent as text, which takes no time then.</summary>
         internal static int Least { get; set; } = 50_000;
-        private readonly List<byte[]> _parts = [];
+        private readonly List<(long At, Array Values)> _parts = [];
         private long _length;
 
-        private long Put(byte[] part) { var at = _length; _parts.Add(part); _length += part.Length; if (_length % 8 is > 0 and var over) { _parts.Add(new byte[8 - over]); _length += 8 - over; } return at; }
+        /// <summary>Where the values come in the answer, each column at a place a number may begin; they are copied once, when it is made.</summary>
+        private long Put(Array values) { var at = _length; _parts.Add((at, values)); _length = (at + Buffer.ByteLength(values) + 7) / 8 * 8; return at; }
 
         /// <summary>A table: each field is a list of names with each row's place in it, one name for every row, or numbers with the form they are written in.</summary>
         internal JsonObject Of(string name, Read read, string loadCase, List<(string Name, string[] Values)> keys, List<(string Name, double[] Values)> nums, int obj, int elm, List<string> fields)
         {
             static string Clean(string s) => s.AsSpan().IndexOfAny('\t', '\n', '\r') < 0 ? s : s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
-            var coded = new (List<string> Names, byte[] At)[keys.Count];
+            var coded = new (List<string> Names, int[] At)[keys.Count];
             Parallel.For(0, keys.Count, k =>
             {
                 List<string> names = []; var place = new Dictionary<string, int>(StringComparer.Ordinal); var at = new int[read.Rows];
@@ -1343,10 +1401,10 @@ internal static class NumericResults
                     if (!ReferenceEquals(v, last)) { last = v; if (!place.TryGetValue(v, out of)) { place[v] = of = names.Count; names.Add(Clean(v)); } }
                     at[i] = of;
                 }
-                coded[k] = (names, MemoryMarshal.AsBytes(at.AsSpan()).ToArray());
+                coded[k] = (names, at);
             });
             var columns = new JsonArray(coded.Select(c => (JsonNode)new JsonObject { ["names"] = new JsonArray(c.Names.Select(n => (JsonNode)n).ToArray()), ["at"] = Put(c.At) }).ToArray()) { new JsonObject { ["one"] = Clean(loadCase) } };
-            foreach (var n in nums) columns.Add(new JsonObject { ["digits"] = n.Name == "StepNum" ? 0 : read.Width == 4 ? 7 : 10, ["at"] = Put(MemoryMarshal.AsBytes(n.Values.AsSpan(0, read.Rows)).ToArray()) });
+            foreach (var n in nums) columns.Add(new JsonObject { ["digits"] = n.Name == "StepNum" ? 0 : read.Width == 4 ? 7 : 10, ["at"] = Put(n.Values.Length == read.Rows ? n.Values : n.Values[..read.Rows]) });
             return new JsonObject { ["name"] = name, ["fields"] = new JsonArray(fields.Select(f => (JsonNode)f).ToArray()), ["count"] = read.Rows, ["columns"] = columns };
         }
 
@@ -1356,12 +1414,16 @@ internal static class NumericResults
             if (_length == 0) return null;
             var text = Encoding.UTF8.GetBytes(answer.ToJsonString());
             var start = 8 + (text.Length + 7) / 8 * 8;
-            var all = new byte[start + _length];
+            var all = GC.AllocateUninitializedArray<byte>(checked((int)(start + _length)));
             BitConverter.TryWriteBytes(all, (long)text.Length);
             all.AsSpan(8, start - 8).Fill((byte)' ');
             text.CopyTo(all, 8);
-            long at = start;
-            foreach (var p in _parts) { p.CopyTo(all, at); at += p.Length; }
+            Parallel.ForEach(_parts, p =>
+            {
+                var (to, length) = ((int)(start + p.At), Buffer.ByteLength(p.Values));
+                Buffer.BlockCopy(p.Values, 0, all, to, length);
+                all.AsSpan(to + length, (8 - length % 8) % 8).Clear();
+            });
             return all;
         }
     }
@@ -1501,7 +1563,8 @@ internal static class NumericResults
                             if (i < 0 || !Have(folder, g.Key, i)) throw new KeyNotFoundException(complete ? "not read in the run" : "still being read");
                             if (!InFolder(folder, g.Key, i) && Worked(folder, g.Key, i) is { } from) waits ??= from.From.Unproven(g.Key, lc);
                             return Whole(Load(folder, g.Key, i), lc);
-                        });
+                        }, lc => index.Cases.IndexOf(lc) is >= 0 and var i && Worked(folder, g.Key, i) is { } by && by.From.StepsShown(g.Key, lc) is > 1 and var n
+                            ? new(n, s => Whole(by.From.Step(g.Key, lc, s + 1), lc, s + 1)) : null);
                     }
                     catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not built: {ex.Message}."); continue; }
                     if (!checks.TryGetValue(def.Type, out var said)) notes.Add($"{name} for {c}: {ComboNotProven}");

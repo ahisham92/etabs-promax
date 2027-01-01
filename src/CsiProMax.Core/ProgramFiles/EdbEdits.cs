@@ -131,6 +131,7 @@ public sealed partial class EdbEdits
         foreach (var (i, v) in new[] { (JX, x), (JY, y), (JZ, z - dz), (JX2, x), (JY2, y), (JZ2, z - dz) }) SetDouble(f[i], v);
         f[JConnected].Number = 0;
         f[JUserJoint].Number = 1;
+        if (dz != 0) NotProven("an object with a joint between two levels, kept as ETABS keeps it");
         if (atBase && dz != 0 && f[5].Number == 12) f[5].Number = 7; // off the base level it is no base joint (F15 of refused-5, 2027-01-01)
         // Every joint SAFE 20.1 drew itself holds 7 in its flags field, where the model's own joints hold 0 (its saves 01
         // to 03 and 18, Ehab 2026-12-06).
@@ -567,7 +568,7 @@ public sealed partial class EdbEdits
     {
         var ends = new[] { jointI, jointJ }.Select(n => Find(List(ObjectsSection, JointList, "joints"), JName, n, "joint", "Joint", 8).Items!).ToList();
         // One whose ends are at two heights (F12 and F17 of refused-5, ETABS 23.2's own, 2027-01-01).
-        if (IsEtabsFile && (ends[0][JStory].Number != ends[1][JStory].Number || ends[0][JZ].Double != ends[1][JZ].Double)) return AddBrace(jointI, jointJ, section, beam: true);
+        if ((IsEtabsFile || IsSafeFile) && (ends[0][JStory].Number != ends[1][JStory].Number || ends[0][JZ].Double != ends[1][JZ].Double)) return AddBrace(jointI, jointJ, section, beam: true);
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
         if (!IsNoSection(section) || sections.Exists(s => s.Field("Name")?.Text == section)) return AddFrame(jointI, jointJ, section);
         var beam = List(ObjectsSection, FrameList, "frames").Where(f => f.Items![FKind].Number == BeamKind && f.Items[FSection].Number > 0).Select(f => (int)f.Items![FSection].Number).FirstOrDefault(1);
@@ -839,8 +840,8 @@ public sealed partial class EdbEdits
         var story = corners.Min(c => c.Items![JStory].Number);
         (double Cx, double Cy, double[] Up)? slope = null;
         if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != corners[0].Items![JZ].Double))
-            slope = (IsEtabsFile ? FreeArea(corners.Select(c => (c.Items![JNumber].Number, c.Items[JStory].Number, c.Items[JX].Double, c.Items[JY].Double, c.Items[JZ].Double)).ToArray()) : null)
-                ?? throw Refused(IsEtabsFile ? "an area whose joints are not in one plane" : "an area not flat on one level");
+            slope = (IsEtabsFile || IsSafeFile ? FreeArea(corners.Select(c => (c.Items![JNumber].Number, c.Items[JStory].Number, c.Items[JX].Double, c.Items[JY].Double, c.Items[JZ].Double)).ToArray()) : null)
+                ?? throw Refused("an area whose joints are not in one plane");
         // A corner with nothing connected yet (just added for this floor: replace floors, a slab on new corners) gets
         // its lists of connected objects, as a new beam's ends do (AddFrame).
         foreach (var c in corners)
@@ -870,7 +871,7 @@ public sealed partial class EdbEdits
         // moment and the area each corner carries positive.
         if (shape.Area == 0 || shape.Area < 0 && many) throw Refused("an area whose joints are not counter-clockwise");
         var clockwise = shape.Area < 0;
-        if (clockwise && !three && IsSafe20) throw Refused("an area whose joints are not counter-clockwise");
+        if (slope is not null || clockwise && !three && IsSafe20) NotProven("a floor on a slope or drawn clockwise, kept as ETABS keeps it");
         var noSection = IsNoSectionFloor(property);
         var propertyIndex = noSection ? 0 : ShellPropertyIndex(property);
         // SAFE 20.1 names a new object by the lowest free number (its own saves 02 and 03: joints 54 to 58, area 2).
@@ -1146,7 +1147,6 @@ public sealed partial class EdbEdits
         // Draw Wall with Property None (N2 of refused-4, 2027-01-01): a wall's record but for its bay, which is a null area's, no property
         // and no slab design record.
         var noSection = !opening && IsNoSectionFloor(property);
-        if (noSection && !IsEtabsFile) throw Refused("an upright area with no section");
         // Another shape is the wall of that shape with the same differences (the release after 0.5.2, Ahmed 2027-01-01).
         if (noSection && (sloped || piece || odd is not null)) NotProvenInEtabs("an area with no section that is not an upright rectangle from one story to the next");
         var propertyIndex = noSection ? 0 : ShellPropertyIndex(property);
@@ -1162,7 +1162,7 @@ public sealed partial class EdbEdits
         var template = safe20 ? shells.LastOrDefault(Safe20Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Safe20Floor) ?? throw NoTemplate("a four-joint floor")
             : shells.LastOrDefault(Floor) ?? ShapesList(ObjectsSection, ShellList).LastOrDefault(Floor)
             ?? (first = FirstArea("slab", propertyIndex)) ?? throw NoTemplate("a four-joint floor");
-        var bays = Model.Section(BaysSection).Items![safe20 ? (opening ? NullAreaBayList - 1 : WallBayList - 1) : opening || noSection ? NullAreaBayList : WallBayList];
+        var bays = Model.Section(BaysSection).Items![safe20 ? (opening || noSection ? NullAreaBayList - 1 : WallBayList - 1) : opening || noSection ? NullAreaBayList : WallBayList];
         bays.Items ??= [];
         // A wall over a wall bay the file has (the same wall a story up or down: a wall stack) stands on that bay, as the
         // walls of one label on several stories of Ahmed's run copy share theirs, and keeps the bay's label (0.4.115
@@ -3008,7 +3008,7 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         if (IsNoSectionFloor(property)) { TurnToNoSection(record); return; }
         var index = ShellPropertyIndex(property);
-        if (IsEtabsFile && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSection(record, index); return; }
+        if ((IsEtabsFile || IsSafeFile) && record.Items![SBayList].Number == NullAreaBayKind) { TurnToSection(record, index); return; }
         record.Items![SProperty].Number = index;
         // SAFE 20.1 changes the one field (its own save 10 of 2026-12-06: Section 5 to 6, field 29 left at 5).
         if (record.Format != Safe20Shell) record.Items[SProperty2].Number = index;
@@ -4586,6 +4586,9 @@ public sealed partial class EdbEdits
             ?? (IsSafe20 ? Safe20BeamFromColumn(frames) ?? Safe20BareBeam(frames) : null)
             ?? (IsSafe227 ? BareBeam(frames) : null)
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f) && f.Items![FSection].Number == section) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(Plain)
+            // A new SAFE model's first beam: the file has no frame yet, so the start file's own column or beam is the pattern (Ahmed 2027-01-01).
+            ?? (IsSafe20 ? Safe20BeamFromColumn(ShapesList(ObjectsSection, FrameList)) ?? Safe20BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
+            ?? (IsSafe227 ? BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
     }
 
@@ -4616,7 +4619,7 @@ public sealed partial class EdbEdits
     Value? Safe20BeamBay()
     {
         if (!IsSafe20) return null;
-        var column = List(BaysSection, ColumnBayList, "column bays").LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1);
+        var column = List(BaysSection, ColumnBayList, "column bays").Concat(ShapesList(BaysSection, ColumnBayList)).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 1);
         if (column is null) return null;
         var bay = column.Clone();
         bay.Items![6].Number = 0;
