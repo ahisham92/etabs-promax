@@ -5004,21 +5004,24 @@ function diagram(p, M) {
   // ETABS's Show Contours: the diagram in the colours of the values along it, without a line round it; with Extrude the sections themselves stand in them and no diagram (displays-0102/b1, 2027-01-01).
   const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
   const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...(k => k ? mul(rgb(c), 1 / (k + len(rgb(c)))) : rgb(c))(etrLit({p3d: p.mode === "3d"}, "frame")), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
-  const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
-  const k = res.userScale ? res.userScale : (etrOn() && !isLoad ? etrDrawnSize(p.mode === "elev") : typical * 0.42) * (res.scale / 50) / max;
+  const own = etrOn() && !isLoad, lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
+  const k = res.userScale ? res.userScale : (own ? etrDrawnSize(p.mode === "elev") : typical * 0.42) * (res.scale / 50) / max;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
   // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
   // with Show Values the lines stand in these colours, one at every station (pictures of 2027-01-01).
-  // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark line round it (RS1N, 2027-01-01), unless the colours are chosen in Output Colors.
-  const own = etrOn() && !isLoad, out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
-  let pc = sap ? [0, 0, 1, 1] : own ? out.pos || [1, 1, 0, .8] : T.pos, nc = sap ? [1, 0, 0, 1] : own ? out.neg || [1, 0, 0, .8] : T.neg, pe = sap ? dark : own ? dark : rgb(T.posEdge), ne = sap || own ? dark : rgb(T.negEdge), ink = null;
+  // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark red line round it and at every station (E1 and AS4, displays-0102, 2027-01-01), unless the colours are chosen in Output Colors.
+  const out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
+  let pc = sap ? [0, 0, 1, 1] : own ? out.pos || [1, 1, 0, .8] : T.pos, nc = sap ? [1, 0, 0, 1] : own ? out.neg || [1, 0, 0, .8] : T.neg, pe = sap ? dark : own ? [0.545, 0, 0, 1] : rgb(T.posEdge), ne = sap ? dark : own ? pe : rgb(T.negEdge), ink = null;
+  // Without Fill Diagram it is all yellow, negative too: the line along the values and one at every station but the first (TOWER, 2027-01-01).
+  const bare = own && !res.fill && !etc;
   const two = low && !stress, sapInk = which => { if (own) { if (two) pc = nc = which ? [0.18, 0.545, 0.341, .8] : [0, 0, 1, .8]; return; } if (two) { pc = nc = which ? [0, 0, 0.545, 1] : [0.565, 0.933, 0.565, 1]; ink = which ? "#00008b" : "#90ee90"; } if (values || two) { pe = pc; ne = nc; } };
   const V = (L, q, c) => L.push(q[0], q[1], q[2], c[0], c[1], c[2], c[3] ?? 1);
   const vis = p.vis;
   let shownCount = 0; for (const f of frames) if (vis && vis[f.id] && map.has(f.name)) shownCount++;
   for (const map of maps) for (const f of frames) {
     if (sap || own && two) sapInk(map === low);
+    if (bare) pe = ne = [...pc.slice(0, 3), 1];
     if (!vis || !vis[f.id] || !isLoad && !etrFrameShown(f)) continue;
     const rows = map.get(f.name); if (!rows || rows.length < 2) continue;
     const ax = memberAxes(f);
@@ -5054,7 +5057,7 @@ function diagram(p, M) {
         V(outl, tip[i], e); V(outl, tip[i + 1], e);
       }
     }
-    if (!bandEnds || sap) for (const i of [0, rows.length - 1]) { const e = bandEnds ? [0, 0, 1, 1] : rows[i][comp] >= 0 ? pe : ne; V(outl, base[i], e); V(outl, tip[i], e); }
+    if (!bandEnds || sap) for (const i of own ? rows.keys() : [0, rows.length - 1]) { if (bare && !i) continue; const e = bandEnds ? [0, 0, 1, 1] : rows[i][comp] >= 0 ? pe : ne; V(outl, base[i], e); V(outl, tip[i], e); }
     if (isLoad) for (let k = 1; k < 10; k++) { // the arrows inside a load diagram
       const s = ax.len * k / 10; let i = 0; while (i + 1 < rows.length - 1 && rows[i + 1].s < s) i++;
       const r0 = rows[i], r1 = rows[i + 1] || r0, w = r1.s > r0.s ? r0[comp] + (r1[comp] - r0[comp]) * (s - r0.s) / (r1.s - r0.s) : r0[comp];
