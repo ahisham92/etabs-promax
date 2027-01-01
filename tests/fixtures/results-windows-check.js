@@ -46,6 +46,10 @@ eq(["A to B","A to <=B",">E","LS to CP","> CP"].map(rwnHinge), ["AtoB","AtoB","B
   // Past the end of the curve, at 5 g on ground D: along the flat line.
   const e5 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: (s => T => s(T) * g)(rwnSteps(T => rwnDesign(T, 5, 1.35, 2.5, 1, 0.2, 0.8, 2, 0.2, false), 0.2, 0.8, 2)), tc: 0.8, iterate: true});
   much({...e5, fy: e5.fy / g, se: e5.se / g}, {fy: 7.769, dy: 15.823621, t: 2.863, se: 3.952, det: 8.050122, dt: 8.050122}, 3e-4, "EC 8 at 5 g"); if (!e5.past || e3.past) throw new Error("past the curve");
+  // Type 2, ground B (pictures of 2027-01-01): at 3 g a target on the curve, at 3.5 g the iteration goes round and ETABS says that none was found, with the values of the step it stopped at.
+  const b2 = ag => rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: (s => T => s(T) * g)(rwnSteps(T => rwnDesign(T, ag, 1.35, 2.5, 1, 0.05, 0.25, 1.2, 0.2, false), 0.05, 0.25, 1.2)), tc: 0.25, iterate: true}), b3 = b2(3), b35 = b2(3.5);
+  near(b3.dt, 0.183142, 2e-4, "ec8 3 g"); near(b3.dy, 0.141377, 2e-4, "ec8 3 g dy"); near(b3.fy / g, 7.231, 1e-3, "ec8 3 g fy"); if (!b3.found || b3.past) throw new Error("ec8 3 g is found on the curve");
+  near(b35.dt, 0.205447, 2e-4, "ec8 3.5 g"); near(b35.fy / g, 6.997, 1e-3, "ec8 3.5 g fy"); near(b35.t, 0.272, 5e-4, "ec8 3.5 g T"); if (b35.found) throw new Error("ec8 3.5 g has no target");
   const n3 = rwnN2(n2.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => rwnDesign(T, 3, 0.9, 2.4438, 1, 0.24, 0.722, 13.6, 0.2, true) * g, tc: 0.722, italian: true, t: t1});
   much({...n3, d: n3.dt * pf1, v: rwnAt(curve, n3.dt * pf1)}, {d: 0.142552, v: 4034.2117, det: 0.115009, dy: 0.132515}, 3e-4, "NTC at 3 g");
   // Response Spectrum Curves of joint 1 of Story3 in the modal history LMH: ETABS's own table, mm/sec2, dampings 0, 0.02, 0.03, 0.05, 0.07, 0.1.
