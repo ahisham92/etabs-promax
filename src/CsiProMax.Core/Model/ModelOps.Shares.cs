@@ -193,7 +193,7 @@ public static partial class ModelOps
 
     /// <summary>A column or brace turned end for end (Reverse Frame Connectivity), as ETABS 23.2 leaves it in REV1: a new label whose first
     /// point is the upper one, on the same story, its loads at the relative distances they had.</summary>
-    static Obj ReverseUpright(StructuralModel m, Obj o)
+    static Obj ReverseUpright(StructuralModel m, Obj o, bool local = false)
     {
         var line = m.Line(o.Label)!;
         var s = m.StoryIndex(o.Story);
@@ -201,10 +201,11 @@ public static partial class ModelOps
         var now = new Obj(true, made.Label, story);
         var assign = Clone(m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story));
         assign.Label = made.Label; assign.Story = story;
-        TurnEnds(assign);
-        var (loads, hinges) = (m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).Select(Clone).ToList(), HingesAt(m, o, d => 1 - d));
+        if (!local) TurnEnds(assign);
+        if (!local && m.Target == ProgramOptions.Sap2000) TurnAngle(assign);
+        var (loads, hinges) = (m.LineLoads.Where(l => l.Object == o.Label && l.Story == o.Story).Select(Clone).ToList(), HingesAt(m, o, d => local ? d : 1 - d));
         foreach (var l in loads) (l.Object, l.Story) = (made.Label, story);
-        if (m.Target == ProgramOptions.Sap2000) loads.ForEach(TurnPlace);
+        if (!local && m.Target == ProgramOptions.Sap2000) loads.ForEach(TurnPlace);
         TakeGroups(m, o, now);
         Remove(m, o);
         m.LineAssigns.Add(assign);
@@ -216,12 +217,24 @@ public static partial class ModelOps
     /// <summary>A SAP2000 frame's load stays where it stands when the frame is turned end for end: its distances count from the new I end, a trapezoid's two
     /// sizes change places. SAP2000 26.3's own Assign > Frame > Reverse Connectivity, its choice "Keep Assigns in Same Global Orientation", made 2 to 8 from 0.2 to 0.9 into 8 to 2 from 0.1 to 0.8 (R1, 2027-01-01);
     /// ETABS keeps the relative distances instead (REV1).</summary>
+    /// <remarks>Its local axes 1 and 3 point the other way after the turn and axis 2 stays, so a load given in axis 1 or 3, force or moment, point or along the
+    /// frame, changes its sign and one in axis 2 or a global direction does not (REV0 to REV1 of gaps-053, every kind on a beam, a column and a brace, 2027-01-01).</remarks>
     static void TurnPlace(LineLoad l)
     {
+        if (TypeOf(l) is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM" or "POINTF" or "POINTM" && E2kText.Unquote(E2kText.Value(l.Tokens, "DIR") ?? "") is "1" or "3")
+            for (var k = 0; k + 1 < l.Tokens.Count; k++)
+                if (l.Tokens[k].ToUpperInvariant() is "FVAL" or "MVAL" or "FSTART" or "FEND" or "MSTART" or "MEND" && E2kText.TryNumber(l.Tokens[k + 1], out var n) && n != 0)
+                    l.Tokens[k + 1] = E2kText.Number(-n);
         if (!Placed(l) || WholeLength(l)) return;
         if (Word(l.Tokens, "RDIST") is { } at) SetWord(l.Tokens, "RDIST", 1 - at);
         if (Word(l.Tokens, "RDSTART") is not { } a || Word(l.Tokens, "RDEND") is not { } b || Word(l.Tokens, "FSTART") is not { } v || Word(l.Tokens, "FEND") is not { } w) return;
         SetWord(l.Tokens, "RDSTART", 1 - b); SetWord(l.Tokens, "RDEND", 1 - a); SetWord(l.Tokens, "FSTART", w); SetWord(l.Tokens, "FEND", v);
+    }
+
+    /// <summary>The angle of a SAP2000 frame's local axes changes its sign when the frame is turned end for end, so the section stands as it stood (REV1, 30 to -30).</summary>
+    static void TurnAngle(LineAssign assign)
+    {
+        if (PropertyDefs.Value(assign.Extra, "ANG") is { } v && E2kText.TryNumber(v, out var n) && n != 0) PropertyDefs.Put(assign.Extra, "ANG", E2kText.Number(-n));
     }
 
     /// <summary>A frame's releases and end offsets change ends, those of a second frame on its line too.</summary>

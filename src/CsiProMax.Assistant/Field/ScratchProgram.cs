@@ -632,6 +632,11 @@ public static class ScratchDialogs
         return main == IntPtr.Zero ? null : new Behind(main, processId);
     }
 
+    /// <summary>Gives the focus back to the engineer's window while the program starts and opens its file: its splash, its Start Page and its window came in front one
+    /// after the other (fault 13 of the test of 0.5.2, 2027-01-01). Only the focus: the program's windows are left as they are. <paramref name="its"/> says
+    /// whether a process is the one being started.</summary>
+    public static IDisposable? KeepFocus(Func<int, bool> its) => OperatingSystem.IsWindows() ? new Behind(its) : null;
+
     /// <summary>The program the engineer asked to see (<see cref="Bring"/>): it is not put behind again.</summary>
     private static volatile int _brought;
 
@@ -639,6 +644,8 @@ public static class ScratchDialogs
     {
         private readonly IntPtr _main;
         private readonly int _process;
+        private readonly Func<int, bool> _its;
+        private readonly int _most = 3;
         private readonly System.Threading.Timer _look;
         private IntPtr _before;
         private int _put, _busy;
@@ -649,11 +656,14 @@ public static class ScratchDialogs
 
         public Behind(IntPtr main, int process)
         {
-            (_main, _process) = (main, process);
+            (_main, _process, _its) = (main, process, of => of == process);
             if (_brought == process) _brought = 0;
             Put();
             _look = new(_ => Look(), null, 250, 250);
         }
+
+        /// <summary>While it starts there is no main window yet, and more windows come up one after the other.</summary>
+        public Behind(Func<int, bool> its) { (_its, _most) = (its, 6); _look = new(_ => Look(), null, 100, 250); }
 
         private void Look()
         {
@@ -662,23 +672,25 @@ public static class ScratchDialogs
             {
                 // asked each time, so it tells of this quarter of a second only
                 _clicked = GetAsyncKeyState(1 /* VK_LBUTTON */) != 0;
-                if (IsIconic(_main)) { Put(); _restored = Environment.TickCount64; }
+                if (_main != IntPtr.Zero && IsIconic(_main)) { Put(); _restored = Environment.TickCount64; }
                 var front = GetForegroundWindow();
                 if (front == IntPtr.Zero) return;
                 // A window of the program itself (a design's own, say) is never the one the engineer works in.
                 GetWindowThreadProcessId(front, out var of);
-                if (front != _main && of != _process) { _before = front; GetCursorPos(out _rested); return; }
+                if (front == _before || front != _main && !_its((int)of)) { _before = front; GetCursorPos(out _rested); return; }
                 // ETABS brings itself to the front when its analysis ends and would take the next click or key meant for the window the engineer works in (the Run at
                 // the PC, 2027-01-01): it goes behind again and that window is given the focus back. Not when the engineer went to it: asked for it in the Engine, or has
                 // gone to it or to the taskbar with the pointer; and three times in half a minute at most, so a switch by the keys wins in the end, and
                 // ETABS still goes behind when its next design brings it up (52z, 2027-01-01). One put up again after it was minimised
                 // comes to the front by itself, maximised and under a pointer nobody moved, and always goes behind (52v, 2027-01-01).
-                if (_brought == _process || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before)) return;
+                if (_process != 0 && _brought == _process || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before)) return;
+                // a box that asks something while it starts (a licence, say) is the engineer's to answer and stays in front
+                if (_main == IntPtr.Zero) { var kind = new System.Text.StringBuilder(64); GetClassNameW(front, kind, kind.Capacity); if (kind.ToString() == "#32770") return; }
                 var again = Environment.TickCount64 - _restored is >= 0 and < 3000;
                 if (Environment.TickCount64 - _lastPut > 30_000) _put = 0;
-                if (!again && (_put >= 3 || PointedAt())) return;
+                if (!again && (_put >= _most || PointedAt((int)of))) return;
                 if (!again) { _put++; _lastPut = Environment.TickCount64; }
-                Put();
+                if (_main != IntPtr.Zero) Put();
                 if (SetForegroundWindow(_before) && GetForegroundWindow() == _before) return;
                 // Windows refuses it to a program that is not in front, also when it shares the input of the one that is. It takes it when the input of both is
                 // shared, the front window's and that of the one to come, and that one is brought up first (tried on the PC, 2 of 2, 2027-01-01).
@@ -691,13 +703,13 @@ public static class ScratchDialogs
         }
 
         /// <summary>Whether the engineer went to a window of the program or to the taskbar: the pointer is on it, and moved or clicked since another window was in front.</summary>
-        private bool PointedAt()
+        private bool PointedAt(int its)
         {
             if (!GetCursorPos(out var at) || !_clicked && at.X == _rested.X && at.Y == _rested.Y) return false;
             var on = GetAncestor(WindowFromPoint(at), 2 /* GA_ROOT */);
             if (on == IntPtr.Zero) return false;
             GetWindowThreadProcessId(on, out var process);
-            if (process == _process) return true;
+            if (process == its) return true;
             var name = new System.Text.StringBuilder(64);
             GetClassNameW(on, name, name.Capacity);
             return name.ToString() is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "TaskListThumbnailWnd";
@@ -911,6 +923,7 @@ public sealed class ScratchProgram : IScratchWindow
         try
         {
             ok = scratch.Open(ctx, modelFile);
+            scratch.LetFocus();
             if (ok) return scratch;
         }
         finally
@@ -1129,6 +1142,8 @@ public sealed class ScratchProgram : IScratchWindow
         if (ctx.Step($"start a second {name} window{_pass}", () =>
         {
             // While it starts, the maintenance reminder of a new process of this program (the test's own) is answered.
+            var known = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
+            _focus = ScratchDialogs.KeepFocus(id => !_shownByUser && known.GetOrAdd(id, of => !before.Contains(of) && IsProgram(of)));
             using var starting = new Timer(_ =>
             {
                 try
@@ -1973,13 +1988,25 @@ public sealed class ScratchProgram : IScratchWindow
     /// as a solver in the background (Ahmed 2026-11-26). False when the program does not hide; the run goes on either way.
     /// </summary>
     /// <summary>The run's window minimised to the taskbar, not hidden (Ahmed's real model, 0.4.79: hidden, ETABS took far longer than his own visible run to start the analysis).</summary>
-    public bool Minimise() => !_closed && !_left && !_shownByUser && ScratchDialogs.Minimise(ProcessId);
+    public bool Minimise() { LetFocus(); return !_closed && !_left && !_shownByUser && ScratchDialogs.Minimise(ProcessId); }
 
     /// <summary>Whether the program draws its views when an analysis ends, and so can't be minimised until the Run is over: ETABS does, SAFE is built on it, SAP2000 does not (Runs at the PC, 2027-01-01).</summary>
     internal static bool DrawsAfterAnalysis(CsiProgram program) => program != CsiProgram.Sap2000;
 
     /// <summary>The run's window up behind the others until disposed (<see cref="ScratchDialogs.KeepBehind"/>); null when the engineer has it or there is none.</summary>
-    public IDisposable? KeepBehind() => !_closed && !_left && !_shownByUser ? ScratchDialogs.KeepBehind(ProcessId) : null;
+    public IDisposable? KeepBehind() { LetFocus(); return Kept(); }
+
+    private void LetFocus() => Interlocked.Exchange(ref _focus, null)?.Dispose();
+
+    private IDisposable? _focus;
+
+    private bool IsProgram(int id)
+    {
+        try { using var of = Process.GetProcessById(id); return of.ProcessName.Equals(_program.ProcessName, StringComparison.OrdinalIgnoreCase); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
+    }
+
+    private IDisposable? Kept() => !_closed && !_left && !_shownByUser ? ScratchDialogs.KeepBehind(ProcessId) : null;
 
     public bool Hide()
     {
@@ -2000,6 +2027,7 @@ public sealed class ScratchProgram : IScratchWindow
     public bool Reveal()
     {
         if (_app is null || _closed || _left) return false;
+        LetFocus();
         try { _watch?.Dispose(); _watch = null; } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         try
         {
@@ -2077,6 +2105,7 @@ public sealed class ScratchProgram : IScratchWindow
     {
         // Letting go never throws: the report is written after it.
         try { if (_app is not null && !_closed && !_left) Close(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        LetFocus();
         try { _watch?.Dispose(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         try { PutBackPlugIns(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
         try { _com?.Dispose(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }

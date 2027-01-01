@@ -90,21 +90,19 @@ public static class ModelFile
     /// A stamp of the model as the file holds it (SHA-256 of its JSON once read back, so a model in memory and the same
     /// model saved and opened again give the same stamp), leaving out <see cref="StructuralModel.OpenedFrom"/> itself.
     /// </summary>
-    public static string Stamp(StructuralModel model)
+    /// <remarks>The model itself is never touched: until 0.5.2 its OpenedFrom was taken off while the stamp was made, so a run
+    /// starting at that moment in its own thread took the model for one with no file (an unchanged .EDB went to ETABS as
+    /// its text file, on Ahmed's PC 2027-01-01), and two stamps at once could leave it without its file for good.</remarks>
+    public static string Stamp(StructuralModel model, bool workPlanes = true)
     {
-        var was = model.OpenedFrom;
-        model.OpenedFrom = null;
-        try
-        {
-            var copy = FromJson(ToJson(model));
-            // An empty table list says nothing: a save leaves one and the next edit takes it away, which read as a change
-            // the program's file has no place for (define_stories sent back as it was, Ahmed's run copy, 2026-12-22).
-            if (copy.DefinitionTables is { Count: 0 }) copy.DefinitionTables = null;
-            if (copy.Kept is { Count: 0 }) copy.Kept = null;
-            var json = ToJson(copy);
-            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json)));
-        }
-        finally { model.OpenedFrom = was; }
+        var copy = FromJson(ToJson(model));
+        copy.OpenedFrom = null;
+        if (!workPlanes) copy.WorkPlanes = null;
+        // An empty table list says nothing: a save leaves one and the next edit takes it away, which read as a change
+        // the program's file has no place for (define_stories sent back as it was, Ahmed's run copy, 2026-12-22).
+        if (copy.DefinitionTables is { Count: 0 }) copy.DefinitionTables = null;
+        if (copy.Kept is { Count: 0 }) copy.Kept = null;
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ToJson(copy))));
     }
 
     public static StructuralModel FromJson(string json)

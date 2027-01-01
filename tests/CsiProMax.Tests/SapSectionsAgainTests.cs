@@ -76,7 +76,7 @@ static class SapSectionsAgainTests
             if (far.Count > 0) throw new Exception($"{string.Join("/", count)}: " + string.Join("; ", far.Take(6)));
             Console.WriteLine($"tubes: {string.Join("/", count)} to the last digit, 0.01%, 0.1%, 1%, more");
         });
-        yield return ("sap2000 section values: a tube drawn turned has SAP2000's own torsion constant within half a percent", () =>
+        yield return ("sap2000 section values: a tube drawn turned has SAP2000's own torsion constant within 0.03%", () =>
         {
             var f = BindingFlags.NonPublic | BindingFlags.Static;
             foreach (var (turn, h, w, tf, tw, sap) in new[] { (20.0, 0.3, 0.2, 0.012, 0.01, 0.000137355043462598), (45.0, 0.3, 0.2, 0.012, 0.01, 0.00013727173434767813), (20.0, 0.2, 0.2, 0.01, 0.01, 7.04384062597417E-05) })
@@ -84,7 +84,7 @@ static class SapSectionsAgainTests
                 double[] z = [h, w, tf, tw];
                 var upright = (SdShapes.Shape)typeof(SdShapes).GetMethod("SteelProfile", f)!.Invoke(null, [true, h, w, tf, tw])!;
                 var tube = (SdShapes.Shape)typeof(SdShapes).GetMethod("Drawn", f)!.Invoke(null, [SdShapes.Kind.Tube, "S", z, 0.0, 0.0, upright.Outline, turn])!;
-                Near($"turned {turn}", SdShapes.Torsion([tube], _ => 1), sap, 5e-3);
+                Near($"turned {turn}", SdShapes.Torsion([tube], _ => 1), sap, 3e-4);
             }
         });
         yield return ("sap2000 Run: the sections whose values no rule gives are the ones given back to SAP2000", () =>
@@ -125,7 +125,8 @@ static class SapSectionsAgainTests
             said = string.Join(" ", SapSectionsAgain.PutInto(link, tables));
             Check(said.Contains("worked out the values of 1 section ") && said.Contains("they were the same"), said);
             said = string.Join(" ", SapSectionsAgain.PutInto(link, new() { ["SECTION DESIGNER PROPERTIES 08 - SHAPE DOUBLE ANGLE"] = [new() { ["SectionName"] = "2L", ["Rotation"] = "45" }, new() { ["SectionName"] = "2U", ["Rotation"] = "0" }] }));
-            Check(said.Length == 0, said); // SAP2000 works a drawn section out itself at the run (SDRUN)
+            // Its torsion constant is SAP2000's own since its mesh is known (2027-01-01): nothing to say.
+            Check(said.Length == 0, said);
             // A call that wants more than was read is not made: no size is left at 0.
             model.PropFrame.Log.Clear();
             left = "";

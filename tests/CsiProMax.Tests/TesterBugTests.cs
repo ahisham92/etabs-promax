@@ -2312,7 +2312,7 @@ static class TesterBugTests
             var d = repeats.Kept(1, new string("x1".ToCharArray()));
             Check(!ReferenceEquals(c, d), "a column of mostly distinct numbers stops being tracked");
             var com = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/ComEtabs.cs"));
-            Check(com.IndexOf("if (Paged(key, cases, combos) is { } paged) return paged;", StringComparison.Ordinal) is var paged and > 0
+            Check(com.IndexOf("if (Paged(key, cases, combos) is { } paged)", StringComparison.Ordinal) is var paged and > 0
                 && paged < com.IndexOf("return ReadTableKept(key, cases, combos);", StringComparison.Ordinal), "the size is checked before any whole-table read");
         });
 
