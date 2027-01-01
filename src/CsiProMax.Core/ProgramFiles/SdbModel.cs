@@ -3599,7 +3599,7 @@ public static class SdbModel
                 Add(row, "Dir", Word("Area load direction", l.Field("Direction")!.Number, Directions), from + ".Direction");
                 Add(row, "UnifLoad", N(l.Field("Value")!.Double), from + ".Value");
             }
-            // Surface pressures, on the bottom face in the only save with any (S9ug, 2026-12-23).
+            // Surface pressures (S9ug, 2026-12-23, and on every face RSK2, 2027-01-01).
             var pressures = List(model, "AreaPressureLoads");
             for (var i = 0; i < pressures.Count; i++)
             {
@@ -3608,7 +3608,7 @@ public static class SdbModel
                 var row = Row("AREA LOADS - SURFACE PRESSURE");
                 Add(row, "Area", Object(areas, l.Field("Area")!.Number, "Area with a surface pressure"), from + ".Area -> Areas");
                 Add(row, "LoadPat", Name(patterns, l.Field("LoadPattern")!.Number, "A surface pressure's pattern"), from + ".LoadPattern -> LoadPatterns");
-                Add(row, "Face", Word("Surface pressure face", l.Field("Face")!.Number, (-1, "Bottom")), from + ".Face");
+                Add(row, "Face", Word("Surface pressure face", l.Field("Face")!.Number, SdbEdits.PressureFaces), from + ".Face");
                 Add(row, "Pressure", N(l.Field("Pressure")!.Double), from + ".Pressure");
                 Add(row, "JtPattern", l.Field("JointPattern")!.Number is > 0 and var by ? Name(List(model, "JointPatterns"), by, "A surface pressure's joint pattern") : "None", from + ".JointPattern -> JointPatterns");
             }
