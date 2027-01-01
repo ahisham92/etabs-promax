@@ -39829,16 +39829,18 @@ function etsCutSums(els, a, b, h, kindOf, at, deg, normal) {
 // element's. {Left: [[largest, smallest] x 6], Right, count, along}, {ask, key} for what is still to be read, or {why}. combos: name to {type, parts:
 // [[name, factor]]}. Written from how ETABS combines a defined section cut (Ahmed 2027-01-01: write it, prove it once the PC is open); what ETABS's
 // own form shows for such a combination is NOT PROVEN yet (REF6, part 3; docs/NOT-PROVEN.md).
-function etsCutRange(key, sumsOf, combos, steps, on = []) {
+// own: a response spectrum's two sides from the run's own files, as {Left, Right} of its largest (it is as large the other way), {ask} or {why}; null for another kind of case.
+function etsCutRange(key, sumsOf, combos, steps, on = [], own = () => null) {
   const join = (list, f) => { const o = {count: Math.max(0, ...list.map(x => x.count)), along: list.some(x => x.along)}; for (const s of ["Left", "Right"]) o[s] = [0, 1, 2, 3, 4, 5].map(i => f(list.map(x => x[s][i]))); return o; };
   const wide = v => [Math.max(...v.map(x => x[0])), Math.min(...v.map(x => x[1]))], total = v => [v.reduce((a, x) => a + x[0], 0), v.reduce((a, x) => a + x[1], 0)], most = x => Math.max(Math.abs(x[0]), Math.abs(x[1])), bad = l => l.find(x => x.why) || l.find(x => x.ask);
   const c = combos.get(key);
   if (!c) {
     const all = [...steps].filter(k => k.startsWith(key + " \u00B7 Step ")), got = (all.length ? all : [key]).map(k => { const e = etsCutElements(k); return e.ask ? {ask: e.ask, key: k} : e.why ? e : sumsOf(e.els); }), no = bad(got);
+    const sp = no && no.why && !all.length ? own(key) : null; if (sp) return sp.why || sp.ask ? sp : {count: 1, along: false, Left: sp.Left.map(v => [v, -v]), Right: sp.Right.map(v => [v, -v])};
     return no || join(got.map(x => ({...x, Left: x.Left.map(v => [v, v]), Right: x.Right.map(v => [v, v])})), wide);
   }
   if (on.includes(key)) return {why: `The combination ${key} holds itself.`}; if (!c.parts.length) return {why: `The combination ${key} holds no load case.`};
-  const got = c.parts.map(([n, f]) => { const r = etsCutRange(n, sumsOf, combos, steps, [...on, key]); return r.why || r.ask ? r : join([r], ([v]) => f < 0 ? [f * v[1], f * v[0]] : [f * v[0], f * v[1]]); }), no = bad(got); if (no) return no;
+  const got = c.parts.map(([n, f]) => { const r = etsCutRange(n, sumsOf, combos, steps, [...on, key], own); return r.why || r.ask ? r : join([r], ([v]) => f < 0 ? [f * v[1], f * v[0]] : [f * v[0], f * v[1]]); }), no = bad(got); if (no) return no;
   const t = String(c.type || "Linear Add").replace(/\s/g, "").toLowerCase();
   if (t === "envelope") return join(got, wide); if (/^(linearadd|add|linear)$/.test(t)) return join(got, total);
   if (t === "rangeadd") return join(got, v => [v.reduce((a, x) => a + Math.max(0, x[0]), 0), v.reduce((a, x) => a + Math.min(0, x[1]), 0)]);
@@ -39908,9 +39910,18 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
   // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
   const key = res.case, clear = () => d.querySelectorAll("[data-sum]").forEach(x => x.value = "");
   const kindAt = new Map([...frames, ...areas].map(o => [String(o.name), o])), counts = x => { const o = x.link ? {kind: "link"} : kindAt.get(x.o); return !!o && etsCutKinds.some(k => kinds().includes(k[0]) && k[1](o)); };
+  // A spectrum's forces at this line are asked of the Engine, which has every mode in the run's files; kept for the line as it is (gaps.md, line 86, 2027-01-01).
+  const spectra = new Map(), spectrum = c => {
+    if (!window.cpmLive || program !== "etabs") return null;
+    const [p, e] = line(), on = kinds(), all = etsCutKinds.every(k => on.includes(k[0])), body = {case: c, a: p, b: e, up: mul(n, h), at: [0, 1, 2].map(i => +q(d, "#scR" + i).value), angle: turn(), kinds: all ? null : on}, k = JSON.stringify(body), had = spectra.get(k);
+    if (had) return had.other ? null : had.ok ? had : had.wait ? {ask: [], wait: true} : {why: had.error || "The forces could not be read."};
+    const then = j => { spectra.set(k, j); if (d.isConnected) forces(); };
+    spectra.set(k, {wait: true}); enginePost({cut: body}).then(j => then(j || {}), () => then({})); return {ask: [], wait: true};
+  };
   const forces = () => {
     clear(); const w = bad(); if (w) return formError(d, w); const [p, e] = line(), sumsOf = els => etsCutSums(els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn(), n);
-    const {base, part} = envOf(key), two = part !== "Max" || envHas(res.mode, base) || etsCutSteps().some(k => k.startsWith(base + " \u00B7 Step ")), one = two ? null : etsCutElements(key), ranged = two || one.why && combos.has(base), got = ranged ? etsCutRange(base, sumsOf, combos, etsCutSteps()) : one;
+    const {base, part} = envOf(key), two = part !== "Max" || envHas(res.mode, base) || etsCutSteps().some(k => k.startsWith(base + " \u00B7 Step ")), one = two ? null : etsCutElements(key), ranged = two || one.why && (combos.has(base) || !!window.cpmLive && program === "etabs"), got = ranged ? etsCutRange(base, sumsOf, combos, etsCutSteps(), [], spectrum) : one;
+    if (got.wait) return formError(d, "Working out the spectrum at this line...");
     if (got.ask) { const k = got.key || key; if (!laterAsk(got.ask, k, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
     if (got.why) return formError(d, got.why); const pick = v => part === "Min" ? v[1] : part === "Absolute Max" ? (Math.abs(v[1]) > Math.abs(v[0]) ? v[1] : v[0]) : v[0], r = ranged ? {...got, Left: got.Left.map(pick), Right: got.Right.map(pick)} : sumsOf(got.els);
     // ETABS's side for elements that only touch the line has not been seen: say so and show nothing.

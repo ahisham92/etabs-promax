@@ -1519,6 +1519,45 @@ public static class EngineRun
         return done.Task.GetAwaiter().GetResult();
     }
 
+    private static (string Stamp, SolvedResults Solved)? _cut;
+
+    /// <summary>
+    /// The forces of a response spectrum at a cut drawn on a view, each side: {"cut": {case, a, b, up, at, angle, kinds}} of the page's Section Cut Forces form.
+    /// Its members' largest values do not add up along a line, so each mode is added up at the cut first and the modes then put together as the load case does,
+    /// from the run's own files, as for a cut defined in the model (<see cref="EarlyCuts"/>; ETABS's own numbers in RS9B). Refused until 0.5.2 (gaps.md, line 86).
+    /// </summary>
+    internal static JsonObject DrawnCut(OfflineEtabs model, System.Text.Json.JsonElement asked)
+    {
+        static JsonObject No(string why) => new() { ["ok"] = false, ["error"] = why };
+        double[] Three(string key) => asked.TryGetProperty(key, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Array && v.GetArrayLength() == 3 ? [.. v.EnumerateArray().Select(x => x.GetDouble())] : throw new ArgumentException($"{key} is a place of three numbers.");
+        lock (Gate)
+        {
+            if (_running) return No("A run is going: this comes once it is done.");
+            if (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0) return No("The model has no results now: run it (Analyze > Run).");
+        }
+        var program = ProgramOf(model);
+        var (folder, copyName) = (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
+        if (AnalysedStampOf(folder, copyName) is not { } stamp) return No("The analysed copy of the model is no longer beside its results: run the model again.");
+        try
+        {
+            var name = asked.GetProperty("case").GetString() ?? "";
+            SolvedResults solved;
+            lock (CutGate)
+            {
+                if (_cut is not { } had || had.Stamp != copyName + stamp)
+                {
+                    if (EarlyCuts.Open(Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)), model, out var why) is not { } open) return No($"The run's own files could not be read for this cut: {why}.");
+                    _cut = had = (copyName + stamp, open);
+                }
+                solved = had.Solved;
+                return EarlyCuts.Spectrum(solved, model, program, name, Three("a"), Three("b"), Three("up"), Three("at"), asked.GetProperty("angle").GetDouble(),
+                    asked.TryGetProperty("kinds", out var k) && k.ValueKind == System.Text.Json.JsonValueKind.Array ? k.EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet(StringComparer.Ordinal) : null);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or InvalidOperationException or KeyNotFoundException or AggregateException) { return No(ex.Message); }
+    }
+    private static readonly object CutGate = new();
+
     private static JsonObject LaterWork(CsiProgram program, OfflineEtabs model, string folder, string copyName, string copy, IReadOnlyList<string> names, IReadOnlyList<string> cases)
     {
         _laterIdle?.Change(Timeout.Infinite, Timeout.Infinite);
