@@ -967,7 +967,10 @@ public static class EngineRun
                     ? $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are shown a load case at a time from the results kept beside the run copy, with no program open: {program.Name} is closed now and its licence freed."
                     : $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are read when you show them, a load case at a time, from the analysed copy: {program.Name} is closed now and its licence freed.");
             // Every value made from the files against the program's own, now that both are here.
-            if (built.Content["tables"] is JsonObject owned) foreach (var line in _made.Against(owned, program)) { lock (Gate) Lines.Add(line + "."); Trace(folder, line); }
+            // This comparison is our own check: trouble in it is said and never ends the Run, whose results are all here (the PC's check, 2027-01-01).
+            if (built.Content["tables"] is JsonObject owned)
+                try { foreach (var line in _made.Against(owned, program)) { lock (Gate) Lines.Add(line + "."); Trace(folder, line); } }
+                catch (Exception ex) { var line = $"The tables made from the files were not compared with {program.Name}'s own ({ex.Message})"; lock (Gate) Lines.Add(line + "."); Trace(folder, line); }
             var design = RunLog.DesignTrouble(built.Content["tables"] as JsonObject);
             mon.End("results", design.Count > 0 ? "warning" : "done", $"{built.Tables.Count} tables" + (design.Count > 0 ? "; the design has members to look at" : ""));
             // Ahmed 2026-11-27: the results come back complete. The field test checks it against the program, still open,

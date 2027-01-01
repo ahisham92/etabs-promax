@@ -72,8 +72,9 @@ internal sealed partial class SolvedResults
         lock (_lock)
             try
             {
-                // a spectrum's answer has what the links' own damping takes from each mode, which is not worked out yet (RS12): its rows come from the program
-                if (IsSpectrum(loadCase)) return null;
+                // a spectrum's are its modes', put together as everything else of it, with the links' dampers in each mode's damping (RS12)
+                if (Parts(loadCase) is { } spectrum)
+                    return Modes(spectrum.Modal) is not { } each ? null : [("Max", "", Together(spectrum, part => [.. each[0].Select((v, k) => v.Select((_, q) => { var sum = 0.0; for (var m = 0; m < part.Length; m++) sum += part[m] * each[m][k][q]; return sum; }).ToArray())]))];
                 // a time history's are kept at every step: its forces have the links' dampers, which the modes do not
                 if (_y.Case(loadCase) is { Code: 505 or 506 } history) return Enumerable.Range(0, StepsOfCase(loadCase)).Select(s => State(history, s)).ToList() is { Count: > 1 } kept && !kept.Contains(null) ? Ends(kept!) : null;
                 if (_y.Case(loadCase) is not { HasResults: true } c) return null;
