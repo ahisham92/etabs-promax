@@ -445,7 +445,9 @@ static class EtabsFileMenuTests
         yield return ("File > Create Video: greyed until there are displacements, one AVI written in parts, and the view's picture has the model in it (Ahmed 2026-12-31)", () =>
         {
             var v = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            Check(v.Split("[\"Create Video...\", \"m:etf:video\", \"\", !disp.size]").Length == 3, "Create Video is not in ETABS's and SAP2000's File menus, greyed without displacements");
+            Check(v.Split("[\"Create Video...\", \"m:etf:video\", \"\", !disp.size]").Length == 2, "Create Video is not in ETABS's File menu, greyed without displacements");
+            // SAP2000's has two of them, one over a case's steps and one that swings the shape in view (create-video-menu, 2027-01-01).
+            Check(v.Contains("[\"Create Multi-step Animation Video...\", \"m:etf:videoM\", \"\", !sapVideoCases().length], [\"Create Cyclic Animation Video...\", \"m:etf:videoC\", \"\", !swings()]", StringComparison.Ordinal), "SAP2000's File menu has not its two videos, greyed with nothing to film");
             Check(v.Contains("etfAvi(frames, all, h, o.fps)", StringComparison.Ordinal) && v.Contains("Plot beside the Model", StringComparison.Ordinal), "no plot beside the model");
             Check(v.Contains("if (a === \"video\") return etfVideo();", StringComparison.Ordinal) && v.Contains("append: i > 0", StringComparison.Ordinal), "the form does not open, or a long film goes in one message");
             var picture = v[v.IndexOf("function etfPaneCanvas(", StringComparison.Ordinal)..];
