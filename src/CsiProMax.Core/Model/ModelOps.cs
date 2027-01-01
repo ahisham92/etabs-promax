@@ -475,6 +475,7 @@ public static partial class ModelOps
                 var piece = Clone(assign); (piece.Label, piece.Story) = (on.Label, story);
                 PropertyDefs.SetReleases(piece, k == 0 ? ri : [], k == parts - 1 ? rj : []);
                 PartOffsets(piece.Extra, k == 0, k == parts - 1);
+                RowOffsets(piece, k == 0, k == parts - 1);
                 SecondEnds(piece, k == 0, k == parts - 1);
                 m.LineAssigns.Add(piece);
                 var (from, to) = (bounds[k], bounds[k + 1]);
@@ -482,6 +483,7 @@ public static partial class ModelOps
                 if (curve is not null) { var bent = arc ? SapCurve.Part(curve, on.Label, story, from, to) : EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
                 var it = new Obj(true, on.Label, story);
                 PutHinges(m, it, HingesAt(m, o, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
+                PlaceRows(piece, (assign, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
                 made.Add(it);
                 continue;
             }

@@ -782,8 +782,8 @@ internal sealed partial class SolvedResults
             if (_starts.TryGetValue(from, out var had)) return had;
             if (from.Length == 0) return _starts[from] = (new SolvedFrames(_m), null, null, null);
             // how the start's axial forces turn a frame that is away from its joints has not been found: 27 values of RS17's LP are a little off (2027-01-01)
-            if (_m.Frames.Any(f => f.Frame.Away is not null)) return null;
             if (_y.Case(from) is not { Kind: RunCaseKind.NonlinearStatic, HasResults: true } start || !_y.HasFrameForces(start)) return null;
+            if (_m.Frames.Any(f => f.Frame is { Away: not null, Why: null })) return null; // one that is left to the program anyway leaves the others as they are
             var ends = _y.GetFrameEndForces(start, start.Steps - 1);
             var u = _y.GetDisplacements(start, start.Steps - 1);
             if (ends is null || u is null) return null;

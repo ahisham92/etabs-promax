@@ -100,7 +100,7 @@ static class EditTests
             Check(m.AreaAssigns.Single(a => a.Label == l2 && a.Story == "Story1").Section == slab.Section, "its section went with it");
         });
 
-        yield return ("edit: Divide Frames makes equal beams; uniform loads go on each, releases stay at the ends; in a SAFE model a column or a point load is refused, in an ETABS one both are divided", () =>
+        yield return ("edit: Divide Frames makes equal beams; uniform loads go on each, releases stay at the ends; a point load goes on the part it stands on, in SAFE as in ETABS; a column is divided in an ETABS model, and refused in a SAFE one", () =>
         {
             var link = Frame();
             var m = link.Model;
@@ -121,20 +121,21 @@ static class EditTests
             Check(PropertyDefs.ReleasesOf(assigns[2]).J.SequenceEqual(["T"]) && PropertyDefs.ReleasesOf(assigns[2]).I.Count == 0, "the J release on the last part only");
             Check(parts.All(p => m.LineLoads.Count(l => l.Object == Split(p).Label && l.Story == story) == 1), "the uniform load on every part");
             var column = m.LineAssigns.First(a => m.Line(a.Label)!.Kind == LineKind.Column);
-            // ETABS divides a column and shares out a point load (DIV1 of refused-5, 2027-01-01); SAFE's is not seen.
+            // ETABS divides a column and shares out a point load (DIV1 of refused-5, 2027-01-01). SAFE follows its rule for the load until a save of its own says otherwise; its joints stand on levels only.
             m.Target = ProgramOptions.Safe;
-            Refused(link, "divide_frames", new { objects = new[] { column.Label + "@" + column.Story }, parts = 2 }, "divides beams");
+            Refused(link, "divide_frames", new { objects = new[] { column.Label + "@" + column.Story }, parts = 2 }, "is not a story level");
             m = link.Model; m.Target = "";
             Check(Names(Run(link, "divide_frames", new { objects = new[] { column.Label + "@" + column.Story }, parts = 2 }), "parts").Count == 2, "a column in two");
             Refused(link, "divide_frames", new { objects = new[] { parts[0] }, parts = 30 }, "2 to 20");
-            var other = FirstBeam(m, "Story2");
-            var (ol, os) = Split(other);
-            m.LineLoads.Add(new LineLoad { Object = ol, Story = os, Tokens = E2kTokens("TYPE \"POINTF\" DIR \"GRAV\" LC \"Dead\" FVAL 10 RDIST 0.5") });
-            m.Target = ProgramOptions.Safe;
-            Refused(link, "divide_frames", new { objects = new[] { other }, parts = 2 }, "cannot be shared out");
-            m = link.Model; m.Target = "";
-            var halves = Names(Run(link, "divide_frames", new { objects = new[] { other }, parts = 2 }), "parts");
-            Check(halves.Sum(p => m.LineLoads.Count(l => l.Object == Split(p).Label && l.Story == os && l.Tokens.Contains("\"POINTF\""))) == 1, "the point load on one of the halves");
+            foreach (var program in new[] { ProgramOptions.Safe, "" })
+            {
+                var own = Frame(); own.Model.Target = program;
+                var other = FirstBeam(own.Model, "Story2");
+                var (ol, os) = Split(other);
+                own.Model.LineLoads.Add(new LineLoad { Object = ol, Story = os, Tokens = E2kTokens("TYPE \"POINTF\" DIR \"GRAV\" LC \"Dead\" FVAL 10 RDIST 0.5") });
+                var halves = Names(Run(own, "divide_frames", new { objects = new[] { other }, parts = 2 }), "parts");
+                Check(halves.Count == 2 && halves.Sum(p => own.Model.LineLoads.Count(l => l.Object == Split(p).Label && l.Story == os && l.Tokens.Contains("\"POINTF\""))) == 1, "the point load on one of the halves: " + program);
+            }
         });
 
         yield return ("edit: Reshape Object moves one end of a beam or one corner of a slab on its own story only, keeping section and loads; a point it does not have is refused", () =>
