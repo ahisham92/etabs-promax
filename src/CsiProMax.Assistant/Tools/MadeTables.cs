@@ -79,7 +79,7 @@ internal sealed class MadeTables
         if (_cuts is not null || _stop) return;
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
         if (!etabs && (program.Key != CsiProgram.Sap2000.Key || EarlyCuts.Defs(model.Model).Cuts.Count == 0 && !EarlySolids.Any(model.Model))) return;
-        var what = etabs ? "pier, wall and story forces" : EarlySolids.Any(model.Model) ? "section cuts' and solids' results" : "section cuts' forces";
+        var what = etabs ? "pier, wall and story forces" : EarlySolids.Any(model.Model) ? "section cuts', solids' and planes' results" : "section cuts' forces";
         _cuts = new Thread(() =>
         {
             try
@@ -155,7 +155,7 @@ internal sealed class MadeTables
                         values++;
                         if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
                         // the others are shown to digits of their own, a stiffness and a ratio over values that are
-                        var near = name is EarlySolids.Strains or EarlySolids.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
+                        var near = mine[i] == "SAngle" ? 1e-4 : name is EarlySolids.Strains or EarlySolids.Stresses or EarlyPlanes.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, name == EarlyPlanes.Stresses ? 4 : 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
                         if (Math.Abs(a - b) <= near) same++; else if (others++ < 6) odd += (odd is null ? "" : "; ") + $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
                     }
                 }

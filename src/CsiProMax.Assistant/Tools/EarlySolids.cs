@@ -25,8 +25,8 @@ internal static class EarlySolids
     private static readonly string[] StrainFields = [.. Named, "E11", "E22", "E33", "G12", "G13", "G23", "EMax", "EMid", "EMin", "EVM", .. Ways];
     private static readonly string[] ForceFields = [.. Named, "F1", "F2", "F3", "M1", "M2", "M3"];
 
-    /// <summary>Whether the model has solids.</summary>
-    internal static bool Any(StructuralModel m) => SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("solid")).Count > 0;
+    /// <summary>Whether the model has solids, or an area section that can be a plane's (the Engine shows those as membranes).</summary>
+    internal static bool Any(StructuralModel m) => SapOtherObjects.Kept(m, SapOtherObjects.Connectivity("solid")).Count > 0 || m.ShellSections.Any(s => s.Get("MODELINGTYPE") == "Membrane");
 
     /// <summary>The tables with their combinations; none for a model without solids, or with one that is not worked out.</summary>
     internal static List<(string Name, TableData Data)> Make(SolvedResults solved, IReadOnlyList<string> cases, IReadOnlyDictionary<string, Combos.Def> defs, Func<bool>? stop = null)
@@ -75,39 +75,45 @@ internal static class EarlySolids
             return (n.Item1, new TableData(n.Item2, [.. whole]));
         })];
 
-        // a load case's rows, a set for each mode, or the largest and smallest; null when it is not worked out
-        List<(string Step, string Number, double[][] Values)>? Of(string name)
-        {
-            double[][]? At(double[][] u, double[] factors)
-            {
-                var made = new double[m.Solids.Count][];
-                var well = true;
-                Parallel.For(0, made.Length, i =>
-                {
-                    var v = made[i] = new double[SolvedSolids.Values];
-                    if (!work.Work(i, u, factors, v)) { well = false; return; }
-                    for (var k = 0; k < v.Length; k++) if (k % SolvedSolids.PerJoint >= 6) v[k] *= k % SolvedSolids.PerJoint < 12 ? stress : force;
-                });
-                return well ? made : null;
-            }
-            var none = new double[m.Patterns.Count];
-            if (solved.IsSpectrum(name)) return [("Max", "", solved.SpectrumOf(name, u => At(u, none)!))];
-            if (solved.HistoryOf(name) is not null)
-            {
-                double[][]? high = null, low = null;
-                foreach (var v in solved.HistoryOf(name, u => At(u, none)!))
-                {
-                    high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
-                }
-                return high is null ? null : [("Max", "", high), ("Min", "", low!)];
-            }
-            if (!solved.HasShellForces(name)) return null;
-            if (!solved.IsModes(name)) return Math.Max(1, solved.StepsOfCase(name)) == 1 && solved.Moved(name, 0) is { } one && At(one.U, one.Factors) is { } still ? [("", "", still)] : null;
-            return [.. Enumerable.Range(0, solved.ModesOfCase(name)).Select(s => ("Mode", (s + 1).ToString(CultureInfo.InvariantCulture), At(solved.Moved(name, s)!.Value.U, none)!))];
-        }
+        List<(string Step, string Number, double[][] Values)>? Of(string name) => Worked(solved, name, m.Solids.Count, SolvedSolids.Values, (i, u, f, v) => work.Work(i, u, f, v),
+            k => k % SolvedSolids.PerJoint < 6 ? 1 : k % SolvedSolids.PerJoint < 12 ? stress : force);
     }
 
-    private static string Text(double v) => v.ToString("G7", CultureInfo.InvariantCulture);
+    /// <summary>Works out an element's values for the joints' movements and how much of each load pattern there is; false when it can't.</summary>
+    internal delegate bool Worker(int element, double[][] moved, double[] factors, double[] values);
+
+    /// <summary>A load case's values of each element, a set for each mode, or the largest and smallest; null when it is not worked out.</summary>
+    internal static List<(string Step, string Number, double[][] Values)>? Worked(SolvedResults solved, string name, int count, int values, Worker work, Func<int, double> scale)
+    {
+        double[][]? At(double[][] u, double[] factors)
+        {
+            var made = new double[count][];
+            var well = true;
+            Parallel.For(0, made.Length, i =>
+            {
+                var v = made[i] = new double[values];
+                if (!work(i, u, factors, v)) { well = false; return; }
+                for (var k = 0; k < v.Length; k++) v[k] *= scale(k);
+            });
+            return well ? made : null;
+        }
+        var none = new double[solved.Members.Patterns.Count];
+        if (solved.IsSpectrum(name)) return [("Max", "", solved.SpectrumOf(name, u => At(u, none)!))];
+        if (solved.HistoryOf(name) is not null)
+        {
+            double[][]? high = null, low = null;
+            foreach (var v in solved.HistoryOf(name, u => At(u, none)!))
+            {
+                high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
+            }
+            return high is null ? null : [("Max", "", high), ("Min", "", low!)];
+        }
+        if (!solved.HasShellForces(name)) return null;
+        if (!solved.IsModes(name)) return Math.Max(1, solved.StepsOfCase(name)) == 1 && solved.Moved(name, 0) is { } one && At(one.U, one.Factors) is { } still ? [("", "", still)] : null;
+        return [.. Enumerable.Range(0, solved.ModesOfCase(name)).Select(s => ("Mode", (s + 1).ToString(CultureInfo.InvariantCulture), At(solved.Moved(name, s)!.Value.U, none)!))];
+    }
+
+    internal static string Text(double v) => v.ToString("G7", CultureInfo.InvariantCulture);
 
     private static string[] Six(ReadOnlySpan<double> v) { var made = new string[6]; for (var k = 0; k < 6; k++) made[k] = v[k].ToString("G10", CultureInfo.InvariantCulture); return made; }
 
