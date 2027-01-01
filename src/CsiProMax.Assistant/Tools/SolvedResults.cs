@@ -666,6 +666,7 @@ internal sealed partial class SolvedResults
         // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
         // what a higher licence makes of it in a nonlinear case was not seen
         ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null)
+        ?? (call is "AreaStressShell" or "AreaStrainShell" && _bends.Contains(_m.ShellSections[s.Section].Name + Ribs) ? "a ribbed or waffle slab, whose stresses are not a plain shell's" : null)
         // (nothing says how one bends that no moment goes with: SAP2000 lists rotations' rest there, RS22's ZBa, 26.3, 2027-01-01)
         ?? (call == "AreaStrainShell" && _m.ShellSections[s.Section] is { Thick: true, Layered: false, Modifiers: [_, _, _, 0, 0, 0] } ? "a thick shell with no bending stiffness" : null);
 

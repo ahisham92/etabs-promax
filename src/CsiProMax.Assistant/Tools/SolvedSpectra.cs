@@ -81,16 +81,21 @@ internal sealed partial class SolvedResults
 
     /// <summary>The nonlinear load cases of a model in which the axial forces bend the members (P-delta).</summary>
     internal static List<string> BendsOf(StructuralModel model) => [.. model.LoadCases.Where(c => AnalysisDefs.CaseType(c).Contains("Nonlinear", StringComparison.OrdinalIgnoreCase)
-        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name])];
+        && !AnalysisDefs.ReadCase(c).Geometric.Equals("None", StringComparison.OrdinalIgnoreCase)).SelectMany(c => AnalysisDefs.ReadCase(c).Geometric.Contains("Large", StringComparison.OrdinalIgnoreCase) ? new[] { c.Name, c.Name + Far } : [c.Name]),
+        .. model.ShellSections.Where(p => p.Get("SLABTYPE") is "Ribbed" or "Waffle").Select(p => p.Name + Ribs)];
 
     /// <summary>After the name of a case with large displacements, in the list of those with P-delta: a model without frames has nothing else that tells it.</summary>
     internal const string Far = "\u0001far";
+
+    /// <summary>After the name of a ribbed or waffle slab's section in that list: the files keep it as a plain shell with modifiers. Its stresses are
+    /// not a plain shell's: ETABS has other distances to its top and bottom (M1 of RX10, 23.2, 2027-01-01: top 0.38 and bottom 1.62 times a plain one's).</summary>
+    internal const string Ribs = "\u0001ribs";
 
     internal void Give(IReadOnlyDictionary<string, Spectrum> spectra, IReadOnlyDictionary<string, Timed> times, IReadOnlyDictionary<string, List<SdbEdits.StepLoad>>? stepped = null, IReadOnlyList<string>? bends = null)
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); _bendsKnown = bends is not null; _starts.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _odd.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); _bendsKnown = bends is not null; _starts.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
             foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;

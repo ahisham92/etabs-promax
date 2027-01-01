@@ -251,13 +251,16 @@ static class SolvedEndsTests
 
         // RX7N, analysed by ETABS 23.2 on Ahmed's PC: a wall, a slab and frames of an anisotropic material, and frames that change along their length. Until 0.5.2 the
         // first were left to ETABS, and the second in a time history's reactions. In SAFE, whose own numbers have not been seen, all of them still are (2027-01-01).
-        yield return ("frame ends: anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and are left to SAFE (RX7N)", () =>
+        // RX10 the same way: membranes of concrete, orthotropic and anisotropic materials with modifiers unlike each way. The tie in a wall's plane goes by its f12 (until 0.5.2 by f22).
+        foreach (var (name, zip, file, count) in new[] { ("anisotropic walls, slabs and frames, and frames that change along their length, have ETABS 23.2's own forces, and are left to SAFE (RX7N)", "solved-aslant.zip", "ways.Y_", 1000),
+            ("membrane walls and slabs, and walls whose three modifiers are unlike, have ETABS 23.2's own forces, and are left to SAFE (RX10)", "solved-membrane.zip", "membrane.Y_", 800) })
+        yield return ("frame ends: " + name, () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-aslant-" + Guid.NewGuid().ToString("N")[..8]);
             try
             {
-                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-aslant.zip"), folder);
-                var m = SolvedMembers.Open(Path.Combine(folder, "ways.Y_")); m.LeaveAway();
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples", zip), folder);
+                var m = SolvedMembers.Open(Path.Combine(folder, file)); m.LeaveAway();
                 // kN and m in the tables, N and mm in the run's own files
                 List<string[]> Table(string name) => [.. File.ReadLines(Path.Combine(folder, name + ".txt")).Skip(1).Select(l => l.Split('\t'))];
                 static double N(string s) => double.Parse(s, System.Globalization.CultureInfo.InvariantCulture);
@@ -273,10 +276,11 @@ static class SolvedEndsTests
                 var bad = new List<string>(); var same = 0; var met = new HashSet<string>();
                 void Set(string table, int per, Func<string, string, double[]?> ours, Func<int, double> unit)
                 {
+                    if (!File.Exists(Path.Combine(folder, table + ".txt"))) return;
                     foreach (var g in Table(table).GroupBy(r => (Element: r[0], Case: r[2])))
                     {
                         met.Add(g.Key.Element);
-                        if (ours(g.Key.Element, g.Key.Case) is not { } o) { bad.Add($"{table} {g.Key}: left to ETABS"); continue; }
+                        if (ours(g.Key.Element, g.Key.Case) is not { } o) { if (g.Key.Element is not ("MWO3A" or "MWA0A")) bad.Add($"{table} {g.Key}: left to ETABS"); continue; } // these two are warmed and sheared by it
                         var theirs = g.SelectMany(r => Enumerable.Range(0, per).Select(k => N(r[3 + k]))).ToArray(); var most = theirs.Max(Math.Abs);
                         for (var k = 0; k < theirs.Length; k++) if (Math.Abs(o[k] * unit(k % per) - theirs[k]) <= 1e-9 + 1e-6 * most) same++; else bad.Add($"{table} {g.Key} {k}: {o[k] * unit(k % per):G7}, ETABS {theirs[k]:G7}");
                     }
@@ -285,10 +289,10 @@ static class SolvedEndsTests
                 Set("FrameJointForce", 6, (e, c) => { var o = new double[12]; return frames.Work(m.Frames.FindIndex(f => f.Frame.Name.Trim() == e), moved[c], Factors(c), default, default, o) ? o : null; }, Ends);
                 Set("AreaJointForceShell", 6, (e, c) => { var o = new double[24]; return shells.Joints(m.Shells.FindIndex(x => x.Name.Trim() == e), moved[c], null, Factors(c), o) ? o : null; }, Ends);
                 Set("AreaForceShell", 8, (e, c) => { var o = new double[32]; return shells.Work(m.Shells.FindIndex(x => x.Name.Trim() == e), moved[c], Factors(c), o) ? o : null; }, k => k is 3 or 4 or 5 ? 1e-3 : 1);
-                Check(bad.Count == 0 && same > 1000, $"{same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
-                var safe = SolvedMembers.Open(Path.Combine(folder, "ways.Y_")); safe.LeaveAway(safe: true);
+                Check(bad.Count == 0 && same > count, $"{same} equal, {bad.Count} not: " + string.Join("; ", bad.Take(12)));
+                var safe = SolvedMembers.Open(Path.Combine(folder, file)); safe.LeaveAway(safe: true);
                 var kept = safe.Frames.Where(f => f.Frame.Why is null).Select(f => f.Frame.Name.Trim()).Concat(safe.Shells.Where(x => x.Why is null).Select(x => x.Name.Trim())).Where(met.Contains).Order(StringComparer.Ordinal).ToList();
-                Check(kept.Count == 0 || kept.All(n => n.StartsWith("PGA", StringComparison.Ordinal) && !n.Contains('B')), "left to SAFE but for the plain columns: " + string.Join(" ", kept));
+                Check(kept.Count == 0 || kept.All(n => n.StartsWith("PGA", StringComparison.Ordinal) && !n.Contains('B') || n is "MWC0A" or "MWCMA"), "left to SAFE but for the plain columns and the walls of plain concrete: " + string.Join(" ", kept));
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });

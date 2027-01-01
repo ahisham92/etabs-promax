@@ -18,7 +18,7 @@ internal static class DesignForces
     /// <summary>The preferences' way for load cases of several steps that the rules here were found with.</summary>
     private const string StepByStep = "Step-by-Step - All";
     /// <summary>The other ways seen (REF6, ETABS 23.2, 2027-01-01): Step-by-Step gave every row of Step-by-Step - All, and both Envelopes the eight sets of a
-    /// largest and smallest. Last Step: a nonlinear case by its last step, one of wind or earthquake with several steps by nothing (RX6, 2027-01-01).</summary>
+    /// largest and smallest. Last Step: a nonlinear case or a time history by its last step, one of wind or earthquake with several steps by nothing (RX6 and GB2, 2027-01-01).</summary>
     private static readonly string[] BySteps = [StepByStep, "Step-by-Step"], ByEnvelope = ["Envelopes", "Envelopes - All"];
     private const char ByFactor = '\u0001', AsLive = '\u0002', NotLive = '\u0003';
     private const string StateFile = "design forces.json", Call = "FrameForce";
@@ -46,7 +46,7 @@ internal static class DesignForces
     /// <summary>The same places with other forces: for each force, its name, the row and what it was.</summary>
     private static NumericResults.Read With(NumericResults.Read r, Func<string, int, double, double> to) => new() { Rows = r.Rows, Width = r.Width, Nonlinear = r.Nonlinear, Texts = r.Texts, Numbers = [.. r.Numbers.Select(n => Forces.Contains(n.Name) ? (n.Name, n.Values.Select((v, i) => to(n.Name, i, v)).ToArray()) : n)] };
 
-    /// <summary>A nonlinear case's forces at its last step, as its largest and as its smallest.</summary>
+    /// <summary>A nonlinear case's or a time history's forces at its last step, as its largest and as its smallest.</summary>
     private static NumericResults.Read AtEnd(string name, NumericResults.Read r, IReadOnlyList<NumericResults.Read> steps)
     {
         if (Text(r, "StepType")?.Contains("Min") != true) return r; // the run kept its last step only
@@ -479,9 +479,10 @@ internal static class DesignForces
                     if (!BySteps.Contains(d.Method) && !ByEnvelope.Contains(d.Method))
                     {
                         if (d.Method != LastStep || types is null) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{d.Method}\", and how that is done is not known here");
-                        if (Under(c, defs).FirstOrDefault(x => types.GetValueOrDefault(x)?.Contains("History", StringComparison.OrdinalIgnoreCase) == true) is { } history) throw new Combos.NotBuilt($"its design takes load cases of several steps by \"{LastStep}\", and what that takes of the time history {history} is not known here");
                         var ends = new Dictionary<string, NumericResults.Read>(StringComparer.Ordinal);
-                        return Less(x => !Nonlinear(x) && Text(Load(x), "StepType")?.Contains("Min") == true, x => !Nonlinear(x) ? Load(x) : ends.TryGetValue(x, out var end) ? end : ends[x] = AtEnd(x, Load(x), every(x)));
+                        // A time history counts by its last step as a nonlinear case does, in a sum and in an envelope, beside a wind, an earthquake or another history (GB2, 2027-01-01).
+                        bool Ends(string of) => Nonlinear(of) || types.GetValueOrDefault(of)?.Contains("History", StringComparison.OrdinalIgnoreCase) == true;
+                        return Less(x => !Ends(x) && Text(Load(x), "StepType")?.Contains("Min") == true, x => !Ends(x) ? Load(x) : ends.TryGetValue(x, out var end) ? end : ends[x] = AtEnd(x, Load(x), every(x)));
                     }
                     // A composite beam's eight sets have nothing of a nonlinear case, whatever its first step; its sets for each step of one have all of it (RX2 and RX5, 2027-01-01).
                     return d.Word == "Composite" && made.Eight && Under(c, defs).Any(Nonlinear) ? Less(Nonlinear, Load) : made;
