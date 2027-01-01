@@ -238,8 +238,9 @@ public sealed partial class SdbEdits
         // The link a drawn foundation made keeps a 2 and the foundation's place at the end (sap2000-objects part 3 02-04); SAP2000's
         // export shows it as any other link.
         if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } tail && BitConverter.ToInt32(tail.Bytes, FoundationOfLink - 4) == 2) tail.Bytes.AsSpan(FoundationOfLink - 4).Clear();
-        // A 1 the analysis leaves on a link (CK-run of CK-all, 2026-12-31): the same link, and no reason to leave it out of the tables.
-        if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } run && run.Bytes[LinkAnalysed] == 1) run.Bytes[LinkAnalysed] = 0;
+        // The analysis leaves each link its number there, 1, 2, 3, ... (CK-run of CK-all, 2026-12-31; J3 of refusals-sap, 2027-01-01): the same link,
+        // and no reason to leave it out of the tables. Only the 1 was known before, so a model that had run lost its second link and the rest.
+        if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } run) run.Bytes.AsSpan(LinkAnalysed, 4).Clear();
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

@@ -543,13 +543,13 @@ public static class EtabsTools
         var areas = a.Texts("areas");
         if (frames.Count + areas.Count == 0) throw new ToolInputException("Give 'frames' or 'areas' to change.");
         // SAP2000's Assign Frame Sections / Assign Area Sections list "None" (no section) beside the names (Ahmed 2026-12-14,
-        // forms recount): SAP2000 takes it, ETABS and SAFE keep a section on every object.
+        // forms recount): SAP2000 takes it.
         var none = SapNone(a, e);
         var frameSection = frames.Count == 0 ? "" : none || areas.Count == 0 && NoSection(a, e) ? "None" : Section(a, e.FrameSections(), "frame");
         // ETABS's Shell Assignment - Slab Section > None, and a slab section on an area that has none: it takes a label of the other
         // kind (N3 to N5 of refused-4, 2027-01-01). On a model in the Engine the areas of one call change together.
         var noArea = frames.Count == 0 && NoSection(a, e);
-        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" } open)
+        if (frames.Count == 0 && e is OfflineEtabs { Model.Target: "" or "etabs" or "safe" } open)
         {
             var named = areas.Select(x => x.LastIndexOf('@') is var at and > 0 ? (x[..at], x[(at + 1)..]) : (x, "")).ToList();
             if (named.TrueForAll(x => open.Model.AreaOn(x.Item1, x.Item2) is not null) && (noArea || named.Exists(x => open.Model.AreaOn(x.Item1, x.Item2) is { Section: "None" } n && !Model.SlabDefs.IsOpening(n))))

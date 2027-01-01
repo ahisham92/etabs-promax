@@ -104,6 +104,92 @@ internal sealed partial class SolvedResults
     /// <summary>Whether what its loads put in the elements can be made, for a call.</summary>
     private bool LoadsKnown(string call, History h) => h.Loads is { } loads && loads.TrueForAll(l => _m.Patterns.IndexOf(l.Pattern) is >= 0 and var at && !(call == ShellCorners && _pressedPatterns.Contains(at)));
 
+    private readonly Dictionary<int, double[][]?> _onSupports = [];
+
+    /// <summary>
+    /// What a load pattern puts straight on the supports, as their reactions show it: a loaded member whose end is held gives that end's share to the support without
+    /// moving anything, so no mode has it (RS17, SAP2000 26.3, 2027-01-01: the reactions of a history with a load pattern were too small by it). Null when a member or joint
+    /// at a support is not worked out, whose loads are not read.
+    /// </summary>
+    internal double[][]? OnSupports(int pattern)
+    {
+        lock (_onSupports) if (_onSupports.TryGetValue(pattern, out var had)) return had;
+        bool[][]? held;
+        lock (_lock) held = _y.HeldWays();
+        var made = held is null ? null : OnSupports(_m, held, pattern, _way.Ties, _way.Thick);
+        lock (_onSupports) return _onSupports[pattern] = made;
+    }
+
+    private static double[][]? OnSupports(SolvedMembers m, bool[][] held, int pattern, bool ties, ThickPlate.Way thick)
+    {
+        bool On(IEnumerable<SolvedMembers.Load> loads) => loads.Any(l => l.Pattern == pattern);
+        bool AtSupport(params int[] joints) => joints.Any(j => j >= 0 && j < held.Length && held[j].Contains(true));
+        var on = new double[m.JointNames.Count][];
+        for (var j = 0; j < on.Length; j++) on[j] = new double[6];
+        var factors = new double[m.Patterns.Count]; factors[pattern] = 1;
+        var still = Enumerable.Range(0, on.Length).Select(_ => new double[6]).ToArray(); var plain = new SolvedFrames(m); var shells = new SolvedShells(m, ties, thick); var solids = new SolvedSolids(m); var planes = new SolvedPlanes(m);
+        void Put(int joint, ReadOnlySpan<double> f) { for (var k = 0; k < f.Length; k++) if (held[joint][k]) on[joint][k] += f[k]; }
+        for (var f = 0; f < m.Frames.Count; f++)
+        {
+            var el = m.Frames[f].Frame; var o = new double[12];
+            if (!AtSupport(el.I, el.J) || el.Why is null && !On(el.Loads)) continue;
+            if (!plain.Work(f, still, factors, default, default, o)) return null;
+            Put(el.I, o.AsSpan(0, 6)); Put(el.J, o.AsSpan(6, 6));
+        }
+        for (var s = 0; s < m.Shells.Count; s++)
+        {
+            var el = m.Shells[s]; var o = new double[Math.Max(24, 6 * el.Joints.Length)];
+            if (el.Why is null && !On(el.Loads) || el.Joints.Length > 0 && !AtSupport(el.Joints)) continue;
+            if (!shells.Joints(s, still, null, factors, o)) return null;
+            for (var k = 0; k < el.Joints.Length; k++) Put(el.Joints[k], o.AsSpan(6 * k, 6));
+        }
+        for (var s = 0; s < m.Solids.Count; s++)
+        {
+            var el = m.Solids[s]; var o = new double[SolvedSolids.Values];
+            if (el.Why is null && !On(el.Loads) || el.Joints.Length > 0 && !AtSupport(el.Joints)) continue;
+            if (!solids.Work(s, still, factors, o)) return null;
+            for (var k = 0; k < el.Joints.Length; k++) Put(el.Joints[k], o.AsSpan(k * SolvedSolids.PerJoint + 12, 3));
+        }
+        for (var p = 0; p < m.Planes.Count; p++)
+        {
+            var el = m.Planes[p]; var o = new double[4 * SolvedPlanes.PerJoint];
+            if (el.Why is null && !On(el.Loads) || el.Joints.Length > 0 && !AtSupport(el.Joints)) continue;
+            if (!planes.Work(p, still, factors, o.AsSpan(0, el.Joints.Length * SolvedPlanes.PerJoint))) return null;
+            for (var k = 0; k < el.Joints.Length; k++) Put(el.Joints[k], o.AsSpan(k * SolvedPlanes.PerJoint + 4, 3));
+        }
+        foreach (var l in m.JointLoads)
+        {
+            if (l.Pattern >= 0 && l.Pattern != pattern || !AtSupport(l.Joint)) continue;
+            if (l.Axis < 0) return null;
+            if (held[l.Joint][l.Axis]) on[l.Joint][l.Axis] -= l.Value;
+        }
+        return on;
+    }
+
+    /// <summary>The same for a history: each of its load patterns with how much of it there is at every step; null when it is not known.</summary>
+    private List<(double[][] Shape, double[] Of)>? OnSupports(History h) => OnSupports(h, _m, OnSupports);
+
+    /// <summary>The same from a run's files alone, for its base reactions.</summary>
+    internal static List<(double[][] Shape, double[] Of)>? OnSupports(RunResults y, History h, bool ties)
+    {
+        if (h.Loads is { Count: 0 }) return [];
+        if (y.HeldWays() is not { } held) return null;
+        var m = y.Members;
+        if (ties) m.LeaveAway();
+        return OnSupports(h, m, p => OnSupports(m, held, p, ties, ThickPlate.Ways[0]));
+    }
+
+    private static List<(double[][] Shape, double[] Of)>? OnSupports(History h, SolvedMembers m, Func<int, double[][]?> supports)
+    {
+        var made = new List<(double[][], double[])>();
+        foreach (var (pattern, of) in h.Loads ?? [("", [])])
+        {
+            if (m.Patterns.IndexOf(pattern) is not (>= 0 and var at) || supports(at) is not { } on) return null;
+            made.Add((on, of));
+        }
+        return made;
+    }
+
     internal double[][] Still() => [.. Enumerable.Range(0, _m.JointNames.Count).Select(_ => new double[6])];
 
     /// <summary>What is in a call's rows of a history besides its modes, for some of its rows: its loads' own, and the masses pushed each way the ground moves; each with its amount at every step.</summary>

@@ -39,7 +39,7 @@ static class EdbDrawnProofTests
         if (Environment.GetEnvironmentVariable("CPM_REFUSED5") is not { Length: > 0 } folder) yield break;
         foreach (var (from, to, edit) in new (string, string, Action<StructuralModel, List<ModelOps.Obj>>)[]
         {
-            ("DIV0", "DIV1", (m, all) => { foreach (var o in all.Where(o => EtabsObjects.Curve(m, "line", o.Label, o.Story) is not { Type: "Spline Curve" })) ModelOps.Divide(m, o, 2); }),
+            ("DIV0", "DIV1", (m, all) => { foreach (var o in all) ModelOps.Divide(m, o, 2); }),
             ("REV0", "REV1", (m, all) => { foreach (var o in all) ModelOps.Reverse(m, o, true); }),
             ("JOI0", "JOI1", (m, all) => ModelOps.Join(m, all)),
             ("M00", "M01", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "C10@Story1")], 0, 0, 500)),
@@ -47,15 +47,22 @@ static class EdbDrawnProofTests
             ("M00", "M03", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "F2@Story1")], 0, 0, 500)),
             ("M00", "M04", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "W1@Story1")], 0, 0, 500)),
             ("M00", "M05", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "B13@Story1")], 0, 0, 500)),
+            ("M00", "C01b", (m, all) => ModelOps.Reshape(m, ModelOps.Find(m, "F2@Story1"), 20000, 5000, 20000, 4000)),
+            // A wall's whole end at the base moved with its support: ETABS's C02b moved the lower joint alone, so these three are only read back here; OURS7 holds them against ETABS's own.
+            ("M00", "W01", (m, all) => ModelOps.Reshape(m, ModelOps.Find(m, "W1@Story1"), 20000, 9000, 19000, 9000)),
+            ("M00", "W02", (m, all) => { var o = ModelOps.Reshape(m, ModelOps.Find(m, "F2@Story1"), 20000, 5000, 20500, 5000); ModelOps.Reshape(m, o, 20000, 8000, 20500, 8000); }),
+            ("M00", "W03", (m, all) => ModelOps.Reshape(m, ModelOps.Find(m, "W1@Story1"), 20000, 9000, 20000, 10000)),
             ("M00", "M06", (m, all) => ModelOps.Move(m, [ModelOps.Find(m, "C10@Story1")], 0, 0, -500)),
         })
             yield return ($"model: {to} of ETABS's own saves of refused-5 is what the Engine makes of {from} (CPM_REFUSED5)", () =>
             {
-                var (ours, theirs) = (EdbSave.Open(Path.Combine(folder, from + ".EDB")), EdbSave.Open(Path.Combine(folder, to + ".EDB")));
+                var (ours, theirs) = (EdbSave.Open(Path.Combine(folder, from + ".EDB")), EdbSave.Open(Path.Combine(folder, (to[0] == 'W' ? from : to) + ".EDB")));
+                if (to[0] == 'W') edit(theirs, []);
                 edit(ours, ours.LineAssigns.Where(a => ours.Line(a.Label) is { } l && ours.Point(l.PointI)!.X >= 20000).Select(a => new ModelOps.Obj(true, a.Label, a.Story)).ToList());
                 var (a, b) = (Frames(ours), Frames(theirs));
                 if (from == "M00") { a.AddRange(Places(ours)); b.AddRange(Places(theirs)); a.AddRange(Supports(ours)); b.AddRange(Supports(theirs)); }
-                // The spline (B17, at y = 4000) is still not divided: one sample does not show how ETABS picks the points of its parts.
+                // The spline (B17, at y = 4000) is cut at its middle, where ETABS's own halves meet 131 mm past it and overlap; its points are ETABS's
+                // ("a spline divided", EtabsObjectsTests).
                 if (from == "DIV0") foreach (var list in new[] { a, b }) list.RemoveAll(x => x.Contains("(20000,4000,6000)") || x.Contains("(24000,4000,6000)"));
                 var (more, less) = (a.Except(b).ToList(), b.Except(a).ToList());
                 if (more.Count + less.Count > 0 || a.Count != b.Count) throw new Exception($"{a.Count} / {b.Count}; only ours: {string.Join(" | ", more.Take(6))}; only ETABS's: {string.Join(" | ", less.Take(6))}");

@@ -45,7 +45,7 @@ public static partial class ModelOps
         if (same && story == o.Story) throw new ArgumentException($"{o} would be copied onto itself: give dx, dy or another story.");
         return CopyMapped(m, o, story, same, (p, below) =>
         {
-            if (p.Below != 0 && m.Target == ProgramOptions.Etabs) KeepsHeight(m, o, p, m.Stories[m.StoryIndex(story) - below].Name, "move");
+            if (p.Below != 0 && m.Target is ProgramOptions.Etabs or ProgramOptions.Safe) KeepsHeight(m, o, p, m.Stories[m.StoryIndex(story) - below].Name, "move");
             if (same) return p;
             KeepsHeight(m, o, p, story, "move");
             return m.PointAt(p.X + dx, p.Y + dy, p.Below);
@@ -57,15 +57,18 @@ public static partial class ModelOps
     private static bool AnyHeight(StructuralModel m) => m.Target == ProgramOptions.Sap2000;
 
     /// <summary>ETABS keeps a point set below its story as far below the story it goes to (Ahmed 2026-12-31: "fix the etabs edits
-    /// refused"); one that would then stand at or under the level below, and any in SAFE, is refused.</summary>
+    /// refused"); one that would then stand at or under the level below is refused. SAFE is taken to do the same (not proven, 2027-01-01).</summary>
     private static void KeepsHeight(StructuralModel m, Obj o, PlanPoint p, string story, string what)
     {
         if (p.Below == 0 || AnyHeight(m)) return;
-        if (m.Target == ProgramOptions.Safe) throw new ArgumentException($"{o} has a point set below its story ({p.Name}); {what} it in the program.");
         var i = m.StoryIndex(story);
         if (story != o.Story && !m.IsBase(i) && p.Below >= m.Elevation(i) - m.Elevation(i - 1) - ModelEdit.Tolerance || story != o.Story && m.IsBase(i))
             throw new ArgumentException($"{o} has a point {p.Below} below its story ({p.Name}), which is under the bottom of {story}: {what} it to a taller story.");
     }
+
+    /// <summary>The programs with stories whose joints may stand between two levels: ETABS, and SAFE taken to do as ETABS does (not proven,
+    /// Ahmed 2027-01-01: "for safe assume and we will check later").</summary>
+    private static bool BetweenLevels(StructuralModel m) => m.Target is "" or ProgramOptions.Etabs or ProgramOptions.Safe;
 
     /// <summary>The ETABS beams whose joints go to a height of their own when moved up by dz: those off their story's level, or put off
     /// every level by it. The rest go from level to level, as before.</summary>
@@ -165,7 +168,10 @@ public static partial class ModelOps
         // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).
         var alone = o.Line ? m.LineAssigns.Count(a => a.Label == o.Label) == 1 : m.AreaAssigns.Count(a => a.Label == o.Label) == 1;
         var curved = (m.Curves ?? []).Any(c => c.Label == o.Label && c.Story == o.Story) || (!o.Line && (m.UserMeshes ?? []).Any(u => u.Label == o.Label && u.Story == o.Story));
-        if (alone && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
+        // ETABS draws a floor or wall whose corner moved again under the next label, and the joint left behind takes its support along
+        // (23.2's own C01b: F2 became F3 on a joint that was there; C02b: W1 became W2 and the base support moved, 2027-01-01).
+        var again = Etabs(m) && !o.Line;
+        if (alone && !again && !curved && names.Select(n => m.Point(n)).All(p => p is not null && (!At(p) || p.Below == 0 || AnyHeight(m))))
         {
             // A column's foot is on the story below: only its top, on this story, moves (the column leans).
             var foot = o.Line && (m.Line(o.Label)!.StoriesBelowI > 0 || m.Line(o.Label)!.Kind == LineKind.Column && m.Point(names[0])!.Below > m.Point(names[1])!.Below + ModelEdit.Tolerance);
@@ -206,6 +212,17 @@ public static partial class ModelOps
             // The plan point left behind goes when nothing else is there, as SAFE 20.1 took it out when it saved our file
             // again (safe20-not-proven-saved.FDB, a beam's end moved onto another beam's, Ehab 2026-12-23). A floor's corner takes
             // its joint along, so nothing is left there.
+            // A wall's end takes its joints along with their supports and loads, where nothing else stands on them (2027-01-01).
+            if (m.Target == ProgramOptions.Safe && !o.Line && m.Area(o.Label)!.Kind == AreaKind.Wall)
+            {
+                foreach (var (old, at) in names.Zip(to).Where(p => p.First != p.Second).Distinct().ToList())
+                {
+                    if (m.Lines.Exists(l => l.PointI == old || l.PointJ == old) || m.Areas.Exists(a => a.PointNames.Contains(old))) continue;
+                    foreach (var g in m.PointAssigns.Where(g => g.Point == old && !m.PointAssigns.Exists(x => x.Point == at && x.Story == g.Story)).ToList()) g.Point = at;
+                    foreach (var l in m.PointLoads.Where(l => l.Object == old)) l.Object = at;
+                }
+                StorySpans.DropPoints(m, names.Except(to));
+            }
             if (m.Target == ProgramOptions.Safe && o.Line) StorySpans.DropPoints(m, names.Except(to));
             return o;
         }
@@ -217,7 +234,9 @@ public static partial class ModelOps
         });
         if (made.Line) { var l = m.Line(made.Label)!; if (l.Kind != LineKind.Column && l.PointI == l.PointJ && l.StoriesBelowI == 0) { Remove(m, made); throw new ArgumentException($"{o} would have both its ends at one point."); } }
         else { var a = m.Area(made.Label)!; if (a.PointNames.Zip(a.StoriesBelow).Distinct().Count() < 3) { Remove(m, made); throw new ArgumentException($"{o} would have fewer than three corners."); } }
+        var left = again ? JointsOf(m, o).Where(j => At(m.Point(j.Point)!)).Distinct().ToList() : [];
         RemoveMoved(m, o);
+        if (left.Count > 0) JointsGoAlong(m, left, toX - fromX, toY - fromY, 0);
         return made;
     }
 
@@ -423,6 +442,9 @@ public static partial class ModelOps
         // A curved beam is divided along its curve, each part a curve of the same kind (ETABS's Divide Frames on a curved beam).
         var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
         var arc = curve is not null && curve.Type is SapCurve.CircularArc3rdPoint or SapCurve.PlanarRadius; // SAP2000's own
+        // A spline is made a multilinear curve first, as ETABS does (B17 of DIV1). The cut is at its place along the curve: ETABS's own
+        // halves met 131 mm past the middle of a 4.3 m curve and its second one started by going back, which is not copied.
+        if (curve is not null && !arc) curve = EtabsObjects.Flat(curve, m.FromMetres(0.3048));
         if (curve is not null && !arc && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
@@ -456,6 +478,7 @@ public static partial class ModelOps
                 var piece = Clone(assign); (piece.Label, piece.Story) = (on.Label, story);
                 PropertyDefs.SetReleases(piece, k == 0 ? ri : [], k == parts - 1 ? rj : []);
                 PartOffsets(piece.Extra, k == 0, k == parts - 1);
+                RowOffsets(piece, k == 0, k == parts - 1);
                 SecondEnds(piece, k == 0, k == parts - 1);
                 m.LineAssigns.Add(piece);
                 var (from, to) = (bounds[k], bounds[k + 1]);
@@ -463,6 +486,7 @@ public static partial class ModelOps
                 if (curve is not null) { var bent = arc ? SapCurve.Part(curve, on.Label, story, from, to) : EtabsObjects.Part(curve, on.Label, from, to); bent.Story = story; m.Curves!.Add(bent); }
                 var it = new Obj(true, on.Label, story);
                 PutHinges(m, it, HingesAt(m, o, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
+                PlaceRows(piece, (assign, d => d <= to + 1e-9 && (d > from + 1e-9 || from == 0) ? Math.Min(1, (d - from) / (to - from)) : null));
                 made.Add(it);
                 continue;
             }
@@ -671,13 +695,13 @@ public static partial class ModelOps
             var z = m.Elevation(m.StoryIndex(o.Story)) + dz;
             var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
             // ETABS moves anything by any height: each joint then hangs under the level above it (M01 to M06 of refused-5, 2027-01-01).
-            if (i < 0 && Etabs(m)) return "";
+            if (i < 0 && BetweenLevels(m)) return "";
             if (i < 0) throw new ArgumentException($"{o} moved up by {dz} would stand at Z = {z}, where the model has no story: add a story there first.");
             return m.Stories[i].Name;
         }
         var targets = AnyHeight(m) ? [] : objects.Select(o => OffLevel(m, o, dz) ? "" : To(o)).ToList();
         var made = objects.Select((o, k) => AnyHeight(m) ? CopyUp(m, o, dx, dy, dz) : targets[k].Length == 0 ? OffLevel(m, o, dz) ? CopyBeamUp(m, o, dx, dy, dz, objects) : CopyAnyUp(m, o, dx, dy, dz) : CopyMoved(m, o, dx, dy, targets[k], objects)).ToList();
-        var joints = Etabs(m) ? objects.Where((o, k) => targets[k].Length == 0).SelectMany(o => JointsOf(m, o)).Distinct().ToList() : [];
+        var joints = BetweenLevels(m) ? objects.Where((o, k) => targets[k].Length == 0).SelectMany(o => JointsOf(m, o)).Distinct().ToList() : [];
         foreach (var o in objects) RemoveMoved(m, o);
         if (joints.Count > 0) JointsGoAlong(m, joints, dx, dy, dz);
         return made;
@@ -903,6 +927,7 @@ public static partial class ModelOps
                 if (OffLevel(m, o, dz * n)) { made.Add(CopyBeamUp(m, o, dx * n, dy * n, dz * n, null)); continue; }
                 var z = m.Elevation(m.StoryIndex(o.Story)) + dz * n;
                 var i = m.Levels(o.Story).FirstOrDefault(k => Math.Abs(m.Elevation(k) - z) <= ModelEdit.Tolerance * 10, -1);
+                if (i < 0 && m.Target == ProgramOptions.Safe) { made.Add(CopyAnyUp(m, o, dx * n, dy * n, dz * n)); continue; }
                 if (i < 0) throw new ArgumentException($"{o} copied up by {dz * n} would stand at Z = {z}, where the model has no story: add a story there first.");
                 made.Add(Copy(m, o, dx * n, dy * n, m.Stories[i].Name));
             }

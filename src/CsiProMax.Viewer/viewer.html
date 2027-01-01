@@ -18270,7 +18270,7 @@ async function sapExtrudeForm() {
       const n = id => parseFloat(q(d, id).value) || 0, whole = id => Math.round(n(id));
       const axis = q(d, 'input[name="sxA"]:checked').value, c1 = n("#sxC1"), c2 = n("#sxC2");
       const args = {areas, property, delete_source: q(d, "#sxDel").checked,
-        ...(page === "adv" ? {mode: "path", path: (hm.sapPath || []).map(r => r.map(sapM))} : page === "rad" ? {mode: "radial", axis, cx: axis === "X" ? 0 : c1, cy: axis === "X" ? c1 : axis === "Y" ? 0 : c2, cz: axis === "Z" ? 0 : c2, angle: n("#sxAng"), number: whole("#sxRN") || 1, total_rise: n("#sxRise")}
+        ...(page === "adv" ? {mode: "path", path: sapPathSent()} : page === "rad" ? {mode: "radial", axis, cx: axis === "X" ? 0 : c1, cy: axis === "X" ? c1 : axis === "Y" ? 0 : c2, cz: axis === "Z" ? 0 : c2, angle: n("#sxAng"), number: whole("#sxRN") || 1, total_rise: n("#sxRise")}
           : q(d, 'input[name="sxD"]:checked').value === "normal" ? {mode: "normal", plus_thickness: n("#sxPT"), plus_number: whole("#sxPN"), minus_thickness: n("#sxMT"), minus_number: whole("#sxMN")}
           : {mode: "linear", dx: n("#sxDx"), dy: n("#sxDy"), dz: n("#sxDz"), number: whole("#sxN") || 1})};
       return submit(d, "extrude_areas_to_solids", args, () => { sel.clear(); selChanged(); });
@@ -18553,12 +18553,14 @@ function sapDevelItem() {
 // Quick Path (Straight Line; 3D Circular Arc (center given), 3D Circular Arc (3rd point given), Bezier Curve, B Splines,
 // From General Ref Line), Start and End X Y Z, Number of Divisions and Insert. The path is remembered for the next
 // extrude form, as SAP2000 remembers it. Each path point after the first is where the objects move to, less the first
-// (part 3 05-07). The Engine takes twist and skew 0 and scale 1 only (what was captured), the Straight Line quick path
+// (part 3 05-07). Twist, skew and scale are built from what we know (Ahmed 2027-01-01) and not proven yet; the Straight Line quick path
 // only, and has no Edit menu (Cut, Copy, Paste, Delete, Select All, Interpolate Range) on this form.
+// The path for the tool: its places in the model's units, the turns and scales as they are.
+const sapPathSent = () => (hm.sapPath || []).map(r => r.slice(0, 3).map(sapM).concat(r.slice(3)));
 function sapPathForm(then) {
   // The rows are shown and typed in the model's units; hm.sapPath keeps them in metres.
   const toU = v => +sapM(v).toPrecision(10), toM = v => v / sapM(1);
-  let rows = (hm.sapPath || []).map(r => [toU(r[0]), toU(r[1]), toU(r[2]), 0, 0, 0, 1, 1]);
+  let rows = (hm.sapPath || []).map(r => [toU(r[0]), toU(r[1]), toU(r[2]), ...(r.length === 8 ? r.slice(3) : [0, 0, 0, 1, 1])]);
   while (rows.length < 8) rows.push([]);
   const L = esc(hmU().l), cols = ["X", "Y", "Z", "Twist about 1", "Skew about 2", "Skew about 3", "Scale 2", "Scale 3"];
   const d = dialog("Define Extrusion Path", `<fieldset><legend>Extrusion Path</legend><div style="max-height:220px;overflow:auto"><table class="grid" id="epT"></table></div>
@@ -18570,9 +18572,9 @@ function sapPathForm(then) {
     [["OK", d => {
       read(); const pts = rows.filter(r => r.length);
       if (pts.some(r => r.slice(0, 3).some(v => !isFinite(v)))) { formError(d, "Enter X, Y and Z in each row used."); return false; }
-      if (pts.some(r => r[3] !== 0 || r[4] !== 0 || r[5] !== 0 || r[6] !== 1 || r[7] !== 1)) { formError(d, "Twist and skew other than 0, and scale other than 1, are not in the Engine yet."); return false; }
+      if (pts.some(r => !r.slice(3).every(isFinite) || !(r[6] > 0 && r[7] > 0))) { formError(d, "Twist and skew are degrees, and a scale is more than 0."); return false; }
       if (pts.length < 2) { formError(d, "A path has two points at least."); return false; }
-      hm.sapPath = pts.map(r => r.slice(0, 3).map(toM)); if (then) then(hm.sapPath);
+      hm.sapPath = pts.map(r => r.slice(0, 3).map(toM).concat(r.slice(3).every((v, i) => v === (i < 3 ? 0 : 1)) ? [] : r.slice(3))); if (then) then(hm.sapPath);
     }, true], ["Cancel"]], {width: 640});
   function read() {
     d.querySelectorAll("#epT tr[data-i]").forEach(tr => {
@@ -18597,8 +18599,8 @@ function sapPathForm(then) {
 }
 // Edit > Extrude > Add Solids between Areas: SAP2000's "Area to Area Extrusion" form (07c): Number of Subdivisions
 // Along Direction 1, 2 and 3 (2, 2, 2), Make Best Shape, Regular Shape (Block) and its Normal Direction (greyed until
-// Regular Shape is ticked; SAP2000 labels its radios XY, XZ, XZ). The Engine fills the space corner for corner; Make Best
-// Shape and Regular Shape are not in it yet, so OK says so when one is ticked.
+// Regular Shape is ticked; SAP2000 labels its radios XY, XZ, XZ, the last taken as YZ). The Engine fills the space corner for
+// corner; Make Best Shape and Regular Shape are built from what they say (Ahmed 2027-01-01) and not proven yet.
 async function sapAreaToAreaForm() {
   const props = await sapProps("solid", true);
   const d = dialog("Area to Area Extrusion", `<fieldset><legend>Number of Subdivisions</legend><div class="g2"><span>Along Direction 1</span><input id="aaN1" type="number" min="1" value="2" style="width:90px"><span>Along Direction 2</span><input id="aaN2" type="number" min="1" value="2" style="width:90px"><span>Along Direction 3</span><input id="aaN3" type="number" min="1" value="2" style="width:90px"></div>
@@ -18606,10 +18608,9 @@ async function sapAreaToAreaForm() {
     <fieldset id="aaNd" disabled><legend>Normal Direction</legend>${["XY", "XZ", "XZ"].map((x, i) => `<label style="margin-right:18px"><input type="radio" name="aaN" value="${i}" ${i === 2 ? "checked" : ""}> ${x}</label>`).join("")}</fieldset></fieldset>`,
     [["OK", d => {
       const areas = hmSelected("a"); if (areas.length !== 2) { formError(d, "Select two areas: the solids go between them."); return false; }
-      if (q(d, "#aaBest").checked || q(d, "#aaReg").checked) { formError(d, "Make Best Shape and Regular Shape (Block) are not in the Engine yet: untick them to fill the space corner for corner."); return false; }
       if (!props.length) { formError(d, `Define a solid property first (${sapDrawDefine.solid}).`); return false; }
       const w = id => Math.max(1, Math.round(parseFloat(q(d, id).value) || 1));
-      return submit(d, "add_solids_between_areas", {areas, n1: w("#aaN1"), n2: w("#aaN2"), n3: w("#aaN3"), property: props[0]}, () => { sel.clear(); selChanged(); });
+      return submit(d, "add_solids_between_areas", {areas, n1: w("#aaN1"), n2: w("#aaN2"), n3: w("#aaN3"), property: props[0], ...(q(d, "#aaReg").checked ? {block: "ZYX"[+q(d, 'input[name="aaN"]:checked').value]} : q(d, "#aaBest").checked ? {best_shape: true} : {})}, () => { sel.clear(); selChanged(); });
     }, true], ["Cancel"]], {width: 300});
   if (d) q(d, "#aaReg").onchange = e => { q(d, "#aaNd").disabled = !e.target.checked; };
 }
@@ -21430,7 +21431,7 @@ function eteExtrude(what) {
     const lin = q(d, ".itabs button.on").dataset.page === "lin", n = s => fnum(d, s);
     if (q(d, ".itabs button.on").dataset.page === "adv") {
       if (!hm.sapPath) { formError(d, "Define the path first (Define/Modify Path...)."); return; }
-      const path = hm.sapPath.map(r => r.map(sapM)), args = {what: frames_ ? "lines" : "points", path};
+      const path = sapPathSent(), args = {what: frames_ ? "lines" : "points", path};
       if (!frames_) { args.points = [...selJ].map(x => pointXyz.get(String(x))).filter(Boolean); if (!args.points.length) { formError(d, "Select the joints to extrude."); return; } args.section = (await drawSection("beam")).now; }
       else { const fs = [...sel].map(objOf).filter(o => o && o.type === "f"); if (!fs.length) { formError(d, "Select the frames to extrude."); return; } args.lines = fs.map(o => [...o.a, ...o.b]); args.section = (await drawSection("slab")).now; }
       const j = await hmRun("extrude_along_path", args, true); if (!j.ok) { formError(d, j.error); return; }
@@ -30936,7 +30937,10 @@ async function sdDefinedPick(go) {
 // 20 points at curvature kmax i (i + 3) / 418, where kmax takes the farthest bar, measured from the section's centre, to
 // the end of its curve; a material's curve is a few points joined by straight lines; bars use Fy and Fu, not the expected
 // ones; the concrete a bar stands in is not taken out.
-// A material's stress-strain curve as [strains, stresses], tension positive. Null: a curve not compared with ETABS's.
+// Ahmed 2027-01-01: the sections left are written from what we know and proven once his PC is open (REF6 part 2, C7 to C10; NOT PROVEN yet): a
+// material on another curve goes by the points ETABS's own stress-strain plot draws (matCurvePoints), steel too at Fy and Fu; a steel shape takes the
+// concrete's place; kmax takes the first of the farthest bar and the farthest steel to come to the end of its curve, or, with neither, the concrete.
+// A material's stress-strain curve as [strains, stresses], tension positive. Null: its values make no curve.
 function sdStrainCurve(m, psi) {
   const V = (m && m.values) || {}, X = (m && m.texts) || {}, E = +V.E, n = k => parseFloat(V[k] ?? X[k]), slope = Math.abs(n("FINALSLOPE") || 0.1), kind = String(X.SSTYPE || "").toUpperCase();
   const both = p => { const a = [...p.map(q2 => [-q2[0], -q2[1]]).reverse(), [0, 0], ...p]; return [a.map(q2 => q2[0]), a.map(q2 => q2[1])]; };
@@ -30949,30 +30953,32 @@ function sdStrainCurve(m, psi) {
     const a = [...p, [0, 0], ...c]; return [a.map(q2 => q2[0]), a.map(q2 => q2[1])];
   }
   const fy = +V.FY, fu = +V.FU, eh = n("STRAINATHARDENING");
-  if (!m || kind !== "SIMPLE" || !(E > 0 && fy > 0 && fu >= fy && eh > fy / E)) return null;
-  if (m.type === "Rebar") { const eu = n("STRAINATULTIMATE"); return eu > eh ? both([[fy / E, fy], ...[1, 2, 3].map(i => [eh + (eu - eh) * i * i / 9, fy + (fu - fy) * i / 3]), end(eu, fu)]) : null; }
-  return null;
+  if (!m) return null;
+  if (m.type === "Rebar" && kind === "SIMPLE") { if (!(E > 0 && fy > 0 && fu >= fy && eh > fy / E)) return null; const eu = n("STRAINATULTIMATE"); return eu > eh ? both([[fy / E, fy], ...[1, 2, 3].map(i => [eh + (eu - eh) * i * i / 9, fy + (fu - fy) * i / 3]), end(eu, fu)]) : null; }
+  const user = kind === "USER" ? ((m.tables || {})["User Stress-Strain Curves"] || []).map(r => [+r.Strain, +r.Stress]).filter(q2 => q2.every(isFinite)).sort((a, b) => a[0] - b[0]) : []; if (kind === "USER" && user.length < 2) return null;
+  const pts = matCurvePoints(m.type, {...V, FYE: V.FY, FUE: V.FU}, k => V[k] ?? X[k] ?? "", user, psi); return pts && [pts.map(q2 => q2[0]), pts.map(q2 => q2[1])];
 }
 // The curve's points as {k, m} in the model's units, or {why} when the section holds something not compared with ETABS.
 function sdMomentCurvature(sd, base, bars, u, P, angle) {
-  const mat = n => sdMatTable.find(m => m.name === n), rows = [], ks = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t);
+  const mat = n => sdMatTable.find(m => m.name === n), rows = [], ks = [], ends = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t);
   const area = sd.shapes.filter(s => s.known && sdOutline(s).length), steel = s => s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel), pr = sdProps(sd, 0);
   if (!pr) return {why: "The section has no area shape."};
-  if (area.some(steel)) return {why: "Steel shapes in concrete: this curve is not compared with ETABS yet, so it is not shown."}; // ETABS itself
   const own = s => s.material || (s.ext ? sdUnq(sdGet(s.main, "MATERIAL")) : ""), rebar = s => s.rebarMat || (s.ext ? sdUnq(sdGet(s.main, "REBARMATERIAL")) : "") || own(s), curveOf = n => { const c = sdStrainCurve(mat(n), psi); return c || null; };
-  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole})));
+  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole, steel: steel(s)})));
   const barsOf = area.concat(sd.shapes.filter(s => !area.includes(s))).flatMap(s => sdBars(s, bars).map(b => ({b, n: rebar(s)})));
-  if (!barsOf.length) return {why: "The section has no bars: this curve is not compared with ETABS yet, so it is not shown."}; // ETABS itself
   const y0 = V(pr.xc, pr.yc), inside = (p, x, y) => p.reduce((r, a, j) => { const b = p[(j + 1) % p.length]; return (a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) ? !r : r; }, false);
-  for (const {p, n, hole} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its stress-strain curve is not one compared with ETABS yet, so this curve is not shown."};
+  for (const {p, n, hole, steel: st} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
+    // The concrete a steel part stands in.
+    const mid = [0, 1].map(k => p.reduce((a, v) => a + v[k], 0) / p.length), around = st && !hole ? polys.find(x => !x.steel && !x.hole && inside(x.p, mid[0], mid[1])) : null, lost = around && curveOf(around.n);
     // Strips along the angle's axis: the width of the shape at the middle of each.
     const q2 = p.map(([x, y]) => [x * Math.cos(t) + y * Math.sin(t), V(x, y) - y0]), lo = Math.min(...q2.map(a => a[1])), hi = Math.max(...q2.map(a => a[1])), N = 1000, dy = (hi - lo) / N;
     for (let i = 0; i < N; i++) { const y = lo + (i + 0.5) * dy, x = []; q2.forEach((a, j) => { const b = q2[(j + 1) % q2.length]; if ((a[1] > y) !== (b[1] > y)) x.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])); });
-      x.sort((a, b) => a - b); let w = 0; for (let j = 0; j + 1 < x.length; j += 2) w += x[j + 1] - x[j]; rows.push([y, w * dy * (hole ? -1 : 1), c]); }
+      x.sort((a, b) => a - b); let w = 0; for (let j = 0; j + 1 < x.length; j += 2) w += x[j + 1] - x[j]; rows.push([y, w * dy * (hole ? -1 : 1), c]); if (lost) rows.push([y, -w * dy, lost]); }
+    const far = Math.max(Math.abs(lo), Math.abs(hi)); if (st) ks.push(c[0][c[0].length - 1] / far); else ends.push(-c[0][0] / far);
   }
-  for (const {b, n} of barsOf) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its stress-strain curve is not one compared with ETABS yet, so this curve is not shown."};
+  for (const {b, n} of barsOf) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
     const y = V(b.x, b.y) - y0; rows.push([y, b.a, c]); breaks.push([y, c[0][0]], [y, c[0][c[0].length - 1]]); const at0 = polys.find(q2 => !q2.hole && inside(q2.p, b.x, b.y)); if (at0) rows.push([y, -b.a, curveOf(at0.n)]); if (Math.abs(y) > 0) ks.push(c[0][c[0].length - 1] / Math.abs(y)); }
-  const kmax = Math.min(...ks), at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
+  const kmax = Math.min(...(ks.length ? ks : ends)), at = (c, e) => { const [X, Y] = c, n = X.length; if (e < X[0] || e > X[n - 1]) return 0; let i = 1; while (e > X[i]) i++; return Y[i - 1] + (e - X[i - 1]) / (X[i] - X[i - 1]) * (Y[i] - Y[i - 1]); };
   const sum = (e, k) => { let N = -P, M = 0; for (const [y, a, c] of rows) { const f = at(c, e - k * y) * a; N += f; M -= f * y; } return [N, M]; };
   // The axial strain at the centre that balances the axial force, the nearest to the point before it.
   const top = Math.max(...rows.map(r => Math.abs(r[0]))), solve = (k, e0) => { const w = k * top + 0.01, grid = Array.from({length: 301}, (_, i) => e0 - w + 2 * w * i / 300);
@@ -30988,7 +30994,8 @@ function sdMomentCurvature(sd, base, bars, u, P, angle) {
     if (i === 19 && (!r || Math.abs(r[1]) < 0.5 * pts[18].m)) { k = kmax * 199 / 209; r = solve(k, e); }
     if (!r) break; e = r[0]; pts.push({k, m: Math.abs(r[1]), e});
   }
-  return {pts, kmax};
+  const plain = m => m && (m.type === "Concrete" && /^mander$/i.test((m.texts || {}).SSTYPE) || m.type === "Rebar" && /^simple$/i.test((m.texts || {}).SSTYPE));
+  return {pts, kmax, unseen: polys.some(x => x.steel) ? "steel in concrete" : !barsOf.length ? "a section without bars" : [...polys, ...barsOf].every(x => plain(mat(x.n))) ? "" : "a material on another curve"};
 }
 // Display > Moment-Curvature Curve, laid out as ETABS 23.2's "Moment Curvature Plot" (SD 124-127): the plot, Settings
 // (Axial Force, P (Tension Positive) and Angle), Show Table... and Done. The form's own status line stays empty and Done
@@ -31013,7 +31020,7 @@ function sdMomentCurvatureForm(sd, u, base, bars) {
     const P = +q(d, "#mcP").value || 0, A = +q(d, "#mcA").value || 0, r = sdMomentCurvature(sd, base, bars, u, +fU.back(P), A);
     pts = r.pts && r.pts.length > 1 ? r.pts.map(a => [mU.show(a.m), cU.show(a.k)]) : [];
     // One note that stays: what this curve is, or why there is none.
-    hmSay(r.why || (pts.length ? "This curve is the Engine's own. It equals ETABS's on the sections compared; the last points, where bars break, can differ." : "No point of the curve balances this axial force.")); // ETABS itself
+    hmSay(r.why || (pts.length ? r.unseen ? "This curve is the Engine's own. It is not compared with ETABS yet for " + r.unseen + "." : "This curve is the Engine's own. It equals ETABS's on the sections compared; the last points, where bars break, can differ." : "No point of the curve balances this axial force.")); // ETABS itself
     const mx = pts.length ? upTo(Math.max(...pts.map(a => a[0]))) : 0, cx = pts.length ? upTo(Math.max(...pts.map(a => a[1]))) : 0, ex = cx ? Math.floor(Math.log10(cx) / 3) * 3 : 0, X = c => x0 + c / cx * w, Y = m => y0 + h - m / mx * h;
     q(d, "#mcPl").innerHTML = `<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="#999"/>` + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `<path d="M${x0 + i * w / 10} ${y0}V${y0 + h}" stroke="#e4e4e4"/><path d="M${x0} ${y0 + i * h / 10}H${x0 + w}" stroke="#e4e4e4"/>`).join("")
       + (pts.length ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => `<text x="${x0 - 5}" y="${y0 + h - i * h / 10 + 3}" font-size="10" text-anchor="end">${tidy(mx * i / 10)}</text><text x="${x0 + i * w / 10}" y="${y0 + h + 13}" font-size="10" text-anchor="middle">${tidy(cx * i / 10 / Math.pow(10, ex))}</text>`).join("")
@@ -39470,7 +39477,8 @@ function etsCutElements(key) {
     if (c < 0 || j < 0 || o < 0 || v.includes(-1)) continue;
     for (const r of t.rows) {
       if (caseKey(t, r, c, st, sn) !== key) continue;
-      if (st >= 0 && r[st] && !/mode/i.test(r[st])) return {why: `${key} gives the largest and smallest values or steps, whose forces are not of one moment and cannot be added up along a cut.`};
+      // One step of a linear static case of several (EQ of DF1, each direction of its eccentricity) is one moment and adds up; its largest and smallest do not (2027-01-01).
+      if (st >= 0 && r[st] && !/mode/i.test(r[st]) && key === String(r[c])) return {why: `${key} gives the largest and smallest values or every step, whose forces are not of one moment and cannot be added up along a cut. Show one of its steps, if it has them, or define the cut (Define > Section Cuts) and run.`};
       const at = place(String(r[j])); if (!at) continue;
       const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: runName(/shell|area/.test(norm(n)) ? "a" : "f", r[o]), link: /links?$/.test(norm(n)), at: [], f: []});
       x.at.push(at); x.f.push(v.map(i => parseFloat(r[i]) || 0));
@@ -39498,6 +39506,28 @@ function etsCutSums(els, a, b, h, kindOf, at, deg, normal) {
   }
   const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180), turn = v => [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2], c * v[3] + s * v[4], c * v[4] - s * v[3], v[5]];
   return {Left: turn(sums.Left), Right: turn(sums.Right), count, along};
+}
+// The twelve forces of a cut for a case or combination that has a largest and a smallest value: each load case's own forces at the cut first (every
+// step of a case of several), then put together as the combination does, so the twelve are the cut's largest and smallest and not a sum of each
+// element's. {Left: [[largest, smallest] x 6], Right, count, along}, {ask, key} for what is still to be read, or {why}. combos: name to {type, parts:
+// [[name, factor]]}. Written from how ETABS combines a defined section cut (Ahmed 2027-01-01: write it, prove it once the PC is open); what ETABS's
+// own form shows for such a combination is NOT PROVEN yet (REF6, part 3; docs/NOT-PROVEN.md).
+function etsCutRange(key, sumsOf, combos, steps, on = []) {
+  const join = (list, f) => { const o = {count: Math.max(0, ...list.map(x => x.count)), along: list.some(x => x.along)}; for (const s of ["Left", "Right"]) o[s] = [0, 1, 2, 3, 4, 5].map(i => f(list.map(x => x[s][i]))); return o; };
+  const wide = v => [Math.max(...v.map(x => x[0])), Math.min(...v.map(x => x[1]))], total = v => [v.reduce((a, x) => a + x[0], 0), v.reduce((a, x) => a + x[1], 0)], most = x => Math.max(Math.abs(x[0]), Math.abs(x[1])), bad = l => l.find(x => x.why) || l.find(x => x.ask);
+  const c = combos.get(key);
+  if (!c) {
+    const all = [...steps].filter(k => k.startsWith(key + " \u00B7 Step ")), got = (all.length ? all : [key]).map(k => { const e = etsCutElements(k); return e.ask ? {ask: e.ask, key: k} : e.why ? e : sumsOf(e.els); }), no = bad(got);
+    return no || join(got.map(x => ({...x, Left: x.Left.map(v => [v, v]), Right: x.Right.map(v => [v, v])})), wide);
+  }
+  if (on.includes(key)) return {why: `The combination ${key} holds itself.`}; if (!c.parts.length) return {why: `The combination ${key} holds no load case.`};
+  const got = c.parts.map(([n, f]) => { const r = etsCutRange(n, sumsOf, combos, steps, [...on, key]); return r.why || r.ask ? r : join([r], ([v]) => f < 0 ? [f * v[1], f * v[0]] : [f * v[0], f * v[1]]); }), no = bad(got); if (no) return no;
+  const t = String(c.type || "Linear Add").replace(/\s/g, "").toLowerCase();
+  if (t === "envelope") return join(got, wide); if (/^(linearadd|add|linear)$/.test(t)) return join(got, total);
+  if (t === "rangeadd") return join(got, v => [v.reduce((a, x) => a + Math.max(0, x[0]), 0), v.reduce((a, x) => a + Math.min(0, x[1]), 0)]);
+  if (/^absolute/.test(t)) return join(got, v => { const a = v.reduce((s, x) => s + most(x), 0); return [a, -a]; });
+  if (t === "srss") return join(got, v => { const a = Math.hypot(...v.map(most)); return [a, -a]; });
+  return {why: `The combination ${key} is of a kind (${c.type}) whose cut is not put together here.`};
 }
 // The shell contour's values along a cut on a plan, as ETABS's form draws them (picture 1-SDL of RS1P, 2026-12-31): [share of the line, value].
 // The elements are the run's own mesh, or the floor itself where it has none.
@@ -39555,13 +39585,17 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
     for (const o of etsCutObjects(p, e, h, kinds(), n)) { const pts = (o.type === "a" ? o.pts : [o.a, o.b]).map(at); g.beginPath(); pts.forEach((v, i) => i ? g.lineTo(...v) : g.moveTo(...v)); if (o.type === "a") { g.closePath(); g.fillStyle = "#00a2ff"; g.fill(); } g.strokeStyle = "#004a80"; g.stroke(); }
     g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
   };
+  // The model's combinations, for a case with a largest and a smallest value.
+  const defs = (await hmDefs().catch(() => null)) || {}, combos = new Map((defs.combinations || []).map(c => [c.name, {type: c.type, parts: (c.cases || []).map(x => [x.case ?? x.name, +(x.factor ?? x.sf ?? 1)])}]));
+  const etsCutSteps = () => [...new Set([...caseSteps, ...later.modes])];
   // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
   const key = res.case, clear = () => d.querySelectorAll("[data-sum]").forEach(x => x.value = "");
   const kindAt = new Map([...frames, ...areas].map(o => [String(o.name), o])), counts = x => { const o = x.link ? {kind: "link"} : kindAt.get(x.o); return !!o && etsCutKinds.some(k => kinds().includes(k[0]) && k[1](o)); };
   const forces = () => {
-    clear(); const w = bad(); if (w) return formError(d, w); const got = etsCutElements(key);
-    if (got.ask) { if (!laterAsk(got.ask, key, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
-    if (got.why) return formError(d, got.why); const [p, e] = line(), r = etsCutSums(got.els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn(), n);
+    clear(); const w = bad(); if (w) return formError(d, w); const [p, e] = line(), sumsOf = els => etsCutSums(els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn(), n);
+    const {base, part} = envOf(key), two = part !== "Max" || envHas(res.mode, base) || etsCutSteps().some(k => k.startsWith(base + " \u00B7 Step ")), one = two ? null : etsCutElements(key), ranged = two || one.why && combos.has(base), got = ranged ? etsCutRange(base, sumsOf, combos, etsCutSteps()) : one;
+    if (got.ask) { const k = got.key || key; if (!laterAsk(got.ask, k, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
+    if (got.why) return formError(d, got.why); const pick = v => part === "Min" ? v[1] : part === "Absolute Max" ? (Math.abs(v[1]) > Math.abs(v[0]) ? v[1] : v[0]) : v[0], r = ranged ? {...got, Left: got.Left.map(pick), Right: got.Right.map(pick)} : sumsOf(got.els);
     // ETABS's side for elements that only touch the line has not been seen: say so and show nothing.
     if (r.along) return formError(d, "The line runs along the edges of shell elements. Move it a little to one side, so that it cuts through them.");
     formError(d, ""); d.querySelectorAll("[data-sum]").forEach(x => { const [side, i] = x.dataset.sum.split("|"), v = r[side][i]; x.value = String(+(Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)); });

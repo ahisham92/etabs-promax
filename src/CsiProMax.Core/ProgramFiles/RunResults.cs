@@ -438,16 +438,19 @@ public sealed class RunResults : IDisposable
     /// its 150.03, to the last digit of its base reactions; each joint's in SAP2000 26.3, RS2U, 2027-01-01). From the solver's own lists of
     /// equations (.K_I: a number past the last equation is a support's) and of masses (.K_J); null when they are not beside the model.
     /// </summary>
-    public double[][]? SupportMasses()
+    public double[][]? SupportMasses() => Masses() is { } all && HeldWays() is { } held ? [.. held.Select((h, j) => Enumerable.Range(0, 3).Select(k => h[k] ? all[6 * j + k] : 0).ToArray())] : null;
+
+    /// <summary>Which of its six ways each joint is held by a support, from the solver's own numbering (.K_I): what is held is numbered after everything it solves for. Null when that is not beside the model.</summary>
+    public bool[][]? HeldWays()
     {
         string equations = BasePath + ".K_I", diagonal = BasePath + ".K_M";
-        if (!File.Exists(equations) || !File.Exists(diagonal) || Masses() is not { } all) return null;
+        if (!File.Exists(equations) || !File.Exists(diagonal)) return null;
         using var e = Beside(equations); using var d = Beside(diagonal);
         int n = Joints.Count; long last = d.Length / 8;
         if (e.Length < 24L * n || d.Length % 8 != 0 || last == 0) return null;
         var numbers = new byte[24 * n];
         e.ReadExactly(numbers);
-        return [.. Enumerable.Range(0, n).Select(j => Enumerable.Range(0, 3).Select(k => BitConverter.ToInt32(numbers, 24 * j + 4 * k) > last ? all[6 * j + k] : 0).ToArray())];
+        return [.. Enumerable.Range(0, n).Select(j => Enumerable.Range(0, 6).Select(k => BitConverter.ToInt32(numbers, 24 * j + 4 * k) > last).ToArray())];
     }
 
     /// <summary>The mass at each joint, six values a joint (X, Y, Z and about them), from the solver's own list (.K_J); null when it is not beside the model or was not read right.</summary>

@@ -97,6 +97,17 @@ $ AREA CURVE DATA
     public static IEnumerable<(string Name, Action Body)> All()
     {
         // SAP2000's Edit > Change Labels: only the labels given change, two can be swapped, and a label in use is refused.
+        yield return ("etabs objects: a spline divided is ETABS's own multilinear curve first, cut at its middle", () =>
+        {
+            // B17 of DIV0 and the 15 points of its two halves in DIV1 (ETABS 23.2's own Divide, 2027-01-01); ETABS keeps them to a 16th of a mm.
+            var c = new CurveData { Label = "B17", Story = "Story2", Type = "Spline Curve", Points = [[20000, 4000, 6000], [21000, 4500, 6000], [23000, 4500, 6000], [24000, 4000, 6000]], Extra = ["TENSION", "0"] };
+            double[][] own = [[20000, 4000], [20257.8125, 4172.875], [20543.4375, 4345.75], [20863.75, 4470.375], [21000, 4500], [21327.375, 4538.125], [21652.25, 4556.4375], [22000, 4562.5625], [22347.75, 4556.4375], [22672.625, 4538.125], [23000, 4500], [23304.1875, 4414.6875], [23593.25, 4269.5625], [23866.6875, 4085.375], [24000, 4000]];
+            var flat = EtabsObjects.Flat(c, 304.8);
+            Check(flat.Type == "Multilinear Curve" && flat.Points.Count == 15 && flat.Points.Zip(own).All(x => Math.Abs(x.First[0] - x.Second[0]) < 0.1 && Math.Abs(x.First[1] - x.Second[1]) < 0.1 && x.First[2] == 6000), string.Join(" ", flat.Points.Select(p => $"{p[0]:0.##},{p[1]:0.##}")));
+            var (a, b) = (EtabsObjects.Part(flat, "B28", 0, 0.5), EtabsObjects.Part(flat, "B29", 0.5, 1));
+            Check(Math.Abs(a.Points[^1][0] - 22000) < 15 && a.Points[^1][0] == b.Points[0][0] && Math.Abs(EtabsObjects.Length(a) - EtabsObjects.Length(b)) < 1e-6, "two halves of one length");
+            Check(EtabsObjects.Flat(new CurveData { Type = "Bezier Curve", Points = [[0, 0, 0], [2000, 2000, 0], [4000, 0, 0]] }, 304.8).Points is { Count: > 5 } bent && bent[^1][0] == 4000, "a Bezier curve the same way");
+        });
         yield return ("etabs objects: a point spring made from Assign > Joint > Springs has one nonlinear option, not one named for U2", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
@@ -363,7 +374,10 @@ $ AREA CURVE DATA
             At(moved, "moved up by half a metre", 20, 1, 1.7, 26, 1, 1.7);
             var e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); var said = "";
             try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
-            Check(said.Contains("is not a story level"), "ETABS's frames stand on its stories: " + said);
+            Check(said == "" && e.Model.Points.Count(p => Math.Abs(p.Below - 1.8) < 1e-9) == 2, "an ETABS frame between two levels hangs under the one above (F11 of refused-5): " + said);
+            e = new OfflineEtabs(Templates.ConcreteFrame("Story", [6, 6], [6], 1, 3)); e.Model.Target = ProgramOptions.Safe;
+            try { Run(e, "add_frames_by_points", new { frames = new[] { new[] { 20.0, 0, 1.2, 26.0, 0, 1.2 } }, section = beam }); } catch (Exception x) { said = x.Message; }
+            Check(said.Contains("is not a story level"), "SAFE's frames stand on its stories: " + said);
             Check(SapFunctions.KindOf("Function - Time History - Matched to Response Spectrum") == "history", "a matched time history is a time history");
         });
 
