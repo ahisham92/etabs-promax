@@ -119,6 +119,16 @@ internal static class EarlyTables
             }
             foreach (var (step, r) in new[] { ("Max", max), ("Min", min) }) reactions.Add([name, type, step, "", .. r.Select(F), "0", "0", z]);
         }
+        // nonlinear cases and direct histories: the program kept every step whole. What it lists of one by itself is the model's own choice, so only the steps are made.
+        var kepts = sap || steps is null ? [] : cases.Distinct().Where(n => y.Case(n) is { HasResults: true, Code: 502 or 509 } c && (c.Code == 502 || histories?.ContainsKey(n) == true)).Select(n => (Name: n, Type: y.Case(n)!.Code == 502 ? "NonStatic" : "NonDirHist", Of: y.Case(n)!)).ToList();
+        string Number((string Name, string Type, CsiProMax.ProgramFiles.RunCase Of) k, int step) => SolvedResults.StepName(k.Of, histories?.GetValueOrDefault(k.Name), step).ToString("G10", CultureInfo.InvariantCulture);
+        foreach (var k in kepts)
+            for (var s = 0; s < k.Of.Steps && y.GetBaseReaction(k.Of, s) is { } r; s++)
+            {
+                for (var q = 0; q < 6; q++) r[q] *= q < 3 ? force : force * length;
+                (r[3], r[4]) = (r[3] + level * r[1], r[4] - level * r[0]);
+                reactionSteps.Add([k.Name, k.Type, StepRows.Type, Number(k, s), .. r.Select(F), "0", "0", z]);
+            }
         static string Time(SolvedResults.History of, int step) => Math.Round(step * of.Size, 9).ToString("G10", CultureInfo.InvariantCulture);
         // the response spectrum cases, each from its modes (SolvedSpectra)
         var answers = (spectra ?? new Dictionary<string, SolvedResults.Spectrum>()).Where(s => cases.Contains(s.Key)).Select(s => (Name: s.Key, Of: SolvedResults.SharesOf(y, s.Value))).Where(s => s.Of is not null).ToList();
@@ -303,7 +313,7 @@ internal static class EarlyTables
                         ofPlaces.Add((story, order, s, d, [When(story), name, type, stepType, stepNumber, both[d], Length(most), Length(average), Ratio(most, average)]));
             }
             string Length(double v) => Math.Round(v * length, 6).ToString("G7", CultureInfo.InvariantCulture);
-            static string Small(double drift) => (drift < 1e-6 ? drift : Math.Round(drift, 6)).ToString("G4", CultureInfo.InvariantCulture);
+            static string Small(double drift) => drift < 1e-6 ? drift.ToString("G4", CultureInfo.InvariantCulture) : Math.Round(drift, 6).ToString("G7", CultureInfo.InvariantCulture); // 0.011333 in a pushover (RS1P, 2026-12-31)
             static string Ratio(double most, double average) => average > 0 ? Math.Round(most / average, 3).ToString("G7", CultureInfo.InvariantCulture) : "";
             string[] Where(CsiProMax.ProgramFiles.RunJoint joint) => [label?.Invoke(joint.X * length, joint.Y * length) ?? joint.Name, .. new[] { joint.X, joint.Y, joint.Z }.Select(v => Math.Round(v * length, 4).ToString("G10", CultureInfo.InvariantCulture))];
             static List<(int Direction, double Most, double Average, int Where)> Listed(int count, Func<int, int, double> moved)
@@ -353,6 +363,13 @@ internal static class EarlyTables
                         if (joints) Joints(name, type, Time(history, s), moved, (j, d) => { var sum = 0.0; for (var m = 0; m < shapes.Length; m++) sum += history.Of[m][s] * shapes[m]![j][d]; return sum; });
                         Rows(place[name], s, name, type, StepRows.Type, Time(history, s), (n, d) => moved[n * 2 + d]);
                     }
+                }
+            foreach (var k in kepts)
+                for (var s = 0; s < k.Of.Steps && y.GetDisplacements(k.Of, s) is { } u; s++)
+                {
+                    var moved = Moved(u);
+                    if (StepRows.Few(k.Of.Steps, flat.Count)) Joints(k.Name, k.Type, Number(k, s), moved, (j, d) => u[j][d]);
+                    Rows(place[k.Name], s, k.Name, k.Type, StepRows.Type, Number(k, s), (n, d) => moved[n * 2 + d]);
                 }
             void Joints(string name, string type, string number, double[] moved, Func<int, int, double> u)
             {

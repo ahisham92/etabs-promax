@@ -7,16 +7,22 @@ namespace CsiProMax.Assistant.Tools;
 /// combination). The program keeps each step's displacements, reactions and the forces at the two ends of every frame; what is between a
 /// frame's ends, and the shells, come from the step's displacements and its loads, as in a linear case.
 ///
-/// None of it is taken on trust: at every step each frame's ends are held against the ones the program kept, and a case with a frame that
-/// differs (one that yields, a member of tension only, a stage of construction) has no frame or shell forces here. Its tables of piers,
-/// stories and cuts use the kept ends. The rows a run reads of such a case stay the program's own: these are the steps beside them.
+/// None of it is taken on trust: at every step each frame's ends are held against the ones the program kept. A frame that differs (beside a
+/// hinge, a member of tension only) has the kept ones, which is what the program lists there, and no stations between them; a case of which
+/// most frames differ (a stage of construction, large displacements) has no frame or shell forces here. Its tables of piers, stories and cuts use the kept ends. The rows a run reads of such a case stay the program's own: these are the steps beside them.
 /// </summary>
 internal sealed partial class SolvedResults
 {
     /// <summary>A nonlinear case's steps: the factor of each load pattern at each, whether the axial forces bend the members (P-delta), and whether every frame's ends are the kept ones.</summary>
     /// <remarks>From: the displacements and the frames' axial forces where P-delta begins. What bends a member is what its axial force grew by since, times all that it moved: a
     /// pushover with P-delta that goes on from a gravity case without it starts with no such part (every frame of RS1P and RS2U, 2027-01-01). Null where nothing was there yet.</remarks>
-    private sealed record Nonlinear(RunCase Case, double[][] Factors, bool Geometric, bool Elastic, (double[][] Moved, double[] Axial)? From);
+    private sealed record Nonlinear(RunCase Case, double[][] Factors, bool Geometric, (double[][] Moved, double[] Axial)? From)
+    {
+        /// <summary>The frames whose ends are not the kept ones at some step, by their place in the model's list.</summary>
+        public HashSet<int> Differ { get; init; } = [];
+        /// <summary>The elements without all their rows, left out of the steps shown.</summary>
+        public System.Collections.Concurrent.ConcurrentDictionary<string, bool> Left { get; } = new(StringComparer.Ordinal);
+    }
 
     /// <summary>The cases the model has with P-delta.</summary>
     private readonly HashSet<string> _bends = new(StringComparer.Ordinal);
@@ -39,8 +45,9 @@ internal sealed partial class SolvedResults
             if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c || !_y.HasFrameForces(c)) return null;
             if (c.Code == 509 && (_steps.GetValueOrDefault(loadCase) is not { } t || t.Steps != c.Steps || t.Loads.Any(l => l.Way is { Length: 0 }))) return null; // a history with load patterns of its own
             if (_y.StepFactors(c) is not { } factors) return null;
-            var n = new Nonlinear(c, factors, _bends.Contains(loadCase), false, _bends.Contains(loadCase) ? Before(c) : null);
-            return n with { Elastic = Enumerable.Range(0, c.Steps).All(s => Apart(n, s) <= EndsMost) };
+            var n = new Nonlinear(c, factors, _bends.Contains(loadCase), _bends.Contains(loadCase) ? Before(c) : null);
+            for (var s = 0; s < c.Steps; s++) Apart(n, s);
+            return n;
         }
 
         (double[][], double[])? Before(RunCase c)
@@ -51,26 +58,25 @@ internal sealed partial class SolvedResults
         }
     }
 
-    /// <summary>The largest difference of a frame's ends from the kept ones at a step, as a part of the largest of its kind.</summary>
-    private double Apart(Nonlinear n, int step)
+    /// <summary>Finds the frames whose ends are not the kept ones at a step; every one when the files do not have it whole.</summary>
+    private void Apart(Nonlinear n, int step)
     {
-        if (_y.GetFrameEndForces(n.Case, step) is not { } kept || _y.GetDisplacements(n.Case, step) is not { } u) return double.MaxValue;
+        if (_y.GetFrameEndForces(n.Case, step) is not { } kept || _y.GetDisplacements(n.Case, step) is not { } u) { n.Differ.UnionWith(Enumerable.Range(0, _m.Frames.Count)); return; }
         var frames = FramesOf(n, kept);
         var most = new double[6];
         foreach (var (i, j) in kept) for (var k = 0; k < 6; k++) most[k] = Math.Max(most[k], Math.Max(Math.Abs(i[k]), Math.Abs(j[k])));
         // a force that is nothing beside the others is what adding them up leaves
         double force = Math.Max(most[0], Math.Max(most[1], most[2])), moment = Math.Max(most[3], Math.Max(most[4], most[5]));
         for (var k = 0; k < 6; k++) most[k] = Math.Max(Math.Max(most[k], 1e-4 * (k < 3 ? force : moment)), 1e-12);
-        var worst = 0.0;
         double[] axes = new double[9], ends = new double[2], rows = new double[12];
         for (var f = 0; f < _m.Frames.Count; f++)
         {
+            if (n.Differ.Contains(f)) continue;
             ends[1] = SolvedFrames.Axes(_m, _m.Frames[f].Frame, axes);
-            if (_m.Frames[f].Index >= kept.Length || !frames(f, u, n.Factors[step], ends, rows, default)) return double.MaxValue;
+            if (_m.Frames[f].Index >= kept.Length || !frames(f, u, n.Factors[step], ends, rows, default)) { n.Differ.Add(f); continue; }
             var (i, j) = kept[_m.Frames[f].Index];
-            for (var k = 0; k < 6; k++) worst = Math.Max(worst, Math.Max(Math.Abs(rows[k] - i[k]), Math.Abs(rows[6 + k] - j[k])) / most[k]);
+            for (var k = 0; k < 6; k++) if (!(Math.Max(Math.Abs(rows[k] - i[k]), Math.Abs(rows[6 + k] - j[k])) <= EndsMost * most[k])) { n.Differ.Add(f); break; }
         }
-        return worst;
     }
 
     private static double[] Axial((double[] I, double[] J)[] ends) => [.. ends.Select(e => (e.I[0] + e.J[0]) / 2)];
@@ -117,11 +123,18 @@ internal sealed partial class SolvedResults
         if (!Shows(call)) return 0;
         if (StepsOfCase(loadCase) is > 0 and var n) return Has(call, loadCase) ? n : 0;
         if (_y.Case(loadCase) is not { HasResults: true, Code: 502 or 509 } c) return 0;
-        if (IsJoint(call)) return c.Steps; // the program's own numbers, kept at every step
+        // the program's own numbers, kept at every step; but with P-delta a support under an area spring gives a sideways part too, which they do not have (RS2U, 0.04 of 170 kN)
+        if (IsJoint(call)) return call == "JointReact" && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
-        return NonlinearOf(loadCase) is { Elastic: true } ? c.Steps : 0;
+        if (NonlinearOf(loadCase) is not { } n1) return 0;
+        // those that could be held against the kept ends at all: a frame with a hinge inside (SAP2000's way) is not worked out
+        var known = Enumerable.Range(0, _m.Frames.Count).Where(f => _m.Frames[f].Frame.Why is null).ToList();
+        return known.Count > 0 && 2 * known.Count(n1.Differ.Contains) < known.Count ? c.Steps : 0;
     }
+
+    /// <summary>The frames left out of a nonlinear case's steps (<see cref="OfEnds"/>); null for any other.</summary>
+    private ICollection<string>? NonlinearAt(string call, string loadCase) => call == "FrameForce" && _y.Case(loadCase)?.Code is 502 or 509 ? NonlinearOf(loadCase)?.Left.Keys : null;
 
     /// <summary>The steps of a nonlinear case in the tables that are summed from members' joint forces; 0 when it is not one that can be.</summary>
     internal int NonlinearSteps(string loadCase) => NonlinearOf(loadCase) is { } n ? n.Case.Steps : 0;
@@ -134,15 +147,18 @@ internal sealed partial class SolvedResults
         {
             var u = Joints("JointDispl", n.Case, step);
             var made = EndForces(n.Case, u, n.Factors[step], frames, shells, StateOf(n, step));
-            if (n.Elastic) return made;
+            if (n.Differ.Count == 0) return made;
             (double[] I, double[] J)[] kept;
             lock (_lock) kept = _y.GetFrameEndForces(n.Case, step) ?? throw new IOException($"{loadCase} is not whole in the program's result files");
             Span<double> r = stackalloc double[9];
             for (var f = 0; f < frames.Count; f++)
             {
+                if (!n.Differ.Contains(frames[f])) continue;
                 var (index, frame) = _m.Frames[frames[f]];
                 SolvedFrames.Axes(_m, frame, r);
-                made[f] = OnJoints(kept[index], r);
+                var on = OnJoints(kept[index], r);
+                for (var k = 0; k < 12; k++) on[k] *= k % 6 < 3 ? _force : _force * _length;
+                made[f] = on;
             }
             return made;
         }
@@ -150,13 +166,24 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>A frame's forces at its two ends as the ones it takes from its joints, in the building's axes.</summary>
-    private double[] OnJoints((double[] I, double[] J) ends, ReadOnlySpan<double> r)
+    private static double[] OnJoints((double[] I, double[] J) ends, ReadOnlySpan<double> r)
     {
         var (i, j) = ends;
         double[] local = [-i[0], -i[1], -i[2], -i[3], i[4], -i[5], j[0], j[1], j[2], j[3], -j[4], j[5]], on = new double[12];
         for (var part = 0; part < 4; part++)
             for (var a = 0; a < 3; a++)
-                on[3 * part + a] = (r[a] * local[3 * part] + r[3 + a] * local[3 * part + 1] + r[6 + a] * local[3 * part + 2]) * (part % 2 == 0 ? _force : _force * _length);
+                on[3 * part + a] = r[a] * local[3 * part] + r[3 + a] * local[3 * part + 1] + r[6 + a] * local[3 * part + 2];
         return on;
+    }
+
+    /// <summary>A frame that differs, from what the program kept of its ends. False when it lists more stations than those: then the element is left out.</summary>
+    private bool OfEnds(Nonlinear n, (double[] I, double[] J) ends, int at, ReadOnlySpan<double> stations, Span<double> rows, bool joints)
+    {
+        Span<double> r = stackalloc double[9];
+        var l = SolvedFrames.Axes(_m, _m.Frames[at].Frame, r);
+        if (joints) { OnJoints(ends, r).CopyTo(rows); return true; }
+        if (stations.Length != 2 || Math.Abs(stations[0]) > 1e-6 * l || Math.Abs(stations[1] - l) > 1e-6 * l) { n.Left[_m.Frames[at].Frame.Name] = true; return false; }
+        ends.I.CopyTo(rows); ends.J.CopyTo(rows[6..]);
+        return true;
     }
 }

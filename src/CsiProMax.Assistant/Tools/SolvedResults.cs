@@ -474,6 +474,8 @@ internal sealed partial class SolvedResults
     {
         if (Parts(loadCase) is { } spectrum) return IsJoint(call) || StartOf(spectrum.Modal) is not null ? Spectral : null;
         // a nonlinear one's reactions have what its links give, which its modes do not, and its files do not keep how the ground moves
+        // SAP2000's element joint forces of one also have the elements' own masses, pushed along, which its files do not say (RS2U, 2026-12-31)
+        if (_sap && call is "FrameJointForce" or "AreaJointForceShell" && HistoryOf(loadCase) is not null) return null;
         if (HistoryOf(loadCase) is { } history) return call == "JointReact" ? history.Ground is not null && Pushed(_y, history) is not null ? Historic : null : IsJoint(call) || StartOf(history.Modal) is not null ? Historic : null;
         if (_y.Case(loadCase) is not { HasResults: true } c) return null;
         if (IsJoint(call)) return c.Kind switch
@@ -918,7 +920,9 @@ internal sealed partial class SolvedResults
         }
         finally { lock (_lock) _y.Dispose(); }
         read.Texts.Insert(read.Texts.FindIndex(t => t.Name == "StepType"), ("LoadCase", Enumerable.Repeat(loadCase, rows).ToArray()));
-        return Odd(call) is { Count: > 0 } odd ? Without(read, read, odd) : read;
+        var odd = Odd(call);
+        if (NonlinearAt(call, loadCase) is { Count: > 0 } left) odd = new HashSet<string>([.. odd, .. left], StringComparer.Ordinal);
+        return odd.Count > 0 ? Without(read, read, odd) : read;
     }
 
     /// <summary>The analysis model, whose lengths are <see cref="LengthScale"/> of the units shown.</summary>
@@ -1100,7 +1104,7 @@ internal sealed partial class SolvedResults
     {
         double[][] all;
         lock (_lock) all = (call == "JointReact" ? _y.GetReactions(c, step) : _y.GetDisplacements(c, step)) ?? throw new IOException($"{c.Name} is not whole in the program's result files");
-        if (call == "JointReact") foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) all[joint][k] += all[ground][k];
+        if (call == "JointReact") foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
         return all;
     }
 
@@ -1129,7 +1133,6 @@ internal sealed partial class SolvedResults
         _ => k < 3 ? _force : _force * _length,
     };
 
-    /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
     /// <summary>The frames and shells of a linear case or of modes, with the axial forces of the P-delta case it starts from.</summary>
     private (FrameWork Frames, ShellWork Shells) WorkOf(RunCase c)
     {
@@ -1138,6 +1141,7 @@ internal sealed partial class SolvedResults
         return (frames.Work, (at, u, factors, rows) => shells.Joints(at, u, start, factors, rows));
     }
 
+    /// <summary>One step of a load case: a column for each value field (those not worked out are left at 0).</summary>
     private double[][] Work(string call, string loadCase, RunCase c, int step, Layout l, int worked, int fields, double[][]? given = null, Nonlinear? kept = null)
     {
         var rows = l.Elm.Length;
@@ -1154,6 +1158,8 @@ internal sealed partial class SolvedResults
         // a mode has no load on it: its forces are those of its own shape
         var factors = kept is not null ? kept.Factors[step] : c.Kind == RunCaseKind.Modal ? new double[_m.Patterns.Count] : Factors(loadCase, c, step) ?? throw new IOException($"the loads of {loadCase} are not known");
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
+        (double[] I, double[] J)[] ends = [];
+        if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
         var shells = new SolvedShells(_m, _way.Ties, _way.Thick);
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
@@ -1171,8 +1177,10 @@ internal sealed partial class SolvedResults
                         var s = count <= 64 ? stations[..count] : new double[count];
                         for (var i = 0; i < count; i++) s[i] = l.ElmSta[from + i] / _length;
                         if (6 * count > into.Length) into = many.Length >= 6 * count ? many : many = new double[6 * count + 60];
+                        if (ends.Length > 0 && kept!.Differ.Contains(at)) { if (!OfEnds(kept, ends[_m.Frames[at].Index], at, s, into, false)) continue; ok = true; break; }
                         ok = frames(at, u, factors, s, into, default);
                         break;
+                    case "FrameJointForce" when ends.Length > 0 && kept!.Differ.Contains(at): ok = count == 2 && OfEnds(kept, ends[_m.Frames[at].Index], at, default, into, true); break;
                     case "FrameJointForce": ok = count == 2 && frames(at, u, factors, default, default, into); break;
                     case "AreaJointForceShell": ok = corners(at, u, factors, into); break;
                     default:

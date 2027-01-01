@@ -183,9 +183,11 @@ internal sealed partial class SolvedResults
         : _y.Case(loadCase)?.Code switch { 502 => "NonStatic", 505 => "LinModHist", 506 => "NonModHist", 509 => "NonDirHist", _ => "LinStatic" };
 
     /// <summary>What a step is called: its number, or a time history's time.</summary>
-    internal double StepName(string loadCase, int step) => _y.Case(loadCase) switch
+    internal double StepName(string loadCase, int step) => StepName(_y.Case(loadCase), _steps.GetValueOrDefault(loadCase), step);
+
+    internal static double StepName(RunCase? c, Timed? timed, int step) => c switch
     {
-        { Code: 505 or 506 or 509 } when _steps.GetValueOrDefault(loadCase) is { } t => Math.Round(step * t.Size, 9),
+        { Code: 505 or 506 or 509 } when timed is { } t => Math.Round(step * t.Size, 9),
         { Code: 502, Steps: > 1 } => step, // the first is where the case starts; one that keeps its final state only calls it 1
         _ => step + 1,
     };
