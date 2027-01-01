@@ -5396,7 +5396,7 @@ function overlay(p, g, M, T, w, h) {
   if (res.mode === "reactions") (etrOn() && res.etrR ? etrDrawReactions : program === "sap2000" ? sapDrawReactions : drawReactions)(p, g, to, T);
   if (etrOn()) { if (res.mode === "forces" || res.mode === "wallforces") etrDrawWallForces(p, g, to, T); etrDrawShellValues(p, g, to, T); }
   if (etrOn() || program === "sap2000") etrDrawEnergy(p, g, to, T);
-  rwDrawArrows(p, g, to, T);
+  rwDrawArrows(p, g, to, T); shellDrawArrows(p, g, to);
   if (res.mode === "loads" && jointLoads) drawReactions(p, g, to, T, jointLoads);
   if (p.diag && p.diag.along) sapAlong(p, g, to);
   sapDrawTip(p, g, to, T);
@@ -8780,7 +8780,7 @@ const caseGroups = list => {
 const q = (d, s) => d.querySelector(s);
 // The programs' Load Case/Load Combination box, field by field: the type (Load Case or Load Combination), the
 // name, and for a case with several values its Multivalued Options (a mode number or a step), greyed for one value.
-const casePart = k0 => { const k = envOf(k0).base, m = /^(.*) · (Mode|Step) (\d+)$/.exec(k); return m ? {base: m[1], by: m[2], n: m[3]} : {base: k, by: "", n: ""}; };
+const casePart = k0 => { const k = envOf(k0).base, m = /^(.*) · (Mode|Step|Time) (-?[\d.]+(?:e-?\d+)?)$/.exec(k); return m ? {base: m[1], by: m[2], n: m[3]} : {base: k, by: "", n: ""}; };
 function caseBox(list) {
   const combos = new Set((P.model.combinations || []).map(String)), typeOf = c => combos.has(casePart(c).base) || combos.has(c) ? "combo" : "case";
   const cur = list.includes(res.case) ? res.case : list[0] || "", t = typeOf(cur), types = [["case", "Load Case"], ["combo", "Load Combination"]].filter(([k]) => list.some(c => typeOf(c) === k));
@@ -9164,7 +9164,7 @@ function etrShells() {
   const sync = () => {
     const type = q(d, "#sT").value, comp = (q(d, "[name=comp]:checked") || {}).value || "";
     q(d, "#sF").disabled = type === "forces"; q(d, "#sU").textContent = unitOf(type, comp);
-    etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "ar", false); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups");
+    etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "ar", !!shellArrowFields(etrShellField(type, comp, type === "forces" ? "" : q(d, "#sF").value))); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups");
     const sc = q(d, "#sO").value !== "Display on Undeformed Shape"; etrEnable(d, "ss", sc); etrEnable(d, "sf", sc && q(d, "[name=ss]:checked").value === "user");
   };
   q(d, "#sT").onchange = () => { const type = q(d, "#sT").value; q(d, "#sF").innerHTML = type === "forces" ? "" : opts(etrFaces, "Visible Face"); q(d, "#sC").innerHTML = comps(type);
@@ -9178,7 +9178,7 @@ function etrApplyShells(d) {
   const type = q(d, "#sT").value, face = type === "forces" ? "" : q(d, "#sF").value, comp = q(d, "[name=comp]:checked").value;
   res.etrS = {type, face: face || "Visible Face", comp, copt: q(d, "#sO").value, lines: q(d, "#sL").checked, lw: +q(d, "#sW").value || 1, fill: q(d, "#sFl").checked, transp: q(d, "#sTr").value,
     values: q(d, "#sV").checked, arrows: q(d, "#sA").checked, avg: q(d, "#sAv").value, range: [etrNum(d, "#sMin"), etrNum(d, "#sMax")], scale: q(d, "[name=ss]:checked").value, sf: etrNum(d, "#sSF") || 1};
-  const field = etrShellField(type, comp, face); shellPartsKept = null;
+  const field = etrShellField(type, comp, face); shellPartsKept = null; if (!shellArrowFields(field)) res.etrS.arrows = false;
   res.mode = "shell"; syncResults(); res.case = q(d, "#dCase").value; res.comp = field; res.range = etrRange(...res.etrS.range);
   if (!shellFields.some(s => s.name === field)) $("hint").textContent = (`This model's results have no ${etrShellTypes[type].label.toLowerCase()} ${comp}${face ? " (" + face + ")" : ""}: ETABS gives them in "${type === "forces" ? "Element Forces" : type === "stresses" ? "Element Stresses" : "Element Strains"} - Area Shells", which this run did not return.`);
   if (res.etrS.copt === "Display in Extruded Form" && !opt.extrude) { opt.extrude = true; geometryDirty = true; geometryStamp++; }
@@ -9354,7 +9354,7 @@ function sapLowest(k) {
 function sapResTitle() {
   const m = res.mode, k = casePart(res.case), part = envOf(res.case).part, u = (P.manifest && P.manifest.units) || {}, F = u.force || "", L = u.length || lu() || "";
   if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (m === "shell" && res.case === etgShellCase && res.etgSh && res.etgSh.title) return res.etgSh.title; if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
-  const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by ? ` - ${k.by} ${k.n}` : "";
+  const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by === "Time" ? ` - Step ${sapTimes(k.base).findIndex(x => x.n === k.n)}; Time ${/\./.test(k.n) ? k.n : k.n + "."}` : k.by ? ` - ${k.by} ${k.n}` : "";
   if (m === "deformed" || m === "contour") { const t = k.by === "Mode" ? sapPeriod(k) : ""; if (m === "contour") return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : ""} - Contours for ${{UX: "Ux", UY: "Uy", UZ: "Uz", UN: "Normal to Surface"}[res.comp] || "Resultant"}${L ? `\u00a0 [${L}]` : ""}`; return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : L ? ` [${L}]` : ""}`; }
   if (m === "reactions") return `Joint Reactions\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : F ? `\u00a0 [${F}, ${F}-${L}]` : "");
   if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
@@ -9387,12 +9387,12 @@ function sapBar(g, T, w, h, lo, hi) {
 }
 // The arrows: the steps or modes of one case, a static case to the next static case, a combination to the next; they stop at each end.
 function sapSteps() {
-  const list = resCases(), now = casePart(res.case); if (now.by) return list.filter(k => casePart(k).base === now.base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n);
+  const list = resCases(), now = casePart(res.case); if (now.by === "Time") return sapTimes(now.base).map(x => `${x.base} \u00B7 Time ${x.n}`); if (now.by) return list.filter(k => casePart(k).base === now.base && casePart(k).by).sort((a, b) => casePart(a).n - casePart(b).n);
   const combo = sapCaseKind(now.base) === "Combination"; return sapCaseNames(list).filter(k => list.includes(k) && (combo ? sapCaseKind(k) === "Combination" : sapStatic(k)));
 }
 function sapStep(way) {
   const list = sapSteps(), e = envOf(res.case), at = list.indexOf(casePart(res.case).by ? res.case : e.base), to = list[at + way]; if (to === undefined || at < 0 && !list.length) return false;
-  sapShow(res.mode, to, casePart(to).by ? "" : res.mode === "shell" ? e.part : "Absolute Max"); return true;
+  sapTimePut(to); sapShow(res.mode, to, casePart(to).by ? "" : res.mode === "shell" ? e.part : "Absolute Max"); return true;
 }
 // Shows a case in a view; an envelope's part only where the case has two values.
 function sapShow(mode, k, part) {
@@ -9405,17 +9405,20 @@ function sapCaseNames(list) {
   const combo = k => sapCaseKind(k) === "Combination"; return [...all.filter(k => !combo(k)), ...all.filter(combo)];
 }
 // The top of every form: Case/Combo Name and Multivalued Options. own: the words of the envelope's choices.
-const sapTop = own => `<fieldset><legend>Case/Combo</legend><div class="sr2"><span>Case/Combo Name</span><select id="srC"></select></div></fieldset>
-  <fieldset id="srM"><legend>Multivalued Options</legend>${own.map(([v, l]) => `<label><input type="radio" name="srV" value="${v}"> ${l}</label>`).join("")}<div class="sr2"><label><input type="radio" name="srV" value="step"> <span id="srW">Step</span></label><input type="number" id="srN" step="1" value="1"></div></fieldset>`;
+// A time history's saved times, for Display Deformed Shape: the shape at one of them is taken from the steps the run gave, one at a time.
+const sapTimes = name => { const m = program === "sap2000" && /hist/i.test(sapCaseKind(name)) && dispSteps.get(name); return m && m.size > 1 ? [...m.keys()].sort((a, b) => a - b).map(n => ({base: name, by: "Time", n: String(n)})) : []; };
+function sapTimePut(k) { const c = casePart(k); if (c.by !== "Time") return; for (const o of [...disp.keys()]) if (o !== k && casePart(o).by === "Time") disp.delete(o); const at = (dispSteps.get(c.base) || new Map()).get(+c.n); if (at) disp.set(k, at); }
+const sapTop = own => `<fieldset><legend>Case/Combo</legend><div class="sr2"><span>Case/Combo Name</span><select id="srC"></select>${own[0][1] === "Envelope (Max or Min)" ? `<span class="srSec">Time History Display Type</span><select class="srSec" disabled><option>Relative Displacement</option></select>` : ""}</div></fieldset>
+  <fieldset id="srM"><legend>Multivalued Options</legend>${own.map(([v, l]) => `<label><input type="radio" name="srV" value="${v}"> ${l}</label>`).join("")}<div class="sr2"><label><input type="radio" name="srV" value="step"> <span id="srW">Step</span></label><span class="srU"><input type="number" id="srN" step="1" value="1"><span class="srSec">sec</span></span></div></fieldset>`;
 const sapFoot = `<div style="display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:10px"><button type="button" id="srR" style="width:232px">Reset Form to Default Values</button><button type="button" id="srO" style="width:232px">Reset Form to Current Window Settings</button></div>`;
-const sapRCss = `<style>.sapR .sr2{display:grid;grid-template-columns:1fr 130px;gap:5px 8px;align-items:center}.sapR .srg{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px}.sapR .srg3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:3px 8px}.sapR label{display:block;margin:2px 0}.sapR fieldset:disabled,.sapR .off{opacity:.5}</style>`;
+const sapRCss = `<style>.sapR .sr2{display:grid;grid-template-columns:1fr 130px;gap:5px 8px;align-items:center}.sapR .srg{display:grid;grid-template-columns:1fr 1fr;gap:3px 8px}.sapR .srg3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:3px 8px}.sapR label{display:block;margin:2px 0}.sapR .srU{display:flex;gap:4px;align-items:center}.sapR .srU input{flex:1;min-width:0}.sapR .srSec[hidden]{display:none}.sapR fieldset:disabled,.sapR .off{opacity:.5}</style>`;
 function sapForm(title, mode, own, body, width, put, read) {
   // put(d, first): the rest of the form from the defaults or from the window; read(d): what OK does with it.
   const list = resCases(mode), names = sapCaseNames(list), d = dialog(title, `${sapRCss}<div class="sapR">${body(sapTop(own))}${sapFoot}</div>`, etrBtns(d => show(d)), {width}), set = (n, v) => d.querySelectorAll(`[name=${n}]`).forEach(x => { x.checked = x.value === v; }), got = n => (q(d, `[name=${n}]:checked`) || {}).value;
   const C = q(d, "#srC"), N = q(d, "#srN"); C.innerHTML = opts(names);
-  const steps = () => list.filter(k => casePart(k).base === C.value && casePart(k).by).map(casePart).sort((a, b) => a.n - b.n);
+  const steps = () => mode === "deformed" && sapTimes(C.value).length ? sapTimes(C.value) : list.filter(k => casePart(k).base === C.value && casePart(k).by).map(casePart).sort((a, b) => a.n - b.n);
   const wire = (want, n) => { // a case of steps opens on a step, an envelope on its first choice; the rest is grey
-    const st = steps(), env = envHas(mode, C.value), by = st.length ? st[0].by : "Step"; q(d, "#srW").textContent = by === "Mode" ? "Mode Number" : by;
+    const st = steps(), env = envHas(mode, C.value), hist = /hist/i.test(sapCaseKind(C.value)), by = hist ? "Time" : st.length ? st[0].by : "Step"; q(d, "#srW").textContent = by === "Mode" ? "Mode Number" : by; N.step = hist ? "any" : "1"; d.querySelectorAll(".srSec").forEach(x => { x.hidden = !hist; });
     d.querySelectorAll("[name=srV]").forEach(x => { x.disabled = x.value === "step" ? !st.length : !env; }); N.disabled = !st.length;
     const v = want && !(q(d, `[name=srV][value="${want}"]`) || {disabled: true}).disabled ? want : st.length || !env ? "step" : own[0][0]; set("srV", v);
     if (st.length) { N.min = st[0].n; N.max = st[st.length - 1].n; N.value = n ?? (st.find(x => +x.n === 1) || st[0]).n; } else N.value = 1; q(d, "#srM").classList.toggle("off", !st.length);
@@ -9425,7 +9428,7 @@ function sapForm(title, mode, own, body, width, put, read) {
   C.onchange = () => wire(); N.onfocus = () => { if (!N.disabled) set("srV", "step"); };
   function show() {
     const v = got("srV"), st = steps(), one = v === "step" && st.length ? st.reduce((a, b) => Math.abs(b.n - N.value) < Math.abs(a.n - N.value) ? b : a) : null; if (one) N.value = one.n;
-    const k = one ? `${C.value} \u00B7 ${one.by} ${one.n}` : C.value, m = read(d, got, k) || mode; sapShow(m, k, one ? "" : mode === "shell" ? v : "Absolute Max"); grey();
+    const k = one ? `${C.value} \u00B7 ${one.by} ${one.n}` : C.value; sapTimePut(k); const m = read(d, got, k) || mode; sapShow(m, k, one ? "" : mode === "shell" ? v : "Absolute Max"); grey();
   }
   q(d, "#srR").onclick = () => fill(true); q(d, "#srO").onclick = () => fill(false); fill(!(res.mode === mode || mode === "deformed" && res.mode === "contour")); grey(); return d;
 }
@@ -9442,7 +9445,7 @@ function sapDeformedForm() {
       <fieldset><legend>Contour Options</legend><label><input type="checkbox" id="srK"> Draw Contours on Objects</label><div class="sr2"><span>Contour Component</span><select id="srP">${opts([["UX", "Ux"], ["UY", "Uy"], ["UZ", "Uz"], ["U", "Resultant"], ["UN", "Normal to Surface"]])}</select></div><label><input type="checkbox" id="srQ"> Show Continuous Contours</label>${sapRangeBox("Automatic", "User Defined")}</fieldset></div><div>
       <fieldset><legend>Options</legend><div class="srg"><label><input type="checkbox" id="srG"> Wire Shadow</label><label><input type="checkbox" id="srU"> Cubic Curve</label></div></fieldset>
       <fieldset><legend>Animation Controls</legend><label><input type="radio" name="srY" value="single"> Single Step</label><div class="sr2" style="padding-left:18px"><span>Cyclic Increments</span><select id="srD">${opts([["10", "9 (10 degrees)"], ["15", "6 (15 degrees)"], ["30", "3 (30 degrees)"], ["45", "2 (45 degrees)"], ["90", "1 (90 degrees)"]])}</select><label><input type="checkbox" id="srZ"> Positive Only</label><span></span></div>
-        <label><input type="radio" name="srY" value="multi"> Multiple Steps</label><div class="sr2" style="padding-left:18px"><span>Start <span class="srT">Step</span></span><input type="number" id="sr1"><span>End <span class="srT">Step</span></span><input type="number" id="sr2"><span><span class="srT">Step</span> Increment</span><input type="number" id="sr3"></div></fieldset>
+        <label><input type="radio" name="srY" value="multi"> Multiple Steps</label><div class="sr2" style="padding-left:18px"><span>Start <span class="srT">Step</span></span><span class="srU"><input type="number" id="sr1" step="any"><span class="srSec">sec</span></span><span>End <span class="srT">Step</span></span><span class="srU"><input type="number" id="sr2" step="any"><span class="srSec">sec</span></span><span><span class="srT">Step</span> Increment</span><span class="srU"><input type="number" id="sr3" step="any"><span class="srSec">sec</span></span></div></fieldset>
       <fieldset><legend>Hinge State Colored Dots Are For</legend><div class="srg"><label><input type="radio" name="srH" value="B"> B, C, D and E Points</label><label><input type="radio" name="srH" value="IO"> IO, LS and CP Acceptance Points</label></div></fieldset></div></div>`, 780,
     (d, first, set) => { const o = first ? sapRFirst() : sapR, c = !first && now(); set("srS", !first && res.userScale ? "user" : "auto"); q(d, "#srF").value = first ? "" : res.userScale || ""; q(d, "#srK").checked = c; q(d, "#srP").value = c ? res.comp : "UX"; q(d, "#srQ").checked = o.smooth; sapRangePut(d, !c, set);
       q(d, "#srG").checked = !first && !!res.ghost; q(d, "#srU").checked = first || res.cubic !== false; set("srY", o.kind); q(d, "#srD").value = String(o.deg); q(d, "#srZ").checked = o.pos; q(d, "#sr1").value = o.from; q(d, "#sr2").value = o.to; q(d, "#sr3").value = o.by; set("srH", o.dots); if (range) grey(); },
@@ -9451,9 +9454,9 @@ function sapDeformedForm() {
       res.defContour = c; res.range = c ? sapRange(d, got) : null; if (!c) return "deformed"; res.comp = q(d, "#srP").value; return "contour"; });
   range = sapRangeWire(d, () => !q(d, "#srK").checked);
   grey = () => { const c = q(d, "#srK").checked, multi = q(d, "[name=srY][value=multi]").checked; q(d, "#srP").disabled = q(d, "#srQ").disabled = !c; range(); q(d, "#srF").disabled = !q(d, "[name=srS][value=user]").checked; q(d, "#srD").disabled = q(d, "#srZ").disabled = multi; for (const i of ["#sr1", "#sr2", "#sr3"]) q(d, i).disabled = !multi; };
-  d.cased = st => { const steps = st.length && st[0].by !== "Mode"; q(d, "[name=srY][value=multi]").disabled = !steps; q(d, `[name=srY][value=${steps ? "multi" : "single"}]`).checked = true; d.querySelectorAll(".srT").forEach(x => { x.textContent = steps ? st[0].by : ""; }); for (const i of ["#sr1", "#sr2", "#sr3"]) if (!steps) q(d, i).value = ""; else if (q(d, i).value === "") q(d, i).value = i === "#sr2" ? st[st.length - 1].n : 1; d.querySelectorAll("[name=srH]").forEach(x => { x.disabled = !steps; }); grey(); };
+  d.cased = st => { const steps = st.length && st[0].by !== "Mode", times = steps && st[0].by === "Time"; q(d, "[name=srY][value=multi]").disabled = !steps; q(d, `[name=srY][value=${steps ? "multi" : "single"}]`).checked = true; d.querySelectorAll(".srT").forEach(x => { x.textContent = steps ? st[0].by : ""; }); for (const i of ["#sr1", "#sr2", "#sr3"]) if (!steps) q(d, i).value = ""; else if (q(d, i).value === "") q(d, i).value = i === "#sr2" ? st[st.length - 1].n : times ? i === "#sr1" ? st[0].n : +(st[1].n - st[0].n).toPrecision(6) : 1; d.querySelectorAll("[name=srH]").forEach(x => { x.disabled = !steps || times; }); grey(); };
   d.querySelectorAll("#srK,[name=srS],[name=srY]").forEach(x => { x.onchange = grey; });
-  d.cased(resCases("deformed").filter(k => casePart(k).base === q(d, "#srC").value && casePart(k).by).map(casePart)); return d;
+  d.cased(sapTimes(q(d, "#srC").value).length ? sapTimes(q(d, "#srC").value) : resCases("deformed").filter(k => casePart(k).base === q(d, "#srC").value && casePart(k).by).map(casePart)); return d;
 }
 // Display > Show Forces/Stresses > Frames/Cables/Tendons (F8).
 // Display Frame Forces/Stresses. With Stress: its six components, the Stress Point (largest, smallest, both, or a point of the section) and the Plot Type; an S11
@@ -9629,8 +9632,8 @@ function sapDrawReactions(p, g, to, T) {
 const sapSwing = now => { if (sapR.kind === "multi") return 1; const a = Math.floor(now / 1000 * 150 / sapR.deg) * sapR.deg * Math.PI / 180, s = Math.sin(a); return sapR.pos ? Math.abs(s) : s; };
 let sapWalked = 0;
 function sapWalkSteps(now) {
-  if (sapR.kind !== "multi" || now - sapWalked < 250) return; sapWalked = now; const c = casePart(res.case), list = sapSteps().filter(k => casePart(k).n >= Math.min(sapR.from, sapR.to) && casePart(k).n <= Math.max(sapR.from, sapR.to)).filter((_, i) => i % Math.max(1, Math.round(sapR.by)) === 0);
-  if (!c.by || list.length < 2) return; res.case = list[(list.indexOf(res.case) + 1) % list.length]; pointsDirty = true;
+  if (sapR.kind !== "multi" || now - sapWalked < 250) return; sapWalked = now; const c = casePart(res.case), list = sapSteps().filter(k => casePart(k).n >= Math.min(sapR.from, sapR.to) && casePart(k).n <= Math.max(sapR.from, sapR.to)).filter((k, i, all) => i % Math.max(1, Math.round(c.by === "Time" && all.length > 1 ? sapR.by / (casePart(all[1]).n - casePart(all[0]).n) : sapR.by)) === 0);
+  if (!c.by || list.length < 2) return; res.case = list[(list.indexOf(res.case) + 1) % list.length]; sapTimePut(res.case); pointsDirty = true;
 }
 
 // Display > Story Response Plots: ETABS opens a "Story Response" window with a property grid (Show, Display For,
@@ -10614,11 +10617,17 @@ function sapSpectra(t, {cases, names, picked, dirs, u, step, steps}) {
   const K = sapRsKept.of === P ? sapRsKept : Object.assign(sapRsKept, {of: P, case: cases[0], dir: "X", x: "Frequency", xs: "Log", y: "PSA", ys: "Arithmetic", widen: "0", sf: "1", def: true, own: true, user: false, users: [], damp: ["0", "0.02", "0.03", "0.05", "0.07", "0.1"], grid: true, joints: []}); if (picked.length) K.joints = [...picked];
   const r2 = (a, b) => `<div style="display:grid;grid-template-columns:92px 1fr;gap:5px 6px;align-items:center">${a}${b || ""}</div>`, sel0 = (id, o, v, w) => `<select id="${id}" style="width:${w || 74}px">${opts(o, v)}</select>`, tick = (id, on, w) => `<label style="display:block;margin:6px 0"><input type="checkbox" id="${id}" ${on ? "checked" : ""}> ${w}</label>`;
   const d = dialog("Response Spectrum Generation", `<div style="display:grid;grid-template-columns:1fr 168px;gap:10px"><div style="display:flex;flex-direction:column;gap:8px">${sapBox("Time History Case", "", r2(`<span>Case</span>${sel0("rgC", cases, K.case, 150)}`))}${sapBox("Response Direction", "", r2(`<span>Coordinate System</span>${sel0("rgS", ["GLOBAL"], "GLOBAL", 150)}`, `<span>Direction</span>${sel0("rgD", ["X", "Y", "Z"], K.dir, 84)}`))}</div>${sapBox("Joints", "", sapListHtml("rgJ", 5))}</div>
-    <div style="display:grid;grid-template-columns:92px 1fr 168px;gap:10px;margin-top:8px">${sapBox("Named Sets", "", `<button type="button" disabled style="width:78px">Save Set...</button><button type="button" disabled style="width:78px;margin-top:5px">Show Set</button>`)}${sapBox("Abscissa Data", "", r2(`<span>Value Type</span>${sel0("rgX", ["Frequency", "Period"], K.x, 86)}<span>Axis Type</span>${sel0("rgA", ["Log", "Arithmetic"], K.xs)}<span>Spectrum Widening, %</span><input id="rgW" value="${esc(K.widen)}" style="width:74px">`))}${sapBox("Ordinate Data", "", `<div style="display:grid;grid-template-columns:70px 1fr;gap:5px">${`<span>Value Type</span>${sel0("rgY", Object.keys(rwSpecKinds), K.y, 78)}<span>Axis Type</span>${sel0("rgB", ["Log", "Arithmetic"], K.ys, 78)}<span>Scale Factor</span><input id="rgF" value="${esc(K.sf)}" style="width:78px">`}</div>`)}
+    <div style="display:grid;grid-template-columns:92px 1fr 168px;gap:10px;margin-top:8px">${sapBox("Named Sets", "", `<button type="button" id="rgNs" style="width:78px">Save Set...</button><button type="button" id="rgNw" style="width:78px;margin-top:5px">Show Set</button>`)}${sapBox("Abscissa Data", "", r2(`<span>Value Type</span>${sel0("rgX", ["Frequency", "Period"], K.x, 86)}<span>Axis Type</span>${sel0("rgA", ["Log", "Arithmetic"], K.xs)}<span>Spectrum Widening, %</span><input id="rgW" value="${esc(K.widen)}" style="width:74px">`))}${sapBox("Ordinate Data", "", `<div style="display:grid;grid-template-columns:70px 1fr;gap:5px">${`<span>Value Type</span>${sel0("rgY", Object.keys(rwSpecKinds), K.y, 78)}<span>Axis Type</span>${sel0("rgB", ["Log", "Arithmetic"], K.ys, 78)}<span>Scale Factor</span><input id="rgF" value="${esc(K.sf)}" style="width:78px">`}</div>`)}
       ${sapBox("Included Frequencies", "", tick("rgE", K.def, "Default") + tick("rgO", K.own, "Structural") + tick("rgU", K.user, "User"))}${sapBox("User Frequencies", "", sapListHtml("rgQ", 5))}${sapBox("Damping Values", "", sapListHtml("rgZ", 6))}</div>${tick("rgG", K.grid, "Show Grid Overlay")}<div style="display:flex;justify-content:flex-end"><button type="button" id="rgV">Display Curves...</button></div>`, [["Done"]], {width: 560, float: true});
   const ready = () => { const b = q(d, "#rgV"); if (b) b.disabled = !K.joints.length || !K.damp.length; }, user = () => ["I", "L", "A", "M", "D"].forEach(k => { const e = q(d, "#rgQ" + k); e.disabled = !K.user || (/[MD]/.test(k) && !K.users.length); });
   sapPickList(d, "rgJ", K.joints, v => names.has(v) ? "" : `There is no joint ${v} with accelerations in these results.`, ready); sapPickList(d, "rgZ", K.damp, v => isNum(v) && +v >= 0 && +v < 1 ? "" : "A damping value is a number from 0 to less than 1.", ready); sapPickList(d, "rgQ", K.users, v => isNum(v) && +v > 0 ? "" : "A frequency is a number above 0.", user); user();
   for (const [id, k] of [["rgC", "case"], ["rgD", "dir"], ["rgX", "x"], ["rgA", "xs"], ["rgW", "widen"], ["rgY", "y"], ["rgB", "ys"], ["rgF", "sf"], ["rgE", "def"], ["rgO", "own"], ["rgU", "user"], ["rgG", "grid"]]) q(d, "#" + id).onchange = e => { K[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; if (k === "user") user(); };
+  // Named Sets (named-sets of RS4): a set keeps all the choices of the form; kept in this browser for the model.
+  const setKey = "cpm-rs-sets-" + (P.manifest && P.manifest.model || ""), sets = (() => { try { return JSON.parse(localStorage.getItem(setKey)) || {}; } catch { return {}; } })(), keep = () => { try { localStorage.setItem(setKey, JSON.stringify(sets)); } catch { /* kept for this window only */ } q(d, "#rgNw").disabled = !Object.keys(sets).length; }, now = () => { const {of, ...x} = K; return JSON.parse(JSON.stringify(x)); };
+  const named = show => { const w = dialog("Response Spectrum Named Sets", `<div style="display:grid;grid-template-columns:1fr 150px;gap:12px">${sapBox("Resp Spec Set", "", `<input id="nsI" style="width:100%;box-sizing:border-box"><select id="nsL" size="8" style="width:100%"></select>`)}${sapBox("Click to:", "", `<div style="display:flex;flex-direction:column;gap:8px"><button type="button" id="nsA">Add New RS Set</button><button type="button" id="nsM">Change RS Set Name</button><button type="button" id="nsD">Delete RS Set</button></div>`)}</div>`, [["OK", w => { const n = q(w, "#nsL").value; if (show) { if (!sets[n]) return false; Object.assign(K, JSON.parse(JSON.stringify(sets[n]))); d.close(); sapSpectra(t, {cases, names, picked: [], dirs, u, step, steps}); } keep(); }], ["Cancel"]], {width: 380});
+    const L = q(w, "#nsL"), I = q(w, "#nsI"), put = at => { L.innerHTML = opts(Object.keys(sets), at); if (at) I.value = at; else if (L.value) I.value = L.value; q(w, "#nsA").disabled = show; q(w, "#nsM").disabled = q(w, "#nsD").disabled = !L.value; }; L.onchange = () => { I.value = L.value; };
+    q(w, "#nsA").onclick = () => { const n = I.value.trim(); if (!n || sets[n]) return formError(w, n ? `There is a set ${n} already.` : "Give the set a name."); formError(w, ""); sets[n] = now(); put(n); }; q(w, "#nsM").onclick = () => { const n = I.value.trim(), was = L.value; if (!n || sets[n]) return formError(w, n ? `There is a set ${n} already.` : "Give the set a name."); formError(w, ""); sets[n] = sets[was]; delete sets[was]; put(n); }; q(w, "#nsD").onclick = () => { delete sets[L.value]; I.value = ""; put(); }; put(); if (!L.value && Object.keys(sets).length) { L.selectedIndex = 0; I.value = L.value; put(L.value); } };
+  q(d, "#rgNs").onclick = () => named(false); q(d, "#rgNw").onclick = () => named(true); q(d, "#rgNw").disabled = !Object.keys(sets).length;
   q(d, "#rgV").onclick = () => {
     if (!isNum(K.widen) || +K.widen < 0) return formError(d, "The widening is a number from 0 up."); if (!isNum(K.sf)) return formError(d, "The scale factor is a number.");
     const m = rwTable(/^modalperiodsandfrequencies$/), pc = m ? col(m.fields, "Period") : -1, cc = m ? caseCol(m.fields) : -1, own = pc < 0 ? [] : m.rows.filter(r => cc < 0 || String(r[cc]) === String(m.rows[0][cc])).map(r => +r[pc]).filter(x => x > 0), F = [...new Set([...(K.def ? rwSpecFreq : []), ...(K.own ? own.map(x => 1 / x) : []), ...(K.user ? K.users.map(Number) : [])])].sort((a, b) => a - b); if (!F.length) return formError(d, "Include the default, structural or your own frequencies.");
@@ -10860,6 +10869,28 @@ function rwDiaphragm() {
     for (const r of t.rows) { if (caseKey(t, r, c, st, sn) !== C || st >= 0 && /min/i.test(r[st])) continue; const at = g.every(i => i >= 0) && isNum(r[g[0]]) ? g.map(i => +r[i]) : (place(r) || {}).at; if (!at) continue; const v = [dir === "Y" ? 0 : parseFloat(r[x]) || 0, dir === "X" ? 0 : parseFloat(r[y]) || 0, 0]; if (Math.hypot(...v)) arrows.push({at, v}); }
     const U = etrUnits(); rwOnModel({dia: {k, dir}, case: C, arrows, values: q(d, "#dfV").checked, specs: [], title: `${kinds.find(z => z[0] === k)[1]} of Diaphragms (${C}) [${U.f}]`, said: arrows.length ? "" : "No joint has a value of this component in " + C + "."});
   }), {width: 360, float: true});
+}
+// Show Arrows of a shell contour (2027-01-01): a principal value's direction on every element, from the angle beside it in the program's own table.
+function shellArrowFields(name) {
+  const m = /^([FMVS])(Max|Min)(Top|Bot|Avg)?$/i.exec(name || ""), s = m && shellFields.find(x => x.name === name && x.f); if (!s) return null;
+  const t = P.tables[s.t], a = t ? col(t.fields, m[1] + "Angle" + (m[3] || ""), m[1] + "Angle") : -1; return a < 0 ? null : {t, v: col(t.fields, s.f), a, min: /min/i.test(m[2]), shear: /v/i.test(m[1])};
+}
+let shellArrowsKept = null;
+function shellArrows() {
+  const sig = [res.case, res.comp, geoGen].join("\u0001"); if (shellArrowsKept && shellArrowsKept.sig === sig && shellArrowsKept.tables === P.tables) return shellArrowsKept.list;
+  const w = shellArrowFields(res.comp), by = new Map();
+  if (w) { const t = envOf(res.case).part === "Max" ? w.t : envRows(w.t, res.case), f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "Point", "PointElm"), o = col(f, "UniqueName", "Unique Name", "Area", "Shell"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm");
+    if (o >= 0 && j >= 0) for (const r of t.rows) { if (st >= 0 && /min/i.test(r[st]) || caseKey(t, r, c, st, sn) !== res.case) continue; const x = parseFloat(r[w.v]), a = parseFloat(r[w.a]) * Math.PI / 180, pn = runName("p", r[j]), at = pointXyz.get(pn) || meshPts.get(pn); if (isNaN(x) || isNaN(a) || !at) continue;
+      const on = runName("a", r[o]), k = on + "\u0001" + (e >= 0 ? r[e] : ""); let q = by.get(k); if (!q) by.set(k, q = {on, n: 0, v: 0, c: 0, s: 0, at: [0, 0, 0]}); const d = w.shear ? 1 : 2; q.n++; q.v += x; q.c += Math.cos(d * a); q.s += Math.sin(d * a); q.at = add(q.at, at); } }
+  const names = new Map(areas.map(a => [a.name, a])), list = [];
+  for (const q of by.values()) { const a = names.get(q.on); if (!a) continue; const ax = shellAxes(a, (assign.a[q.on] || {}).ang), g = Math.atan2(q.s, q.c) / (w.shear ? 1 : 2) + (w.min && !w.shear ? Math.PI / 2 : 0); list.push({id: a.id, at: mul(q.at, 1 / q.n), v: q.v / q.n, d: add(mul(ax[0], Math.cos(g)), mul(ax[1], Math.sin(g))), both: !w.shear}); }
+  shellArrowsKept = {sig, tables: P.tables, list}; return list;
+}
+function shellDrawArrows(p, g, to) {
+  if (res.mode !== "shell" || program === "sap2000" || !res.etrS || !res.etrS.arrows) return; const list = shellArrows(); let top = 0; for (const a of list) top = Math.max(top, Math.abs(a.v)); if (!top) return;
+  g.strokeStyle = g.fillStyle = "#000"; g.lineWidth = 1; const head = (s, b) => { const l = Math.hypot(b[0] - s[0], b[1] - s[1]); if (l < 4) return; const ux = (b[0] - s[0]) / l, uy = (b[1] - s[1]) / l; g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(b[0] - 5 * ux + 2 * uy, b[1] - 5 * uy - 2 * ux); g.lineTo(b[0] - 5 * ux - 2 * uy, b[1] - 5 * uy + 2 * ux); g.fill(); };
+  for (const a of list) { if (!p.vis[a.id] || !ptShown(p, a.at)) continue; const h = size * 0.02 * Math.abs(a.v) / top, s = to(add(a.at, mul(a.d, a.both ? -h : 0))), b = to(add(a.at, mul(a.d, h))); if (!s[3] || !b[3]) continue; g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(b[0], b[1]); g.stroke();
+    if (a.both && a.v < 0) { const c = to(a.at); head(s, c); head(b, c); } else { head(s, b); if (a.both) head(b, s); } }
 }
 function rwDrawArrows(p, g, to, T) {
   const S = res.mode === "values" && res.rw; if (!S || !S.arrows || !S.arrows.length) return; const top = Math.max(...S.arrows.map(a => Math.hypot(...a.v))), len = size * 0.06; g.font = "10px Segoe UI, sans-serif"; g.lineWidth = 1.5; g.textBaseline = "bottom"; g.textAlign = "left"; let n = 0;
@@ -40576,7 +40607,7 @@ function etdPerfData(c, taken, groups, cases, done) {
 // section cut SCut1, SCut2... at once: a quadrilateral 100 mm below and above the line, a group of its own name with the objects cut,
 // the forces at the line's middle turned to the line (SC1.EDB: left is the negative 3 side, right the positive). The integrated forces
 // are the program's: they are read from it after the cut is saved and the model run, and stay empty here.
-const etsCutOn = () => !!engine.res && ["forces", "shell"].includes(res.mode);
+const etsCutOn = () => !!engine.res && (program === "sap2000" ? ["forces", "shell", "reactions"] : ["forces", "shell"]).includes(res.mode);
 const etsCutKinds = [["Columns", o => o.kind === "column"], ["Beams", o => o.kind === "beam"], ["Braces", o => o.kind === "brace"], ["Floors", o => o.type === "a" && o.kind !== "wall"], ["Walls", o => o.kind === "wall"], ["Links", o => o.kind === "link"]];
 // A place as the cut sees it: along the line, to its left, and towards the one who looks at the view. That is up in a plan; an elevation
 // gives its own direction (Ahmed 2026-12-31: a line on an elevation too). ETABS's own window of a cut on an elevation is not pictured yet.
@@ -40597,20 +40628,20 @@ function etsCutObjects(a, b, h, kinds, n) {
 // The elements of the analysis for one load case, each with its joints and the force the program gives there, in global axes ("Element Joint
 // Forces" of frames, shells and links). {els}, or {why} when they cannot be added up, or {ask} with the tables still to be read for it.
 function etsCutElements(key) {
-  const like = n => /^elementjointforces/.test(n) && !/solid/.test(n), names = [...new Set([...tablesLike(like).filter(t => t.rows && t.rows.length).map(t => t.name), ...laterLike(like)])], ask = laterLike(like).filter(n => !laterHave(n, key));
+  const like = n => /^elementjointforces/.test(n) && (program === "sap2000" || !/solid/.test(n)), names = [...new Set([...tablesLike(like).filter(t => t.rows && t.rows.length).map(t => t.name), ...laterLike(like)])], ask = laterLike(like).filter(n => !laterHave(n, key));
   if (ask.length && window.cpmLive) return {ask};
   if (!names.length) return {why: "The results hold no element joint forces, which the forces of a cut are added up from."};
   const els = new Map(), place = n => meshPts.get(n) || pointXyz.get(n) || pointXyz.get(runName("p", n));
   for (const n of names) {
     const t = P.tables[n]; if (!t || !t.rows) continue;
-    const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint"), o = col(f, "UniqueName", "Unique Name", "Frame", "Area", "Link"), e = col(f, "FrameElm", "FrameElem", "ShellElm", "AreaElem", "LinkElm", "LinkElem", "Element"), v = ["F1", "F2", "F3", "M1", "M2", "M3"].map(k => col(f, k));
+    const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint"), o = col(f, "UniqueName", "Unique Name", "Frame", "Area", "Link", "Solid"), e = col(f, "FrameElm", "FrameElem", "ShellElm", "AreaElem", "LinkElm", "LinkElem", "SolidElem", "SolidElm", "Element"), v = ["F1", "F2", "F3", "M1", "M2", "M3"].map(k => col(f, k));
     if (c < 0 || j < 0 || o < 0 || v.includes(-1)) continue;
     for (const r of t.rows) {
       if (caseKey(t, r, c, st, sn) !== key) continue;
       // One step of a linear static case of several (EQ of DF1, each direction of its eccentricity) is one moment and adds up; its largest and smallest do not (2027-01-01).
       if (st >= 0 && r[st] && !/mode/i.test(r[st]) && key === String(r[c])) return {why: `${key} gives the largest and smallest values or every step, whose forces are not of one moment and cannot be added up along a cut. Show one of its steps, if it has them, or define the cut (Define > Section Cuts) and run.`};
       const at = place(String(r[j])); if (!at) continue;
-      const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: runName(/shell|area/.test(norm(n)) ? "a" : "f", r[o]), link: /links?$/.test(norm(n)), at: [], f: []});
+      const k = n + "\u0001" + r[o] + "\u0001" + (e >= 0 ? r[e] : ""); let x = els.get(k); if (!x) els.set(k, x = {o: runName(/shell|area/.test(norm(n)) ? "a" : "f", r[o]), link: /links?$/.test(norm(n)), kind: (/asolid|plane|solid|link|shell|frame/.exec(norm(n)) || ["shell"])[0], at: [], f: []});
       x.at.push(at); x.f.push(v.map(i => parseFloat(r[i]) || 0));
     }
   }
@@ -40679,6 +40710,47 @@ function etsCutLine(p, e, parts = 160) {
     out.push([t, v]);
   }
   return out.some(q => q[1] !== undefined) ? out : [];
+}
+// ---- SAP2000's Draw > Draw Section Cut (section-cut-drawn of RS2U, 2027-01-01): the window "Section Cut Stresses & Forces". An element counts when the line on the
+// window crosses it, however deep it lies; its joints at the left of the line make the left side and the others the right. The forces are the program's own joint
+// forces of the elements. The two projected coordinates are X and Y in a plan; in another view they are along the window's right and up (assumed). ----
+function sapWindowPoint(p, x, y) { const M = p.M, c = p.cam.target, o = M.to(c), u = M.to(add(c, M.right)), v = M.to(add(c, M.up)), a = u[0] - o[0], b = v[0] - o[0], e = u[1] - o[1], f = v[1] - o[1], D = a * f - b * e || 1, X = x - o[0], Y = y - o[1]; return add(c, add(mul(M.right, (X * f - Y * b) / D), mul(M.up, (a * Y - e * X) / D))); }
+const sapCutKinds = [["Frames", "frame"], ["Shells", "shell"], ["Asolids", "asolid"], ["Planes", "plane"], ["Solids", "solid"], ["Links", "link"]];
+// The twelve forces of the elements the line crosses, and the middle of the places where it crosses them.
+function sapCutSums(els, a, b, n, on, at, deg) {
+  const {L, loc} = etsCutFrame(a, b, n), e = 1e-6 * Math.max(1, L), sums = {Left: [0, 0, 0, 0, 0, 0], Right: [0, 0, 0, 0, 0, 0]}, mid = []; let count = 0;
+  for (const x of els) { if (!on.includes(x.kind)) continue; const p = x.at.map(loc), m = p.length, hit = [];
+    for (let i = 0; i < m; i++) for (let k = i + 1; k < m; k++) { if (m === 4 && (k - i) % 2 === 0) continue; const u = p[i], w = p[k]; if (u[1] * w[1] < 0) { const t = u[1] / (u[1] - w[1]); hit.push([u[0] + t * (w[0] - u[0]), add(x.at[i], mul(sub(x.at[k], x.at[i]), t))]); } }
+    if (!hit.length || !hit.every(h => h[0] >= -e && h[0] <= L + e)) continue; count++; mid.push(mul(hit.reduce((s, h) => add(s, h[1]), [0, 0, 0]), 1 / hit.length));
+    x.at.forEach((q, i) => { const s = sums[p[i][1] > 0 ? "Left" : "Right"], f = x.f[i], g = sub(q, at || [0, 0, 0]); for (let k = 0; k < 3; k++) s[k] += f[k]; s[3] += f[3] + g[1] * f[2] - g[2] * f[1]; s[4] += f[4] + g[2] * f[0] - g[0] * f[2]; s[5] += f[5] + g[0] * f[1] - g[1] * f[0]; }); }
+  const c = Math.cos(deg * Math.PI / 180), z = Math.sin(deg * Math.PI / 180), turn = v => [c * v[0] + z * v[1], c * v[1] - z * v[0], v[2], c * v[3] + z * v[4], c * v[4] - z * v[3], v[5]];
+  return {Left: turn(sums.Left), Right: turn(sums.Right), count, mid: mid.length ? mul(mid.reduce(add, [0, 0, 0]), 1 / mid.length) : null};
+}
+async function sapCutForces(p, a, b, n) {
+  const ax = p.mode === "plan" ? [[1, 0, 0], [0, 1, 0]] : [p.M.right, p.M.up].map(v => [...v]), deep = dot(a, n), say = v => { const x = Math.abs(v) < 1e-12 ? 0 : v; return !x ? "0." : Math.abs(x) < 5e-5 ? sapVal(x) : (t => t.includes(".") ? t : t + ".")(String(+x.toFixed(4))); }, box = (id, v) => `<input id="${id}" value="${esc(v)}" style="width:84px">`;
+  const side = s => `<div style="text-align:center"><div>${s} Side</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:4px"><span>1</span><span>2</span><span>Z</span>${[0, 1, 2, 3, 4, 5].map(i => `<input readonly tabindex="-1" data-sum="${s}|${i}" style="width:100%;min-width:0;box-sizing:border-box;text-align:right;background:var(--panel,#f0f0f0)">`).join("")}</div><button type="button" data-side="${s}" style="margin-top:8px">Save Cut</button></div>`;
+  const d = dialog("Section Cut Stresses & Forces", `<fieldset><legend>Section Cutting Line Projected Coordinates</legend><div style="display:grid;grid-template-columns:110px 110px 110px;gap:5px 10px;align-items:center;justify-items:start"><span></span><span style="justify-self:center">X</span><span style="justify-self:center">Y</span><span>Start Point</span>${box("qa0", say(dot(a, ax[0])))}${box("qa1", say(dot(a, ax[1])))}<span>End Point</span>${box("qb0", say(dot(b, ax[0])))}${box("qb1", say(dot(b, ax[1])))}</div></fieldset>
+    <fieldset style="margin-top:8px"><legend>Resultant Force Location and Angle</legend><div style="display:grid;grid-template-columns:90px repeat(4,1fr);gap:4px 10px;text-align:center"><span></span><span>X</span><span>Y</span><span>Z</span><span>Angle (X to 1)</span><span></span>${box("qr0", "")}${box("qr1", "")}${box("qr2", "")}${box("qr3", "0.")}</div><div style="display:flex;gap:12px;margin-top:8px;padding-left:20px"><span style="width:60px">Include</span>${sapCutKinds.map(([w, k]) => `<label><input type="checkbox" data-kind="${k}" checked> ${w}</label>`).join("")}</div></fieldset>
+    <fieldset style="margin-top:8px"><legend>Integrated Forces</legend><div style="display:grid;grid-template-columns:54px 1fr 1fr;gap:12px"><div style="padding-top:42px;line-height:26px">Force<br>Moment</div>${side("Left")}${side("Right")}</div></fieldset><div style="text-align:center;margin-top:12px"><button type="button" id="qC" style="width:72px;margin-right:30px">Close</button><button type="button" id="qR" style="width:72px">Refresh</button></div>`, [], {width: 620});
+  const num = i => parseFloat(q(d, "#" + i).value), place = (x, y) => add(add(mul(ax[0], x), mul(ax[1], y)), mul(n, deep)), line = () => [place(num("qa0"), num("qa1")), place(num("qb0"), num("qb1"))], kinds = () => [...d.querySelectorAll("[data-kind]:checked")].map(x => x.dataset.kind), key = res.case;
+  const defs = (await hmDefs().catch(() => null)) || {}, combos = new Map((defs.combinations || []).map(c => [c.name, {type: c.type, parts: (c.cases || []).map(x => [x.case ?? x.name, +(x.factor ?? x.sf ?? 1)])}])), steps = () => [...new Set([...caseSteps, ...later.modes])]; let fresh = true;
+  const bad = () => ![..."01"].every(i => isFinite(num("qa" + i)) && isFinite(num("qb" + i))) || !fresh && ![..."0123"].every(i => isFinite(num("qr" + i))) ? "The line, the location and the angle are numbers." : !(etsCutFrame(...line(), n).L > 1e-9) ? "The start and the end of the line are at one place." : "";
+  const forces = () => {
+    d.querySelectorAll("[data-sum]").forEach(x => { x.value = ""; }); const w = bad(); if (w) return formError(d, w); const [u, v] = line();
+    const sums = els => { if (fresh) { const c = sapCutSums(els, u, v, n, kinds(), null, 0).mid; if (c) { c.forEach((x, i) => { q(d, "#qr" + i).value = say(x); }); fresh = false; } } return {along: false, ...sapCutSums(els, u, v, n, kinds(), [0, 1, 2].map(i => num("qr" + i) || 0), num("qr3") || 0)}; };
+    const {base, part} = envOf(key), two = part !== "Max" || envHas(res.mode, base), one = two ? null : etsCutElements(key), ranged = two || one.why && combos.has(base), got = ranged ? etsCutRange(base, sums, combos, steps()) : one;
+    if (got.ask) { const k = got.key || key; if (!laterAsk(got.ask, k, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
+    if (got.why) return formError(d, got.why); const pick = v => part === "Min" ? v[1] : part === "Absolute Max" ? (Math.abs(v[1]) > Math.abs(v[0]) ? v[1] : v[0]) : v[0], r = ranged ? {...got, Left: got.Left.map(pick), Right: got.Right.map(pick)} : sums(got.els);
+    formError(d, r.count ? "" : "The line crosses no element of the kinds ticked."); d.querySelectorAll("[data-sum]").forEach(x => { const [s, i] = x.dataset.sum.split("|"); x.value = say(r[s][i]); });
+  };
+  q(d, "#qC").onclick = () => d.close(); q(d, "#qR").onclick = forces; d.querySelectorAll("[data-kind]").forEach(x => { x.onchange = forces; });
+  d.querySelectorAll("[data-side]").forEach(x => { x.onclick = async () => {
+    const w = bad(); if (w) return formError(d, w); const [u, v] = line(), H = 3 * Math.max(size, 1), on = kinds(), areaKind = o => /asolid/i.test(o.kind || "") ? "asolid" : /plane/i.test(o.kind || "") ? "plane" : o.kind === "solid" ? "solid" : "shell", cut = etsCutObjects(u, v, H, etsCutKinds.map(k => k[0]), n).filter(o => on.includes(o.type === "a" ? areaKind(o) : o.kind === "link" ? "link" : "frame")); if (!cut.length) return formError(d, "The line crosses no object of the kinds ticked.");
+    formError(d, ""); const sd = (await hmRun("structure_definitions", {}, true)).result || {}, name = etdNext([...(sd.section_cuts || []), ...(sd.groups || [])].map(c => c.name), "SCUT");
+    let j = await hmRun("define_group", {name}, true); if (!j.ok) return formError(d, j.error); j = await hmRun("assign_group_data", {group: name, objects: cut.map(o => o.name)}, true);
+    if (j.ok) j = await hmRun("define_section_cut", {name, group: name, defined_by: "Quadrilateral", quads: [[[u, -H], [v, -H], [v, H], [u, H]].map(([c, k]) => c.map((z, i) => +(z + n[i] * k).toPrecision(10)))], user_location: true, x: num("qr0"), y: num("qr1"), z: num("qr2"), rot_z: num("qr3") || 0, elem_side: x.dataset.side === "Left" ? "Negative" : "Positive"}, true);
+    if (!j.ok) { formError(d, j.error); return hmRun("define_group", {name, delete: true}, true); } hmSay(`Section cut ${name} saved (${cut.length} object${cut.length === 1 ? "" : "s"}). Its forces come with the next run.`); }; });
+  forces(); return d;
 }
 async function etsCutForces(a, b, n = [0, 0, 1]) {
   // As pictured on RS1P (ETABS 23.2, 2026-12-31): in a plan Z is greyed; in an elevation all three can be typed, and the form has no diagram
@@ -49635,7 +49707,7 @@ const sapFileExport = [["SAP2000 MS Access Database .mdb File...", "m:etf:x:mdb"
 function sapFileMenu() {
   const recent = etfRecent();
   return [["New Model...", "m:new", "Ctrl+N"], ["Open...", "m:open", "Ctrl+O"], 0, ["Save", "m:save", "Ctrl+S"], ["Save As...", "m:saveAs", "Ctrl+Shift+S"], 0,
-    ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", "m:etf:video", "", !disp.size], 0,
+    ["Import", sapFileImport], ["Export", sapFileExport], 0, ["Batch File Control...", "m:sapf:batch"], 0, ["Create Video...", [["Create Multi-step Animation Video...", "m:etf:videoM", "", !sapVideoCases().length], ["Create Cyclic Animation Video...", "m:etf:videoC", "", !swings()]]], 0,
     ["Print Setup for Graphics...", "m:sapf:printSetup"], ["Print Graphics", "print", "Ctrl+P"], ["Print Tables...", "m:sapf:printTables", "Ctrl+Shift+T"], 0,
     ["Report Setup...", "m:sapf:reportSetup"], ["Create Report", "m:sapf:report", "Ctrl+Shift+R"], 0, ["Advanced Report Writer...", "m:sapf:writer"], 0,
     ["Capture Enhanced Metafile", "m:sapf:emf"], ["Capture Picture", sapFilePicture], 0,
@@ -50393,7 +50465,7 @@ async function etfDo(a) {
   if (a.startsWith("x:")) return etfExportMore(a.slice(2));
   if (a.startsWith("r:")) return etfReport(a.slice(2));
   if (a.startsWith("c:")) return etfCapture(a.slice(2));
-  if (a === "video") return etfVideo();
+  if (a === "video") return etfVideo(); if (a === "videoM") return sapVideoSteps(); if (a === "videoC") return sapVideoCycle();
   switch (a) {
     case "info": return etfProjectInfo();
     case "log": return etfCommentsLog();
@@ -52936,6 +53008,31 @@ function etfVideo() {
   d.addEventListener("change", sync); sync();
   return d;
 }
+// SAP2000's two forms of File > Create Video (video-multi-step-form and video-cyclic-form of RS2U, 2027-01-01).
+const sapVideoCases = () => [...dispSteps.keys()].filter(k => dispSteps.get(k).size > 1);
+function sapVideoForm(title, body, width, read, ready) {
+  let path = ""; const d = dialog(title, `<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 2px"><span>Avi File Name</span><button type="button" id="svB">Browse...</button></div><input id="svP" readonly style="width:100%;box-sizing:border-box;background:var(--panel,#f0f0f0)">${body}<div class="note" id="vdSay"></div>`, [["OK", d => { const o = read(d); if (!o) return false; if (!path) { formError(d, "Give the video a file name with Browse."); return false; } etfVideoSave(d, {...o, path}).then(() => { if (o.after) o.after(); }); return false; }], ["Cancel", d => { d.stop = true; }]], {width});
+  q(d, "#svB").onclick = async () => { const own = `${etfModelName()} - ${casePart(res.case).base || "video"}`.replace(/[<>:"/\\|?*\u00B7]+/g, "-"), got = window.cpmLive ? await etfCaptureSave(["Create Video", [["AVI Video (*.avi)", "*.avi"]], "avi", 1], own) : own + ".avi"; if (got) { path = got; q(d, "#svP").value = got; formError(d, ""); } };
+  if (ready) ready(d); return d;
+}
+const sapVideoSize = d => { const w = etrNum(d, "#svW"), h = etrNum(d, "#svH"); if (!(w >= 16 && w <= 7680 && h >= 16 && h <= 4320)) { formError(d, "The frame size goes from 16 to 7680 by 4320 pixels."); return null; } return {width: Math.round(w), height: Math.round(h)}; }, sapNumBox = (id, v, w) => `<input type="number" step="any" id="${id}" value="${v}" style="width:${w || 70}px">`, sapVideoFrame = `<span>Frame Size (pixels)</span>${sapNumBox("svW", 640)}<span style="text-align:center">by</span>${sapNumBox("svH", 480)}`;
+function sapVideoCycle() {
+  if (!swings()) return hmSay("Show the deformed shape first.", true);
+  return sapVideoForm("Animation Video File Creation", `<fieldset style="margin-top:10px"><legend>Avi Options</legend><div style="display:grid;grid-template-columns:1fr 74px 34px 74px;gap:6px;align-items:center"><span style="grid-column:1/4">Required duration (seconds)</span>${sapNumBox("svT", 10)}<span style="grid-column:1/4">Number of cycles in duration</span>${sapNumBox("svN", 4)}${sapVideoFrame}</div><label style="display:block;margin-top:8px"><input type="checkbox" id="svD" checked> Delete Temporary BMP files</label></fieldset>`, 330,
+    d => { const z = sapVideoSize(d); return z && {...z, case: res.case, kind: "cycle", cycles: etrNum(d, "#svN"), seconds: etrNum(d, "#svT"), fps: 10, scale: res.userScale || 0, pictures: !q(d, "#svD").checked, plot: null}; });
+}
+function sapVideoSteps() {
+  const cases = sapVideoCases(); if (!cases.length) return hmSay("There is no load case with steps: run a nonlinear static or a time history load case first.", true);
+  const at = casePart(res.case).base, plot = plotSpec && plotSpec.title ? plotSpec : null, span = k => [...dispSteps.get(k).keys()].sort((a, b) => a - b);
+  return sapVideoForm("Multi-step Video File Creation", `<fieldset style="margin-top:10px"><legend>Plot Type</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="svY" checked> Analysis Results</label><label style="opacity:.5"><input type="radio" name="svY" disabled> Multi-step Load</label></div></fieldset>
+    <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:6px;margin-top:6px"><fieldset><legend>Load Case Data</legend><div style="display:grid;grid-template-columns:1fr 82px;gap:5px;align-items:center"><span>Load Case Name</span><select id="svC">${opts(cases, cases.includes(at) ? at : cases[0])}</select><span>Start Step</span>${sapNumBox("sv1", 0, 78)}<span>End Step</span>${sapNumBox("sv2", 0, 78)}<span>Step Increment</span>${sapNumBox("sv3", 1, 78)}</div></fieldset>
+      <fieldset ${plot ? "" : "disabled"}><legend>Graph</legend><label><input type="checkbox" id="svG"> Show Graph</label><div style="margin-top:8px">Named Set</div><select id="svS" style="width:100%">${plot ? `<option>${esc(plot.title)}</option>` : ""}</select></fieldset></div>
+    <fieldset style="margin-top:6px"><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr auto 60px;gap:4px;align-items:center"><label><input type="checkbox" id="svWf"> Wire Frame</label><span>Magnification Factor</span>${sapNumBox("svM", 10, 60)}<label style="grid-column:1/4"><input type="checkbox" id="svCu"> Cubic Curve</label><label style="grid-column:1/4"><input type="checkbox" id="svAb"> Absolute Displacements</label></div></fieldset>
+    <fieldset style="margin-top:6px"><legend>Avi Options</legend><div style="display:grid;grid-template-columns:1fr 74px 34px 74px;gap:6px;align-items:center"><span>Frames per Second</span>${sapNumBox("svF", 10)}<span></span><span></span>${sapVideoFrame}</div><label style="display:block;margin-top:8px"><input type="checkbox" id="svD" checked> Delete Temporary BMP files</label></fieldset>`, 360,
+    d => { const z = sapVideoSize(d), fps = Math.round(etrNum(d, "#svF")); if (!z) return null; if (!(fps >= 1 && fps <= 60)) { formError(d, "Frames per second go from 1 to 60."); return null; } const was = {cubic: res.cubic, ex: opt.extrude}; res.cubic = q(d, "#svCu").checked; if (q(d, "#svWf").checked) opt.extrude = false;
+      return {...z, case: q(d, "#svC").value, kind: "steps", first: etrNum(d, "#sv1"), last: etrNum(d, "#sv2"), every: Math.max(1, etrNum(d, "#sv3")), fps, scale: Math.abs(etrNum(d, "#svM")), pictures: !q(d, "#svD").checked, plot: q(d, "#svG").checked ? plot : null, after: () => { res.cubic = was.cubic; opt.extrude = was.ex; pointsDirty = true; draw(); }}; },
+    d => { const put = () => { const a = span(q(d, "#svC").value); q(d, "#sv1").value = a[0]; q(d, "#sv2").value = a[a.length - 1]; q(d, "#svAb").disabled = !/hist/i.test(sapCaseKind(q(d, "#svC").value) || ""); }; q(d, "#svC").onchange = put; put(); });
+}
 // What the video shows, picture by picture: {map: the joints' movements, k: how much of them}. A cycle goes from the shape
 // before loading and comes back to it, so the film can be played round and round.
 function etfVideoPictures(o) {
@@ -52950,16 +53047,16 @@ function etfVideoPictures(o) {
   const k = o.scale || auto(Math.max(...steps.map(n => max(all.get(n))))); // one scale for them all, so they can be compared
   return {list: steps.map(n => ({map: all.get(n), k, step: n}))};
 }
-async function etfVideoSave(d) {
+async function etfVideoSave(d, given) {
   if (d.busy) return; formError(d, "");
-  const o = {case: q(d, "#vdC").value, kind: q(d, "[name=vdK]:checked").value, cycles: etrNum(d, "#vdN"), seconds: etrNum(d, "#vdT"), first: etrNum(d, "#vdA"), last: etrNum(d, "#vdB"), every: etrNum(d, "#vdE"), fps: Math.round(etrNum(d, "#vdF")), width: Math.round(etrNum(d, "#vdW")), scale: Math.abs(etrNum(d, "#vdS")), pictures: q(d, "#vdP").checked, plot: q(d, "#vdG").value ? plotSpec || defaultStorySpec() : null};
+  const o = given || {case: q(d, "#vdC").value, kind: q(d, "[name=vdK]:checked").value, cycles: etrNum(d, "#vdN"), seconds: etrNum(d, "#vdT"), first: etrNum(d, "#vdA"), last: etrNum(d, "#vdB"), every: etrNum(d, "#vdE"), fps: Math.round(etrNum(d, "#vdF")), width: Math.round(etrNum(d, "#vdW")), scale: Math.abs(etrNum(d, "#vdS")), pictures: q(d, "#vdP").checked, plot: q(d, "#vdG").value ? plotSpec || defaultStorySpec() : null};
   if (!(o.fps >= 1 && o.fps <= 60)) return formError(d, "Pictures per second go from 1 to 60.");
   if (!(o.width >= 16 && o.width <= 7680)) return formError(d, "The width goes from 16 to 7680 pixels.");
   const film = etfVideoPictures(o); if (film.error) return formError(d, film.error);
   const name = `${etfModelName()} - ${o.case.replace(/[<>:"/\\|?*·]+/g, "-")}`, live = !!window.cpmLive;
   d.busy = true;
   try {
-    const path = live ? await etfCaptureSave(["Create Video", [["AVI Video (*.avi)", "*.avi"]], "avi", 1], name) : name + ".avi";
+    const path = o.path ? o.path : live ? await etfCaptureSave(["Create Video", [["AVI Video (*.avi)", "*.avi"]], "avi", 1], name) : name + ".avi";
     if (!path) return;
     const put = async (p, bytes) => {
       if (!live) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes])); a.download = p; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return; }
@@ -52976,7 +53073,7 @@ async function etfVideoSave(d) {
 // Draws each picture in the active view and gives the film's bytes, or null when it was stopped. The view is put back as it was.
 async function etfVideoFilm(list, o, say, stopped, each) {
   const was = {mode: res.mode, case: res.case, anim: res.anim, defContour: res.defContour, own: disp.get(o.case)}, frames = [], p = panes[active];
-  const size0 = [p.cv.width, p.cv.height], w = o.width & ~1, h = Math.max(2, Math.round(size0[1] * w / size0[0]) & ~1);
+  const size0 = [p.cv.width, p.cv.height], w = o.width & ~1, h = Math.max(2, Math.round(o.height || size0[1] * w / size0[0]) & ~1);
   let last = null, beside = null;
   if (o.plot) {
     // one plot at the model's right, half as wide or as wide as its numbers need, drawn once at the view's own size of letters
@@ -52993,7 +53090,7 @@ async function etfVideoFilm(list, o, say, stopped, each) {
       if (last !== list[i].map) { disp.set(o.case, last = list[i].map); pointsDirty = true; }
       video = {k: list[i].k}; render(performance.now());
       const c = document.createElement("canvas"), g = c.getContext("2d"), pic = etfPaneCanvas(false); video = null;
-      c.width = all; c.height = h; g.imageSmoothingQuality = "high"; g.drawImage(pic, 0, 0, w, h); if (beside) g.drawImage(beside, w, 0);
+      c.width = all; c.height = h; g.imageSmoothingQuality = "high"; if (o.height) { const q = Math.min(w / pic.width, h / pic.height), a = pic.width * q, b = pic.height * q; g.fillStyle = css(theme().canvas); g.fillRect(0, 0, w, h); g.drawImage(pic, (w - a) / 2, (h - b) / 2, a, b); } else g.drawImage(pic, 0, 0, w, h); if (beside) g.drawImage(beside, w, 0);
       frames.push(etfJpeg(c).bytes);
       if (each) await each(c, i);
       say(i + 1); await new Promise(r => setTimeout(r, 0));
@@ -55669,6 +55766,10 @@ function edxPoint(p, x, y) {
 async function edxClick(p, x, y, dbl) {
   const k = drawKind();
   if (dbl) return k === "devel" || k === "stendon" || k === "sstrip" || k === "spanel" || k === "suppline" ? edxEnter(p) : undefined;
+  if (k === "cut" && program === "sap2000") { // SAP2000 cuts along the line drawn on the window, through all that lies behind it, in any view
+    const w = sapWindowPoint(p, x, y); if (!hm.chain.length) { hm.chain = [w]; draw(); $("hint").textContent = edxHint(p); return; }
+    const a = hm.chain[0], n = mul(p.M.d, -1); hm.chain = []; $("hint").textContent = edxHint(p); draw(); return len(sub(w, a)) > 1e-9 * Math.max(1, size) ? sapCutForces(p, a, w, n) : hmSay("Click an end point away from the start point.", true);
+  }
   const s = edxPoint(p, x, y);
   if (!s) return hmSay(p.mode === "plan" || elevDraws(p) || p.mode === "3d" ? "Click a grid crossing, a joint or a point on a grid line." : edxHint(p), true);
   const st = p.mode === "plan" ? drawStories(p) : s.story ? [s.story] : [], q = s.q;
