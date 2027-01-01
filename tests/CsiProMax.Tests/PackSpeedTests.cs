@@ -353,25 +353,31 @@ static class PackSpeedTests
             Check(timing["steps_ms"]!["table list"] is not null, "the steps");
         });
 
-        yield return ("a concrete shell design in which no joint was designed, for want of rebar, is asked for two combinations and not for all 225 (a large SAP2000 model, 2026-12-31)", () =>
+        yield return ("a concrete shell design in which no joint was designed, for want of rebar, is asked for two combinations and not for all 225 when there is no time for them, and what is left out is said (a large SAP2000 model, 2026-12-31; P01, 2027-01-01)", () =>
         {
-            var (above, fakes) = (ComEtabs.PageAboveCells, new CpmFakes.ShellDesignTables());
+            var (above, most, fakes) = (ComEtabs.PageAboveCells, ComEtabs.PagedTableBudget, new CpmFakes.ShellDesignTables { Takes = 20 });
             string[] combos = [.. Enumerable.Range(1, 225).Select(i => "C" + i)];
             try
             {
-                ComEtabs.PageAboveCells = 10;
+                (ComEtabs.PageAboveCells, ComEtabs.PagedTableBudget) = (10, TimeSpan.FromSeconds(1.5));
                 using var link = new ComEtabs(CsiProgram.Sap2000, () => new CpmFakes.ShellDesignModel { DatabaseTables = fakes });
                 Equal(4, link.ReadTable("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", [], combos).Rows.Count, "the rows of two combinations");
                 Equal(2, fakes.Read, "asked");
                 var said = string.Join(" ", ComEtabs.TakeCuts());
                 Check(said.Contains("SAP2000 designed no shell joint, because it found no reinforcement", StringComparison.Ordinal), "why is said: " + said);
-                Check(!said.Contains("left out", StringComparison.Ordinal), "and it is no gap of the reading: " + said);
+                Check(said.Contains("left out: C3, C4", StringComparison.Ordinal), "and the combinations left out, for the Run's report: " + said);
+                // P01's 7 combinations are all read, designed or not: 2 came back since 0.5.0.
+                (fakes.Read, fakes.Takes, ComEtabs.PagedTableBudget) = (0, 0, most);
+                var seven = link.ReadTable("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", [], combos[..7]);
+                Equal(14, seven.Rows.Count, "all seven"); Equal(0, ComEtabs.TakeCuts().Count, "nothing left out");
+                Check(Pack.WithoutCombos("T", seven, combos[..7], "SAP2000") is null, "all in it");
+                Check(Pack.WithoutCombos("T", seven, combos[..9], "SAP2000") == "'T' is without C8, C9 (7 of 9 combinations came back): show them in SAP2000.", "the ones not in it are named");
                 // One joint that was designed: every combination is read.
                 (fakes.Read, fakes.OneDesigned) = (0, true);
                 Equal(450, link.ReadTable("Concrete Shell Design 1 - Summary Data - Eurocode 2-2004", [], combos).Rows.Count, "every combination");
                 Equal(0, ComEtabs.TakeCuts().Count, "nothing to say");
             }
-            finally { ComEtabs.PageAboveCells = above; ComEtabs.TakeCuts(); }
+            finally { (ComEtabs.PageAboveCells, ComEtabs.PagedTableBudget) = (above, most); ComEtabs.TakeCuts(); }
         });
     }
 }
@@ -405,6 +411,7 @@ namespace CpmFakes
     {
         public int Read;
         public bool OneDesigned;
+        public int Takes;
         private string _combo = "";
         public int GetAllFieldsInTable(string key, ref int version, ref int n, ref string[] keys, ref string[] names, ref string[] about, ref string[] units, ref bool[] importable)
         {
@@ -416,7 +423,7 @@ namespace CpmFakes
         public int SetLoadPatternsSelectedForDisplay(ref string[] list) => 0;
         public int GetTableForDisplayArray(string key, ref string[] ask, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
         {
-            Read++;
+            Read++; if (Takes > 0) Thread.Sleep(Takes);
             const string none = "Reinforcement is not found. Design will not be performed at this joint.";
             fields = ["Area", "OutputCase", "As1Top", "ErrMsg"]; records = 2;
             data = ["1", _combo, "0", none, "2", _combo, "0", OneDesigned ? "No Messages" : none];
