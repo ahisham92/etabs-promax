@@ -61,7 +61,7 @@ static class SiteTests
             Check(old["Ss"]!.GetValue<double>() == 1.5 && old["S1"]!.GetValue<double>() == 0.6 && road["PGA"]!.GetValue<double>() == 0.7, "what the forms take");
             Check(Refusal(() => SiteLookup.Usgs(Answer("ASCE7-05"), "ASCE 7-10")).Contains("not ASCE 7-10"), "the 2005 maps for the 2010 code");
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
-            Check(html.Contains("\"IBC 2009\": \"ASCE 7-05\"") && html.Contains("\"IBC 2012\": \"ASCE 7-10\"") && html.Contains("Nothing of the model is sent.\";") && !html.Contains("type them as its form shows them"), "the forms and their maps");
+            Check(html.Contains("\"IBC 2009\": \"ASCE 7-05\"") && html.Contains("\"IBC 2012\": \"ASCE 7-10\"") && html.Contains("Nothing of the model is sent.\";") && !html.Contains("ETABS looks up Ss and S1 of a place in its own data"), "the forms and their maps");
         });
         yield return ("the site's address search is asked once for the same words, no faster than one a second, and the last USGS answer serves without internet", () =>
         {
