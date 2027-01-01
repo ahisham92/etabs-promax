@@ -4,8 +4,8 @@ namespace CsiProMax.Model;
 /// ETABS 23.2's Edit > Add/Edit Design Strips, Slab Panels, Support Lines and Tendons from the grid lines or from the support lines
 /// selected (pictures Edit/Add Design Strips, Add Slab Panels, Add Support Lines and Edit Tendons submenu, 2026-12-30; Ahmed 2026-12-31).
 /// The strips are as ETABS made them in ULT4-rebar-strips: grid direction X with Create Middle Design Strips on two grid lines 6 m apart gave
-/// CSA1, MSA1 and CSA2 from the first cross grid line to the last, each half a span wide, the outer sides of the first and last too. What no save shows (strips at unequal spans,
-/// a fixed width beside middle strips, panels and tendons) follows the same rule and is in docs/NOT-PROVEN.md.
+/// CSA1, MSA1 and CSA2 from the first cross grid line to the last, each half a span wide, the outer sides of the first and last too. Strips at unequal spans and of a fixed width, support lines, panels and quick
+/// tendons are as ETABS 23.2 laid them on grids of 6, 6, 8, 9 and 9 m (its saves LAYOUT B1 to E5, 2026-12-31); what is left is in docs/NOT-PROVEN.md.
 /// </summary>
 public static class SlabLayout
 {
@@ -113,12 +113,54 @@ public static class SlabLayout
             foreach (var (gap, other) in new[] { (left, leftOf), (right, rightOf) })
             {
                 if (gap is not { } g || other < i) continue; // each pair once
-                var half = width is { } all ? (g - all) / 2 : g / 4;
-                if (half <= ModelEdit.Tolerance * 10) continue; // the column strips meet
+                // A fixed width is the middle strips' too, not what is left between the column strips (ETABS's E2, 2026-12-31).
+                var half = width is { } all ? all / 2 : g / 4;
                 made.Add(SlabDefs.SetStrip(m, Next("MS" + letter), story, layer, Between(runs[i].Points, runs[other].Points), half, half, "Middle"));
             }
         }
         return made;
+    }
+
+    /// <summary>Strips along support lines (ETABS's E4, 2026-12-31): at each point half way to what is beside it, another line or a point of a line that
+    /// crosses there, and where nothing is, half the mean of the line's own spans at that point. Each strip is on its line's own layer.</summary>
+    public static List<SlabDefs.Strip> AlongLines(StructuralModel m, string story, IReadOnlyList<PanelObjects.Item> lines, string? given)
+    {
+        var runs = lines.Select(Of).ToList(); var made = new List<SlabDefs.Strip>();
+        var names = SlabDefs.Strips(m).Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (r, own) in runs.Zip(lines))
+        {
+            var layer = (given ?? own.Layer).Trim().ToUpperInvariant(); var letter = layer is "A" or "B" ? layer : ""; var n = 1; while (!names.Add("CS" + letter + n)) n++;
+            var w = Beside(runs, r); var last = w.Count - 1;
+            made.Add(SlabDefs.SetStrip(m, "CS" + letter + n, story, layer, r.Points, w[0].Left, w[0].Right, endLeft: w[last].Left, endRight: w[last].Right,
+                segments: [.. Enumerable.Range(1, last).Select(k => (w[k - 1].Left, w[k - 1].Right, w[k].Left, w[k].Right))]));
+        }
+        return made;
+    }
+
+    /// <summary>The widths a support line has on its left and right at each of its points.</summary>
+    public static List<(double Left, double Right)> Beside(IReadOnlyList<Run> runs, Run r)
+    {
+        var p = r.Points; double dx = p[^1][0] - p[0][0], dy = p[^1][1] - p[0][1], l = Math.Sqrt(dx * dx + dy * dy), near = ModelEdit.Tolerance * 10;
+        double Side(int i, double nx, double ny)
+        {
+            double? best = null; void To(double d) { if (d > near && (best is null || d < best)) best = d; }
+            foreach (var o in runs)
+            {
+                if (ReferenceEquals(o, r)) continue;
+                foreach (var q in o.Points) if (Math.Abs((q[0] - p[i][0]) * ny - (q[1] - p[i][1]) * nx) <= near) To((q[0] - p[i][0]) * nx + (q[1] - p[i][1]) * ny);
+                for (var k = 1; k < o.Points.Count; k++)
+                {
+                    double[] a = o.Points[k - 1], b = o.Points[k]; double ex = b[0] - a[0], ey = b[1] - a[1], den = nx * ey - ny * ex;
+                    if (Math.Abs(den) < 1e-9 * Len(a, b)) continue;
+                    double wx = a[0] - p[i][0], wy = a[1] - p[i][1], t = (wx * ny - wy * nx) / den;
+                    if (t >= -1e-9 && t <= 1 + 1e-9) To((wx * ey - wy * ex) / den);
+                }
+            }
+            if (best is { } gap) return gap / 2;
+            double before = i > 0 ? Len(p[i - 1], p[i]) : 0, after = i < p.Count - 1 ? Len(p[i], p[i + 1]) : 0;
+            return (before + after) / (i > 0 && i < p.Count - 1 ? 4 : 2);
+        }
+        return [.. p.Select((_, i) => (Side(i, -dy / l, dx / l), Side(i, dy / l, -dx / l)))];
     }
 
     /// <summary>The line half way between two: point by point when they have as many, else between their ends.</summary>
@@ -129,37 +171,76 @@ public static class SlabLayout
         return [.. a.Select((p, i) => new[] { (p[0] + b[i][0]) / 2, (p[1] + b[i][1]) / 2 })];
     }
 
-    /// <summary>Support lines along the grid lines of a direction. One that is already on the same line and layer is not made again.</summary>
+    /// <summary>Support lines along the grid lines of a direction, through every joint of the floor's objects on them, named with the next
+    /// free numbers (ETABS's C1 and C2, 2026-12-31). One that is already on the same line and layer is not made again.</summary>
     public static List<PanelObjects.Item> AddSupportLines(StructuralModel m, string story, IReadOnlyList<Run> runs, string layer)
     {
-        var kind = PanelObjects.Of("support_line"); var made = new List<PanelObjects.Item>();
+        var kind = PanelObjects.Of("support_line"); var made = new List<PanelObjects.Item>(); var joints = Joints(m, story);
+        bool Same(double[] p, double[] q) => Len(p, q) <= ModelEdit.Tolerance * 10;
         foreach (var r in runs)
         {
-            if (PanelObjects.All(m, kind).Exists(o => o.Story == story && o.Layer.Equals(layer, StringComparison.OrdinalIgnoreCase) && o.Points.Count == r.Points.Count && o.Points.Select((p, i) => Len(p, r.Points[i])).All(d => d <= ModelEdit.Tolerance * 10))) continue;
-            made.Add(PanelObjects.Set(m, kind, "", story, r.Points, "", 0, layer));
+            if (PanelObjects.All(m, kind).Exists(o => o.Story == story && o.Layer.Equals(layer, StringComparison.OrdinalIgnoreCase)
+                && (Same(o.Points[0], r.Points[0]) && Same(o.Points[^1], r.Points[^1]) || Same(o.Points[0], r.Points[^1]) && Same(o.Points[^1], r.Points[0])))) continue;
+            made.Add(PanelObjects.Set(m, kind, "", story, Through(r.Points, joints), "", 0, layer));
         }
         return made;
     }
 
-    /// <summary>A slab panel in each bay between the lines one way and the lines the other way that has a slab in it.</summary>
+    /// <summary>Where the frames and areas of a story meet its level, in plan.</summary>
+    static List<double[]> Joints(StructuralModel m, string story)
+    {
+        var z = m.Elevation(m.StoryIndex(story));
+        return [.. Physical.Frames(m).Where(f => f.Story == story).SelectMany(f => new[] { f.I, f.J }).Concat(Physical.Areas(m).Where(a => a.Story == story).SelectMany(a => a.Corners))
+            .Where(p => Math.Abs(p.Z - z) <= ModelEdit.Tolerance * 10).Select(p => (p.X, p.Y)).Distinct().Select(p => new[] { p.X, p.Y })];
+    }
+
+    /// <summary>A line with the joints that lie on it as points of its own.</summary>
+    static List<double[]> Through(List<double[]> line, List<double[]> joints)
+    {
+        var near = ModelEdit.Tolerance * 10; var through = new List<double[]> { line[0] };
+        for (var i = 1; i < line.Count; i++)
+        {
+            double[] p = line[i - 1], q = line[i]; double l = Len(p, q), ux = (q[0] - p[0]) / l, uy = (q[1] - p[1]) / l;
+            foreach (var (at, j) in joints.Select(j => ((j[0] - p[0]) * ux + (j[1] - p[1]) * uy, j)).Where(x => x.Item1 > near && x.Item1 < l - near && Math.Abs((x.j[0] - p[0]) * uy - (x.j[1] - p[1]) * ux) <= near).OrderBy(x => x.Item1))
+                if (Len(through[^1], j) > near) through.Add(j);
+            through.Add(q);
+        }
+        return through;
+    }
+
+    /// <summary>A slab panel in each bay between the lines one way and the lines the other way, whether it has a slab or not. ETABS counts the
+    /// names on over a bay that has a panel already: beside panel 1 on the first of five bays it made 3 to 6 (its D1 and D2, 2026-12-31).</summary>
     public static List<PanelObjects.Item> AddPanels(StructuralModel m, string story, IReadOnlyList<Run> one, IReadOnlyList<Run> other)
     {
         if (one.Count < 2 || other.Count < 2) throw new ArgumentException("Slab panels lie between lines both ways: two at least along each direction.");
-        var kind = PanelObjects.Of("slab_panel");
-        var floors = Physical.Areas(m).Where(a => a.Kind == AreaKind.Floor && a.Story == story).Select(a => a.Corners.Select(c => new[] { c.X, c.Y }).ToList()).ToList();
-        var have = PanelObjects.All(m, kind).Where(o => o.Story == story).Select(o => Centre(o.Points)).ToList();
-        var made = new List<PanelObjects.Item>();
-        var (rows, columns) = (Sorted(one), Sorted(other));
+        var kind = PanelObjects.Of("slab_panel"); var all = PanelObjects.All(m, kind); var taken = all.Select(o => o.Name).ToHashSet(StringComparer.Ordinal);
+        var have = all.Where(o => o.Story == story).Select(o => Middle(o.Points)).ToList();
+        var made = new List<PanelObjects.Item>(); var number = 1; while (taken.Contains(Plain(number))) number++;
+        // A line that lies on a longer one bounds nothing of its own.
+        List<Run> Whole(IReadOnlyList<Run> runs) => Sorted([.. runs.Where(r => !runs.Any(o => !ReferenceEquals(o, r) && Length(o) > Length(r) && r.Points.All(p => Through([o.Points[0], o.Points[^1]], [p]).Count > 2 || Len(p, o.Points[0]) <= ModelEdit.Tolerance * 10 || Len(p, o.Points[^1]) <= ModelEdit.Tolerance * 10)))]);
+        static double Length(Run r) => Len(r.Points[0], r.Points[^1]);
+        var (rows, columns) = (Whole(one), Whole(other)); var points = one.Concat(other).SelectMany(r => r.Points).ToList();
         for (var j = 1; j < rows.Count; j++)
             for (var i = 1; i < columns.Count; i++)
             {
                 double[]?[] c = [Cross(rows[j - 1], columns[i - 1]), Cross(rows[j - 1], columns[i]), Cross(rows[j], columns[i]), Cross(rows[j], columns[i - 1])];
                 if (c.Any(p => p is null)) continue;
-                var corners = c.Select(p => p!).ToList(); var mid = Centre(corners);
-                if (!floors.Exists(f => Inside(f, mid)) || have.Exists(h => Len(h, mid) <= ModelEdit.Tolerance * 10)) continue;
-                made.Add(PanelObjects.Set(m, kind, "", story, corners, "", 0));
+                var corners = c.Select(p => p!).ToList(); var name = number++;
+                var mid = Centre(corners);
+                if (have.Exists(h => Len(h, mid) <= ModelEdit.Tolerance * 10)) continue;
+                while (taken.Contains(Plain(name))) name = number++;
+                // The points of the support lines along its sides are corners of the panel too.
+                var around = Through([.. corners, corners[0]], points); around.RemoveAt(around.Count - 1);
+                made.Add(PanelObjects.Set(m, kind, Plain(name), story, around, "", 0)); have.Add(mid);
             }
         return made;
+        static string Plain(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // A panel's points between its corners do not move its middle.
+        static double[] Middle(IReadOnlyList<double[]> p)
+        {
+            var turns = p.Where((x, i) => { double[] a = p[(i + p.Count - 1) % p.Count], b = p[(i + 1) % p.Count]; return Math.Abs((x[0] - a[0]) * (b[1] - x[1]) - (x[1] - a[1]) * (b[0] - x[0])) > 1e-9 * Len(a, x) * Len(x, b); }).ToList();
+            return Centre(turns.Count >= 3 ? turns : p);
+        }
     }
 
     static double[] Centre(IReadOnlyList<double[]> p) => [p.Average(x => x[0]), p.Average(x => x[1])];
@@ -193,14 +274,6 @@ public static class SlabLayout
         return null;
     }
 
-    static bool Inside(List<double[]> poly, double[] c)
-    {
-        var inside = false;
-        for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
-            if (poly[i][1] > c[1] != poly[j][1] > c[1] && c[0] < (poly[j][0] - poly[i][0]) * (c[1] - poly[i][1]) / (poly[j][1] - poly[i][1]) + poly[i][0]) inside = !inside;
-        return inside;
-    }
-
     /// <summary>The support lines selected in two sets: those that run as the first does, and those that cross them.</summary>
     public static (List<Run> One, List<Run> Other) TwoWays(IReadOnlyList<PanelObjects.Item> lines)
     {
@@ -217,18 +290,18 @@ public static class SlabLayout
     /// <summary>What Add Tendons asks for: how many tendons in a line's width, side by side in a band or spread over the width, and what each is.</summary>
     /// <param name="Band">The width the tendons of a line are spread over; null is the line's whole width (distributed).</param>
     /// <param name="Top">The tendon's depth under the slab top over a support, <paramref name="Bottom"/> its distance above the slab's underside at a low point.</param>
-    public sealed record TendonPlan(int Number, double? Band, double Top, double Bottom, string Profile, string Section, int Strands, bool Bonded, SlabDefs.TendonJack? Jack, SlabDefs.TendonLoss? Loss, string Layer);
+    public sealed record TendonPlan(int Number, double? Band, double Top, double Bottom, string Profile, string Section, int Strands, bool Bonded, SlabDefs.TendonJack? Jack, SlabDefs.TendonLoss? Loss);
 
     /// <summary>Tendons along each line, evenly over the band or the line's width, each with the program's kind of profile: high over
     /// the columns and walls it passes, low between them and at mid depth at its ends.</summary>
-    public static List<SlabDefs.Tendon> AddTendons(StructuralModel m, string story, IReadOnlyList<(Run Line, double Left, double Right)> lines, TendonPlan plan)
+    public static List<SlabDefs.Tendon> AddTendons(StructuralModel m, string story, IReadOnlyList<(Run Line, double Left, double Right, string Layer)> lines, TendonPlan plan)
     {
         if (plan.Number is < 1 or > 200) throw new ArgumentException("The number of tendons along a line is from 1 to 200.");
         if (plan.Band is { } b && !(b >= 0 && double.IsFinite(b))) throw new ArgumentException("The band width is 0 or more.");
         var names = SlabDefs.Tendons(m).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string Next() { for (var n = 1; ; n++) if (names.Add("T" + n)) return "T" + n; }
+        string Next() => NextNumber(names);
         var made = new List<SlabDefs.Tendon>();
-        foreach (var (line, left, right) in lines)
+        foreach (var (line, left, right, layer) in lines)
         {
             var (from, to) = plan.Band is { } band ? (-band / 2, band / 2) : (-right, left);
             // A line on the slab's edge has its tendons on the slab's side only: the width that is over a slab is what they are spread over.
@@ -242,101 +315,181 @@ public static class SlabLayout
             for (var k = 0; k < plan.Number; k++)
             {
                 var points = Offset(line.Points, from + (k + 0.5) * step);
-                made.Add(SlabDefs.SetTendon(m, Next(), story, points, Spans(m, story, points, Math.Max(left, right), plan.Top, plan.Bottom, plan.Profile), plan.Section, plan.Strands, plan.Bonded, plan.Jack, plan.Loss, plan.Layer));
+                made.Add(SlabDefs.SetTendon(m, Next(), story, points, Spans(m, story, points, Math.Max(left, right), plan.Top, plan.Bottom, plan.Profile), plan.Section, plan.Strands, plan.Bonded, plan.Jack, plan.Loss, layer));
             }
         }
         return made;
     }
 
-    /// <summary>What ETABS 23.2's Quick Tendon Layout asks for (Edit > Add/Edit Tendons > Add Tendons Using Selected Strips, pictured 2026-12-31).</summary>
+    static string NextNumber(HashSet<string> taken) { for (var n = 1; ; n++) if (n.ToString(System.Globalization.CultureInfo.InvariantCulture) is var name && taken.Add(name)) return name; }
+
+    /// <summary>What ETABS 23.2's Quick Tendon Layout asks for (Edit > Add/Edit Tendons > Add Tendons Using Selected Strips or Support Lines, pictured 2026-12-31).</summary>
     /// <param name="Size">Banded: the band's width. Distributed: the tendons' spacing.</param>
-    public sealed record QuickPlan(bool Banded, double Size, string Section, string Profile, double MaxStress, double MinStress, double MaxBalance, double MinBalance, string Layer);
+    public sealed record QuickPlan(bool Banded, double Size, string Section, string Profile, double MaxStress, double MinStress, double MaxBalance, double MinBalance);
 
     /// <summary>
-    /// ETABS's Quick Tendon Layout along each strip. As ETABS 23.2 laid them (its save QT1-banded, 2026-12-31, three strips of 3 m): five tendons a
-    /// fifth of the band apart, the middle one first and on the strip's own line, also where the band goes past the slab's edge; unbonded; jacked at
-    /// the end to 1488 N/mm2 with losses of 186 and 93; one straight span at mid depth where no column strip or support line crosses.
-    /// Not proven: the strands (the tendons share the force that balances the largest ratio of the slab's weight, within the precompression levels;
-    /// ETABS's 2 a tendon there), the spans over crossing strips, and a distributed layout.
+    /// ETABS's Quick Tendon Layout along each strip or support line, as ETABS 23.2 laid them (its saves QT1-banded, B1, B1-distributed and B2, 2026-12-31):
+    /// unbonded, jacked at the end to 1488 N/mm2 with losses of 186 and 93, the first tendon on the line itself, then those on its left and
+    /// those on its right, also past the slab's edge. Banded: five, a fifth of the band apart. Distributed: each side's are evenly in that side's width.
+    /// The force is the one that balances the largest self load ratio of the slab's weight in the longest span, within the precompression levels
+    /// on the slab's section, in whole strands; the tendons share them. With these the tendons and strands of all 31 lines are ETABS's.
     /// </summary>
-    public static List<SlabDefs.Tendon> QuickTendons(StructuralModel m, string story, IReadOnlyList<(Run Line, double Left, double Right)> lines, QuickPlan q)
+    public static List<SlabDefs.Tendon> QuickTendons(StructuralModel m, string story, IReadOnlyList<(Run Line, double Left, double Right, string Layer)> lines, QuickPlan q)
     {
         static void Positive(double v, string what) { if (!(v > 0 && double.IsFinite(v))) throw new ArgumentException($"{what} is more than zero."); }
         Positive(q.Size, q.Banded ? "The band width" : "The tendon spacing"); Positive(q.MaxStress, "The maximum precompression level"); Positive(q.MaxBalance, "The maximum self load balancing ratio");
         if (!(q.MinStress >= 0 && q.MinStress <= q.MaxStress && q.MinBalance >= 0 && q.MinBalance <= q.MaxBalance)) throw new ArgumentException("A minimum is from 0 to its maximum.");
-        var section = SlabDefs.TendonSectionList(m).FirstOrDefault(s => s.Name == q.Section) ?? throw new ArgumentException($"There is no tendon section '{q.Section}'.");
-        double fu = 1 / (ModelUnits.ForceKn(m.Units.Force) ?? 1), lu = 1 / (ModelUnits.LengthM(m.Units.Length) ?? 1), su = fu / (lu * lu);
-        double jacked = 1488000 * su, first = 186000 * su, later = 93000 * su, cover = 0.0254 * lu;
+        var strand = Strand(m, q.Section);
         // everything is looked at before anything is added
-        var plans = new List<(List<double[]> Points, List<SlabDefs.SpanInput> Spans, int Strands)>();
-        foreach (var (line, left, right) in lines)
+        var plans = new List<(List<double[]> Points, List<SlabDefs.SpanInput> Spans, List<string> Supports, int Strands, string Layer)>();
+        foreach (var (line, left, right, layer) in lines)
         {
-            double width = left + right, whole = 0;
-            for (var i = 1; i < line.Points.Count; i++) whole += Len(line.Points[i - 1], line.Points[i]);
-            var thick = Thick(line, left, right) ?? throw new ArgumentException($"There is no slab along {line.Name} on {story}.");
-            if (thick <= 2 * cover) throw new ArgumentException($"The slab along {line.Name} is too thin for tendons.");
-            List<double> at;
-            if (q.Banded) at = [.. new[] { 0, 1, 2, -1, -2 }.Select(k => k * q.Size / 5)];
+            var width = left + right; if (!(width > 0)) throw new ArgumentException($"{line.Name} has no width.");
+            var thick = Thick(m, story, line.Points, left, right); var (spans, supports) = Supported(m, story, line.Points, q.Profile, true);
+            var s = spans.MaxBy(x => x.Length)!; var hang = s.DepthLow - (s.DepthLeft + s.DepthRight) / 2;
+            double force = s.Type != "Linear" && hang > 1e-9 ? q.MaxBalance * Weight(m, story) * thick * width * s.Length * s.Length / (8 * hang) : double.MaxValue;
+            force = Math.Clamp(force, q.MinStress * thick * width, q.MaxStress * thick * width);
+            double need = Math.Round(force / strand), room = q.Banded ? 5 : width / q.Size; var strands = Math.Max(1, (int)Math.Round(need / room));
+            var number = q.Banded ? 5 : (int)Math.Clamp(Math.Round(need / strands), 1, 1000); if (number > 500) throw new ArgumentException("That is more than 500 tendons a strip.");
+            var onLeft = q.Banded ? 2 : (int)Math.Round((number - 1) * left / width); var onRight = number - 1 - onLeft;
+            double Step(double side, int n) => q.Banded ? q.Size / 5 : side / (n + 0.5);
+            foreach (var o in Enumerable.Range(0, onLeft + 1).Select(k => k * Step(left, onLeft)).Concat(Enumerable.Range(1, onRight).Select(k => -k * Step(right, onRight))))
+                plans.Add((Offset(line.Points, o), spans, supports, strands, layer));
+        }
+        var (jack, loss) = Jacked(m); var names = SlabDefs.Tendons(m).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. plans.Select(p => SlabDefs.SetTendon(m, NextNumber(names), story, p.Points, p.Spans, q.Section, p.Strands, false, jack, loss, p.Layer, steps: true, supports: p.Supports))];
+    }
+
+    /// <summary>
+    /// ETABS's Add Tendon to Selected Beams, which asks for nothing (its save B3, 2026-12-31): one tendon of one strand along each concrete beam, or run of
+    /// beams end to end, on layer Other; straight at mid depth, or where column strips or support lines cross it a Reverse Parabola between them.
+    /// </summary>
+    public static List<SlabDefs.Tendon> BeamTendons(StructuralModel m, IReadOnlyList<PhysicalFrame> beams, string section)
+    {
+        Strand(m, section); var near = ModelEdit.Tolerance * 10;
+        var left = beams.Where(b => m.FrameSections.Find(s => s.Name == b.Section) is { } s && m.Materials.Find(x => x.Name == s.Material)?.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase) == true).ToList();
+        if (left.Count == 0) throw new ArgumentException("Select concrete beams: a tendon is not put in a steel beam.");
+        var names = SlabDefs.Tendons(m).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase); var plans = new List<(string Story, List<double[]> Points, (List<SlabDefs.SpanInput> Spans, List<string> Supports) Profile)>();
+        static double[] P(Xyz p) => [p.X, p.Y];
+        while (left.Count > 0)
+        {
+            var first = left[0]; left.RemoveAt(0); List<double[]> run = [P(first.I), P(first.J)];
+            for (var more = true; more;)
+            {
+                more = false;
+                foreach (var b in left.Where(b => b.Story == first.Story && Along(run, [P(b.I), P(b.J)]) is var c && Math.Abs(c) > 1 - 1e-9).ToList())
+                {
+                    var (i, j) = Along(run, [P(b.I), P(b.J)]) > 0 ? (P(b.I), P(b.J)) : (P(b.J), P(b.I));
+                    if (Len(run[^1], i) <= near) run.Add(j); else if (Len(run[0], j) <= near) run.Insert(0, i); else continue;
+                    left.Remove(b); more = true;
+                }
+            }
+            plans.Add((first.Story, run, Supported(m, first.Story, run, "Reverse Parabola", true, beam: true)));
+        }
+        var (jack, loss) = Jacked(m);
+        return [.. plans.Select(p => SlabDefs.SetTendon(m, NextNumber(names), p.Story, p.Points, p.Profile.Spans, section, 1, false, jack, loss, "Other", steps: true, supports: p.Profile.Supports))];
+    }
+
+    // ETABS jacks a tendon it lays out itself to 1488 N/mm2, with fixed losses of 186 and 93; here in the model's units.
+    static (double Jacked, double Stressing, double LongTerm) Stresses(StructuralModel m)
+    {
+        double fu = 1 / (ModelUnits.ForceKn(m.Units.Force) ?? 1), lu = 1 / (ModelUnits.LengthM(m.Units.Length) ?? 1), su = fu / (lu * lu);
+        return (1488000 * su, 186000 * su, 93000 * su);
+    }
+
+    /// <summary>The force in one strand after the losses.</summary>
+    static double Strand(StructuralModel m, string section) => (SlabDefs.TendonSectionList(m).FirstOrDefault(s => s.Name == section) ?? throw new ArgumentException($"There is no tendon section '{section}'.")).StrandArea
+        * (Stresses(m) is var s ? s.Jacked - s.Stressing - s.LongTerm : 0);
+
+    /// <summary>The jacking and losses of such a tendon, its two load patterns made where the model has none.</summary>
+    static (SlabDefs.TendonJack, SlabDefs.TendonLoss) Jacked(StructuralModel m)
+    {
+        string Pattern(string type, string name) { if (m.LoadPatterns.FirstOrDefault(p => p.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is { } had) return had.Name; m.AddLoadPattern(name, type); return name; }
+        var s = Stresses(m); var final = Pattern("Prestress-Final", "PT-FINAL"); var transfer = Pattern("Prestress-Transfer", "PT-TRANSFER");
+        return (new(transfer, final, s.Jacked, "J"), new("Fixed", s.Stressing, s.LongTerm));
+    }
+
+    /// <summary>The slab's thickness along a line: on it first, then beside it; 200 mm, as ETABS took it, where there is a deck or nothing.</summary>
+    static double Thick(StructuralModel m, string story, List<double[]> line, double left = 0, double right = 0)
+    {
+        foreach (var o in left + right > 0 ? new[] { 0, left / 2, -right / 2 } : [0])
+        {
+            var p = Offset(line, o);
+            for (var i = 1; i < p.Count; i++) for (var k = 0; k < 20; k++) if (SlabDefs.SlabThicknessAt(m, story, [Part(p[i - 1], p[i], (k + 0.5) / 20)], decks: false) is { } t) return t;
+        }
+        return Metric(m, 200, 8);
+    }
+
+    /// <summary>The unit weight of the story's slabs by their own concrete.</summary>
+    static double Weight(StructuralModel m, string story)
+    {
+        foreach (var name in m.AreaAssigns.Where(a => a.Story == story).Select(a => a.Section).Concat(m.ShellSections.Select(s => s.Name)).Distinct())
+            if (m.ShellSections.Find(s => s.Name == name) is { IsWall: false, IsDeck: false } s && m.Materials.Find(x => x.Name == s.Material)?.Number("WEIGHTPERVOLUME") is > 0 and var w) return w;
+        return m.ConcreteUnitWeight();
+    }
+
+    /// <summary>A length ETABS gives in round millimetres in a metric model and in round inches in a U.S. one.</summary>
+    static double Metric(StructuralModel m, double mm, double inches) => (m.Units.Length.ToLowerInvariant() is "in" or "ft" or "inch" or "feet" ? inches * 0.0254 : mm / 1000) / (ModelUnits.LengthM(m.Units.Length) ?? 1);
+
+    /// <summary>How far along a line the column strips and support lines of its story cross it, in order.</summary>
+    static List<double> Stops(StructuralModel m, string story, IReadOnlyList<double[]> points)
+    {
+        var own = new Run("", [.. points]); var stops = new List<double>();
+        foreach (var r in SlabDefs.Strips(m).Where(x => x.Story == story && x.DesignType == "Column").Select(x => new Run(x.Name, x.Plan)).Concat(PanelObjects.All(m, PanelObjects.Of("support_line")).Where(l => l.Story == story).Select(Of)))
+            if (Math.Abs(Along(own.Points, r.Points)) < 0.7 && Cross(own, r) is { } c)
+            {
+                double from = 0;
+                for (var i = 1; i < points.Count; i++)
+                {
+                    var l = Len(points[i - 1], points[i]); var s = ((c[0] - points[i - 1][0]) * (points[i][0] - points[i - 1][0]) + (c[1] - points[i - 1][1]) * (points[i][1] - points[i - 1][1])) / l;
+                    if (s >= -1e-6 * l && s <= (1 + 1e-6) * l && Len(c, [points[i - 1][0] + (points[i][0] - points[i - 1][0]) * s / l, points[i - 1][1] + (points[i][1] - points[i - 1][1]) * s / l]) <= ModelEdit.Tolerance * 10) { stops.Add(from + s); break; }
+                    from += l;
+                }
+            }
+        return [.. stops.Order()];
+    }
+
+    /// <summary>
+    /// The spans ETABS gives a tendon between the column strips and support lines that cross it; with none, one straight piece at mid depth.
+    /// Each span goes by its own depth: a beam under it at mid span (50 mm from its top and bottom), else the slab (25 mm, and 40 mm above
+    /// its bottom in a first or last span). The tendon ends at mid depth.
+    /// </summary>
+    static (List<SlabDefs.SpanInput> Spans, List<string> Supports) Supported(StructuralModel m, string story, List<double[]> points, string profile, bool beams, bool beam = false)
+    {
+        double whole = 0; for (var i = 1; i < points.Count; i++) whole += Len(points[i - 1], points[i]);
+        var stops = Stops(m, story, points); var least = Math.Min(Metric(m, 200, 8), whole / 100); var at = new List<double> { 0 };
+        foreach (var s in stops) if (s - at[^1] > least && whole - s > least) at.Add(s);
+        at.Add(whole);
+        bool atStart = stops.Exists(s => s <= least), atEnd = stops.Exists(s => s >= whole - least);
+        var over = beams ? Physical.Frames(m).Where(f => f.Story == story && f.Kind == LineKind.Beam).ToList() : [];
+        List<SlabDefs.SpanInput> spans = [.. Enumerable.Range(1, at.Count - 1).Select(i =>
+        {
+            bool first = i == 1, last = i == at.Count - 1; var mid = On((at[i - 1] + at[i]) / 2);
+            double near = ModelEdit.Tolerance * 10, top, low, thick;
+            var depth = over.Where(f => Len([f.I.X, f.I.Y], mid) + Len(mid, [f.J.X, f.J.Y]) - Len([f.I.X, f.I.Y], [f.J.X, f.J.Y]) <= near && Math.Abs(Along(points, [[f.I.X, f.I.Y], [f.J.X, f.J.Y]])) > 0.99)
+                .Select(f => Depth(m, f.Section)).FirstOrDefault(d => d > 0);
+            if (depth is { } d) { thick = d; top = Metric(m, 50, 2); low = d - top; }
             else
             {
-                var n = Math.Max(1, (int)Math.Ceiling(width / q.Size - 1e-9)); if (n > 500) throw new ArgumentException("The tendon spacing gives more than 500 tendons a strip.");
-                at = [.. Enumerable.Range(0, n).Select(k => -right + (k + 0.5) * width / n)];
+                thick = SlabDefs.SlabThicknessAt(m, story, [mid], decks: false) ?? Thick(m, story, points);
+                top = Metric(m, 25, 1); low = thick - (first || last ? Metric(m, 40, 1.5) : top);
             }
-            foreach (var o in at)
-            {
-                var points = Offset(line.Points, o); var spans = Crossed(points, thick, whole);
-                double force = 0, weight = m.ConcreteUnitWeight() * thick;
-                foreach (var s in spans) { var hang = s.DepthLow - (s.DepthLeft + s.DepthRight) / 2; var l = s.Length; force = Math.Max(force, hang > 1e-9 ? q.MaxBalance * weight * l * l / (8 * hang) : q.MaxStress * thick); }
-                force = Math.Clamp(force, q.MinStress * thick, q.MaxStress * thick);
-                plans.Add((points, spans, Math.Max(1, (int)Math.Ceiling(force * width / at.Count / (section.StrandArea * (jacked - first - later)) - 1e-9))));
-            }
-        }
-        string Pattern(string type, string name) { if (m.LoadPatterns.FirstOrDefault(p => p.Type.Equals(type, StringComparison.OrdinalIgnoreCase)) is { } had) return had.Name; m.AddLoadPattern(name, type); return name; }
-        var final = Pattern("Prestress-Final", "PT-FINAL"); var transfer = Pattern("Prestress-Transfer", "PT-TRANSFER");
-        var jack = new SlabDefs.TendonJack(transfer, final, jacked, "J"); var loss = new SlabDefs.TendonLoss("Fixed", first, later);
-        var names = SlabDefs.Tendons(m).Select(t => t.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string Next() { for (var n = 1; ; n++) if (names.Add("T" + n)) return "T" + n; }
-        return [.. plans.Select(p => SlabDefs.SetTendon(m, Next(), story, p.Points, p.Spans, q.Section, p.Strands, false, jack, loss, q.Layer))];
-
-        // the slab under the strip: on its line first, then beside it
-        double? Thick(Run line, double left, double right)
+            if (low <= thick / 2) throw new ArgumentException("The slab is too thin for tendons.");
+            if (first && !atStart && last && !atEnd) return new(at[i] - at[i - 1], thick / 2, thick / 2, thick / 2, beam ? 0 : 0.1, beam ? 0 : 0.1, 0.5, "Linear");
+            double l = first ? thick / 2 : top, r = last && !beam ? thick / 2 : top; var free = first && !atStart || last && !atEnd;
+            return new SlabDefs.SpanInput(at[i] - at[i - 1], l, free ? (l + r) / 2 : low, r, beam && first ? 0 : 0.1, 0.1, 0.5, free ? "Linear" : profile);
+        })];
+        return (spans, [.. at.Select((_, i) => i == 0 && !atStart || i == at.Count - 1 && !atEnd ? "None" : "ColumnStripSpine")]);
+        double[] On(double s)
         {
-            foreach (var o in new[] { 0, left / 2, -right / 2 })
-            {
-                var p = Offset(line.Points, o);
-                for (var i = 1; i < p.Count; i++) for (var k = 0; k < 20; k++)
-                    if (SlabDefs.SlabThicknessAt(m, story, [[p[i - 1][0] + (p[i][0] - p[i - 1][0]) * (k + 0.5) / 20, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (k + 0.5) / 20]]) is { } t) return t;
-            }
-            return null;
-        }
-        // ETABS's supports are the lines of the column strips and support lines across the tendon; with none it is one straight piece at mid depth
-        List<SlabDefs.SpanInput> Crossed(List<double[]> points, double thick, double whole)
-        {
-            var own = new Run("", points); var stops = new List<double>();
-            foreach (var r in SlabDefs.Strips(m).Where(x => x.Story == story && x.DesignType == "Column").Select(x => new Run(x.Name, x.Plan)).Concat(PanelObjects.All(m, PanelObjects.Of("support_line")).Where(l => l.Story == story).Select(Of)))
-                if (Math.Abs(Along(own.Points, r.Points)) < 0.7 && Cross(own, r) is { } c)
-                {
-                    double from = 0;
-                    for (var i = 1; i < points.Count; i++)
-                    {
-                        var l = Len(points[i - 1], points[i]); var s = ((c[0] - points[i - 1][0]) * (points[i][0] - points[i - 1][0]) + (c[1] - points[i - 1][1]) * (points[i][1] - points[i - 1][1])) / l;
-                        if (s >= -1e-9 * whole && s <= l + 1e-9 * whole) { stops.Add(from + s); break; }
-                        from += l;
-                    }
-                }
-            var at = new List<double> { 0 };
-            foreach (var s in stops.Order()) if (s - at[^1] > thick && whole - s > thick) at.Add(s);
-            at.Add(whole);
-            bool atStart = stops.Exists(s => s <= thick), atEnd = stops.Exists(s => s >= whole - thick);
-            double mid = thick / 2, low = thick - cover;
-            return [.. Enumerable.Range(1, at.Count - 1).Select(i =>
-            {
-                double l = i == 1 ? mid : cover, r = i == at.Count - 1 ? mid : cover;
-                var free = i == 1 && !atStart || i == at.Count - 1 && !atEnd;
-                return new SlabDefs.SpanInput(at[i] - at[i - 1], l, free ? (l + r) / 2 : low, r, 0.1, 0.1, 0.5, free ? "Linear" : q.Profile);
-            })];
+            for (var i = 1; ; i++) { var l = Len(points[i - 1], points[i]); if (s <= l || i == points.Count - 1) return Part(points[i - 1], points[i], s / l); s -= l; }
         }
     }
+
+    static double[] Part(double[] a, double[] b, double t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+    /// <summary>A beam section's depth: typed in the model, or the program's own library's.</summary>
+    static double? Depth(StructuralModel m, string? section) => m.FrameSections.Find(s => s.Name == section) is { } s ? s.Number("D") ?? AlongWith.LibraryShape(m, s.Shape)?.Dims.GetValueOrDefault("D") : null;
 
     /// <summary>The line moved sideways, its corners kept where the moved pieces meet.</summary>
     static List<double[]> Offset(List<double[]> p, double by)
@@ -403,8 +556,9 @@ public static class SlabLayout
         return spans;
     }
 
+    /// <param name="segment">The segment whose widths they are, from 1; 0 is the whole strip.</param>
     /// <summary>Edit > Edit Strip Widths: each strip's widths given, or Auto: half way to the strips beside it on its story and layer.</summary>
-    public static int StripWidths(StructuralModel m, IReadOnlyList<string> names, double[]? widths)
+    public static int StripWidths(StructuralModel m, IReadOnlyList<string> names, double[]? widths, int segment = 0)
     {
         if (names.Count == 0) throw new ArgumentException("Select the strips first.");
         if (widths is not (null or { Length: 4 })) throw new ArgumentException("Give the four widths: start left and right, end left and right.");
@@ -420,16 +574,25 @@ public static class SlabLayout
                 if (left is null && right is null) throw new ArgumentException($"Strip {n} has no strip beside it on layer {s.Layer}, so Auto has nothing to go by: give its widths.");
                 double l = (left ?? right)!.Value / 2, r = (right ?? left)!.Value / 2; w = [l, r, l, r];
             }
+            if (segment != 0 && widths is not null)
+            {
+                var parts = s.Parts(); if (segment < 1 || segment > parts.Count) throw new ArgumentException($"Strip {n} has {parts.Count} segment{(parts.Count == 1 ? "" : "s")}.");
+                parts[segment - 1] = (w[0], w[1], w[2], w[3]);
+                SlabDefs.SetStrip(m, s.Name, s.Story, s.Layer, s.Plan, parts[0].Left, parts[0].Right, s.DesignType, s.Design, s.IgnorePT, s.RebarMaterial, s.Llrf, parts[^1].EndLeft, parts[^1].EndRight, s.Covers, parts);
+                done++; continue;
+            }
             SlabDefs.SetStrip(m, s.Name, s.Story, s.Layer, s.Plan, w[0], w[1], s.DesignType, s.Design, s.IgnorePT, s.RebarMaterial, s.Llrf, w[2], w[3], s.Covers);
             done++;
         }
         return done;
     }
 
-    /// <summary>The spans Reset Supports and Spans to Default gives a tendon; one that is a parabola stays parabolas.</summary>
+    /// <summary>The spans Reset Supports and Spans to Default gives a tendon. Where column strips or support lines cross it, they are its supports, as in
+    /// ETABS's save B1-distributed-then-reset (2026-12-31): Reverse Parabolas by the slab's thickness. With none, the columns and walls it passes.</summary>
     public static List<SlabDefs.SpanInput> DefaultSpans(StructuralModel m, string name, double top, double bottom)
     {
         var t = SlabDefs.Tendons(m).Find(x => x.Name == name) ?? throw new ArgumentException($"There is no tendon '{name}'.");
+        if (Stops(m, t.Story, t.Plan).Count > 0) return Supported(m, t.Story, t.Plan, "Reverse Parabola", false).Spans;
         return Spans(m, t.Story, t.Plan, SlabDefs.SlabThicknessAt(m, t.Story, t.Plan) ?? 0, top, bottom, t.Spans.FirstOrDefault()?.Type == "Parabola" ? "Parabola" : "Reverse Parabola");
     }
 
@@ -446,7 +609,8 @@ public static class SlabLayout
             var spans = source is null
                 ? DefaultSpans(m, n, top, bottom)
                 : [.. source.Spans.Select(s => new SlabDefs.SpanInput(s.Length * t.Length / source.Length, source.Datum - s.ZL, source.Datum - s.ZC, source.Datum - s.ZR, s.A, s.B, s.C, s.Type, s.D, s.ZD is { } zd ? source.Datum - zd : null))];
-            SlabDefs.SetTendon(m, t.Name, t.Story, t.Plan, spans, t.Section, t.Strands, t.Bonded, t.Jack, t.Loss, t.Layer, t.MinRadius, steps: true);
+            var supports = source is null && Stops(m, t.Story, t.Plan).Count > 0 ? Supported(m, t.Story, t.Plan, "Reverse Parabola", false).Supports : null;
+            SlabDefs.SetTendon(m, t.Name, t.Story, t.Plan, spans, t.Section, t.Strands, t.Bonded, t.Jack, t.Loss, t.Layer, t.MinRadius, steps: true, supports: supports);
         }
         return names.Distinct().Count();
     }

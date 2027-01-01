@@ -32,7 +32,7 @@ public sealed partial class EdbEdits
     /// <param name="stressUnit">What 1 kN/m2 is in the file's units: 1 in kN and m, 0.001 in N and mm.</param>
     /// <param name="lengthUnit">The file's length in m: 0.001 in mm.</param>
     public void SetTendon(string name, string story, IReadOnlyList<string> joints, double datum, IReadOnlyList<SlabDefs.TendonSpan> spans,
-        string section, int strands, bool bonded, SlabDefs.TendonJack? jack, SlabDefs.TendonLoss? loss, SlabDefs.TendonJack? defaultPatterns = null, double stressUnit = 1, string? layer = null, double? minRadius = null, double lengthUnit = 1)
+        string section, int strands, bool bonded, SlabDefs.TendonJack? jack, SlabDefs.TendonLoss? loss, SlabDefs.TendonJack? defaultPatterns = null, double stressUnit = 1, string? layer = null, double? minRadius = null, double lengthUnit = 1, IReadOnlyList<string>? supportTypes = null)
     {
         if (joints.Count < 2) throw Refused($"tendon {name} through {joints.Count} point(s)");
         if (spans.Count < 1) throw Refused($"tendon {name} with no span");
@@ -106,7 +106,9 @@ public sealed partial class EdbEdits
         var start = 0.0;
         // A support stays what it was where the tendon had one; one put in between is the user's own, as Add Support of ETABS's form makes it (F1, 2026-12-31).
         var supports = old?.Field("Supports")?.Items;
-        long SupportAt(double rd, long none) => supports?.Find(x => Math.Abs(x.Field("RD")!.Double - rd) < 1e-6)?.Field("Type")!.Number ?? (supports is null || none == 0 ? none : UserSupport);
+        // The Engine's own layouts say what each support is, as ETABS's do (LAYOUT B1, 2026-12-31).
+        var given = supportTypes?.Count == spans.Count + 1 ? supportTypes.Select(x => x switch { "None" => 0, "ColumnStripSpine" => MiddleSupport, "User" => UserSupport, _ => (int?)null }).ToList() : null;
+        long SupportAt(double rd, long none, int k) => given?[k] is { } own ? own : supports?.Find(x => Math.Abs(x.Field("RD")!.Double - rd) < 1e-6)?.Field("Type")!.Number ?? (supports is null || none == 0 ? none : UserSupport);
         for (var k = 0; k < spans.Count; k++)
         {
             var span = spans[k];
@@ -126,14 +128,14 @@ public sealed partial class EdbEdits
             }
             spanList.Add(sp);
             var support = Fresh(supportSeed);
-            support.Field("Type")!.Number = SupportAt(start / length, k == 0 ? 0 : MiddleSupport);
+            support.Field("Type")!.Number = SupportAt(start / length, k == 0 ? 0 : MiddleSupport, k);
             SetDouble(support.Field("RD")!, start / length);
             supportList.Add(support);
             starts.Add(start);
             start += span.Length;
         }
         var last = Fresh(supportSeed);
-        last.Field("Type")!.Number = SupportAt(1, 0);
+        last.Field("Type")!.Number = SupportAt(1, 0, spans.Count);
         SetDouble(last.Field("RD")!, 1);
         supportList.Add(last);
         t.Field("Spans")!.Items = spanList;

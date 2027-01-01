@@ -589,9 +589,11 @@ public static class SlabDefs
 
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
+    /// <param name="supports">What each support is (ColumnStripSpine, None), for a tendon the program would have found them for itself; null leaves that open.</param>
     public static Tendon SetTendon(StructuralModel m, string name, string story, IReadOnlyList<double[]> plan, IReadOnlyList<SpanInput> spans,
-        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string? layer = null, double? minRadius = null, bool steps = false)
+        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string? layer = null, double? minRadius = null, bool steps = false, IReadOnlyList<string>? supports = null)
     {
+        if (supports is not null && supports.Count != spans.Count + 1) throw new ArgumentException("A tendon has a support at each end of each span.");
         if (minRadius is { } rm && !(rm >= 0 && double.IsFinite(rm))) throw new ArgumentException("A tendon's minimum radius is 0 or more.");
         var onLayer = TendonLayers.FirstOrDefault(x => x.Equals(layer is { Length: > 0 } ? layer : "Other", StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("A tendon's layer is Other, A or B.");
         Named(name, "tendon");
@@ -627,7 +629,8 @@ public static class SlabDefs
             foreach (var (v, what) in new[] { (s.DepthLeft, "left"), (s.DepthLow, "low point"), (depthD, "second point"), (s.DepthRight, "right") })
             {
                 if (!double.IsFinite(v) || v < 0) throw new ArgumentException($"Span {i + 1}: the depth at the {what} is the distance below the slab top, 0 or more.");
-                if (thick > 0 && v > thick) throw new ArgumentException($"Span {i + 1}: the depth at the {what} ({N(v)}) is below the slab, which is {N(thick)} thick.");
+                // ETABS lets a tendon go under the slab, where a beam is under it or beside it (its B1, 2026-12-31): so do the form and the layouts.
+                if (!steps && thick > 0 && v > thick) throw new ArgumentException($"Span {i + 1}: the depth at the {what} ({N(v)}) is below the slab, which is {N(thick)} thick.");
             }
             if (!(s.C > 0 && s.C < 1)) throw new ArgumentException($"Span {i + 1}: C (where the low point is, as a fraction of the span) is between 0 and 1.");
             if (!(s.A >= 0 && s.B >= 0 && s.A <= 1 && s.B <= 1)) throw new ArgumentException($"Span {i + 1}: A and B are fractions of the span, from 0 to 1.");
@@ -637,7 +640,7 @@ public static class SlabDefs
             // ETABS keeps a span that starts off the last one's end (Add Support of its form makes one, F1, 2026-12-31); only who asks for it gets one here.
             if (!steps && i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
             var len = s.Length > 0 ? s.Length : share;
-            var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
+            var label = supports is null ? $"Span {i + 1}" : i == spans.Count - 1 && supports[^1] == "None" ? "Right Cantilever" : i == 0 && supports[0] == "None" ? "Left Cantilever" : $"Span {i + 1}";
             made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, type, s.D, has.Contains('D') ? datum - depthD : null));
         }
         (jack, loss) = CheckedLoads(m, jack, loss);
@@ -667,8 +670,23 @@ public static class SlabDefs
         if (jack is not null) Section(m, TendonLoads).Lines.Add(JackLine(name, story, jack));
         if (loss is not null)
             Section(m, TendonLoads).Lines.Add(Line(LossLine(name, story, loss)));
+        if (supports is not null)
+        {
+            var at = 0.0; var rows = m.TendonSupportPoints ??= [];
+            rows.Add(Line(["TENDONSP", Quote(name), Quote(story), "NUMSUPPORTS", supports.Count.ToString(CultureInfo.InvariantCulture)]));
+            for (var k = 0; k < supports.Count; k++)
+            {
+                if (k > 0) at += made[k - 1].Length;
+                var s = Math.Min(at, total); var (x, y) = draft.PlanAt(s);
+                rows.Add(Line(["TENDONSP", Quote(name), Quote(story), "SUPPNUM", (k + 1).ToString(CultureInfo.InvariantCulture), "SUPPORTTYPE", Quote(supports[k]), "RD", N(s / total), "GLOBALX", N(x), "GLOBALY", N(y), "GLOBALZ", N(k == 0 ? made[0].ZL : made[k - 1].ZR)]));
+            }
+        }
         return Tendons(m).First(t => t.Name == name && t.Story == story);
     }
+
+    /// <summary>What the supports of a tendon are, in order, where the model has them; null otherwise.</summary>
+    public static List<string>? SupportTypes(StructuralModel m, string name, string story) =>
+        (m.TendonSupportPoints ?? []).Select(Tokenize).Where(r => r.Count > 2 && Is(r, name, story) && r.Contains("SUPPNUM")).Select(r => Unquote(Value(r, "SUPPORTTYPE") ?? "")).ToList() is { Count: > 1 } list ? list : null;
 
     /// <summary>A tendon's jacking and losses as the program takes them, or a refusal that says why not.</summary>
     private static (TendonJack?, TendonLoss?) CheckedLoads(StructuralModel m, TendonJack? jack, TendonLoss? loss)
@@ -763,7 +781,7 @@ public static class SlabDefs
     }
 
     /// <summary>The thickness of the thickest slab on the story under the middle of a plan line, or null when none is there.</summary>
-    public static double? SlabThicknessAt(StructuralModel m, string story, IReadOnlyList<double[]> plan)
+    public static double? SlabThicknessAt(StructuralModel m, string story, IReadOnlyList<double[]> plan, bool decks = true)
     {
         double? best = null;
         var probes = new List<(double, double)>();
@@ -778,7 +796,8 @@ public static class SlabDefs
             if (area is null || area.Kind != AreaKind.Floor) continue;
             var poly = area.PointNames.Select(m.Point).Where(p => p is not null).Select(p => (p!.X, p.Y)).ToList();
             if (poly.Count < 3 || !probes.Any(q => Inside(poly, q.Item1, q.Item2))) continue;
-            var t = m.ShellSections.Find(s => s.Name == aa.Section)?.Thickness;
+            var section = m.ShellSections.Find(s => s.Name == aa.Section); var t = section?.Thickness;
+            if (!decks && section?.IsDeck == true) continue;
             if (t is > 0 && (best is null || t > best)) best = t;
         }
         return best;
@@ -840,13 +859,19 @@ public static class SlabDefs
         /// Strip Object Connectivity table's too).</summary>
         public double? EndLeft { get; init; }
         public double? EndRight { get; init; }
+        /// <summary>Each segment's own widths at its start and its end, where they do not go evenly from the strip's start to its end.</summary>
+        public IReadOnlyList<(double Left, double Right, double EndLeft, double EndRight)>? Segments { get; init; }
         /// <summary>The covers to the bars' centre when the user gives them (Cover Type User Specified), or null for From Preferences.</summary>
         public (double Top, double Bottom)? Covers { get; init; }
         public double AtEndLeft => EndLeft ?? WidthLeft;
         public double AtEndRight => EndRight ?? WidthRight;
 
+        /// <summary>The widths of each of its segments at its start and its end.</summary>
+        public List<(double Left, double Right, double EndLeft, double EndRight)> Parts() => Segments is { } s ? [.. s]
+            : [.. Enumerable.Range(1, Math.Max(0, Plan.Count - 1)).Select(i => (WidthAt(i - 1), WidthAt(i)) is var (a, b) ? (a.Left, a.Right, b.Left, b.Right) : default)];
+
         /// <summary>The widths at one of its points: from the start's to the end's evenly along its length.</summary>
-        public (double Left, double Right) WidthAt(int point) => Widths(Plan, WidthLeft, WidthRight, AtEndLeft, AtEndRight, point);
+        public (double Left, double Right) WidthAt(int point) => Segments is { } s && point > 0 && point <= s.Count ? (s[point - 1].EndLeft, s[point - 1].EndRight) : Widths(Plan, WidthLeft, WidthRight, AtEndLeft, AtEndRight, point);
     }
 
     static (double Left, double Right) Widths(IReadOnlyList<double[]> plan, double left, double right, double endLeft, double endRight, int point)
@@ -877,13 +902,20 @@ public static class SlabDefs
             }
             var ow = Rows(m, StripOverwrites, "SLABSTRIPDESIGNOVERWRITES").FirstOrDefault(o => Is(o, key.Name, key.Story));
             var layer = ow is null ? Guess(key.Name) : Value(ow, "LAYER") ?? Guess(key.Name);
+            List<(double Left, double Right, double EndLeft, double EndRight)>? parts = null;
+            if (plan.Count > 2 && mine.Count == plan.Count && el is { } wel && er is { } wer)
+            {
+                parts = [.. Enumerable.Range(1, mine.Count - 1).Select(i => (D(mine[i - 1], "WALEFT"), D(mine[i - 1], "WARIGHT"), D(mine[i], "WBLEFT"), D(mine[i], "WBRIGHT")))];
+                bool Near((double L, double R) w, double l, double r) => Math.Abs(w.L - l) + Math.Abs(w.R - r) <= 1e-6 * (wl + wr + wel + wer);
+                if (parts.Select((p, i) => Near(Widths(plan, wl, wr, wel, wer, i), p.Left, p.Right) && Near(Widths(plan, wl, wr, wel, wer, i + 1), p.EndLeft, p.EndRight)).All(x => x)) parts = null;
+            }
             list.Add(new Strip(key.Name, key.Story, layer, plan, wl, wr,
                 // No DESIGNTYPE word with DESIGN "No" is No Design (ETABS 23.2's S1, CPM-SA, 2026-12-14).
                 ow is null ? "Column" : Value(ow, "DESIGNTYPE") ?? (string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase) ? "No Design" : "Column"),
                 ow is null || !string.Equals(Value(ow, "DESIGN"), "No", StringComparison.OrdinalIgnoreCase),
                 ow is not null && string.Equals(Value(ow, "IGNOREPT"), "Yes", StringComparison.OrdinalIgnoreCase),
                 ow is null ? "" : Value(ow, "REBARMAT") ?? "", ow is null ? 1 : D(ow, "RLLF", 1))
-            { EndLeft = el == wl ? null : el, EndRight = er == wr ? null : er,
+            { EndLeft = el == wl ? null : el, EndRight = er == wr ? null : er, Segments = parts,
                 Covers = ow is not null && Value(ow, "COVERTYPE") == "User" ? (D(ow, "COVERTOP"), D(ow, "COVERBOT")) : null });
         }
         foreach (var s in m.Extras?.Strips ?? [])
@@ -896,7 +928,8 @@ public static class SlabDefs
     /// <summary>Adds or replaces a design strip on a story (ETABS and SAFE: Draw > Draw Design Strips), with its strip
     /// design overwrites (Design > Concrete Slab Design > Strip Overwrites).</summary>
     public static Strip SetStrip(StructuralModel m, string name, string story, string layer, IReadOnlyList<double[]> points, double left, double right,
-        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1, double? endLeft = null, double? endRight = null, (double Top, double Bottom)? covers = null)
+        string designType = "Column", bool design = true, bool ignorePT = false, string rebarMaterial = "", double llrf = 1, double? endLeft = null, double? endRight = null, (double Top, double Bottom)? covers = null,
+        IReadOnlyList<(double Left, double Right, double EndLeft, double EndRight)>? segments = null)
     {
         Named(name, "strip");
         if (covers is var (ctop, cbottom) && !(ctop >= 0 && cbottom >= 0 && double.IsFinite(ctop) && double.IsFinite(cbottom))) throw new ArgumentException("The strip's covers are 0 or more.");
@@ -920,6 +953,10 @@ public static class SlabDefs
         // end, the same strip read as a change with nothing to save (every-option test 2026-12-14, define_strip design).
         int Place(string heading, string word) => Find(m, heading)?.Lines.FindIndex(l => Tokenize(l) is { Count: > 1 } t && t[0] == word && Unquote(t[1]) == name) ?? -1;
         var (gAt, oAt) = (Place(StripGeometry, "STRIP"), Place(StripOverwrites, "SLABSTRIPDESIGNOVERWRITES"));
+        // A strip along a support line has widths of its own at each point (ETABS's E4, 2026-12-31): kept while its points and end widths are.
+        if (segments is null && points.Count > 2 && Strips(m).Find(s => s.Name == name) is { Segments: { } had } old && old.Plan.Count == points.Count && old.Plan.Select((p, i) => Same(p, [points[i][0], points[i][1]])).All(x => x)
+            && (old.WidthLeft, old.WidthRight, old.AtEndLeft, old.AtEndRight) == (left, right, el, er)) segments = had;
+        if (segments is not null && (segments.Count != points.Count - 1 || segments.Any(w => !(w.Left >= 0 && w.Right >= 0 && w.EndLeft >= 0 && w.EndRight >= 0 && w.Left + w.Right > 0 && w.EndLeft + w.EndRight > 0)))) throw new ArgumentException("Give a strip's widths for each of its segments.");
         DeleteStripRows(m, name);
         m.Extras?.Strips.RemoveAll(s => s.Name == name);
         if (m.Extras is not null) ExtrasDefs.Tidy(m);
@@ -930,8 +967,8 @@ public static class SlabDefs
         {
             // The end of a segment; where another segment starts there too, its start widths follow (the same widths).
             var (l, r) = Widths(points, left, right, el, er, i);
-            var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(l), "WBRIGHT", N(r) };
-            if (i < names.Count - 1) row.AddRange(["WALEFT", N(l), "WARIGHT", N(r)]);
+            var row = new List<string> { "STRIP", Quote(name), "STORY", Quote(story), "POINT", Quote(names[i]), "WBLEFT", N(segments?[i - 1].EndLeft ?? l), "WBRIGHT", N(segments?[i - 1].EndRight ?? r) };
+            if (i < names.Count - 1) row.AddRange(["WALEFT", N(segments?[i].Left ?? l), "WARIGHT", N(segments?[i].Right ?? r)]);
             rows.Add(Line(row));
         }
         g.InsertRange(gAt >= 0 && gAt <= g.Count ? gAt : g.Count, rows);
