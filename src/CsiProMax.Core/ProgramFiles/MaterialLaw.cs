@@ -14,6 +14,9 @@ public sealed class MaterialLaw
     /// <summary>What a degree makes it grow, as a strain.</summary>
     public double[] Grows { get; }
 
+    /// <summary>What it makes of a shear in a plane is not a shear alone: it lies at an angle there.</summary>
+    public bool Skewed => Math.Abs(_c[3]) + Math.Abs(_c[9]) + Math.Abs(Grows[3]) * _c[21] > 1e-9 * _c[21];
+
     private MaterialLaw(double[] c, double[] grows) { _c = c; Grows = grows; }
 
     /// <summary>The law of a material (<see cref="SolvedMembers.Material.Ways"/>) turned by the angles in degrees about axis 3, then 2, then 1; null where there is none.</summary>

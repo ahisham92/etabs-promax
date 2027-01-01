@@ -517,7 +517,7 @@ internal sealed partial class SolvedResults
         if (c.Kind is not (RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep) || c.Kind == RunCaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
-        if (Adrift(loadCase, c)) return null;
+        if (!_sap && Adrift(loadCase, c)) return null; // SAP2000's own numbers are ours there too (RS6, RS8 and RS10, 2027-01-01)
         // a load along a shell's own axes is in its displacements, but not in what is worked out for its joints' forces
         if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
             for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
@@ -664,7 +664,9 @@ internal sealed partial class SolvedResults
     private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
         // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
         // what a higher licence makes of it in a nonlinear case was not seen
-        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null)
+        // (nothing says how one bends that no moment goes with: SAP2000 lists rotations' rest there, RS22's ZBa, 26.3, 2027-01-01)
+        ?? (call == "AreaStrainShell" && _m.ShellSections[s.Section] is { Thick: true, Layered: false, Modifiers: [_, _, _, 0, 0, 0] } ? "a thick shell with no bending stiffness" : null);
 
     /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
     private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
@@ -1461,8 +1463,8 @@ internal sealed partial class SolvedResults
         o[6] = (g23 * v13 - both * v23) / held; o[7] = (g13 * v23 - both * v13) / held;
     }
 
-    /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains.</summary>
-    private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
+    /// <summary>Whether some stiffness of a plain shell has a modifier of 0, so that its forces do not tell its strains. A membrane has no bending at all, and its strains are listed without one (WA5 of RS23).</summary>
+    private static bool Idle(SolvedMembers.ShellSection sec) => !sec.Layered && !sec.Membrane && (sec.Modifiers.Contains(0) || sec.Shear13 == 0 || sec.Shear23 == 0);
 
     /// <summary>
     /// The strains in the plane of a thick shell, as SAP2000 26.3 gives them (s5-thick, 2026-12-24, every digit): the membrane forces

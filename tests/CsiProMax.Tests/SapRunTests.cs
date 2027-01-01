@@ -357,7 +357,7 @@ static class SapRunTests
         // materials that are not the same all ways, orthotropic and anisotropic: thin, thick, membrane and layered walls, turned 0, 20 and 30 degrees, and frames; frames of two materials
         // whose ends are rigid over a short and a long way, turned round, at factors 0, 0.5 and 1, warmed; frames that change along their length, rigid at both ends (Ahmed 2027-01-01)
         yield return ("sap2000's own run: orthotropic and anisotropic materials and frames of two materials with rigid ends are SAP2000's own (RS23, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS23", folder, solved,
-            ["WA1", "WA13", "WA2", "WA23", "WA5", "WLA", "WO2", "FA", "FO", "FNO", "F2O-1", "F2O-2", "F2O-3", "F2R-3", "F2S-1", "F2T-2", "F25-3", "F20-2", "FW0-3", "FW1-1", "FW3-3", "FW4-1", "FW5-3"], null, 2), "solved-sap-ways"));
+            ["WA1", "WA13", "WA2", "WA23", "WA5", "WLA", "WO2", "FA-1", "FO-1", "FNO-1", "F2O-1", "F2O-2", "F2O-3", "F2R-3", "F2S-1", "F2T-2", "F25-3", "F20-2", "FW0-3", "FW1-1", "FW3-3", "FW4-1", "FW5-3"], null, 2), "solved-sap-ways"));
         // a licence above Plus can bend those layers in a nonlinear case, which was not seen: they are left to it there
         yield return ("sap2000's own run: curved and idle layers are left to SAP2000 in the nonlinear cases of a licence above Plus (RS19's files, 2027-01-01)", () => Each10((_, _, solved) =>
             Check(solved.Odd("AreaForceShell").Select(n => n.Trim()).Order(StringComparer.Ordinal).SequenceEqual(["WLI11", "WLI12", "WLI22", "WLN11", "WLNON"]), string.Join(" ", solved.Odd("AreaForceShell"))), "solved-sap-angles",
@@ -372,6 +372,7 @@ static class SapRunTests
         foreach (var call in new[] { "JointDispl", "FrameForce", "FrameJointForce", "AreaForceShell", "AreaJointForceShell", "AreaStressShell", "AreaStrainShell", "JointReact" })
         {
             if (call == "JointReact" && left is null) continue; // a history's need every frame at a support
+            if (!File.Exists(Path.Combine(folder, call + ".txt"))) continue; // a model without frames
             if (solved.Take(call) is { } not) { odd.Add($"{call}: {not}"); continue; }
             var (f, given) = Table(folder, call); var away = solved.Odd(call).Select(n => n.Trim()).ToHashSet(); int elm = Array.IndexOf(f, "Elm"), place = Array.IndexOf(f, "ElmSta");
             var names = new[] { "Elm", "PointElm", "StepType" }.Where(f.Contains).ToList();
@@ -379,7 +380,7 @@ static class SapRunTests
             static string At(double? x) => x is { } v ? "|" + Math.Round(v, 6).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             foreach (var g in given.Where(r => !away.Contains(r[elm].Trim())).GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
             {
-                if (g.Key[0] == 'S' && g.Key != "SDL") continue; // the models' combinations, which are added up from these elsewhere
+                if (g.Key[0] == 'S' && g.Key != "SDL" && solved.KindOf(call, g.Key) is null) continue; // the models' combinations, which are added up from these elsewhere
                 if (g.Key == "NZ" && (call == "JointReact" || solved.KindOf(call, g.Key) is null)) continue; // the last case's last bytes are not in the samples
                 // SAP2000's own stresses there are not those of the forces, where a layered wall is warmed
                 if (call is "AreaStressShell" or "AreaStrainShell" && g.Key[0] is 'H' or 'N' && solved.KindOf(call, g.Key) is null) continue;
@@ -644,6 +645,42 @@ static class SapRunTests
             foreach (var (name, data) in made) Same("RS20", Path.Combine(folder, "../tables"), name, data);
         }, "solved-sap-slant"));
 
+        // (Ahmed 2027-01-01: 0.5.2 waits for every line that can be closed)
+        yield return ("sap2000's own run: stiffness modifiers of 0 on frames and shells, and walls with released edges, are SAP2000's own (RS22, 26.3, 2027-01-01)", () => Each10((folder, model, solved) => Rarer("RS22", folder, solved, [], null), "solved-sap-zero"));
+        yield return ("sap2000's own run: a model without frames, with turned solids and planes, springs on their faces and edges, materials unlike along their axes and damping of their own, is SAP2000's own (RS24, 26.3, 2027-01-01)", () => Each10((folder, model, solved) =>
+        {
+            Rarer("RS24", folder, solved, ["E1", "E7", "G1", "G5"], []);
+            var tables = Path.Combine(folder, "../tables"); var none = new Dictionary<string, Combos.Def>();
+            foreach (var (name, data) in EarlySolids.Make(solved, ["DEAD", "LIV", "EX", "SP1", "NE", "NP", "LU", "LP"], none))
+            {
+                var few = name == EarlySolids.Strains ? data.Rows.Where(r => r[3] is "DEAD" or "LIV" or "NE" or "LP") : data.Rows;
+                Same("RS24", tables, name, new([.. data.Fields.Take(13)], [.. few.Select(r => r[..13])])); // (a principal direction is the same pointed either way)
+            }
+            if (EarlyPlanes.Make(solved, ["DEAD", "EX", "SP1"], none) is not { } planes) throw new Exception("no planes");
+            Same("RS24", tables, "Element Stresses - Area Planes", new([.. planes.Fields.Take(11)], [.. planes.Rows.Select(r => r[..11])]));
+            Check(EarlyPlanes.Make(solved, ["LIV"], none) is null, "a warmed plane of a turned material that cannot move out of its plane is worked out, which SAP2000 has otherwise");
+            foreach (var (name, data) in EarlyEnergy.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos))) Same("RS24", tables, name, data);
+        }, "solved-sap-alone"));
+        yield return ("etabs's own run: spectrum cases with another damping than their function's, in two directions and with none, are ETABS's own (RX8, 23.2, 2027-01-01)", () =>
+        {
+            var here = Path.Combine(Path.GetTempPath(), "cpm-rx8-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-damping.zip"), here);
+                var file = Path.Combine(here, "RX8.EDB"); var model = new OfflineEtabs(EdbSave.Open(file)); model.ShowIn(new() { Force = "kN", Length = "m" });
+                var solved = SolvedResults.Early(file, Directory.CreateDirectory(Path.Combine(here, "results")).FullName, SolvedResults.CasesOf(model.Model), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why) ?? throw new Exception(why);
+                solved.Give(model.Model);
+                foreach (var call in new[] { "JointDispl", "JointReact", "FrameForce" })
+                {
+                    Check(solved.Take(call) is null, $"{call}: {solved.Take(call)}");
+                    var odd = Compare(Path.Combine(here, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => !o.Contains(": only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with ETABS's own rows
+                    Console.WriteLine($"      RX8 {call}: {string.Join(" ", n.Keys)}, {n.Values.Sum():N0} values, {odd.Count} differ");
+                    Check(odd.Count == 0 && n.Count == 7 && n.Values.All(v => v > 1_000), $"{call}: {odd.Count} differ{Few(odd)}");
+                }
+            }
+            finally { try { Directory.Delete(here, true); } catch (IOException) { } }
+        });
+
         // Any script's run (RSM1, RSK1 of pc-captures/one-check/rs): every element's numbers in every load case of one step, and what is left to the program.
         if (Environment.GetEnvironmentVariable("CPM_SAP_NUMBERS") is { Length: > 0 } ran)
             yield return ("sap2000's own numbers: every element of a small model of our own in every load case (CPM_SAP_NUMBERS)", () =>
@@ -804,7 +841,7 @@ static class SapRunTests
         rows = [.. rows.Where(r => r.Length > 1).Select(r => (string[])[.. r, .. Enumerable.Repeat("", Math.Max(0, f.Length - r.Length))]).Where(r => of?.Invoke(r) != false)];
         var at = data.Fields.Select(x => Array.IndexOf(f, x)).ToArray();
         Check(!at.Contains(-1), $"{name}: {string.Join(" ", data.Fields)}, SAP2000 has {string.Join(" ", f)}");
-        int first = data.Fields.ToList().FindIndex(x => x is "U1" or "Period" or "Static" or "Pressure" or "P" or "Input" or "EnergyDamp"), same = 0; var odd = new List<string>();
+        int first = data.Fields.ToList().FindIndex(x => x is "S11" or "E11" or "F1" or "U1" or "Period" or "Static" or "Pressure" or "P" or "Input" or "EnergyDamp"), same = 0; var odd = new List<string>();
         // SAP2000 names several links alike in its table of load ratios: the same rows in their order
         if (name == EarlyMotions.Taken)
         {

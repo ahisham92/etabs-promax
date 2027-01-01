@@ -91,6 +91,9 @@ public sealed class SolvedPlanes(SolvedMembers members)
             }
         var warm = Warm(el, factors);
         var given = Given(el, factors);
+        // one that cannot move out of its plane, of a material turned in it, is warmed in a way of SAP2000's own that is not known: its S33 does not go with its other stresses by
+        // the material (RS24's PC, 26.3, 2027-01-01): left to it
+        if (warm != 0 && el is { Strain: true, Law.Skewed: true }) return false;
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0, (double A, double B, double G) given = default)
         {
             if (el.Law is { } law) { law.Flat([e[0] - given.A, e[1] - given.B, e[2] - given.G], warm, el.Strain, s); return; }

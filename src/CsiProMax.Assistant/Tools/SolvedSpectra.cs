@@ -397,9 +397,9 @@ internal sealed partial class SolvedResults
             if (y.AddedDamping(modal) is not { } added || added.All(z => z == 0)) return null;
             for (var m = 0; m < n; m++) damping[m] += added[m];
         }
-        // a mode with more damping than the function is made for is given less of it, by Newmark and Hall's rule as the program has it; one without any, or with the last digits'
-        // rest of a material that hardly moves in it, takes the function as it is (RS24, SAP2000 26.3: modes of 2E-10 to 2E-9; ETABS 23.2 has the same, RX8 of 2027-01-01: cases of 0, 0.02, 0.05 and 0.08 on functions of 0.02 and 0.05)
-        double Less(int m, double of) => damping[m] < 1e-6 || Math.Abs(damping[m] - of) < 1e-12 ? 1 : (2.31 - 0.41 * Math.Log(100 * damping[m])) / (2.31 - 0.41 * Math.Log(100 * of));
+        // a mode with more damping than the function is made for is given less of it, by Newmark and Hall's rule as the program has it; one without any, or with next to
+        // none, takes the function as it is (RS22 and RS24, SAP2000 26.3, each of 24 modes: so up to 1.9E-5, and by the rule from 5.0E-5 on; ETABS 23.2 has the same, RX8 of 2027-01-01: cases of 0, 0.02, 0.05 and 0.08 on functions of 0.02 and 0.05)
+        double Less(int m, double of) => damping[m] < 3e-5 || Math.Abs(damping[m] - of) < 1e-12 ? 1 : (2.31 - 0.41 * Math.Log(100 * damping[m])) / (2.31 - 0.41 * Math.Log(100 * of));
         var answers = new List<double[]>();
         // how much each mode answers with in each direction
         var ways = new List<double[]>();

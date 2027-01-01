@@ -484,7 +484,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         var ends = new double[start is null ? 0 : n][]; Span<double> pulls = stackalloc double[6], to = stackalloc double[3], pulled = stackalloc double[12];
         for (var k = 0; k < ends.Length; k++) { for (var a = 0; a < 3; a++) to[a] = -off[k] * r[6 + a]; ends[k] = SolvedMembers.Carried(Corner(el, u, k), to); }
         Span<double> pushed = stackalloc double[32];
-        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed, still: true)) return false;
+        if (start is not null && sec.Layers is { } own && !SolvedLayers.Forces(members, own, n, xy, tm, tb, degreesThen, pushed, pull: true)) return false;
         if (start is not null)
             for (var g = 0; g < n; g++)
             {
@@ -655,6 +655,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             area += det;
         }
 
+        // a strain nothing holds is listed whole, the warmth's in it (RS22's Z0a, Z1a and ZFa, SAP2000 26.3, 2027-01-01)
+        if (bare) for (var k = 0; k < 3; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
         double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
         Span<double> f = stackalloc double[32]; // eight forces at each inner point
         for (var g = 0; g < n; g++)
