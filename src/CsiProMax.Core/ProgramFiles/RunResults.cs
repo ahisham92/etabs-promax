@@ -169,9 +169,9 @@ public sealed class RunResults : IDisposable
 
     /// <summary>
     /// The factor of each of a nonlinear static case's load patterns at every step, from the case's own record ("Case"): the
-    /// count of the patterns, their numbers, and from byte 172 a line of 136 + 12 bytes a pattern for each state, the factors
-    /// first. A case that goes on from another has that one's end before its own start (ETABS 23.2 and SAP2000 26.3, cases of
-    /// 3 and 4 patterns, 2026-12-31). Null when the record is not of that shape; <see cref="PushoverSteps"/> takes a
+    /// count of the patterns, their numbers, and from byte 156 and 4 more for each pattern a line of 152 + 8 bytes a pattern for
+    /// each state, the factors first. Before its first step stands the state it starts from, all 0 when that is nothing (ETABS 23.2
+    /// and SAP2000 26.3, cases of 2, 3 and 4 patterns, 2027-01-01). Null when the record is not of that shape; <see cref="PushoverSteps"/> takes a
     /// factor only when the reactions follow it.
     /// </summary>
     public double[][]? LoadFactors(RunCase c)
@@ -182,18 +182,21 @@ public sealed class RunResults : IDisposable
         var b = new byte[end - start];
         f.Position = start;
         f.ReadExactly(b);
-        var patterns = BitConverter.ToInt32(b, 0);
-        if (patterns is < 1 or > 5000) return null;
-        var line = 136 + 12L * patterns;
-        var from = c.After.Length > 0 ? 1 : 0;
-        var steps = new double[c.Steps][];
-        for (var s = 0; s < steps.Length; s++)
-        {
-            var at = 172 + line * (s + from);
-            if (at + 8 * patterns > b.Length) return null;
-            steps[s] = Enumerable.Range(0, patterns).Select(k => BitConverter.ToDouble(b, (int)at + 8 * k)).ToArray();
-        }
-        return steps;
+        return Factors(b, c.Steps)?.Steps;
+    }
+
+    /// <summary>
+    /// What a nonlinear static case's own record says: its load patterns' numbers (from 1), their factors where it starts and at each kept step, in the
+    /// patterns' order; null when it is not of that shape. Until 2027-01-01 the lines were looked for where they stand with four patterns, so a case of two or
+    /// three had wrong shares of its loads (ES3: two and three patterns; RS1P, RS2U: three and four).
+    /// </summary>
+    public static (int[] Patterns, double[] Start, double[][] Steps)? Factors(byte[] record, int steps)
+    {
+        if (record.Length < 4 || BitConverter.ToInt32(record, 0) is var n && n is < 1 or > 5000) return null;
+        long first = 156 + 4L * n, line = 152 + 8L * n;
+        if (first + line * steps + 8L * n > record.Length) return null;
+        double[] Line(int at) => [.. Enumerable.Range(0, n).Select(k => BitConverter.ToDouble(record, (int)(first + line * at) + 8 * k))];
+        return ([.. Enumerable.Range(0, n).Select(k => BitConverter.ToInt32(record, 4 + 4 * k))], Line(0), [.. Enumerable.Range(1, steps).Select(Line)]);
     }
 
     /// <summary>
@@ -216,8 +219,8 @@ public sealed class RunResults : IDisposable
 
     /// <summary>
     /// The factor of every load pattern of the model at each kept step of a nonlinear static case, what it goes on from included, or of a direct
-    /// history without load patterns of its own (the case it goes on from, as that ends). A case that keeps only its final state has a line for its
-    /// start too, before it (RS1P and RS2U of 2026-12-31: every frame's ends follow from these to the last digit). Null when the record is not of that shape.
+    /// history without load patterns of its own (the case it goes on from, as that ends). Every case has a line for its
+    /// start before them (RS1P and RS2U of 2026-12-31: every frame's ends follow from these to the last digit). Null when the record is not of that shape.
     /// </summary>
     public double[][]? StepFactors(RunCase c)
     {
@@ -235,24 +238,14 @@ public sealed class RunResults : IDisposable
         var b = new byte[end - start];
         f.Position = start;
         f.ReadExactly(b);
-        var n = BitConverter.ToInt32(b, 0);
-        if (n is < 1 or > 5000 || 4 + 4L * n > b.Length) return null;
-        // the first 42 numbers only, when there are more patterns than that the lines stand further on, which no file showed yet
-        if (n > 42) return null;
-        var line = 136 + 12 * n;
-        var from = before is not null || c.Steps == 1 ? 1 : 0;
+        // the files seen have up to four patterns in a case; no more than 42 are taken until one with more is seen
+        if (Factors(b, c.Steps) is not { } read || read.Patterns.Length > 42 || read.Patterns.Any(p => p < 1 || p > none.Length)) return null;
+        for (var k = 0; k < read.Patterns.Length; k++) if (Math.Abs(read.Start[k] - (before ?? none)[read.Patterns[k] - 1]) is not <= 1e-9) return null;
         var steps = new double[c.Steps][];
         for (var s = 0; s < steps.Length; s++)
         {
-            var at = 172 + line * (s + from);
-            if (at + 8 * n > b.Length) return null;
             steps[s] = [.. before ?? none];
-            for (var k = 0; k < n; k++)
-            {
-                var pattern = BitConverter.ToInt32(b, 4 + 4 * k) - 1;
-                if (pattern < 0 || pattern >= none.Length) return null;
-                steps[s][pattern] += BitConverter.ToDouble(b, at + 8 * k);
-            }
+            for (var k = 0; k < read.Patterns.Length; k++) steps[s][read.Patterns[k] - 1] += read.Steps[s][k];
         }
         return steps;
     }
