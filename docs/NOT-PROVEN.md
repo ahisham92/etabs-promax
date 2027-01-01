@@ -823,6 +823,7 @@ a joint, a cable, a link and two solids, locked and not, have the rows, words an
 
 | What | Written from | What would prove it |
 | --- | --- | --- |
+| A beam's named end releases ("T; M22; M33", as pictured on COMP1): the words of the other three, P, V2 and V3 | The same way | A picture of a beam with each released |
 | SAFE's Information forms: the order and words of their rows | ETABS 23.2's help pages of the same forms, and the look of ETABS's | A picture of each form's tabs |
 | An opening's Design tab: not made; a wall's Wall Curve Type is shown, not changed | | A picture of the tab |
 | A frame's Design Overwrites and the overwrites forms: End I and End J of an automatic end offset (blank here), a composite beam's deck and floor sizes (blank), "Program Determined" of the pier and spandrel items that no picture shows (ACI 318-19's pier is pictured at six thicknesses and in US units), whose program's own value is not read from the .EDB | The items' own words | Pictures of each on a designed model, with its .EDB |
