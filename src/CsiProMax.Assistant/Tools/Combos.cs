@@ -705,23 +705,26 @@ public static class Combos
             setOf[c] = at;
         }
         var together = new Dictionary<string, Dictionary<string, string[]>>(StringComparer.Ordinal);
-        Dictionary<string, string[]>? union = null; // the rows of the combination being built, when its load cases do not all have the same
-        void Ready(string combo)
+        // the rows of the combination being built, when its load cases do not all have the same
+        (string Id, Dictionary<string, string[]>? Rows) Ready(string combo)
         {
             var parts = new HashSet<string>(StringComparer.Ordinal);
             void Add(string c, int deep) { if (deep < 20 && defs.TryGetValue(c, out var d)) foreach (var p in d.Parts) Add(p.Name, deep + 1); else parts.Add(c); }
             Add(combo, 0);
             var which = parts.Where(setOf.ContainsKey).Select(c => setOf[c]).Distinct().Order().ToList();
-            union = null;
-            if (which.Count == 0 || which.Count == 1 && parts.All(setOf.ContainsKey)) return;
+            if (which.Count == 0 || which.Count == 1 && parts.All(setOf.ContainsKey)) return ("", null);
             var id = string.Join(",", which);
-            if (together.TryGetValue(id, out union)) return;
+            if (together.TryGetValue(id, out var union)) return (id, union);
             union = new Dictionary<string, string[]>(StringComparer.Ordinal);
             foreach (var w in which) foreach (var (k, x) in sets[w]) union.TryAdd(k, x);
             together[id] = union;
+            return (id, union);
         }
         var turned = TurnedRound(table);
-        NumericResults.Read Load(string c)
+        // A load case is in most combinations of a building (109 load cases, 497 combinations): its rows are made into numbers once.
+        var loaded = new System.Collections.Concurrent.ConcurrentDictionary<(string Case, string Union), Lazy<NumericResults.Read>>();
+        NumericResults.Read Load(string c, (string Id, Dictionary<string, string[]>? Rows) whole) => loaded.GetOrAdd((c, whole.Id), _ => new(() => Loaded(c, whole.Rows))).Value;
+        NumericResults.Read Loaded(string c, Dictionary<string, string[]>? union)
         {
             if (!byCase.TryGetValue(c, out var rows))
             {
@@ -748,29 +751,52 @@ public static class Combos
         var strips = ResultTools.Norm(table) == "stripforces";
         var notBuilt = new List<string>();
         var noRoom = new List<string>();
-        for (var c = 0; c < combos.Count; c++)
+        // Several combinations at once, a few at a time so the memory holds them, and put in their own order (Ahmed 2027-01-01:
+        // what comes after the program's analysis must not be felt; the piers' 294,002 rows of the large building took most of 10 s).
+        var most = Math.Max(4, 2 * Environment.ProcessorCount);
+        var toBuild = combos.Where(c => !(byCase.ContainsKey(c) && read.Contains(c))).ToList(); // of the others the program's own rows are in the table
+        for (var from = 0; from < toBuild.Count; from += most)
         {
-            var combo = combos[c];
-            if (byCase.ContainsKey(combo) && read.Contains(combo)) continue; // the program's own rows are in the table
-            NumericResults.Read b;
-            try
+            var some = toBuild.Skip(from).Take(most).Select(c => (Name: c, Whole: strips && !Linear(c, defs) ? default : Ready(c))).ToArray();
+            var built = new NumericResults.Read?[some.Length];
+            var why = new string?[some.Length];
+            Parallel.For(0, some.Length, c =>
             {
-                if (strips && !Linear(combo, defs)) throw new NotBuilt("the program makes a strip's envelope from the floor's own, not from the strip's forces");
-                Ready(combo); b = Build(table, combo, defs, Load);
-            }
-            catch (NotBuilt ex) { notBuilt.Add($"{combo} ({ex.Message})"); continue; }
-            if (all.Count - cases.Rows.Count + b.Rows > MostBuilt) { noRoom.Add(combo); continue; } // a smaller one after it may still go in
-            for (var i = 0; i < b.Rows; i++)
+                try
+                {
+                    if (strips && !Linear(some[c].Name, defs)) throw new NotBuilt("the program makes a strip's envelope from the floor's own, not from the strip's forces");
+                    built[c] = Build(table, some[c].Name, defs, name => Load(name, some[c].Whole));
+                }
+                catch (NotBuilt ex) { why[c] = ex.Message; }
+            });
+            var made = new string[some.Length][][];
+            var count = all.Count - cases.Rows.Count;
+            for (var c = 0; c < some.Length; c++)
             {
-                var row = new string[f.Count];
-                Array.Fill(row, "");
-                row[oc] = combo;
-                if (ct >= 0) row[ct] = "Combination";
-                if (st >= 0) row[st] = b.Texts.First(t => t.Name == "StepType").Values[i] is var step && !turned ? step : step switch { "Max" => "Min", "Min" => "Max", _ => step };
-                foreach (var k in keys) row[k] = b.Texts.First(t => t.Name == f[k]).Values[i];
-                foreach (var v in values) row[v] = b.Numbers.First(n => n.Name == f[v]).Values[i].ToString("G10", CultureInfo.InvariantCulture);
-                all.Add(row);
+                if (built[c] is not { } b) { notBuilt.Add($"{some[c].Name} ({why[c]})"); continue; }
+                if (count + b.Rows > MostBuilt) { noRoom.Add(some[c].Name); built[c] = null; continue; } // a smaller one after it may still go in
+                count += b.Rows;
             }
+            Parallel.For(0, some.Length, c =>
+            {
+                if (built[c] is not { } b) return;
+                var steps = b.Texts.First(t => t.Name == "StepType").Values;
+                var names = keys.Select(k => (k, b.Texts.First(t => t.Name == f[k]).Values)).ToArray();
+                var numbers = values.Select(v => (v, b.Numbers.First(n => n.Name == f[v]).Values)).ToArray();
+                var rows = new string[b.Rows][];
+                for (var i = 0; i < rows.Length; i++)
+                {
+                    var row = rows[i] = new string[f.Count];
+                    Array.Fill(row, "");
+                    row[oc] = some[c].Name;
+                    if (ct >= 0) row[ct] = "Combination";
+                    if (st >= 0) row[st] = !turned ? steps[i] : steps[i] switch { "Max" => "Min", "Min" => "Max", var step => step };
+                    foreach (var (k, of) in names) row[k] = of[i];
+                    foreach (var (v, of) in numbers) row[v] = of[i].ToString("G10", CultureInfo.InvariantCulture);
+                }
+                made[c] = rows;
+            });
+            foreach (var rows in made) if (rows is not null) all.AddRange(rows);
         }
         if (noRoom.Count > 0) notes.Add($"'{table}': {noRoom.Count} combinations left out, for the results to stay small enough to open: {string.Join(", ", noRoom.Take(4))}{(noRoom.Count > 4 ? ", ..." : "")}. Their load cases are there.");
         if (notBuilt.Count > 0) notes.Add($"'{table}': {notBuilt.Count} combinations not built from the load cases: {string.Join("; ", notBuilt.Take(4))}{(notBuilt.Count > 4 ? "; ..." : "")}.");

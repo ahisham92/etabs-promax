@@ -36,9 +36,13 @@ internal sealed class EarlyResults : IDisposable
     /// <summary>How often the result files are looked at once the .LOG says the analysis is complete.</summary>
     internal static TimeSpan Every { get; set; } = TimeSpan.FromSeconds(1);
 
+    /// <summary>How soon they are looked at again after that: the program has answered by then, so they are whole unless the disk is still at it.</summary>
+    private static readonly TimeSpan Again = TimeSpan.FromMilliseconds(250);
+
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
     private readonly string _at;
+    private readonly ManualResetEventSlim _shown = new();
 
     /// <summary>The folder a run copy's early results are in, beside its results folder.</summary>
     internal static string Folder(string runFolder, string copyName) => Path.Combine(runFolder, copyName + " first results");
@@ -52,7 +56,7 @@ internal sealed class EarlyResults : IDisposable
     /// trouble only means the results come when the program answers, as they did before; it is said in <paramref name="say"/>.
     /// <paramref name="designing"/>: a design comes after the analysis (<see cref="Automatic"/>).
     /// </summary>
-    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false)
+    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false, Action<List<(string Name, TableData Data)>, TimeSpan>? more = null)
     {
         _at = Folder(runFolder, copyName);
         _thread = new Thread(() =>
@@ -73,21 +77,38 @@ internal sealed class EarlyResults : IDisposable
                         {
                             if (Make(edb, Folder(runFolder, copyName), program, model.Model, stamp, out why) is { } made)
                             {
-                                var pack = Pack(model, program, made, comments, modelStamp, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)), designing);
-                                if (!_stop.IsCancellationRequested) { ready(pack); said = true; }
+                                // The joint and member results at once, and the building's own tables when they are made: on the large building those
+                                // take seconds, and everything waited for them (Ahmed 2027-01-01: the user must not feel any difference after the program's analysis).
+                                var pack = Pack(model, program, made, comments, modelStamp, designing: designing);
+                                if (_stop.IsCancellationRequested) return;
+                                ready(pack); said = true;
+                                _shown.Set();
+                                var watch = System.Diagnostics.Stopwatch.StartNew();
+                                if (First(model, program, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)), designing) is { Count: > 0 } tables && !_stop.IsCancellationRequested) more?.Invoke(tables, watch.Elapsed);
                                 return;
                             }
                         }
                         before = now;
                     }
-                    if (_stop.Token.WaitHandle.WaitOne(Every)) break;
+                    if (_stop.Token.WaitHandle.WaitOne(before is null || Every < Again ? Every : Again)) break;
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException) { why = ex.Message; }
             catch (OutOfMemoryException) { CsiProMax.Assistant.OutOfMemory.Free(); why = "not enough memory"; }
-            finally { if (!said && why is not null) say($"The results could not be shown before {program.Name} answered ({why}), so they come after it."); }
+            finally { _shown.Set(); if (!said && why is not null) say($"The results could not be shown before {program.Name} answered ({why}), so they come after it."); }
         }) { IsBackground = true, Name = "CSI ProMax early results" };
         _thread.Start();
+    }
+
+    /// <summary>
+    /// Waits until the joint and member results are on the model, or cannot be, and no longer than <paramref name="most"/>. Without a design the Run's own
+    /// reading begins as soon as the program has answered, and until 2027-01-01 it stopped these, which are ready in a few seconds, for its own after 25 s.
+    /// </summary>
+    internal void Shown(TimeSpan most, Func<bool>? cancelled = null)
+    {
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        while (!_shown.Wait(50) && since.Elapsed < most && cancelled?.Invoke() != true) { }
+        if (!_shown.IsSet) _stop.Cancel(); // what comes later than that is not put over the Run's own
     }
 
     /// <summary>No more is shown: the program has answered. Waits for what is being made.</summary>
@@ -186,10 +207,15 @@ internal sealed class EarlyResults : IDisposable
             foreach (var gone in listed.Where(c => c is not null && left.Contains(c.ToString())).ToList()) listed.Remove(gone);
         manifest["deferred"] = new JsonArray(Names[program.Key].Where(n => NumericResults.CallFor(n) is { } c && calls.Contains(c)).Select(n => (JsonNode)n).ToArray());
         // The building's own first tables; without them the joint and member results are still shown.
-        if (files is not null)
-            try { foreach (var (name, data) in Tables(model, program, files, left)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or IndexOutOfRangeException) { }
+        if (files is not null) foreach (var (name, data) in First(model, program, files, designing)) pack["tables"]![name] = MadeTables.Json(name, data, MadeTables.Said(program));
         return pack;
+    }
+
+    /// <summary>The building's own first tables (<see cref="Tables"/>); none when they cannot be made.</summary>
+    private static List<(string Name, TableData Data)> First(OfflineEtabs model, CsiProgram program, string files, bool designing)
+    {
+        try { return Tables(model, program, files, designing ? Automatic(model.Model) : []); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or IndexOutOfRangeException or AggregateException) { return []; }
     }
 
     /// <summary>The combinations a design makes anew: the program's own design combinations, and those that hold one. Until the design has set them the file's

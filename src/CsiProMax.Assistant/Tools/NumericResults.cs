@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
@@ -1312,6 +1313,60 @@ internal static class NumericResults
     }
 
     /// <summary>
+    /// The columns of a load case of very many rows as the numbers themselves, which follow the answer's text (Ahmed 2027-01-01: what comes after the
+    /// program's analysis must not be felt). One load case of the large building's floors and walls is 467,854 rows: its numbers are ready in 0.15 s,
+    /// but writing them as 129 MB of text took 2 s and reading that back in the page 1.5 s more. The page makes a row only where one is shown.
+    /// </summary>
+    internal sealed class Columns
+    {
+        /// <summary>Fewer rows are sent as text, which takes no time then.</summary>
+        internal static int Least { get; set; } = 50_000;
+        private readonly List<byte[]> _parts = [];
+        private long _length;
+
+        private long Put(byte[] part) { var at = _length; _parts.Add(part); _length += part.Length; if (_length % 8 is > 0 and var over) { _parts.Add(new byte[8 - over]); _length += 8 - over; } return at; }
+
+        /// <summary>A table: each field is a list of names with each row's place in it, one name for every row, or numbers with the form they are written in.</summary>
+        internal JsonObject Of(string name, Read read, string loadCase, List<(string Name, string[] Values)> keys, List<(string Name, double[] Values)> nums, int obj, int elm, List<string> fields)
+        {
+            static string Clean(string s) => s.AsSpan().IndexOfAny('\t', '\n', '\r') < 0 ? s : s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+            var coded = new (List<string> Names, byte[] At)[keys.Count];
+            Parallel.For(0, keys.Count, k =>
+            {
+                List<string> names = []; var place = new Dictionary<string, int>(StringComparer.Ordinal); var at = new int[read.Rows];
+                string? last = null; var of = 0;
+                for (var i = 0; i < at.Length; i++)
+                {
+                    var v = keys[k].Values[i];
+                    // A joint of the analysis mesh has no object of its own: it is named by its element joint.
+                    if (k == obj && v.Length == 0 && elm >= 0) v = keys[elm].Values[i];
+                    if (!ReferenceEquals(v, last)) { last = v; if (!place.TryGetValue(v, out of)) { place[v] = of = names.Count; names.Add(Clean(v)); } }
+                    at[i] = of;
+                }
+                coded[k] = (names, MemoryMarshal.AsBytes(at.AsSpan()).ToArray());
+            });
+            var columns = new JsonArray(coded.Select(c => (JsonNode)new JsonObject { ["names"] = new JsonArray(c.Names.Select(n => (JsonNode)n).ToArray()), ["at"] = Put(c.At) }).ToArray()) { new JsonObject { ["one"] = Clean(loadCase) } };
+            foreach (var n in nums) columns.Add(new JsonObject { ["digits"] = n.Name == "StepNum" ? 0 : read.Width == 4 ? 7 : 10, ["at"] = Put(MemoryMarshal.AsBytes(n.Values.AsSpan(0, read.Rows)).ToArray()) });
+            return new JsonObject { ["name"] = name, ["fields"] = new JsonArray(fields.Select(f => (JsonNode)f).ToArray()), ["count"] = read.Rows, ["columns"] = columns };
+        }
+
+        /// <summary>The whole answer: how long its text is, in eight bytes, the text filled up to eight, and the columns.</summary>
+        internal byte[]? With(JsonObject answer)
+        {
+            if (_length == 0) return null;
+            var text = Encoding.UTF8.GetBytes(answer.ToJsonString());
+            var start = 8 + (text.Length + 7) / 8 * 8;
+            var all = new byte[start + _length];
+            BitConverter.TryWriteBytes(all, (long)text.Length);
+            all.AsSpan(8, start - 8).Fill((byte)' ');
+            text.CopyTo(all, 8);
+            long at = start;
+            foreach (var p in _parts) { p.CopyTo(all, at); at += p.Length; }
+            return all;
+        }
+    }
+
+    /// <summary>
     /// A load case's rows as text for the Engine's page: a line a row, tabs between the fields. The shells of a large
     /// model are 467,854 rows of 23 fields a load case; as a list of lists they took 10 s to write and read back
     /// (Ahmed 2026-12-23: "in no time"), as text about one.
@@ -1362,7 +1417,7 @@ internal static class NumericResults
     /// definition is given. A load case not in the folder yet (or not read) is said in the notes and left out of
     /// <paramref name="served"/>; <paramref name="reading"/> is false once the run that reads the folder has ended. Null when the folder is not of this analysis or does not have every table asked.
     /// </summary>
-    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false, bool reading = true)
+    internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false, bool reading = true, Columns? columns = null)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         // Joint Drifts and Joint Design Reactions of a large model, made from the joint results (JointTables)
@@ -1466,6 +1521,13 @@ internal static class NumericResults
                 var obj = keys.FindIndex(k => k.Name == "Obj");
                 var elm = keys.FindIndex(k => k.Name == "Elm");
                 var of = mode > 0 ? modal : c;
+                if (columns is not null && cases.Count == 1 && g.Count() == 1 && read.Rows >= Columns.Least)
+                {
+                    tables[name] = columns.Of(name, read, of, keys, nums, obj, elm, fields);
+                    given[c] = given.GetValueOrDefault(c) + 1;
+                    foreach (var say in flat.Distinct()) notes.Add($"{name}: {say}.");
+                    continue;
+                }
                 if (text) written.AddRange(Written(read, of, keys, nums, place, fields.Count, obj, elm));
                 else for (var i = 0; i < read.Rows; i++)
                 {
@@ -1485,6 +1547,7 @@ internal static class NumericResults
                 }
                 given[c] = given.GetValueOrDefault(c) + 1;
             }
+            if (tables.ContainsKey(name)) continue; // given as columns
             foreach (var say in flat.Distinct()) notes.Add($"{name}: {say}.");
             // A row read before a later field was added is as long as the fields it had: the Viewer reads it by index.
             tables[name] = new JsonObject { ["name"] = name, ["fields"] = new JsonArray((fields ?? []).Select(f => (JsonNode)f).ToArray()), [text ? "text" : "rows"] = text ? string.Join("\n", written.Where(w => w.Length > 0)) : rows };
