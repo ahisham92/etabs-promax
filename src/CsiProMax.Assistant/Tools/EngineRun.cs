@@ -872,10 +872,6 @@ public static class EngineRun
                 if (numeric is not null && !_cancel)
                     try { var said = numeric.ProveModes(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" not proven", StringComparison.Ordinal))); } }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The modes of the frames and shells could not be checked: " + ex.Message); }
-                // Every element of a large model's shells, of which a few were checked so far: last, as nothing waits for it (2026-12-31).
-                if (numeric is not null && !_cancel)
-                    try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
-                    catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
                 // The frame stresses of every load case from the frame forces, when a load case of the program's own is the same (2026-12-31).
                 if (numeric is not null && copyName is not null && !_cancel)
                 {
@@ -894,6 +890,15 @@ public static class EngineRun
                         jointTables |= said.Count > 0;
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The joint tables could not be made from the joint results: " + ex.Message); }
+                // The forces the beams, columns and braces are designed for, from the frame forces: the program itself takes many minutes for them (Ahmed 2027-01-01).
+                if (numeric is not null && copyName is not null && !_cancel)
+                    try
+                    {
+                        var said = DesignForces.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, _model!.Model, ranCombos);
+                        lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
+                        jointTables |= said.Count > 0;
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The forces of the designs could not be made from the frame forces: " + ex.Message); }
                 if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
                 var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls, known);
                 whole.Lines.AddRange(comboLines);
@@ -934,6 +939,11 @@ public static class EngineRun
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design but its saved model holds no connection."); _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
+            // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
+            // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
+            if (numeric is not null && !_cancel)
+                try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
             if (built.Tables.Count > tablesBefore || jointTables) built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { lock (Gate) Lines.Add($"The review pack could not be saved to {packFile}: {ex.Message}"); packFile = ""; }

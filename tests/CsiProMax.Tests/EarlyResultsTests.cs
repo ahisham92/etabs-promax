@@ -349,6 +349,40 @@ static partial class SolvedResultsTests
             }
         });
 
+        yield return ("results before the program answers: several beams or panels of one spandrel are cut at the two ends of their row (2027-01-01)", () =>
+        {
+            // ES1, ETABS 23.2: two beams of 5 and 7 m with one label are listed at 130 and 142, two panels with a wall between them at 131 and 136
+            var beams = EarlyMembers.InRow([((142, 40), (135, 40)), ((130, 40), (135, 40))], touching: true, 1e-3);
+            Check(beams is { Left: (130, 40), Right: (142, 40), First: 1, Last: 0, Ex: 1, Ey: 0 }, "two beams: " + beams);
+            Check(EarlyMembers.InRow([((131, 72), (133, 72)), ((134, 72), (136, 72))], touching: false, 1e-3) is { Left: (131, 72), Right: (136, 72), First: 0, Last: 1 }, "two panels with a wall between them");
+            Check(EarlyMembers.InRow([((0, 6), (0, 0))], touching: true, 1e-3) is { Left: (0, 0), Right: (0, 6), Ey: 1 }, "one beam along Y, drawn backwards");
+            Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((6, 0), (9, 0))], touching: true, 1e-3) is null, "beams with a gap are left to ETABS");
+            Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((5, 0), (5, 4))], touching: true, 1e-3) is null, "and so are beams round a corner");
+            Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((4, 0), (9, 0))], touching: false, 1e-3) is null, "and members over each other");
+        });
+
+        yield return ("results before the program answers: two walls that hold each other's joints share their forces as ties do, with what comes round (2027-01-01)", () =>
+        {
+            // ES1's walls: a joint 2/3 of the way up the side of the one that stops, whose top is half way up an element of the one that goes through
+            double[] up = [0, 0, 3.5], other = [0, 0, 7.0 / 3];
+            double[] f = [3, -2, 5, 1, 4, -6];
+            double[] To(double[] way) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * f[c]))];
+            // both ends together carry the place's forces, and its moments about the place
+            var (top, foot) = (To(Ties.Carried(up, 2.0 / 3)), To(Ties.Carried([0, 0, -3.5], 1.0 / 3)));
+            double a = 3.5 / 3, b = -7.0 / 3; // from the place up to the top, and down to the foot
+            double[] all = [top[0] + foot[0], top[1] + foot[1], top[2] + foot[2], top[3] + foot[3] - a * top[1] - b * foot[1], top[4] + foot[4] + a * top[0] + b * foot[0], top[5] + foot[5]];
+            Check(all.Zip(f).All(p => Math.Abs(p.First - p.Second) < 1e-12), "in balance: " + string.Join(" ", all));
+            // the place gives the top 2/3 of an upright force, and the top gives half of what it has back: 1 / (1 - 2/3 x 1/2) = 1.5
+            var ways = Ties.Together(2, [(1, 0, Ties.Carried(other, 0.5)), (0, 1, Ties.Carried(up, 2.0 / 3))])!;
+            Check(Math.Abs(ways[0][14] - 1.5) < 1e-12 && Math.Abs(ways[1][14] - 0.75) < 1e-12, $"upright: {ways[0][14]} and {ways[1][14]}");
+            // and the same as going round it again and again
+            double[] had = [.. f], once = [.. f];
+            double[] By(double[] way, double[] v) => [.. Enumerable.Range(0, 6).Select(r => Enumerable.Range(0, 6).Sum(c => way[6 * r + c] * v[c]))];
+            for (var i = 0; i < 200; i++) { once = By(Ties.Carried(other, 0.5), By(Ties.Carried(up, 2.0 / 3), once)); had = [.. had.Zip(once, (x, y) => x + y)]; }
+            Check(To(ways[0]).Zip(had).All(p => Math.Abs(p.First - p.Second) < 1e-9), "all six: " + string.Join(" ", To(ways[0])) + " / " + string.Join(" ", had));
+            Check(Ties.Together(2, [(1, 0, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)]), (0, 1, [.. Enumerable.Range(0, 36).Select(i => i % 7 == 0 ? 1.0 : 0)])]) is null, "joints that only hand it back have no answer");
+        });
+
         yield return ("results before the program answers: pier, spandrel, wall and story forces are the program's own tables' in every run we have both of (CPM_CUTS)", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_CUTS") is not { Length: > 0 } root) return;
@@ -364,6 +398,16 @@ static partial class SolvedResultsTests
             }
         });
 
+        yield return ("section cuts: the place of a cut and the corners of a drawn one are lengths when the units change (RS9, 2027-01-01)", () =>
+        {
+            var m = new CsiProMax.Model.StructuralModel { Units = new() { Force = "KN", Length = "MM", Temperature = "C" } };
+            m.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = [
+                "  SECTIONCUT \"X 1\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Analysis\"  X 1000 Y -2500 Z 3000 ROTABOUTZ 30 ROTABOUTYY 0 ROTABOUTXXX 0",
+                "  SECTIONCUT \"Q\"  QUADPOINT 1 QUADX 71100 QUADY -500 QUADZ 3000"] });
+            var lines = CsiProMax.Model.ModelUnits.Convert(m, new() { Force = "KN", Length = "M", Temperature = "C" }).Passthrough[0].Lines;
+            Check(lines[0].Contains("\"X 1\"") && lines[0].Contains(" X 1 Y -2.5 Z 3 ROTABOUTZ 30 ") && lines[1].EndsWith("QUADPOINT 1 QUADX 71.1 QUADY -0.5 QUADZ 3"), string.Join(" / ", lines));
+        });
+
         yield return ("results before the program answers: which section cuts are made from the files, in both programs' ways of keeping them (2026-12-31)", () =>
         {
             var m = new CsiProMax.Model.StructuralModel();
@@ -374,13 +418,14 @@ static partial class SolvedResultsTests
                 "  SECTIONCUT \"D\"  DEFINEDBY \"Quads\"  GROUP \"G1\"  CUTFOR \"Analysis\"  ROTABOUTZ 0 ROTABOUTYY 0 ROTABOUTXXX 0",
                 "  SECTIONCUT \"E\"  DEFINEDBY \"Group\"  GROUP \"G1\"  CUTFOR \"Wall Design\"  DESIGNANGLE 0  CUTSIDE \"Top\""] });
             var (cuts, left) = EarlyCuts.Defs(m);
-            Check(left == 2 && cuts.Select(c => c.Name + c.Group + c.At).SequenceEqual(["AG1", "BG1(1, 2, 3)"]), "ETABS: " + string.Join(" ", cuts) + " " + left);
+            Check(left == 1 && cuts.Select(c => c.Name + c.Group + c.At + c.Turn[0]).SequenceEqual(["AG10", "BG1(1, 2, 3)0", "CG130"]), "ETABS: " + string.Join(" ", cuts) + " " + left);
             var s = new CsiProMax.Model.StructuralModel { DefinitionTables = new() { ["Section Cut Definitions"] = [
                 new() { ["Name"] = "SCG", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["LocX"] = "0", ["RotAboutZ"] = "0" },
-                new() { ["Name"] = "SCQ", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5" }] } };
-            s.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = ["  SECTIONCUT \"SCG\" GROUP \"CUTG\"", "  SECTIONCUT \"SCQ\" GROUP \"ALL\""] });
+                new() { ["Name"] = "SCQ", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5" }, // one corner short: left to the program
+                new() { ["Name"] = "SQ1", ["ResultType"] = "Analysis", ["ResultLoc"] = "Default", ["DefinedBy"] = "Quadrilateral", ["Quads"] = "-1,-1,5;13,-1,5;13,1,5;-1,1,5" }] } };
+            s.Passthrough.Add(new CsiProMax.Model.RawSection { Heading = "SECTION CUTS", Lines = ["  SECTIONCUT \"SCG\" GROUP \"CUTG\"", "  SECTIONCUT \"SCQ\" GROUP \"ALL\"", "  SECTIONCUT \"SQ1\" GROUP \"ALL\""] });
             (cuts, left) = EarlyCuts.Defs(s);
-            Check(left == 1 && cuts is [{ Name: "SCG", Group: "CUTG", At: null }], "SAP2000: " + string.Join(" ", cuts) + " " + left);
+            Check(left == 1 && cuts is [{ Name: "SCG", Group: "CUTG", At: null, Quads: null }, { Name: "SQ1", Quads: [{ Length: 4 }] }], "SAP2000: " + string.Join(" ", cuts) + " " + left);
         });
 
         yield return ("results before the program answers: the tables made from the files stay on the model from one shown pack to the next until the program's own come, and are held against those (Ahmed 2026-12-31)", () =>

@@ -70,8 +70,6 @@ static class SteppedResultsTests
             foreach (var (name, (f, rows)) in own)
             {
                 if (read[name + PackTables.StepSuffix] is not JsonObject t) { wrong.Add($"{name} has no steps"); continue; }
-                // a cut by a drawn area is left to the program
-                rows.RemoveAll(r => r[0] == "SCQ");
                 var g = t["fields"]!.AsArray().Select(x => x!.ToString()).ToList();
                 wrong.AddRange(Against(name, f, rows.Where(r => r[f.IndexOf("StepType")] == "Step" && r[f.IndexOf("CaseType")] == "LinMSStat"), g, t["rows"]!.AsArray().Select(r => r!.AsArray().Select(x => x!.ToString()).ToArray())));
             }

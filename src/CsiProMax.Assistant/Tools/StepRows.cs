@@ -49,12 +49,17 @@ internal static class StepRows
     /// Null when the program's rows are the ones made, of each load case that is not a combination or a mode: every value to the last digit the
     /// program writes. Else the first that is not.
     /// </summary>
-    /// <param name="written">Half of the last digit the made rows are written to, for a program that writes more (SAP2000 gives every digit, and -7E-15 for a force of nothing).</param>
-    internal static string? Differs(TableData theirs, IReadOnlyList<string> fields, IEnumerable<string[]> made, double written = 0)
+    /// <remarks>Half of the last digit the made rows are written to is no difference: a program can write more (SAP2000 gives every digit, and -7E-15 for a
+    /// force of nothing; ETABS 2.31E-05 kN in a large building's base reactions, where ours is rounded to 0: large Run 12, 2027-01-01).</remarks>
+    internal static string? Differs(TableData theirs, IReadOnlyList<string> fields, IEnumerable<string[]> rows)
     {
+        var made = rows.ToList();
         List<string> f = [.. theirs.Fields], g = [.. fields];
         var names = Naming.Where(n => f.Contains(n) && g.Contains(n)).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n))).ToArray();
         var values = f.Where(n => g.Contains(n) && !Naming.Contains(n) && n is not ("CaseType" or "Label")).Select(n => (Theirs: f.IndexOf(n), Ours: g.IndexOf(n), Name: n)).ToArray();
+        static int Digits(string v) => v.Contains('E') || v.IndexOf('.') is not (>= 0 and var dot) ? 0 : v.Length - dot - 1;
+        var digits = values.Select(v => made.Count == 0 ? 0 : made.Max(m => Digits(m[v.Ours]))).ToArray();
+        var written = digits.Select(d => (d > 0 ? d : digits.DefaultIfEmpty(0).Max()) is > 0 and var n ? 0.51 * Math.Pow(10, -Math.Max(4, n)) : 0).ToArray();
         var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
         foreach (var r in theirs.Rows) by.TryAdd(string.Join("\u0001", names.Select(n => n.Theirs < r.Length ? Named(n.Ours, r[n.Theirs]) : "")), r);
         var seen = 0;
@@ -66,10 +71,11 @@ internal static class StepRows
             if (!by.TryGetValue(key, out var r)) return $"it does not list {who}";
             seen++;
             var rough = f.Contains("StripObject") ? EarlyStrips.Rough * values.Max(v => Math.Abs(Value(m[v.Ours]) ?? 0)) : 0;
-            foreach (var (a, b, name) in values)
+            for (var k = 0; k < values.Length; k++)
             {
+                var (a, b, name) = values[k];
                 var (x, y) = (a < r.Length ? r[a] : "", m[b]);
-                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough + written)) return $"{who}: {name} {x}, made {y}";
+                if (x != y && !(Value(x) is { } p && Value(y) is { } q && Math.Abs(p - q) <= LastDigit(x) + 2e-6 * Math.Abs(p) + rough + written[k])) return $"{who}: {name} {x}, made {y}";
             }
         }
         return seen > 0 ? null : "none of its load cases can be compared";
@@ -116,7 +122,7 @@ internal static class StepRows
             if (type < 0 || theirs.Fields.ToList().IndexOf("StepType") is >= 0 and var own1 && theirs.Rows.Any(r => own1 < r.Length && r[own1] == Type)) continue; // Story Stiffness has every step of its own
             var each = (steps.TryGetValue(name, out var kept) ? kept : data.Rows).Where(r => r[type] == Type).ToList();
             if (each.Count == 0) continue;
-            if (Differs(theirs, data.Fields, data.Rows.Where(r => r[type] is "" or "Max" or "Min"), program.Key == CsiProgram.Sap2000.Key ? 5.1e-5 : 0) is { } not) { said.Add($"The steps of {string.Join(", ", several.Take(3))}{(several.Count > 3 ? ", ..." : "")} are not shown in {name}: {program.Name}'s own is another ({not})."); continue; }
+            if (Differs(theirs, data.Fields, data.Rows.Where(r => r[type] is "" or "Max" or "Min")) is { } not) { said.Add($"The steps of {string.Join(", ", several.Take(3))}{(several.Count > 3 ? ", ..." : "")} are not shown in {name}: {program.Name}'s own is another ({not})."); continue; }
             tables[name + PackTables.StepSuffix] = new JsonObject
             {
                 ["name"] = name + PackTables.StepSuffix,

@@ -125,14 +125,55 @@ try {
     [IO.File]::WriteAllText($xml, $shownText, $mark)
     & $keeper @common
     Check ([IO.File]::ReadAllText($xml) -ceq ($xmlHead + "&gt;`r`n" + $theirs + '&lt;/ArrayOfString&gt;' + $xmlTail)) "an entry of ours that is not hidden is taken out too, and another vendor's stays as it is"
-    # SAP2000 26 wrote ours with no path (2027-01-01): told by its name.
+    # SAP2000 26.3 takes only the name from our line in its .ini, not the file, and cannot open CSI ProMax then
+    # (2027-01-01): from 26 on it is named, with its file, in .settings and not in the .ini.
     $sapXml = Join-Path (Split-Path -Parent $sap) 'SAP2000v26.settings'
     $noPath = (Entry 'CsiProMaxSapPlugin' 'x' 'false').Replace('&amp;lt;m_Path&amp;gt;x&amp;lt;/m_Path&amp;gt;', '&amp;lt;m_Path /&amp;gt;')
-    [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $noPath.Replace('CsiProMaxSapPlugin', 'Else') + $noPath + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
+    $elseNoPath = $noPath.Replace('CsiProMaxSapPlugin', 'Else')
+    $right = (Entry 'CsiProMaxSapPlugin' (Join-Path $folder 'CsiProMaxSapPlugin.dll') 'false').Replace('m_found&amp;gt;false', 'm_found&amp;gt;true').Replace('&amp;lt;m_Info /&amp;gt;', '&amp;lt;m_Info&amp;gt;' + [regex]::Match((Get-Content -Raw -LiteralPath $keeperFile), "info = '(.*?)'").Groups[1].Value + '&amp;lt;/m_Info&amp;gt;')
+    $want = $xmlHead + "&gt;`r`n" + $elseNoPath + $right + '&lt;/ArrayOfString&gt;' + $xmlTail
+    foreach ($start in @(@('with no path', ($elseNoPath + $noPath)), @('missing', $elseNoPath), @('twice', ($elseNoPath + $right + $right)))) {
+        [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $start[1] + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
+        & $keeper @common
+        Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) "SAP2000 26, ours $($start[0]) in the list: named once with its file there, out of the .ini, and another plug-in with no path stays"
+    }
+    # Its own ClassVersion is kept, and with no entry to go by one is made only for SAP2000 26.3: a wrong one makes it end.
+    [IO.File]::WriteAllText($sapXml, ($xmlHead + "&gt;`r`n" + $noPath.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $xmlTail), $mark)
     & $keeper @common
-    Check ([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + "&gt;`r`n" + $noPath.Replace('CsiProMaxSapPlugin', 'Else') + '&lt;/ArrayOfString&gt;' + $xmlTail)) 'an entry of ours with no path is taken out, and another plug-in with no path stays'
+    Check ([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + "&gt;`r`n" + $right.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $xmlTail)) 'SAP2000 26: the entry keeps the ClassVersion SAP2000 gave it'
+    [IO.File]::WriteAllText($sapXml, ($xmlHead + ' /&gt;' + $xmlTail), $mark)
+    & $keeper @common
+    Check (([IO.File]::ReadAllText($sapXml) -ceq ($xmlHead + ' /&gt;' + $xmlTail)) -and ((Text $sap) -match 'PlugInName=CsiProMaxSapPlugin')) 'SAP2000 26: with no entry to go by none is made up, and the .ini names CSI ProMax'
+    [IO.File]::WriteAllText($sapXml, $want, $mark)
+    & $keeper @common
+    Check (([IO.File]::ReadAllText($sapXml) -ceq $want) -and ((Text $sap) -ceq $emptied)) 'SAP2000 26: a second look changes neither file'
     $source = Get-Content -Raw -LiteralPath $keeperFile
+    # A PC where CSI ProMax is new: SAP2000 26.3's empty list gets the whole entry, so the first click works.
+    & {
+        $tree = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$null, [ref]$null)
+        foreach ($f in $tree.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -in 'Edit-SettingsList', 'Get-EntryValue', 'ConvertTo-Xml', 'Edit-SettingsAdd', 'Leaf' }, $true)) { . ([scriptblock]::Create($f.Extent.Text)) }
+        $menuText = 'CSI ProMax'
+        $ours = @{ Program = 'SAP2000'; Name = 'CsiProMaxSapPlugin'; Dll = 'CsiProMaxSapPlugin.dll' }
+        $at = $xmlTail.Replace('</Settings>', "  <DefaultFunctionPath>C:\CSI\SAP2000 26\</DefaultFunctionPath>`r`n</Settings>")
+        $file = Join-Path $folder 'CsiProMaxSapPlugin.dll'
+        function Get-Release([string]$program) { if ($program -eq 'C:\CSI\SAP2000 26\SAP2000.exe') { '26.3' } }
+        Check ((Edit-SettingsAdd ($xmlHead + ' /&gt;' + $at) $ours $file) -ceq ($xmlHead + "&gt;`r`n" + $right.Replace('ClassVersion&amp;gt;1', 'ClassVersion&amp;gt;2') + '&lt;/ArrayOfString&gt;' + $at)) 'SAP2000 26.3, an empty list: the entry is the one it writes itself'
+        function Get-Release([string]$program) { '26.1' }
+        Check ($null -eq (Edit-SettingsAdd ($xmlHead + ' /&gt;' + $at) $ours $file)) 'another SAP2000 with an empty list: none is made up'
+    }
     Check ($source -match 'elseif \(Test-Busy \$item \$file.FullName\) \{ return') 'the .settings file waits only while the open program may be writing it'
+
+    # ETABS 23.2 stops reading its .ini at a recent model that is gone, before the plug-ins (Ahmed's PC, 2027-01-01).
+    & {
+        . ([scriptblock]::Create([regex]::Match($source, '(?s)function Edit-Recent.*?\n\}').Value))
+        function Test-Gone([string]$file) { $file -match 'gone' }
+        $line = " InputFilePath{0}={1}`r`n"
+        $was = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'C:\A\gone (CSI ProMax run).EDB') + ($line -f 3, 'C:\A\3.EDB') + ($line -f 4, '') + "`r`n[PlugIn]`r`n NumberPlugIns=0`r`n"
+        $want = "[System]`r`n" + ($line -f 1, 'C:\A\1.EDB') + ($line -f 2, 'C:\A\3.EDB') + ($line -f 3, '') + ($line -f 4, '') + "`r`n[PlugIn]`r`n NumberPlugIns=0`r`n"
+        Check ((Edit-Recent $was) -ceq $want) 'a recent model that is gone is taken out, and the ones that are there move up'
+        Check ($null -eq (Edit-Recent $want)) 'a list with none gone is not written again'
+        Check ((Edit-Recent ("[System]`r`n" + ($line -f 1, 'C:\gone'))) -ceq ("[System]`r`n" + ($line -f 1, ''))) 'the only one is taken out too'
+    }
 
     # UTF-16 settings keep their encoding.
     $utf16 = Join-Path (New-Item -ItemType Directory -Force -Path (Join-Path $settings 'SAFE 23')).FullName 'SAFE.ini'

@@ -3906,7 +3906,7 @@ public static class SdbModel
                 var known = cut is not null && BitConverter.ToInt32(block, 14) is 0 or 1 && (type != 1 || quads.Count > 0 || block[14] == 0) && BitConverter.ToInt32(block, 26) == quads.Count && xyz.All(q => q.All(a => a.Length == 4))
                     && (advanced is not null || block.AsSpan(80).SequenceEqual(SdbEdits.CutByGroup.AsSpan(80)))
                     // Beside a user's vectors SAP2000 has axes of its own there, which its export does not show (T07 of 2026-12-31).
-                    && (advanced is not null && tail.Length == SdbEdits.CutTail.Length && tail.AsSpan(0, 9).SequenceEqual(SdbEdits.CutTail.AsSpan(0, 9)) || tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || tail.SequenceEqual(SdbEdits.CutAxes(cut)));
+                    && (advanced is not null && tail.Length == SdbEdits.CutTail.Length && tail.AsSpan(0, 9).SequenceEqual(SdbEdits.CutTail.AsSpan(0, 9)) || tail.SequenceEqual(SdbEdits.CutTail) || tail.SequenceEqual(SdbEdits.CutTailWindow) || SdbEdits.AreCutAxes(tail, cut!));
                 var group = known ? Name(groups, BitConverter.ToInt32(block, 6), $"Section cut {name}'s group") : null;
                 if (group is null || cut is null)
                 {

@@ -99,11 +99,20 @@ internal static class EarlySolids
         }
         var none = new double[solved.Members.Patterns.Count];
         if (solved.IsSpectrum(name)) return [("Max", "", solved.SpectrumOf(name, u => At(u, none)!))];
-        if (solved.HistoryOf(name) is not null)
+        if (solved.HistoryOf(name) is { } history)
         {
+            // a load of the history on the elements themselves is not in the modes: its own part, as much as there is of it at every step
+            if (history.Loads is null) return null;
+            var own = solved.LoadsOn(history).ConvertAll(l => (Rows: At(solved.Still(), l.Factors), l.Of));
+            if (own.Exists(l => l.Rows is null)) return null;
+            own.RemoveAll(l => l.Rows!.All(r => r.All(x => x == 0)));
+            var at = 0;
             double[][]? high = null, low = null;
-            foreach (var v in solved.HistoryOf(name, u => At(u, none)!))
+            foreach (var modes in solved.HistoryOf(name, u => At(u, none)!))
             {
+                var v = modes;
+                if (own.Count > 0) v = [.. modes.Select((row, i) => row.Select((x, k) => x + own.Sum(l => l.Rows![i][k] * l.Of[at])).ToArray())];
+                at++;
                 high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
             }
             return high is null ? null : [("Max", "", high), ("Min", "", low!)];

@@ -195,6 +195,10 @@ public sealed class SolvedFrames
                     var held = mat.E * s.A * mat.Alpha * load.Values[0] * z;
                     p0 += held; p1 -= held;
                     break;
+                case SolvedMembers.LoadKind.Strain:
+                    var drawn = mat.E * s.A * load.Values[0] * z;
+                    p0 += drawn; p1 -= drawn;
+                    break;
                 case SolvedMembers.LoadKind.SelfWeight:
                     // a beam weighs over its clear length only, never taken as less than 1% of its length; a column over all of it
                     double a = 0, b = 1;
