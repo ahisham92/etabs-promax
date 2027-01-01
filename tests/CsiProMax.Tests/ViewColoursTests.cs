@@ -123,10 +123,10 @@ static class ViewColoursTests
             string Taken(string from, string to) { var i = html.IndexOf(from, StringComparison.Ordinal); return html[i..html.IndexOf(to, i, StringComparison.Ordinal)]; }
             var js = "const program = 'safe', num = String, isNum = x => x !== '' && isFinite(x), slabLevel = () => 7, opt = {}, look = {minLine: 1, printLine: 4};\n" + Taken("const norm = s =>", "\n") + "\n" + Taken("function col(fields", "\n") + "\n" +
                 "const P = {tables: {a: {name: 'Tendon - Total Elongation', fields: ['Name', 'Jacking Location', 'Force - End J', 'Elongation - End J'], units: ['', '', 'kN', 'mm'], rows: [['T1', 'J End', 100, 42.5]]}, b: {name: 'Strip Forces', fields: ['Strip', 'Station', 'GlobalX', 'GlobalY'], rows: [['CSA1', 0, 0, 1], ['CSA1', 2, 2, 1], ['CSA1', 2, 2, 1]]}}};\n" +
-                "const frames = [{id: 1, name: 'B1'}, {id: 2, name: 'B2'}, {id: 3, name: 'B3'}], assign = {f: {B2: {w: {fConn: 'Type SidePlate, Connection Location I-End'}}}}, design = [{key: 'connection', items: new Map([['x', {objs: [1]}]])}];\n" +
+                "const frames = [{id: 1, name: 'B1'}, {id: 2, name: 'B2'}, {id: 3, name: 'B3'}], assign = {f: {B2: {w: {fConn: 'Type SidePlate, Connection Location I-End'}}}}, design = [{key: 'connection', items: new Map([['x', {objs: [1]}], ['y', {objs: [3], rows: [{fields: ['End', 'D/C Ratio'], raw: ['J', 0.53]}]}]])}];\n" +
                 Taken("const rowsOfResult =", "function connDraw(") + Taken("let printing = null;", "function printed(") +
                 "console.log([tendonElong('T1'), tendonElong('T9'), JSON.stringify(stripStations('CSA1')), stripStations('no').length, JSON.stringify(connEnds().map(e => [e[0].name, e[1], e[2]])), printerMin(1).toFixed(2), printerMin(0.5).toFixed(2), screenMin()].join(';'));";
-            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B3\",false,0.53],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
             foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
