@@ -117,8 +117,8 @@ static class EdbPartsSectionTests
                 var s = after.First(x => x.Field("Name")!.Text == name).Items!;
                 for (var i = 0; i < places.Length; i++)
                     // Left as they are: ETABS stops its search for the plastic axis about 2 early in CC1 and CC3 (not in CC1's mirror image, CC4), draws a piece of a lip in the Z without one and
-                    // leaves two points out of CZ4's outline, and has another warping constant for a lip that is not upright.
-                    if (Math.Abs(s[places[i]].Double - values[i]) > Math.Max(1, Math.Abs(values[i])) * ((name[4..], places[i]) switch { ("CC1" or "CC3", 29 or 46) => 0.03, ("CZ3", 29 or 34 or 45 or 46) => 0.07, ("CZ4", 34 or 45 or 46) => 2e-4, ("CZ2" or "CZ4", 68) => 0.09, _ => 1e-6 })) off.Add($"{name} /{places[i]}: {s[places[i]].Double:G10}, ETABS's {values[i]:G10}");
+                    // leaves two points out of CZ4's outline.
+                    if (Math.Abs(s[places[i]].Double - values[i]) > Math.Max(1, Math.Abs(values[i])) * ((name[4..], places[i]) switch { ("CC1" or "CC3", 29 or 46) => 0.03, ("CZ3", 29 or 34 or 45 or 46) => 0.07, ("CZ4", 34 or 45 or 46) => 2e-4, _ => 1e-6 })) off.Add($"{name} /{places[i]}: {s[places[i]].Double:G10}, ETABS's {values[i]:G10}");
             }
             Check(off.Count == 0, "not ETABS's:\n" + string.Join("\n", off));
             var back = EdbSave.Open(output);

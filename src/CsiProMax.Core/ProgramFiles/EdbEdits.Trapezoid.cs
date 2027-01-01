@@ -372,7 +372,9 @@ public sealed partial class EdbEdits
         var onSide = cuts.First(p => OnSide(p) && !OnEnd(p));
         var onEnd = cuts.First(p => OnEnd(p) && !OnSide(p));
         // The shares of the cell's width and height that are cut off (98 trapezoids of ETABS's, 2026-12-22).
-        var across = !alwaysAlong && Math.Abs(onEnd.X - corner.X) / (right - left) + Math.Abs(onSide.Y - corner.Y) / (top - bottom) < 1;
+        // A side flatter than the cell's own diagonal is split the other way round (six of ETABS's own, 200 x 1500 / 900 to 350 x 1425 / 475, found 2027-01-01).
+        double wide = Math.Abs(onEnd.X - corner.X) / (right - left), high = Math.Abs(onSide.Y - corner.Y) / (top - bottom);
+        var across = !alwaysAlong && wide + high < 1 != wide > high;
         (double, double, double)[] halves = across ? [(0, 1, -onSide.Y), (0, -1, onSide.Y)] : [(1, 0, -onEnd.X), (-1, 0, onEnd.X)];
         return halves.Select(half => ClipPiece(piece, [half], tolerance));
     }

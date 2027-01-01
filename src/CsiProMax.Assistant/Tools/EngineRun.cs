@@ -947,6 +947,7 @@ public static class EngineRun
                 {
                     using var steps = PackTables.MultistepEnvelopes(window.Link, null);
                     var said = FrameStresses.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, Say, ranCombos);
+                    foreach (var line in said) Trace(folder, line); // why a large model's are read in full after all (S1, 2027-01-01)
                     lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
                     jointTables |= said.Count > 0;
                 }

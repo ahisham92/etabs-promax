@@ -244,7 +244,7 @@ static class ExtrasTests
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
             foreach (var step in new[] { "StepNumber", "StepNum" })
             {
-                var js = "let forces, reacts, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
+                var js = "let layerShown = null, forces, reacts, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
                     $"const P = {{tables: {{F: {{name: 'Element Forces - Frames', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'Station', 'M3'], rows: [['1', 'Modal', 'Mode', '1', '0', '10'], ['1', 'Modal', 'Mode', '2', '0', '20'], ['1', 'Dead', '', '', '0', '5']]}},\n" +
                     $"  R: {{name: 'Joint Reactions', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'FZ'], rows: [['7', 'Modal', 'Mode', '1', '3'], ['7', 'Modal', 'Mode', '2', '4'], ['7', 'Dead', '', '', '9']]}}}}}};\n" +
                     "readForces(); readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
@@ -252,7 +252,20 @@ static class ExtrasTests
                 Check(said == "Modal · Mode 1=10; Modal · Mode 2=20; Dead=5; Modal · Mode 1=3; Modal · Mode 2=4; Dead=9", step + ": " + said);
             }
         });
-        yield return ("extras: the time-dependent curves of a concrete are ETABS 23.2's own numbers, and a curve not seen equal is not drawn (pictures F2, 2027-01-01)", () =>
+        yield return ("extras: a SAP2000 column's steel has (O/S) after it when its design has an error, and is red only when the steel is too much (S1R, pictures 30 and 31, 2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
+            var js = "const unit = 'm', res = {}, len = () => 2, sub = (a, b) => a, add = a => a, mul = a => a, sapSectionArea = () => 1.1309734;" + Line("const norm = ") + Line("const sapErr = ") + Line("const sapEuler = ") + Fn("function sapConcreteLabels(") + "\n" +
+                "const most = 'The required column flexural reinforcing exceeds maximum limit.', euler = 'Column factored axial load exceeds 0.75*Euler Force (ACI 6.6.4.5.2).', none = 'No Messages';\n" +
+                "const of = (id, rows) => { const labels = [], it = {objs: [{a: 0, b: 1}], rows: rows.map(([v, e]) => ({fields: ['DesignType', 'PMMArea', 'ErrMsg'], raw: ['Column', v, e], vals: {PMMArea: v}}))}; const c = sapConcreteLabels(it, {id: 'sap:' + id, a: ['PMMArea'], pct: id === 'pct'}, labels, {txt: [], sel: []}, !!sapErr(it)); return labels.map(l => l.text) + ' ' + c; };\n" +
+                "const m33 = [[0.077472, most], [0.22723, most], [0.011, none]], m34 = [[0.22723, most], [0.028517, euler]], m35 = [[0.028517, euler], [0.067633, euler]], fine = [[0.01131, none]];\n" +
+                "console.log(['long', 'pct'].map(id => [m33, m34, m35, fine].map(m => of(id, m)).join('; ')).join(' | '));";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
+            Check(said == "0.2272 (O/S) 2; 0.2272 (O/S) 2; 0.0676 (O/S) 0.95; 0.0113 0.95 | 20.09% (O/S) 2; 20.09% (O/S) 2; 5.98% (O/S) 0.95; 1% 0.95", said);
+        });
+        yield return ("extras: the time-dependent curves of a concrete are ETABS 23.2's own numbers; steam curing, other ages and lightweight go by the codes' factors (pictures F2, 2027-01-01)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
@@ -274,7 +287,31 @@ static class ExtrasTests
             double[][] six = [[43, 26308.9, 2.737824, 0.000548], [45.08, 27979.38, 3.083717, 0.000569], [29.97, 25910.49, 3.950068, 0.000451], [29.97, 25910.49, 3.950068, 0.000421], [51.61, 29414.8, 3.582744, 0.000511], [47.62, 27979.38, 4.476743, 0.000598]];
             for (var k = 0; k < six.Length; k++) Near(parts[4 + k], six[k]); // the other six codes (P6, 2027-01-01)
             Near(parts[10], 4.87175, 4.015902, 3.291723, 2.567544); // NZS 3101 at 40, 60, 70 and 80% humidity; none at 30%
-            Check(parts[2] == "none none none", "a curve was drawn that was not seen equal: " + said);
+// Not seen in ETABS: ACI 209R-92 2.5.1, over its value at 7 days moist cured and at 3 days steam cured. Eurocode 2-2023 has no creep coefficient of its own here.
+            Near(parts[2], 1.475267 * Math.Pow(7 / 3.0, -0.094), 1.475267 * Math.Pow(4, -0.118) * Ratio(9972) / Ratio(9993)); Check(parts[2].EndsWith(" none"), said);
+            static double Ratio(double d) => Math.Pow(d, 0.6) / (10 + Math.Pow(d, 0.6));
+        });
+        yield return ("extras: a lightweight concrete's creep and shrinkage go by its code's own factors, and a damping ratio by the mode's period of the last run (2027-01-01)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            var at = html.IndexOf("\nconst matTimeItems = ", StringComparison.Ordinal);
+            var js = html[at..html.IndexOf('\n', at + 1)] + Fn("function matTimeCurve(") + Fn("function etabsModePeriod(") + "\n" +
+                "const v = {RelHumid: '50', ShrinkStart: '0', CementType: 'Class R', LtwtGrade: ''}, end = (i, o, c) => matTimeCurve(c || 'Eurocode 2-2004', matTimeItems[i], {...v, ...o}, 27.57903, 24855.57806, 300, 7, 0, 10000).at(-1)[1];\n" +
+                "const r = [2, 3].flatMap(i => [{LtwtGrade: 'LC 16/18 and lower', LtwtDensity: '1760'}, {LtwtGrade: 'LC 20/22 and higher', LtwtDensity: '1760'}].map(o => (end(i, o) / end(i, {})).toFixed(3)));\n" +
+                "for (const g of ['LC8 to LC16', 'LC20 to LC80']) r.push((end(2, {CementType: '42.5N', LtwtGrade: g, LtwtDensity: '2200'}, 'CEB-FIP 2010') / end(2, {CementType: '42.5N'}, 'CEB-FIP 2010')).toFixed(3));\n" +
+                "const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf('Case');\n" +
+                "var P = {tables: {a: {name: 'Modal Periods And Frequencies', fields: ['Case', 'Mode', 'Period'], rows: [['Modal', '1', '2.5'], ['Modal', '2', '1.25'], ['Ritz', '2', '0.5']]}}};\n" +
+                "r.push(etabsModePeriod(2, 'Modal'), etabsModePeriod('2', 'Ritz'), etabsModePeriod(2, ''), etabsModePeriod(9, 'Modal')); P = null; r.push(etabsModePeriod(1, 'Modal')); console.log(r.join(' '));";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
+            // 11.3.3 (2) raises the drying part of the shrinkage only, by 1.5 and 1.2.
+            Check(said == "0.832 0.640 1.460 1.184 1.300 1.000 1.25 0.5 1.25 0 0", said);
+        });
+        yield return ("extras: an arc of SAP2000's general reference line has as many steps as SAP2000 draws (four arcs of 26.3, read 2027-01-01)", () =>
+        {
+            int Steps(double degrees, double radius, double length, bool highway = false) => CsiProMax.ProgramFiles.SdbEdits.ArcSteps(degrees * Math.PI / 180, radius, length, 5, highway);
+            var got = $"{Steps(Math.Atan2(10, 30) * 180 / Math.PI, 41, 3)} {Steps((Math.Atan2(2, 30) + Math.Atan2(1, 30)) * 180 / Math.PI, 41, 3)} {Steps(90, 4, 3)} {Steps(Math.Atan2(10, 30) * 180 / Math.PI, 34.19, 3, highway: true)}";
+            Check(got == "39 42 18 4", "steps: " + got);
         });
         yield return ("extras: Merge Shells puts together the floors that touch, story by story and section by section (picture F6, 2027-01-01)", () =>
         {

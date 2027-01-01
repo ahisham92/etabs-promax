@@ -1600,7 +1600,7 @@ button,select,label,summary,input[type=checkbox],input[type=radio]{cursor:defaul
   </div>
 </main>
 <div class="bar" id="barsB" hidden></div>
-<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><button id="animB" title="Move the deformed shape" hidden>Start Animation</button><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
+<footer><span id="vname"></span><span id="hint">Ready</span><button id="sbCancel" hidden title="Cancel the run: only the program window the run opened is ended">Cancel</button><span id="sel"></span><span id="coords"></span><span id="stepWrap" hidden><button id="animB" title="Move the deformed shape" hidden>Start Animation</button><button id="stepB" title="The load case, mode or step before">&lt;&lt;</button><button id="stepF" title="The next load case, mode or step">&gt;&gt;</button></span><span id="similarWrap" hidden><select id="similar" title="Draw and select in a plan view on one story, on all stories, or on the story and its similar stories" style="height:19px;padding:0 2px"><option value="one">One Story</option><option value="all">All Stories</option><option value="similar">Similar Stories</option></select></span><select id="csys" title="Coordinate system" style="height:19px;padding:0 2px"><option>Global</option></select><span id="wpWrap" hidden style="margin-left:4px"><select id="wpMode" title="Drawing plane: World, or a work plane to draw on in the 3-D view (Engine Commands (Ctrl+Alt+E) > Work Planes)" style="height:19px;padding:0 18px 0 2px"></select></span><select id="unitsSap" hidden title="Units" style="height:19px;padding:0 2px"></select><button id="units" title="Units"></button><button id="fbFilter" disabled title="Filter: the selected objects by kind (Check All / Check None)"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 2h13l-5 6v5l-3 1.5V8z" fill="currentColor"/></svg><b id="fbN">0</b></button></footer>
 <div id="rubber"></div><div id="tip"></div><div id="dockHint"></div>
 <script id="pack" type="application/json"></script>
 <script>
@@ -1789,7 +1789,7 @@ function engineWith(pack, keep) {
   }
   engine.base = pack;
   if (!engine.res) { engineAskSaved(pack); return pack; }
-  const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from}), engine: true});
+  const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from, deferred: (engine.res.manifest || {}).deferred}), engine: true});
   // Results from a run in other units read in the units the model is shown in (the units control at the bottom right).
   const ru = (engine.res.manifest || {}).units, mu = (pack.manifest || {}).units, rt = ru && mu ? convertTables(engine.res.tables || {}, ru, mu) : engine.res.tables || {};
   for (const [n, t] of Object.entries(rt)) if (engineKinds(t) || !out.tables[n]) out.tables[n] = t;
@@ -2509,7 +2509,7 @@ function readRatios() {
   const o = $("colour").querySelector("[value=ratio]"); o.disabled = ratio.size === 0;
   if (o.disabled && $("colour").value === "ratio") $("colour").value = "kind";
   $("colour").querySelector("[value=material]").disabled = sectionMat.size === 0;
-  if (res.mode === "design" && !design.some(f => f.key === res.dfam)) res.mode = "model";
+  if (res.mode === "design" && res.dshow !== "etg:none" && !design.some(f => f.key === res.dfam)) res.mode = "model";
 }
 // The fields each thing is shown from, first the ones ETABS 23.2's own design tables have (their field keys, from its list
 // of tables), then the names an exported file or the API's summary gives. Asked for by name, so that a minimum steel, a
@@ -2598,6 +2598,7 @@ function buildDesignView() {
   if (res.mode === "loads") return buildLoadsView();
   if (res.mode === "strips") return etrStripForcesView();
   if (res.mode !== "design") return;
+  if (res.dshow === "etg:none") return etgNoneView();
   const fam = design.find(f => f.key === res.dfam); if (!fam) return;
   if (res.dshow && res.dshow.startsWith("in:")) return buildDesignInput(fam, res.dshow.slice(3));
   if (res.dshow && res.dshow.startsWith("etg:")) return etgDesignView(fam, res.dshow.slice(4));
@@ -2617,7 +2618,9 @@ function buildDesignView() {
       // A slab strip's stations and a punching check, at the points their own table gives; the largest is drawn first, so it is never the one left out.
       const text = x => show.ratio ? String(+x.toFixed(3)) : k !== 1 ? String(Math.round(x * k)) : fmt(x), at = it.rows.filter(r => r.at && has(r)), own = [];
       if (res.dvalues) for (const r of at) { const a = valOf(r, fa), b = fb ? valOf(r, fb) : undefined;
-        if (a !== undefined) own.push({at: r.at, pt: true, text: text(a), dy: fb ? -1 : 0, objs: [], v: a, over: show.ratio && a > 1}); if (b !== undefined) own.push({at: r.at, pt: true, text: text(b), dy: 1, objs: [], v: b}); }
+        // ETABS's Display Punching Check has the shear reinforcement with the ratio: the rails and the studs on each, from its table; how ETABS writes them is assumed (2027-01-01). // ETABS itself
+        const get = n => { const i = r.fields.findIndex(f => norm(f) === n); return i < 0 ? "" : String(r.raw[i] ?? ""); }, rails = fam.key === "punching" && show.id === "dc" && program !== "sap2000" && +get("numrails") > 0 ? `${+get("numrails")} x ${+get("studperrail") || "-"}` : "";
+        if (a !== undefined) own.push({at: r.at, pt: true, text: text(a), dy: fb || rails ? -1 : 0, objs: [], v: a, over: show.ratio && a > 1}); if (rails) own.push({at: r.at, pt: true, text: rails, dy: 1, objs: [], v: 0, words: true}); if (b !== undefined) own.push({at: r.at, pt: true, text: text(b), dy: 1, objs: [], v: b}); }
       // A check with no number says why in the table's own words, once, where it stands.
       const why = res.dvalues && !own.length ? said(it.rows) : "", place = it.rows.find(r => r.at); if (why && place) own.push({at: place.at, pt: true, text: why, dy: 0, objs: [], v: 0, words: true, over: /^o\/s/i.test(why)});
       labels.push(...own.sort((x, y) => Math.abs(y.v) - Math.abs(x.v))); continue;
@@ -2744,15 +2747,18 @@ function sapSteelLabels(it, show, byObj, labels, said, high) {
 // A concrete member's numbers as SAP2000 26.3 sets them (ten pictures of 2027-01-01): a beam's at a quarter, the middle and three quarters, the top's above and the
 // bottom's below; a column's one number at its middle, its two shear values on either side; the ratios of a joint at three quarters of the column, N/A where there is
 // none. Areas have one decimal in mm and four in m. The answer is what the member's colour stands for: a beam is grey, a column whose steel was designed is orange.
+// A column whose steel was designed but for an error has (O/S) after it; red only when the error is not the axial load's alone: one past 0.75 of the Euler force
+// with its steel found stays orange (S1R in SAP2000 26.3, pictures 30 and 31 of test-052, 2027-01-01).
+const sapEuler = e => !e || /^column factored axial load exceeds 0\.75\*euler force[^;]*$/i.test(e);
 function sapConcreteLabels(it, show, labels, said, bad) {
   const o = it.objs[0], L = len(sub(o.b, o.a)) || 1, type = it.rows.map(r => r.raw[r.fields.findIndex(f => norm(f) === "designtype")]).find(Boolean) || "", column = type ? /column|brace/i.test(type) : o.kind !== "beam", joint = /^sap:(bc|cb|js)$/.test(show.id);
-  const sec = show.pct ? sapSectionArea(o.section) : 0, dec = Math.pow(10, 1) * (unit === "m" ? 1000 : 1), put = (t, v, dy) => { if (v === undefined && !joint) return; if (show.ratio && v !== undefined && res.dabove != null && !(v > res.dabove)) return;
-    const text = v === undefined ? "N/A" : show.pct ? sec ? +(v / sec * 100).toFixed(1) + "%" : "" : show.ratio || joint ? String(+v.toFixed(3)) : String(Math.round(v * dec) / dec); if (text) labels.push({at: add(o.a, mul(sub(o.b, o.a), t)), text, dy, objs: it.objs, v}); if (show.ratio && v !== undefined) said.sel.push(o); };
+  const err = sapErr(it), over = err && column && /^sap:(long|pct)$/.test(show.id) ? " (O/S)" : "", sec = show.pct ? sapSectionArea(o.section) : 0, dec = Math.pow(10, 1) * (unit === "m" ? 1000 : 1), put = (t, v, dy) => { if (v === undefined && !joint) return; if (show.ratio && v !== undefined && res.dabove != null && !(v > res.dabove)) return;
+    const text = v === undefined ? "N/A" : show.pct ? sec ? +(v / sec * 100).toFixed(2) + "%" + over : "" : show.ratio || joint ? String(+v.toFixed(3)) : String(Math.round(v * dec) / dec) + over; if (text) labels.push({at: add(o.a, mul(sub(o.b, o.a), t)), text, dy, objs: it.objs, v}); if (show.ratio && v !== undefined) said.sel.push(o); };
   const big = (rows, names) => { let b; for (const r of rows) for (const n of names || []) { const v = r.vals[n]; if (v !== undefined && (b === undefined || v > b)) b = v; } return b; };
   if (joint) { if (column) { put(0.75, big(it.rows, show.a), -1); put(0.75, big(it.rows, show.b), 1); } }
   else if (column) { if (show.id !== "sap:tor") { put(0.5, big(it.rows, show.a), -1); if (show.b && show.id === "sap:shear") put(0.5, big(it.rows, show.b), 1); } }
   else [0, 1, 2].forEach(i => { const part = it.rows.filter(r => { const s = parseFloat(r.st); return !isFinite(s) ? i === 1 : s >= L * i / 3 - L * 1e-3 && s <= L * (i + 1) / 3 + L * 1e-3; }); put(0.25 * (i + 1), big(part, show.a), -1); if (show.b && show.id !== "sap:shear") put(0.25 * (i + 1), big(part, show.b), 1); });
-  return bad ? 2 : column ? big(it.rows, ["PMMRatio"]) ?? 0.95 : -1;
+  return bad && !(column && it.rows.every(r => sapEuler(sapErr({...it, rows: [r]})))) ? 2 : column ? big(it.rows, ["PMMRatio"]) ?? 0.95 : -1;
 }
 // A right click on a designed member: "Steel Stress Check Information (AISC 360-16)", "Concrete Beam Design Information (ACI 318-19)" and the column's, with their list and
 // the sheets behind their buttons (SAP2000 26.3, pictures of 2026-12-31 and 2027-01-01). SAP2000 lists every combination at every station there; its tables hold the
@@ -2780,6 +2786,32 @@ function sapDesignInfo(o) {
   d.append(q(d, "#siW")); d.querySelector("#siF").onclick = () => hmSay("The data is shown in the default format; another table format file is used by SAP2000 only.");
   q(d, "#siO").onclick = () => { sel.clear(); selJ.clear(); sel.add(o.id); selChanged(); d.close(); act("m:over:" + ({coldformed: "cold_formed"}[it.fam] || it.fam)); };
   q(d, "#siT").onclick = () => dialog(`${word} Data\u00a0 ${code}`, `<div style="max-height:60vh;overflow:auto">${designHtml(o)}</div>`, [["OK"]], {width: 760});
+  return true;
+}
+// The same in ETABS and SAFE: "Concrete Column Design Information (ACI 318-19)", with Story, Column and Section Name, the list, Overwrites, Interaction and Details (ETABS 23.2's
+// c7-concrete-column of 2027-01-01). A beam, a strip and a punching check have no picture: they are laid out as the column, with the values their own tables give, and SAFE as ETABS
+// (Ahmed's SAFE rule). The program lists every combination at every station; its tables hold the governing one, so that is what the list has. // ETABS itself
+function csiDesignInfo(o, joint, over) {
+  const fam = design.find(f => f.key === res.dfam), strips = design.find(f => f.key === "slab"), punch = design.find(f => f.key === "punching"); if (!fam) return false;
+  const it = fam.key === "concrete" ? o && o.type === "f" && designOf(o).find(x => x.fam === "concrete") : fam.key === "slab" ? over && over.what === "strips" && strips.list.find(x => x.label === String(over.name) && x.key.startsWith("strip:")) : fam.key === "punching" ? joint && punch.list.find(x => x.label === String(joint) || x.rows.some(r => { const u = col(r.fields, "UniqueName", "Unique Name"); return u >= 0 && String(r.raw[u]) === String(joint); })) : null;
+  if (!it) return false; const val = (r, ...names) => { for (const n of names) { const i = r.fields.findIndex(f => norm(f) === n); if (i >= 0 && String(r.raw[i] ?? "") !== "") return String(r.raw[i]); } return ""; }, code = designCode(fam), u = (P.manifest && P.manifest.units) || {}, k = (u.length || lu()) === "m" ? 1e6 : 1;
+  const area = (v, n) => v === "" ? "-" : isNum(v) ? (+v * k).toFixed(n) : v, strip = it.fam === "slab", check = it.fam === "punching", first = (...n) => { for (const r of it.rows) { const v = val(r, ...n); if (v) return v; } return ""; };
+  const beam = !strip && !check && (it.rows.some(r => val(r, "astop", "asbot", "ftoparea", "fbotarea")) || o.kind === "beam"), word = strip ? "Strip" : check ? "Point" : beam ? "Beam" : "Column", num = (v, n) => v === "" ? "-" : isNum(v) ? (+v).toFixed(n) : v, fixed = (v, n) => String(v).slice(0, n).padStart(n);
+  const rows = it.rows.filter(r => check ? val(r, "ratio", "dcratio", "status") : val(r, "as", "pmmarea", "pmmratio", "astop", "asbot", "ftoparea", "fbotarea", "vrebar", "varea", "vmajrebar", "vmajorrebar")), head = check ? ["COMBO             LOCATION     PERIMETER     EFF DEPTH         RATIO", "ID"] : beam || strip ? ["COMBO       STATION           TOP        BOTTOM         SHEAR", "ID              LOC REINFORCEMENT REINFORCEMENT REINFORCEMENT"] : ["COMBO       STATION  LONGITUDINAL   MAJOR SHEAR   MINOR SHEAR", "ID              LOC REINFORCEMENT REINFORCEMENT REINFORCEMENT"];
+  const line = r => { const c = (val(r, "combo", "pmmcombo", "ascombo", "astopcombo", "ftopcombo", "vmajorcombo", "vmajcombo", "vcombo") || "").slice(0, 10).padEnd(10);
+    return check ? c + fixed(val(r, "location") || "-", 16) + fixed(num(val(r, "perimeter"), 4), 14) + fixed(num(val(r, "effdepth", "depth"), 4), 14) + fixed(num(val(r, "ratio", "dcratio") || val(r, "status"), 4), 14)
+      : c + fixed(num(r.st, 4), 9) + (beam || strip ? [["astop", "ftoparea"], ["asbot", "fbotarea"]].map(n => fixed(area(val(r, ...n), 0), 14)).join("") + fixed(area(val(r, "vrebar", "varea"), 2), 14) : fixed(area(val(r, "as", "pmmarea") || val(r, "pmmratio"), 0), 14) + [["vmajrebar", "vmajorrebar", "avmajor"], ["vminrebar", "vminorrebar", "avminor"]].map(n => fixed(area(val(r, ...n), 2), 14)).join("")); };
+  if (!rows.length) return false; const box = v => `<input value="${esc(v)}" disabled style="width:150px">`, sec = strip || check ? "" : first("designsect") || o.section || "", live = !!window.cpmLive, inter = !strip && !check && !beam;
+  const title = `${strip ? "Strip Based Slab Design" : check ? "Punching Shear Design" : `Concrete ${word} Design`} Information${code ? ` (${code})` : ""}`, story = it.story || (o && o.story) || "";
+  const d = dialog(title, `<div style="display:grid;grid-template-columns:80px 170px 100px 1fr;gap:3px 8px;align-items:center;padding:6px 14px">${program === "safe" ? "" : `<span>Story</span>${box(story)}`}${sec && program !== "safe" ? `<span>Section Name</span>${box(sec)}` : program !== "safe" ? "<span></span><span></span>" : ""}<span>${word}</span>${box(it.label)}${sec && program === "safe" ? `<span>Section Name</span>${box(sec)}` : ""}</div>
+    <pre style="margin:8px 16px 2px;font:11px Consolas,'Courier New',monospace">${esc(head.join("\n"))}</pre><select id="ciL" size="10" style="width:calc(100% - 24px);margin:0 12px;font:11px Consolas,'Courier New',monospace">${rows.map((r, i) => `<option value="${i}">${esc(line(r)).replace(/ /g, "&nbsp;")}</option>`).join("")}</select>
+    <div style="display:flex;gap:20px;justify-content:center;margin:20px 0 6px"><button type="button" id="ciO" style="width:80px" ${live ? "" : "disabled"}>Overwrites</button>${inter ? `<button type="button" id="ciI" style="width:80px" disabled title="These results have no interaction surface of this section">Interaction</button>` : ""}<button type="button" id="ciD" style="width:80px">Details</button></div>
+    <div class="kv" style="margin-left:14px"><label style="display:block"><input type="radio" checked disabled> Strength</label><label style="display:block"><input type="radio" disabled> Deflection</label></div>`, [["OK"], ["Cancel"]], {width: 600, float: true});
+  const L = q(d, "#ciL"), size = r => Math.max(...["ratio", "dcratio", "as", "pmmarea", "astop", "asbot", "ftoparea", "fbotarea"].map(n => +val(r, n) || 0)); let most = 0; rows.forEach((r, i) => { if (size(r) > size(rows[most])) most = i; }); L.value = String(most);
+  // Details: the program's sheets hold steps of the design that are in no table; what its tables say of the chosen line stands here instead.
+  const open = () => { const r = rows[+L.value || 0]; dialog("Design Details", `<h3 style="text-align:center;margin:6px 0 2px">${esc(title.replace(/ Information.*/, ""))}</h3><p style="text-align:center;margin:0 0 8px">${esc(code)}</p><div style="max-height:58vh;overflow:auto"><table class="list">${r.fields.map((f, i) => String(r.raw[i] ?? "") === "" ? "" : `<tr><td style="width:45%">${esc(f)}</td><td class="${isNum(r.raw[i]) ? "r" : ""}">${esc(r.raw[i])}</td></tr>`).join("")}</table></div><p class="kv">${esc(r.t)}</p>`, [["OK"]], {width: 520, float: true}); };
+  q(d, "#ciD").onclick = open; L.ondblclick = open;
+  q(d, "#ciO").onclick = () => { sel.clear(); selJ.clear(); if (o) sel.add(o.id); else if (check) selJ.add(joint); selChanged(); d.close(); act(strip ? program === "safe" ? "m:safeStrips" : "m:etg:stripOver:slab" : check ? "m:etg:punching:slab" : "m:over:concrete"); };
   return true;
 }
 // The section on its grid with its two axes, as it stands at the top of a sheet.
@@ -2952,6 +2984,7 @@ function designColour(v) {
 }
 function drawDesign(p, g, to, T) {
   if (dview && dview.strips) etgDrawStrips(p, g, to, T);
+  if (dview && dview.none) { g.font = lookFont(11); g.textAlign = "left"; g.textBaseline = "top"; g.fillStyle = T.text; g.fillText("No values: in none of the program's tables", 10, 10); }
   if (!dview || !dview.labels.length) return;
   g.font = lookFont(10.5); g.textAlign = "center"; g.textBaseline = "middle";
   const taken = [];
@@ -3084,7 +3117,8 @@ function readDisplacements(only) {
       }
   }
 }
-function tablesLike(test, only) { return Object.values(only || P.tables).filter(t => test(norm(t.name))); }
+function tablesLike(test, only) { const l = only ? [] : Object.values(P.tables); if (!only && layerShown && layerShown.of === P.tables) l.push(layerShown.t); return Object.values(only || l).filter(t => test(norm(t.name))); }
+let layerShown = null; // the one layer and point of SAP2000's layered shells on the screen (sapLayer)
 // The readers below take "only": the rows of a load case just read, added to what is already there. A large model's
 // shells are half a million rows a load case, so the ones read before are not gone through again (Ahmed 2026-12-23).
 function readForces(only) {
@@ -3164,7 +3198,7 @@ function laterFor(mode) {
   return mode === "deformed" || mode === "contour" ? laterLike(n => n === "jointdisplacements")
     : mode === "reactions" ? laterLike(n => n === "jointreactions")
     : mode === "forces" ? laterLike(n => /(element|frame|beam|column|brace)forces/.test(n) && !/area|shell|solid/.test(n))
-    : mode === "shell" ? laterLike(isShellTable) : [];
+    : mode === "shell" ? [...laterLike(isShellTable), ...(layerShown && layerShown.of === P.tables && /\(Layer .+\)$/.test(res.comp) ? laterLike(n => n === norm(layerShown.from)) : [])] : [];
 }
 // A kind of result that can be shown: read already, or kept to be read when it is shown. The Display menus, F6, F8 and the toolbar went by what was
 // read, and after a Run of a large model nothing is read until it is shown, so all of them stayed grey (0.4.88 to 0.5.2; the PC's test of 2027-01-01).
@@ -3209,6 +3243,9 @@ function laterAsk(names, c, then, quiet) {
     if (!j || !j.ok) names.forEach(n => later.why.set(n + "\u0001" + c, String((j && j.error) || "the results could not be read").replace(/\.$/, ""))); else names.forEach(n => later.why.delete(n + "\u0001" + c));
     if (!j || !j.ok) panes.forEach(p => { if (p.title && p.title.firstChild) p.title.firstChild.textContent = paneTitle(p); });
     if (!j || !j.ok) { if (typeof hmSay === "function") hmSay((j && j.error) || "The results could not be read.", true); return; }
+    // The run's numbers are in the units it was run in; the model may be shown in others since.
+    const ru = ((engine.res || {}).manifest || {}).units, mu = (P.manifest || {}).units;
+    if (ru && mu && (forceK2(ru.force) !== forceK2(mu.force) || lenM(ru.length) !== lenM(mu.length))) { for (const t of Object.values(j.tables || {})) { if (typeof t.text === "string") { t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; delete t.text; } else if (t.columns) t.rows = Array.from(t.rows || []); delete t.columns; } j.tables = convertTables(j.tables || {}, ru, mu); }
     const got = {};
     for (const [name, t] of Object.entries(j.tables || {})) {
       if (typeof t.text === "string") t.rows = t.text ? t.text.split("\n").map(l => l.split("\t")) : []; // a line a row (NumericResults.Written)
@@ -3321,7 +3358,7 @@ function envEnsure(mode, key) {
   for (const n of laterFor(mode)) laterGot(n, key); // it is made here, never asked of the program by this name
   envMade.set("stamp", stamp); envMade.set("tables", P.tables); return key;
 }
-const resHave = () => ({deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: design.length, shell: shellRes.size || laterFor("shell").length || shellLacks.length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1});
+const resHave = () => ({deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: res.mode === "design" && res.dshow === "etg:none" || design.length, shell: shellRes.size || laterFor("shell").length || shellLacks.length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1});
 function syncResults() {
   if (!P) return;
   const have = resHave();
@@ -3360,7 +3397,7 @@ function numericCols(t, skip, all) {
   });
   return out;
 }
-const isShellTable = n => /(forces|stresses|strains)/.test(n) && /(area|shell|slab|plane|solid|wall)/.test(n) && !/(frame|beam|column|brace|link|design|pier|spandrel|strip|cut|summary|definition|assign)/.test(n);
+const isShellTable = n => /(forces|stresses|strains)/.test(n) && /(area|shell|slab|plane|solid|wall)/.test(n) && !/(frame|beam|column|brace|link|design|pier|spandrel|strip|cut|summary|definition|assign|shelllayers$)/.test(n); // a table of layers holds many values at one place: sapLayer takes one of them
 // The analysis mesh: the programs divide each floor and wall into shell elements and give their forces at the element
 // joints, most of which are not joints of the model ("~123"). With the pack's "Objects and Elements" tables the
 // contours are drawn on that mesh, element by element, as the programs draw them; without them, at the corners.
@@ -3396,6 +3433,7 @@ function readShells(only) {
   // draw their shell contours.
   if (!only) { shellRes = new Map(); shellFields = []; shellLacks = []; }
   const aBy = new Map(areas.map(a => [a.name, a]));
+  if (only && layerShown && layerShown.of === P.tables && only[layerShown.from]) { const x = layerShown, t = sapLayerTable(only[x.from], x.want); if (t.rows.length) { x.t.rows = sapLayerTable(P.tables[x.from], x.want).rows; only = {...only, [t.name]: t}; } } // another case of it was read
   for (const t of tablesLike(isShellTable, only)) {
     const f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f);
     const j = col(f, "Joint", "Point", "ElemJoint", "Elem Joint", "Node", "PointElm", "AreaPoint", "Area Point", "JointElem");
@@ -3404,7 +3442,7 @@ function readShells(only) {
     if (!t.rows.length) continue;
     const nums = numericCols(t, new Set([c, st, sn, j, u, gx, gy, gz])), lack = lacksText(t, [["the load case", c >= 0], ["the joint or the shell", j >= 0 || u >= 0 || gx >= 0], ["a force or stress", nums.length > 0]]);
     if (lack) { shellLacks.push(lack); continue; }
-    const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
+    const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; const layer = /, (Layer .+)$/.exec(t.name); if (layer) name += ` (${layer[1]})`; else if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
     if (t.columns && readShellColumns(t, fields, {c, st, sn, j, u})) continue;
     for (const r of t.rows) {
@@ -4094,7 +4132,7 @@ function matrices(p, w, h) {
   };
   // A screen point back to the model, on the plane through the target that faces the camera.
   const back = (x, y) => { const nx = x / w * 2 - 1, ny = 1 - y / h * 2; return add(add(c.target, mul(right, nx * c.hh * asp)), mul(up, ny * c.hh)); };
-  return {vp, d, right, up, eye, asp, w, h, to, back, persp};
+  return {vp, d, right, up, eye, asp, w, h, to, back, persp, p3d: p.mode === "3d"};
 }
 
 // ---- WebGL ----
@@ -4129,7 +4167,7 @@ void main(){
 }`;
 const SOLID_FS = `#version 300 es
 precision highp float; precision highp int;
-uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform float uAlphaW; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[15]; uniform vec3 uPickCol; uniform int uPickFill; uniform float uAmb; uniform float uCLine; uniform int uCFill; uniform int uSmooth;
+uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform float uAlphaW; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[15]; uniform vec3 uPickCol; uniform int uPickFill; uniform float uAmb; uniform float uCLine; uniform int uCFill; uniform int uSmooth; uniform float uEtrLit;
 in vec3 vNor; in vec3 vCol; in float vVal; in float vHas; flat in int vId; flat in int vFlag;
 out vec4 o;
 void main(){
@@ -4139,6 +4177,7 @@ void main(){
   vec3 c = vCol;
   if (uContour == 1 && vHas > 0.5) { float t = (vVal - uRange.x) / max(uRange.y - uRange.x, 1e-30); int b = int(clamp(floor(t * float(uNB)), 0.0, float(uNB - 1))); if (uCFill == 1) { c = uBands[b]; if (uSmooth == 1) { float q = clamp(t * float(uNB) - 0.5, 0.0, float(uNB - 1)); int i = int(floor(q)), j = min(i + 1, uNB - 1); c = mix(uBands[i], uBands[j], q - float(i)); } } l = 0.78 + 0.22 * l;
     if (uCLine > 0.0) { float sb = t * float(uNB), fw = fwidth(sb) * uCLine, fr = fract(sb); if (fr < fw || fr > 1.0 - fw) { c = uCFill == 1 ? vec3(0.0) : uBands[b]; l = 1.0; } } }
+  if (uEtrLit > 0.0 && uContour == 1 && vHas > 0.5) l = 1.0 / (uEtrLit + length(c)); // etrLit
   c *= l;
   if ((vFlag & 2) != 0 && uPickFill == 1 && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 4.0) c = uPickCol;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.33);
@@ -4778,11 +4817,32 @@ function shellSpread(k, comp) {
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
 const swings = () => res.mode === "deformed" || res.mode === "contour" && res.defContour && program === "sap2000";
-function deformK() {
+// The story height most stories have; 0 without stories.
+function etrStoryHigh() {
+  const n = new Map(); let best = 0; for (const s of stories) { const h = +(+s.height || 0).toFixed(6); if (h > 0) { n.set(h, (n.get(h) || 0) + 1); if (!best || n.get(h) > n.get(best)) best = h; } }
+  return best;
+}
+// ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
+// 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
+// The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
+// view its height and 0.407 of the longer side.
+function etrAutoK(p, top) {
+  if (!(top > 0)) return 0; let high = 0;
+  if (p.mode === "3d" || !p.mode) high = 0.83 * (hi[2] - lo[2]) + 0.53 * (hi[0] - lo[0] + hi[1] - lo[1]);
+  else {
+    const sig = [geometryStamp, p.visSig, p.mode, p.story, p.line ? p.line.dir + p.line.label : ""].join("|");
+    if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of visiblePoints(p)) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = Math.max(h + 0.407 * Math.max(h, w), 0.82 * w); p.fitSig = sig; }
+    high = p.fitHigh;
+  }
+  const story = etrStoryHigh(), x = Math.min(0.075 * (high || size), story ? 0.75 * story : 1e30) / top; if (!(x > 0)) return 0;
+  const e = Math.pow(10, Math.floor(Math.log10(x) + 1e-9)); return Math.floor(x / e + 1e-9) * e;
+}
+function deformK(p = panes[active]) {
   if (!(res.mode === "deformed" || res.mode === "contour" && res.defContour && (etrOn() || program === "sap2000") || sapR.shellDef && program === "sap2000" && res.mode === "shell" || etrShellDeformed()) || !disp.has(res.case)) return 0;
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
+  if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bent.on && !(res.anim && etrWalks()) ? bent.top : 0)) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
@@ -4810,15 +4870,46 @@ function bentCurve(ax, nodes, free, parts) {
       out.push([s0 + h * t, [0, 1, 2].map(k => ax.a[k] * g + ax.e2[k] * v[0] + ax.e3[k] * v[1])]); } }
   return out;
 }
+// ETABS draws how a member bends under its own loads between its joints, with released ends too (AS3's beams of 12 m, 2027-01-01): the moments of the case over
+// the section's EI, as the Member Diagram's deflection. EI is the model's own, so it is there when the model is open in the Engine; until then, and in a case
+// without forces read, a member bends by the movements of its joints alone.
+const bendEI = {of: null, sig: "", by: null, busy: false};
+function bendForces() {
+  if (!etrOn() || !window.cpmLive || envOf(res.case).part) return null;
+  const go = () => { pointsDirty = true; panes.forEach(p => p.sig = ""); draw(); };
+  if (!forces.has(res.case)) { const n = laterFor("forces"), key = res.case; if (n.length && bendEI.asked !== key) { bendEI.asked = key; laterAsk(n, casePart(key).base, go, true); } return null; }
+  if (bendEI.of !== frames || bendEI.sig !== geometryStamp) { if (!bendEI.busy) readBendEI(frames, geometryStamp).then(go).catch(() => { bendEI.busy = false; }); return null; }
+  return bendEI.by && bendEI.by.size ? forces.get(res.case) : null;
+}
+async function readBendEI(of, sig) {
+  bendEI.busy = true; const by = new Map(), U = etrUnits(), mu = hmU();
+  if (U.f.toLowerCase() === mu.f.toLowerCase() && U.l.toLowerCase() === mu.l) {
+    const pd = ((await hmPost({tool: "property_definitions", args: {objects: of.map(o => o.name)}}).catch(() => null)) || {}).result, defs = pd && await hmDefs();
+    if (pd) { const mats = new Map((defs.materials || []).map(x => [x.name, x])), own = new Map((pd.objects || []).map(x => [x.name, x])), secs = new Map((pd.frame_sections || []).map(x => [x.name, x])), one = (x, k) => { const v = +(((x || {}).modifiers || {})[k] ?? 1); return isFinite(v) ? v : 1; }, props = new Map();
+      for (const f of of) { const o = own.get(f.name) || {}, s = secs.get(o.section || f.section), m = s && mats.get(s.material), E = +(m || {}).elastic_modulus; if (!(E > 0) || !Object.keys(s.dims || {}).length) continue;
+        if (!props.has(s.name)) { const j = await hmRun("section_properties", {shape: s.shape, dims: s.dims}, true); props.set(s.name, j.ok ? j.result : null); } const q = props.get(s.name); if (!q) continue;
+        by.set(f.name, [["I33", "I3MOD"], ["I22", "I2MOD"]].map(([i, k]) => E * (+q[i] || 0) * one(s, k) * one(o, k))); } }
+  }
+  Object.assign(bendEI, {of, sig, by, busy: false});
+}
+// The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there by the bending, u'' = M / EI along the axis the moment bends it towards.
+function loadedCurve(ax, nodes, rows, EI, parts) {
+  const out = [], at = (s, m) => { let i = 1; while (i + 1 < rows.length && rows[i].s < s) i++; const a = rows[i - 1], b = rows[i], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0; return a[m] + (b[m] - a[m]) * t; };
+  for (let i = 0; i + 1 < nodes.length; i++) { const [s0, u0] = nodes[i], [s1, u1] = nodes[i + 1], h = (s1 - s0) / parts;
+    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } return v.map((x, j) => x - v[parts] * j / parts); });
+    for (let j = i ? 1 : 0; j <= parts; j++) { const t = j / parts; out.push([s0 + h * j, [0, 1, 2].map(c => u0[c] + (u1[c] - u0[c]) * t + (way[0] ? ax.e2[c] * way[0][j] : 0) + (way[1] ? ax.e3[c] * way[1][j] : 0))]); } }
+  return out;
+}
 // The lines of every member in pieces, whose places go behind the joints' own in the texture of movements: from is the first free one there.
 function bentRows(dm, from) {
-  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8; let at = from;
+  const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), parts = frames.length > 20000 ? 3 : 8, F = bendForces(); let at = from; bent.top = 0;
   for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = f.ia >= 0 && dm.get(String(points[f.ia][0])), u1 = f.ib >= 0 && dm.get(String(points[f.ib][0]));
     const put = (A, B, i, j) => { rows.need(LROW); rows.a.set([...A, ...B, i, j, w, f.id], rows.n); rows.n += LROW; }, ax = memberAxes(f);
     if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, g.ia, g.ib); continue; }
     const on = (nodes.get(f.id) || []).filter(([, n]) => (dm.get(n) || {}).turn).map(([s, n]) => [s, dm.get(n)]), t = (assign.f || {})[f.name] || {};
-    const line = bentCurve(ax, [[0, u0], ...on, [ax.len, u1]], [String(t.rel_i || ""), String(t.rel_j || "")], on.length > 3 ? Math.max(1, parts >> 2) : parts);
-    lines.set(f.id, line); line.forEach(([s, u], i) => { moves.push(u); if (i) put(add(f.a, mul(ax.a, line[i - 1][0])), add(f.a, mul(ax.a, s)), at + i - 1, at + i); }); at += line.length; }
+    const fr = F && F.get(f.name), EI = fr && fr.length > 1 && bendEI.by.get(f.name), n = on.length > 3 ? Math.max(1, parts >> 2) : parts;
+    const line = EI ? loadedCurve(ax, [[0, u0], ...on, [ax.len, u1]], fr, EI, n) : bentCurve(ax, [[0, u0], ...on, [ax.len, u1]], [String(t.rel_i || ""), String(t.rel_j || "")], n);
+    lines.set(f.id, line); line.forEach(([s, u], i) => { moves.push(u); bent.top = Math.max(bent.top, Math.hypot(...u)); if (i) put(add(f.a, mul(ax.a, line[i - 1][0])), add(f.a, mul(ax.a, s)), at + i - 1, at + i); }); at += line.length; }
   return {rows: rows.out(), moves, lines};
 }
 function uploadPoints() {
@@ -4960,22 +5051,27 @@ function diagram(p, M) {
   if (!(max > 0)) return null;
   // ETABS's Show Contours: the diagram in the colours of the values along it, without a line round it; with Extrude the sections themselves stand in them and no diagram (displays-0102/b1, 2027-01-01).
   const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
-  const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...mul(rgb(c), 0.53), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
-  const lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
-  const k = res.userScale ? res.userScale : typical * 0.42 * (res.scale / 50) / max;
+  const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...(k => k ? mul(rgb(c), 1 / (k + len(rgb(c)))) : rgb(c))(etrLit({p3d: p.mode === "3d"}, "frame")), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
+  const own = etrOn() && !isLoad, lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
+  // ETABS sizes a diagram by the largest value of the members this window shows (etrAutoK).
+  let top = 0; if (own) for (const m of maps) for (const f of frames) if (p.vis && p.vis[f.id] && m.has(f.name)) for (const o of m.get(f.name)) top = Math.max(top, Math.abs(o[comp]));
+  const k = res.userScale ? res.userScale : (own && etrAutoK(p, top) || typical * 0.42 / max) * (res.scale / 50);
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
   // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
   // with Show Values the lines stand in these colours, one at every station (pictures of 2027-01-01).
-  // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark line round it (RS1N, 2027-01-01), unless the colours are chosen in Output Colors.
-  const own = etrOn() && !isLoad, out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
-  let pc = sap ? [0, 0, 1, 1] : own ? out.pos || [1, 1, 0, .8] : T.pos, nc = sap ? [1, 0, 0, 1] : own ? out.neg || [1, 0, 0, .8] : T.neg, pe = sap ? dark : own ? dark : rgb(T.posEdge), ne = sap || own ? dark : rgb(T.negEdge), ink = null;
+  // ETABS 23.2 fills a diagram yellow where positive and red where negative, with a dark red line round it and at every station (E1 and AS4, displays-0102, 2027-01-01), unless the colours are chosen in Output Colors.
+  const out = look.out || {}, dark = rgb(T.dark ? "#ffffff" : "#000000");
+  let pc = sap ? [0, 0, 1, 1] : own ? out.pos || [1, 1, 0, .8] : T.pos, nc = sap ? [1, 0, 0, 1] : own ? out.neg || [1, 0, 0, .8] : T.neg, pe = sap ? dark : own ? [0.545, 0, 0, 1] : rgb(T.posEdge), ne = sap ? dark : own ? pe : rgb(T.negEdge), ink = null;
+  // Without Fill Diagram it is all yellow, negative too: the line along the values and one at every station but the first (TOWER, 2027-01-01).
+  const bare = own && !res.fill && !etc;
   const two = low && !stress, sapInk = which => { if (own) { if (two) pc = nc = which ? [0.18, 0.545, 0.341, .8] : [0, 0, 1, .8]; return; } if (two) { pc = nc = which ? [0, 0, 0.545, 1] : [0.565, 0.933, 0.565, 1]; ink = which ? "#00008b" : "#90ee90"; } if (values || two) { pe = pc; ne = nc; } };
   const V = (L, q, c) => L.push(q[0], q[1], q[2], c[0], c[1], c[2], c[3] ?? 1);
   const vis = p.vis;
   let shownCount = 0; for (const f of frames) if (vis && vis[f.id] && map.has(f.name)) shownCount++;
   for (const map of maps) for (const f of frames) {
     if (sap || own && two) sapInk(map === low);
+    if (bare) pe = ne = [...pc.slice(0, 3), 1];
     if (!vis || !vis[f.id] || !isLoad && !etrFrameShown(f)) continue;
     const rows = map.get(f.name); if (!rows || rows.length < 2) continue;
     const ax = memberAxes(f);
@@ -5011,7 +5107,7 @@ function diagram(p, M) {
         V(outl, tip[i], e); V(outl, tip[i + 1], e);
       }
     }
-    if (!bandEnds || sap) for (const i of [0, rows.length - 1]) { const e = bandEnds ? [0, 0, 1, 1] : rows[i][comp] >= 0 ? pe : ne; V(outl, base[i], e); V(outl, tip[i], e); }
+    if (!bandEnds || sap) for (const i of own ? rows.keys() : [0, rows.length - 1]) { if (bare && !i) continue; const e = bandEnds ? [0, 0, 1, 1] : rows[i][comp] >= 0 ? pe : ne; V(outl, base[i], e); V(outl, tip[i], e); }
     if (isLoad) for (let k = 1; k < 10; k++) { // the arrows inside a load diagram
       const s = ax.len * k / 10; let i = 0; while (i + 1 < rows.length - 1 && rows[i + 1].s < s) i++;
       const r0 = rows[i], r1 = rows[i + 1] || r0, w = r1.s > r0.s ? r0[comp] + (r1[comp] - r0[comp]) * (s - r0.s) / (r1.s - r0.s) : r0[comp];
@@ -5283,7 +5379,7 @@ function drawScene(p, M, R, dpr, mode) {
     const pr = prog.solid; setCommon(pr, M, R, dpr, mode);
     if (buf === bufs.solidF && pr.u.uPickFill) gl.uniform1i(pr.u.uPickFill, 1); gl.uniform3fv(pr.u.uLight, L); gl.uniform3fv(pr.u.uFwd, M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, flat ? 1 : Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
-    const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS && eS.lines ? eS.lw : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && !eS.fill ? 0 : 1); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
+    const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS && eS.lines ? eS.lw : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && !eS.fill ? 0 : 1); if (pr.u.uEtrLit) gl.uniform1f(pr.u.uEtrLit, etrLit(M, res.mode === "shell" ? "shell" : "moved")); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
     if (contourOn) bandsIn(pr);
     drawBuf(gl.TRIANGLES, buf, p);
   };
@@ -5377,7 +5473,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   const M = matrices(p, R.w, R.h); p.M = M; p.R = R;
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
-  curDefK = devReal ? 0 : video ? video.k : deformK() * (res.anim && swings() ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
+  curDefK = devReal ? 0 : video ? video.k : deformK(p) * (res.anim && swings() ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
   const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) : ""].join("|");
   if (gl) {
     visOf(p);
@@ -5557,7 +5653,7 @@ function overlay(p, g, M, T, w, h) {
   else if (res.mode === "forces" && program === "sap2000") { if (p.diag && p.diag.ends) sapBar(g, T, w, h, ...p.diag.ends); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
   else if (dview && (dview.show.ratio || dview.show.paint)) ratioScale(g, T, w, h);
-  else if (dview && dview.items !== 0) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && k ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
+  else if (dview && dview.items !== 0) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && (k || dview.none) ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) ratioScale(g, T, w, h);
   if (opt.axes) drawAxes(p, g, M, T, h);
   if (window.cpmLive) { crossDraw(p, g, w, h); snapGuideDraw(p, g, M); wpPlaneDraw(p, g, M); drawPreview(p, g, M); wpPreview(p, g, M); snapHoverDraw(p, g, M); }
@@ -5856,6 +5952,11 @@ let tenShow = null;
 function drawTendonLoads(p, g, to) {
   if (!tenShow || !tenShow.values || hidden.kind.has("tendon")) return;
   g.fillStyle = theme().text; g.font = lookFont(11); g.textAlign = "center"; g.textBaseline = "bottom";
+  for (const t of tenShow.at ? tendons : []) { // calculated loads: a value at each place the table gives, along the tendon
+    const list = tenShow.at.get(t.name); if (!list || t.pts.length < 2 || (p.mode === "plan" ? t.story !== p.story : p.mode === "elev" && p.line && !t.pts.every(q => onLine(q, p.line)))) continue;
+    const L = t.pts.map((q, i) => i ? len(sub(q, t.pts[i - 1])) : 0), all = L.reduce((a, b) => a + b, 0);
+    for (const [s0, v] of list) { let s = s0 === null ? all / 2 : Math.max(0, Math.min(all, s0)), i = 1; while (i < L.length - 1 && s > L[i]) s -= L[i++]; const m = to(add(t.pts[i - 1], mul(sub(t.pts[i], t.pts[i - 1]), L[i] ? s / L[i] : 0))); if (m[3]) g.fillText(v, m[0], m[1] - 3); }
+  }
   for (const t of tendons) {
     const v = tenShow.of.get(t.name); if (!v || t.pts.length < 2 || (p.mode === "plan" ? t.story !== p.story : p.mode === "elev" && p.line && !t.pts.every(q => onLine(q, p.line)))) continue;
     const at = t.pts.map((q, i) => i ? Math.hypot(...[0, 1, 2].map(k => q[k] - t.pts[i - 1][k])) : 0), half = at.reduce((a, b) => a + b, 0) / 2; let i = 1, s = 0; while (i < at.length - 1 && s + at[i] < half) s += at[i++];
@@ -5863,12 +5964,24 @@ function drawTendonLoads(p, g, to) {
   }
   g.textAlign = "left"; g.textBaseline = "middle";
 }
+// Tendon Calculated Loads: the program's own table of the tendons' forces after a run, where it gives one: each tendon's value at every place the table has it. No table, no
+// number. What the table is called and how the program draws it was not seen (it needs a higher licence, docs/NOT-PROVEN.md).
+function tendonCalculated(pat) {
+  const ran = [...disp.keys()].length || forces.size || laterFor("deformed").length, t = tablesLike(n => /^(tendonforces?|tendoncalculatedloads?|elementforcestendons?)/.test(n)).find(x => x.rows && x.rows.length && caseCol(x.fields) >= 0);
+  if (!t) return ran ? "The program's tables give no calculated loads of the tendons: open this model there to see them." : "The program has the calculated loads after a run only: run the analysis first.";
+  const f = t.fields, c = caseCol(f), o = col(f, "Tendon", "TendonObj", "UniqueName", "Label"), s = col(f, "Station", "ElemStation", "Distance", "Loc"), v = col(f, "P", "Force", "Load", "W"), at = new Map(); if (o < 0 || v < 0) return "The program's table of the tendons has no value this view can read.";
+  for (const r of t.rows) if (String(r[c]) === pat && isNum(r[v])) { const n = tendons.find(x => x.name === String(r[o])); if (n) { if (!at.has(n.name)) at.set(n.name, []); at.get(n.name).push([s >= 0 && isNum(r[s]) ? +r[s] : null, infoNum(+r[v])]); } }
+  return at.size ? {at, field: f[v]} : `The program's table has no tendon in ${pat || "this pattern"}.`;
+}
 async function openTendonLoads() {
   const xd = (await hmRun("extra_definitions", {}, true)).result; if (!xd) return;
   const pats = [...new Set([...(xd.prestress_final_patterns || []), ...(xd.prestress_transfer_patterns || []), ...xd.tendons.filter(t => t.jacking).flatMap(t => [t.jacking.final_pattern, t.jacking.transfer_pattern])])].filter(Boolean), S = etDU("stress"), now = tenShow || {values: true};
   const show = d => {
     const pat = q(d, "#tdP").value, of = new Map();
-    if (q(d, "[name=tdW]:checked").value === "calc") { formError(d, "ETABS draws the calculated loads after a run only. The Engine does not show them yet."); return false; }
+    if (q(d, "[name=tdW]:checked").value === "calc") {
+      const got = tendonCalculated(pat); if (typeof got === "string") { formError(d, got); return false; }
+      formError(d, ""); tenShow = {pat, values: q(d, "#tdV").checked, of: new Map(), at: got.at}; hmSay(`Calculated loads of ${got.at.size} tendon${got.at.size === 1 ? "" : "s"} in ${pat}, ${got.field}. Undeformed Shape takes them off.`); draw(); return true;
+    }
     for (const t of xd.tendons) { const j = t.jacking; if (j && (j.transfer_pattern === pat || j.final_pattern === pat)) of.set(t.name, infoNum(S.show(j.stress || 0))); }
     if (!of.size) { formError(d, `No tendon has a jacking stress in ${pat || "a prestress load pattern"}.`); return false; }
     formError(d, ""); tenShow = {pat, values: q(d, "#tdV").checked, of}; hmSay(`Jacking stress of ${of.size} tendon${of.size === 1 ? "" : "s"} in ${pat}, ${S.label}. Undeformed Shape takes it off.`); draw(); return true;
@@ -6331,7 +6444,7 @@ function pickNowNow(p) {
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, pickFb);
   uploadObjects(p); scissor(R); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  curDefK = devReal ? 0 : deformK();
+  curDefK = devReal ? 0 : deformK(p);
   drawScene(p, p.M, R, dpr, 1);
   const data = new Uint8Array(R.W * R.H * 4);
   gl.readPixels(R.X, R.Y, R.W, R.H, gl.RGBA, gl.UNSIGNED_BYTE, data);
@@ -6450,6 +6563,7 @@ function rightClick(p, x, y, shift, cx, cy) {
   // As ETABS: right click on an object gives its information; on a joint the joint's. Shift, or empty space, the menu.
   const at0 = shift ? {j: null, id: idAt(p, x, y)} : pickAt(p, x, y, 8), id = at0.id, j = res.mode === "deformed" ? jointNamed(p, at0.j) : at0.j;
   // The information leaves the selection as it is (only Esc and Clear Selection clear it); the menu acts on the object.
+  if (!shift && res.mode === "design" && program !== "sap2000" && csiDesignInfo(j ? null : objOf(id), j && (jointNamed(p, j) || j), overlayAt(p, x, y))) return;
   if (j && res.mode === "reactions" && program === "sap2000" && sapReactWindow(jointNamed(p, j))) return;
   if (j) return res.mode === "deformed" && (disp.get(res.case) || new Map()).has(String(j)) ? jointDisplForm(j) : jointInfo(j);
   // What is drawn over a floor (a tendon, strip, slab rebar, panel, support line or gauge) comes before the floor itself.
@@ -8942,6 +9056,9 @@ function caseBoxWire(d, list) {
 // no wall reactions in the pack.
 // The result forms, titles and drawings of ETABS serve SAFE too: the same platform, and no picture of SAFE's own yet (assumed, Ahmed 2027-01-01).
 const etrOn = () => program === "etabs" || program === "safe";
+// ETABS lights its contours in a 3-D view, which darkens them, while a plan has the scale's own colours (b4, b5, b6, b9, b1 of 2027-01-01): a colour c becomes
+// c / (k + |c|). With k = 0.862 ten of its colours on shells come out within 2% of ETABS's; 0.667 for displacements and 0.7 for frames, within about 10%, as curved ones vary.
+const etrLit = (M, what) => etrOn() && M && M.p3d ? {shell: 0.862, moved: 0.667, frame: 0.7}[what] : 0;
 function etrSplit(list) {
   // ETABS's Case / Combo / Mode radios: modal cases go under Mode (one entry per mode), combinations under Combo.
   const combos = new Set(allCombos()), out = {case: [], combo: [], mode: []};
@@ -9501,7 +9618,7 @@ function sapResTitle() {
   if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
   if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
   const s = shellFields.find(x => x.name === res.comp) || {}, e = /^strain|strains/.test(norm(s.t || "")) || /strain/i.test(s.t || "");
-  const own = sapShellName(res.comp), stressed = s.stress || /^S/.test(res.comp), strained = e || /^[EG]/.test(res.comp), what = (stressed ? "Stress " : strained ? "Strain " : "Resultant ") + own[0], face = own[1] ? " - " + own[1] : "", un = sapNormOn() ? "" : stressed ? `${F}/${L}²` : strained ? "" : e ? "" : /^M/.test(res.comp) ? `${F}-${L}/${L}` : `${F}/${L}`;
+  const own = sapShellName(res.comp), stressed = s.stress || /^S/.test(res.comp), strained = e || /^[EG]/.test(res.comp), lay = /^Layer /.test(own[1]), what = (lay ? "Layer " : "") + (stressed ? "Stress " : strained ? "Strain " : "Resultant ") + own[0], face = own[1] ? " - " + own[1].replace(/^Layer /, "") : "", un = sapNormOn() ? "" : stressed ? `${F}/${L}²` : strained ? "" : e ? "" : /^M/.test(res.comp) ? `${F}-${L}/${L}` : `${F}/${L}`;
   return `${what} Diagram${face}\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : un ? `\u00a0 [${un}]` : "");
 }
 const sapForceWords = {P: "Axial Force", T: "Torsion", V2: "Shear Force 2-2", V3: "Shear Force 3-3", M2: "Moment 2-2", M3: "Moment 3-3"};
@@ -9644,24 +9761,64 @@ function sapAlong(p, g, to) {
 const sapShellKinds = [["f", "Resultant Forces", [["F11", "M11", "V13"], ["F22", "M22", "V23"], ["F12", "M12", "VMax"], ["FMax", "MMax", ""], ["FMin", "MMin", ""], ["FVM", "", ""]]],
   ["s", "Shell Stresses", [["S11", "", "S13"], ["S22", "", "S23"], ["S12", "", "SMaxV"], ["SMax", "", ""], ["SMin", "", ""], ["SVM", "", ""]]],
   ["e", "Shell Strains", [["E11", "", "G13"], ["E22", "", "G23"], ["G12", "", "GMaxV"], ["EMax", "", ""], ["EMin", "", ""], ["EVM", "", ""]]]];
+sapShellKinds.push(["ls", "Shell Layer Stresses", sapShellKinds[1][2]], ["le", "Shell Layer Strains", sapShellKinds[2][2]]);
+// Shell Layer Stresses and Strains (SAP2000 26.3's pictures a40-*, 2027-01-01): of one layer at one place of its thickness, by section and layer or by the layer's name alone.
+// The program's tables have each layer at its integration points; "1.0000   Top" lies on the straight line through the outer two, as SAP2000 draws it (RS27, S11 of L3, A, Top:
+// -17.319 and 7.699 in its window, -17.322 and 7.693 from its table's rounded values). The principal and Von Mises values there come from the three components on that line.
+const sapLayerFrom = t => Object.values(P.tables).find(x => norm(x.name) === (t === "le" ? "elementstrainsareashelllayers" : "elementstressesareashelllayers")), sapLayerLater = t => laterLike(n => n === (t === "le" ? "elementstrainsareashelllayers" : "elementstressesareashelllayers"));
+// want: {section (or ""), layer, at}. The places of a layer are its points' own, between 1 (top) and -1 (bottom).
+function sapLayerTable(t, want) {
+  const f = t.fields, l = col(f, "LayerName"), n = col(f, "IntPtLoc"), a = col(f, "Area"), skip = ["layername", "intptnum", "intptloc"], keep = f.map((_, i) => i).filter(i => !skip.includes(norm(f[i]))), isV = f.map(x => /^[seg](11|22|12|max|min|angle|vm|13avg|23avg|maxavg|angleavg)$/.test(norm(x))), by = new Map(), rows = [];
+  for (const r of t.rows) { if (String(r[l]) !== want.layer || want.section && sapSectionOf(r[a]) !== want.section) continue; const k = keep.filter(i => !isV[i]).map(i => r[i]).join("\u0001"); let g = by.get(k); if (!g) by.set(k, g = []); g.push(r); }
+  const at = +want.at, one = /^(max|min)/i, st = stepCol(f), c = k => f.findIndex(x => norm(x) === k);
+  for (const g of by.values()) { g.sort((x, y) => x[n] - y[n]); const own = g.find(r => Math.abs(r[n] - at) < 1e-4); if (own || g.length < 2) { rows.push(keep.map(i => (own || g[0])[i])); continue; }
+    let q = g.length - 2; while (q > 0 && at < +g[q][n]) q--; const x = g[q], y = g[q + 1], w = (at - x[n]) / (y[n] - x[n]), v = f.map((_, i) => isV[i] && isNum(x[i]) && isNum(y[i]) ? +x[i] + (y[i] - x[i]) * w : x[i]);
+    if (!(st >= 0 && one.test(x[st]))) for (const [p, q11, q22, q12, h] of [["s", "s11", "s22", "s12", 1], ["e", "e11", "e22", "g12", 0.5]]) { const i1 = c(q11); if (i1 < 0) continue; const A = v[i1], B = v[c(q22)], C = v[c(q12)], m = (A + B) / 2, R = Math.hypot((A - B) / 2, C * h), put = (k, z) => { const i = c(p + k); if (i >= 0) v[i] = z; };
+      put("max", m + R); put("min", m - R); put("angle", Math.atan2(2 * C * h, A - B) * 90 / Math.PI); put("vm", p === "s" ? Math.sqrt(A * A - A * B + B * B + 3 * C * C) : Math.sqrt(4 / 3 * (A * A + A * B + B * B) + C * C / 3)); }
+    rows.push(keep.map(i => String(v[i]))); }
+  return {name: `${t.name.replace(/Shell Layers$/, "Shells")}, Layer ${want.section ? want.section + ", " : ""}${want.layer}, ${sapVal(at)}`, fields: keep.map(i => f[i]), rows};
+}
+let sapSections = {}; // an area's section, by the name the results have it under
+function sapSectionOf(name) { if (sapSections.gen !== geoGen) sapSections = {gen: geoGen, by: new Map(areas.map(o => [String(o.name), o.section]))}; return sapSections.by.get(String(runName("a", name))) || ""; }
+// The layers of the table and the places of each, from the top down; of one section, or of all.
+// its list of a layer with two points: "1.0000   Top", "0.5774   IP2", "0.0000   Mid", "-0.5774   IP1", "-1.0000   Bot" (RS27, 2027-01-01)
+const sapPlaces = l => { const own = l.filter(p => p && Math.abs(p) !== 1); return l.map(p => [p, p.toFixed(4) + "   " + (p === 1 ? "Top" : p === -1 ? "Bot" : p === 0 ? "Mid" : "IP" + (own.length - own.indexOf(p) + (l.odd && p > 0 ? 1 : 0)))]); };
+function sapLayers(t, section) { const f = t.fields, l = col(f, "LayerName"), n = col(f, "IntPtLoc"), a = col(f, "Area"), m = new Map(); for (const r of t.rows) { if (section && sapSectionOf(r[a]) !== section) continue; const k = String(r[l]); let had = m.get(k); if (!had) m.set(k, had = new Set([1, 0, -1])); had.add(+r[n]); if (+r[n] === 0) had.odd = true; } for (const [k, v] of m) { const l = [...v].sort((x, y) => y - x); if (v.odd) l.odd = true; m.set(k, l); } return m; }
+function sapLayer(type, want) {
+  const from = sapLayerFrom(type); if (!from) return ""; const t = sapLayerTable(from, want), old = layerShown && layerShown.of === P.tables ? layerShown.t.name : ""; if (!t.rows.length) return "";
+  if (old) { delete P.tables[old]; shellFields = shellFields.filter(s => s.t !== old); } layerShown = {of: P.tables, t, from: from.name, want}; Object.defineProperty(P.tables, t.name, {value: t, configurable: true, writable: true, enumerable: false}); // not in the lists of tables
+  readShells({[t.name]: t}); envMade.clear(); shellPartsKept = null; return `(${/, (Layer .+)$/.exec(t.name)[1]})`;
+}
 // SAP2000's word for a field of its tables and the face it stands for: "S11Top" is S11 with the face chosen, "SMaxAvg" is SMaxV.
 function sapShellName(c) {
-  const f = /^(\S+) \((.+)\)$/.exec(c); if (f) return [f[1], f[2]]; if (/^[SG]MaxV?Avg$/.test(c)) return [c[0] + "MaxV", ""]; if (/Avg$/.test(c)) return [c.slice(0, -3), ""];
+  const f = /^(\S+) \((.+)\)$/.exec(c); if (f) return [/Avg$/.test(f[1]) ? sapShellName(f[1])[0] : f[1], f[2]]; if (/^[SG]MaxV?Avg$/.test(c)) return [c[0] + "MaxV", ""]; if (/Avg$/.test(c)) return [c.slice(0, -3), ""];
   const m = /^(.+?)(Top|Bot)$/.exec(c); return m ? [m[1], sapR.face && /^(Visible|Top|Bottom) Face$/.test(sapR.face) && (m[2] === "Bot") === (sapR.face === "Bottom Face") ? sapR.face : m[2] === "Bot" ? "Bottom Face" : "Top Face"] : [c, ""];
 }
 const sapShellField = (type, comp, face) => /^[SG]MaxV$/.test(comp) ? [comp + "Avg", comp[0] + "MaxAvg"].find(n => shellFields.some(s => s.name === n)) || comp + "Avg" : etrShellField(type === "f" ? "forces" : type === "s" ? "stresses" : "strains", comp, face);
 function sapShellForm() {
-  if (!shellRes.size) return; const any = n => shellFields.some(s => s.name === n), has = n => !!n && (any(n) || any(n + "Top") || any(n + "Avg") || /^[SG]MaxV$/.test(n) && any(n[0] + "MaxAvg")), typeOf = c => (sapShellKinds.find(t => t[2].some(r => r.includes(sapShellName(c)[0]))) || sapShellKinds[0])[0]; let groups = sapR.groups, range;
-  const comps = (d, t, c) => { const rows = sapShellKinds.find(x => x[0] === t)[2], open = rows.flat().filter(has), c0 = sapShellName(c)[0], on = open.includes(c0) ? c0 : open[0]; q(d, "#srOf").style.display = q(d, "#srNo").style.display = t === "f" ? "none" : ""; q(d, "#srNw").textContent = t === "e" ? "Normalize Strains by Material Strength (Fy/E and f\u2019c/E)" : "Normalize Stresses by Material Strength (Fy and f\u2019c)"; q(d, "#srK").innerHTML = rows.flat().map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${has(n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
+  if (!shellRes.size) return; const layered = t => /^l/.test(t), lf = t => ((sapLayerFrom(t) || {}).fields || []), lhas = (t, n) => !!n && (!sapLayerFrom(t) && sapLayerLater(t).length > 0 || lf(t).some(x => x === n || x === n + "Avg" || /^[SG]MaxV$/.test(n) && x === n[0] + "MaxAvg")), lfield = (t, n) => /^[SG]MaxV$/.test(n) ? lf(t).find(x => x === n + "Avg") || n[0] + "MaxAvg" : lf(t).find(x => x === n) || n + "Avg";
+  const any = n => shellFields.some(s => s.name === n), has = n => !!n && (any(n) || any(n + "Top") || any(n + "Avg") || /^[SG]MaxV$/.test(n) && any(n[0] + "MaxAvg")), typeOf = c => /\(Layer .+\)$/.test(c) ? /^[EG]/.test(c) ? "le" : "ls" : (sapShellKinds.find(t => t[2].some(r => r.includes(sapShellName(c)[0]))) || sapShellKinds[0])[0]; let groups = sapR.groups, range;
+  const comps = (d, t, c) => { const rows = sapShellKinds.find(x => x[0] === t)[2], ok = n => layered(t) ? lhas(t, n) : has(n), open = rows.flat().filter(ok), c0 = sapShellName(c)[0], on = open.includes(c0) ? c0 : open[0]; q(d, "#srOf").style.display = t === "f" || layered(t) ? "none" : ""; q(d, "#srNo").style.display = t === "f" ? "none" : ""; q(d, "#srLf").style.display = layered(t) ? "" : "none"; if (layered(t)) layers(d, t); q(d, "#srNw").textContent = t === "e" || t === "le" ? "Normalize Strains by Material Strength (Fy/E and f\u2019c/E)" : "Normalize Stresses by Material Strength (Fy and f\u2019c)"; q(d, "#srK").innerHTML = rows.flat().map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${ok(n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
+  // The layers of the table; a large model's is read for the case on the form first.
+  function layers(d, t) {
+    const from = sapLayerFrom(t), L = q(d, "#srLy"), I = q(d, "#srIp"); if (!from || !from.rows.length) { const n = sapLayerLater(t); if (n.length) laterAsk(n, q(d, "#srC").value, () => { if (d.isConnected) comps(d, t, ""); }); return; }
+    const S = q(d, "#srSp"), now = layerShown && layerShown.of === P.tables ? layerShown.want : {}, a = col(from.fields, "Area"), used = new Set(from.rows.map(r => sapSectionOf(r[a]))), secs = [...((P.model && P.model.area_sections) || []).map(x => x.name || x).filter(x => used.has(x))]; let m;
+    const put = (V, list, v) => { V.innerHTML = list.map(([k, w]) => `<option value="${esc(k)}">${esc(w)}</option>`).join(""); if (list.some(x => String(x[0]) === String(v))) V.value = String(v); }, by = () => (q(d, "[name=srLb]:checked") || {}).value !== "layer" && secs.length > 0;
+    const places = v => put(I, sapPlaces(m.get(L.value) || []), v), names = (l, v) => { m = sapLayers(from, by() ? S.value : ""); put(L, [...m.keys()].map(k => [k, k]), l); places(v); };
+    const show = (l, v) => { q(d, "#srSr").style.display = by() ? "contents" : "none"; names(l, v); }; put(S, secs.map(k => [k, k]), now.section); if (now.layer) q(d, `[name=srLb][value=${now.section ? "both" : "layer"}]`).checked = true; show(now.layer, now.at);
+    L.onchange = () => places(I.value); S.onchange = () => names(L.value, I.value); d.querySelectorAll("[name=srLb]").forEach(x => { x.onchange = () => show(L.value, I.value); });
+  }
   const d = sapForm("Display Shell Stresses", "shell", [["Max", "Envelope Max"], ["Min", "Envelope Min"]], top => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px"><div>${top}
       <fieldset><legend>Contour Range</legend>${sapRangeBox("Automatic Contour Range", "User Defined Contour Range")}</fieldset>
       <fieldset><legend>Stress Averaging</legend><label><input type="radio" name="srA" value="none"> None</label><label><input type="radio" name="srA" value="all"> At All Joints</label><div class="sr2"><label><input type="radio" name="srA" value="over"> Over Objects and Groups</label><button type="button" id="srS">Set Groups...</button></div></fieldset>
       <fieldset><legend>Miscellaneous Options</legend><label><input type="checkbox" id="srD"> Show Deformed Shape</label><label><input type="checkbox" id="srQ"> Show Continuous Contours (Enhanced Graphics)</label></fieldset></div><div>
-      <fieldset><legend>Component Type</legend><div class="srg"><div>${sapShellKinds.map(([k, l, r]) => `<label><input type="radio" name="srT" value="${k}" ${r.flat().some(has) ? "" : "disabled"}> ${l}</label>`).join("")}</div><div class="off"><label><input type="radio" disabled> Shell Layer Stresses</label><label><input type="radio" disabled> Shell Layer Strains</label></div></div><label id="srNo"><input type="checkbox" id="srN1"> <span id="srNw"></span></label></fieldset>
+      <fieldset><legend>Component Type</legend><div class="srg">${[sapShellKinds.slice(0, 3), sapShellKinds.slice(3)].map(g => `<div>${g.map(([k, l, r]) => { const on = r.flat().some(n => layered(k) ? lhas(k, n) : has(n)); return `<label class="${on ? "" : "off"}"><input type="radio" name="srT" value="${k}" ${on ? "" : "disabled"}> ${l}</label>`; }).join("")}</div>`).join("")}</div><label id="srNo"><input type="checkbox" id="srN1"> <span id="srNw"></span></label></fieldset>
       <fieldset id="srOf"><legend>Output Type</legend><div class="srg">${["Visible Face", "Maximum", "Top Face", "Minimum", "Bottom Face", "Absolute Maximum"].map(l => `<label><input type="radio" name="srO" value="${l}"> ${l}</label>`).join("")}</div></fieldset>
+      <div id="srLf"><fieldset><legend>Shell Layer Stress Display Type</legend><label><input type="radio" name="srLb" value="both" checked> By Shell Section and Layer Name</label><label><input type="radio" name="srLb" value="layer"> By Layer Name Only</label></fieldset>
+      <fieldset><legend>Output Location</legend><div class="sr2"><div id="srSr" style="display:contents"><span>Shell Section Property</span><select id="srSp"></select></div><span>Layer Name</span><select id="srLy"></select><span>Thickness Location</span><select id="srIp"></select></div></fieldset></div>
       <fieldset><legend>Component</legend><div class="srg3" id="srK"></div></fieldset></div></div>`, 760,
     (d, first, set) => { const o = first ? sapRFirst() : sapR, c = !first && res.mode === "shell" ? res.comp : "F11", t = typeOf(c); set("srT", t); set("srO", o.face); comps(d, t, c); set("srA", o.avg); groups = o.groups; q(d, "#srS").disabled = o.avg !== "over"; q(d, "#srD").checked = o.shellDef; q(d, "#srN1").checked = !!o.norm; q(d, "#srQ").checked = o.smooth; sapRangePut(d, first, set); if (range) range(); },
-    (d, got) => { if (got("srP")) res.comp = sapShellField(got("srT"), got("srP"), got("srO") || "Visible Face"); res.range = sapRange(d, got); Object.assign(sapR, {face: got("srO") || "Visible Face", avg: got("srA"), groups, norm: got("srT") !== "f" && q(d, "#srN1").checked, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); if (sapR.norm) sapNormRead(); });
+    (d, got) => { const ty = got("srT"), lay = got("srP") && layered(ty) ? sapLayer(ty, {section: (q(d, "[name=srLb]:checked") || {}).value === "layer" ? "" : q(d, "#srSp").value, layer: q(d, "#srLy").value, at: q(d, "#srIp").value}) : ""; if (lay) res.comp = `${lfield(ty, got("srP"))} ${lay}`; else if (got("srP") && !layered(ty)) res.comp = sapShellField(ty, got("srP"), got("srO") || "Visible Face"); res.range = sapRange(d, got); Object.assign(sapR, {face: got("srO") || "Visible Face", avg: got("srA"), groups, norm: got("srT") !== "f" && q(d, "#srN1").checked, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); if (sapR.norm) sapNormRead(); });
   range = sapRangeWire(d); range(); d.querySelectorAll("[name=srT]").forEach(x => { x.onchange = () => comps(d, x.value, ""); }); d.querySelectorAll("[name=srA]").forEach(x => { x.onchange = () => { q(d, "#srS").disabled = x.value !== "over"; }; });
   q(d, "#srS").onclick = () => sapPickGroups(groups, g => { groups = g; });
   return d;
@@ -10250,17 +10407,19 @@ function rwnRowAt(rows, d) { const out = {}; for (const k of Object.keys(rows[0]
 // m q, sum of m q2] of each step from the case's start, w: the weight, g}. All that a point needs is the run's own; nothing is analysed here. ----
 // The curve as its coefficient methods see it: gone along once, each point after which the slope rises is left out.
 function rwnSapSweep(c) { const h = [c[0]]; for (let i = 1; i < c.length; i++) { const p = c[i], n = c[i + 1], a = h[h.length - 1]; if (n && (n[1] - p[1]) / (n[0] - p[0]) > (p[1] - a[1]) / (p[0] - a[0])) continue; h.push(p); } return h; }
-// FEMA 356 3.3.3.3.2 and ASCE 41-13 7.4.3.3.2. o = {sa(T) in g with the damping in it, ts, a the site factor; fema: true for FEMA 356}. vals null: SAP2000 finds none; straight: it can't be told.
+// FEMA 356 3.3.3.3.2 and ASCE 41-13 7.4.3.3.2. o = {sa(T) in g with the damping in it, ts, a the site factor; fema: true for FEMA 356}. vals null: SAP2000 finds none; straight: it can't be told; over: the demand lies past the last step.
 function rwnSapTarget(S, o) {
   const c = rwnCurve(S.d.slice(1).map((d, i) => [d, S.v[i + 1]])), h = rwnSapSweep(c), end = c[c.length - 1][0], c0 = S.u.map((u, i) => i ? S.sums[i][0] / S.sums[i][1] * Math.abs(u) : 0), k = T => S.g * T * T / (4 * Math.PI * Math.PI);
   const at0 = S.d.map((d, i) => [d, c0[Math.max(1, i)]]), ki = c[1][1] / c[1][0], ke = h[1][1] / h[1][0], straight = c.every(p => Math.abs(p[0] - p[1] / ki) <= 1e-12 * end), ti = 2 * Math.PI * Math.sqrt(Math.abs(S.u[1]) / c0[1] / (S.v[1] * S.sums[1][1] / (S.sums[1][0] ** 2 * S.g)) / S.g), te = ti * Math.sqrt(ki / ke), sa = o.sa(te), cm = o.cm ?? 1;
   // Before the first point kept the frame is elastic; past it equal areas up to d with that point's stiffness. A curve with no bend leaves only the rounding of the numbers
   // to make the line from: SAP2000 found a target on one such frame and none on another (RS2Y, RS2X), so none is given here.
   const line = d => { if (d > c[1][0] && Math.abs(d - rwnAt(c, d) / ki) < 1e-12 * d) return {vy: NaN}; if (d <= h[1][0]) return {vy: h[1][1], alpha: 1}; const v = rwnAt(h, d), over = d - v / ke; if (Math.abs(over) < 1e-12 * d) return {vy: NaN}; const vy = 2 * (rwnArea(h, d) - v * d / 2) / over; return {vy, alpha: (v - vy) / (d - vy / ke) / ke}; };
-  const at = d => { const l = line(Math.min(d, end)), r = sa * S.w * cm / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.c2 ?? (o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800), c3 = o.c3 ?? 1, C0 = rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: c3, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: cm, t: C0 * c1 * c2 * c3 * sa * k(te)}; };
-  let d = Math.min(end, 1.2 * o.sa(ti) * k(ti)), far = d, i = 0, over = 1.2 * o.sa(ti) * k(ti) > end; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; if (d > end) { over = true; break; } far = Math.max(far, d); }
-  // A demand past the last step: SAP2000 names the end of the curve as its target (RS2Z, ASCE 41-13 with Ss 5), which is none, so it is not shown here.
-  return i === 200 || over ? {far, vals: null, over: true} : {far, vals: {...at(d), TDDispl: d, TDShear: rwnAt(h, d)}};
+  // Past the last step C0 goes on along the curve's last two steps; all else stays as the last step has it.
+  const past = d => { const [p, n] = at0.slice(-2); return n[0] > p[0] ? n[1] + (d - n[0]) * (n[1] - p[1]) / (n[0] - p[0]) : n[1]; };
+  const at = d => { const l = line(Math.min(d, end)), r = sa * S.w * cm / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.c2 ?? (o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800), c3 = o.c3 ?? 1, C0 = d > end ? past(d) : rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: c3, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: cm, t: C0 * c1 * c2 * c3 * sa * k(te)}; };
+  let d = 1.2 * o.sa(ti) * k(ti), far = Math.min(d, end), i = 0; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; far = Math.min(end, Math.max(far, d)); }
+  // A demand past the last step: SAP2000 names the end of the curve as its target (RS2Z, ASCE 41-13 with Ss 5), with the factors its search stopped at.
+  return i === 200 ? {far, vals: null, over: true} : {far, over: d > end, vals: {...at(d), TDDispl: Math.min(d, end), TDShear: rwnAt(h, Math.min(d, end))}};
 }
 // ATC-40 8.2.2.1 (o.kind = its behaviour type, A, B or C) and FEMA 440 6.4 (without o.kind), with the ATC-40 spectrum of Ca
 // and Cv. o = {ca, cv, damp in %}. Each step's demand has the step's own secant period; the point is where demand less capacity comes to 0 between two steps.
@@ -10572,7 +10731,7 @@ function etHysteresis(L) {
 }
 // ---- ETABS's Time History Plot window, its Plot Functions form and its Set Vertical Plot Functions form as pictured (RS1N, 2027-01-01). A function
 // is read from the program's own table of its kind; the kinds listed are the ones whose table the results hold at every step. Acceptance
-// Criteria D/C Ratios are in no table at every step, so they are not offered. ----
+// Criteria D/C Ratios are in no table at every step, so the list has them and says so. ----
 const etfForces = [["Axial Force", "P"], ["Shear 2-2", "V2"], ["Shear 3-3", "V3"], ["Torsion", "T"], ["Moment 2-2", "M2"], ["Moment 3-3", "M3"]], etfDofs = ["Ux", "Uy", "Uz", "Rx", "Ry", "Rz"].map(x => [x, x.toUpperCase()]), etfFm = a => a.map(x => [x[0] + x[1].toLowerCase(), x]);
 const etfWays = (...w) => w.map(([said, tail]) => [said, tail]);
 // [kind, table (the response type's end of its name left out), its ID rows [label, field...], component row's label, components [said, field...], rows under Response, groups' names, response types]
@@ -10595,6 +10754,7 @@ const etfKinds = [
   ["Section Cut Force", /^sectioncutforcesanalysis$/, [["Section Cut", "SectionCut"]], "Component", ["F1", "F2", "F3", "M1", "M2", "M3"].map(x => [x, x]), "Response"], null,
   ["Energy", /^totalenergycomponents$/, [], "Energy Type", [["Input", "Input"], ["Kinetic", "Kinetic"], ["Potential", "Potential"], ["Global Damping", "GlobalDamp"], ["Nonlinear Viscous Damping", "LinkDampers"], ["Nonlinear Hysteretic Damping", "LinkHyst"], ["Error", "EnergyError"]], "Energy Component"],
   ["Nonlinear Energy by Group", /^elementnonlinearenergybygroup$/, [["Group Name", "Group"]], "Energy Type", [["Nonlinear Viscous Damping", "Damp"], ["Nonlinear Hysteretic Damping", "Hyst"]], "Energy Component", etfWays(["Support", "Support"], ["Internal", "Internal"])], null,
+  ["Acceptance Criteria D/C Ratios", /^$/, [], "", null, "Response"], null,
   ["Input Load", /^$/, [], "Load Name", null, "Response"]];
 // Input Load: a time history's own load, its function by the scale, time factor and arrival time of the case, at each output time (Ahmed 2027-01-01). Read from the
 // model's load cases when Plot Functions opens. No picture of ETABS's rows for it yet.
@@ -10604,7 +10764,10 @@ function etfLoadsOf(tables, fns) {
   return sapFnLoadsOf(n => !/^Case - Modal/.test(n) ? [] : / 1 - General$/.test(n) ? all.map(r => ({Case: r.Name, OutSteps: r.NumSteps, StepSize: r.StepSize})) : all.map(r => ({...r, Case: r.Name})), fns, (acc, n) => acc ? "Acceleration " + n : n);
 }
 async function etfLoadsRead() { if (!window.cpmLive) return; const t = await etabsLoadRows().catch(() => null), a = await hmAnalysis(); if (t) etfLoads = etfLoadsOf(t, Object.fromEntries((a.functions || []).filter(f => /hist/i.test(f.kind || "")).map(f => [f.name, f.points || []]))); }
-const etfInks = [["Blue", "#0000ff"], ["Green", "#008000"], ["Magenta", "#ff00ff"], ["Orange", "#ffa500"], ["Cyan", "#00ffff"], ["Black", "#000000"], ["Gray", "#808080"], ["DarkBlue", "#00008b"], ["DarkGreen", "#006400"], ["DarkMagenta", "#8b008b"], ["DarkOrange", "#ff8c00"], ["DarkCyan", "#008b8b"], ["Red", "#ff0000"]];
+// The first function is red, the next ones blue, green, magenta, orange, cyan and black (ETABS 23.2, pictures 106 of 2027-01-01).
+const etfInks = [["Red", "#ff0000"], ["Blue", "#0000ff"], ["Green", "#008000"], ["Magenta", "#ff00ff"], ["Orange", "#ffa500"], ["Cyan", "#00ffff"], ["Black", "#000000"], ["Gray", "#808080"], ["DarkBlue", "#00008b"], ["DarkGreen", "#006400"], ["DarkMagenta", "#8b008b"], ["DarkOrange", "#ff8c00"], ["DarkCyan", "#008b8b"]];
+// The kinds as the list in the function's own row has them (106-type-list.jpg; the seven above Panel Zone Deformation were scrolled out of it).
+const etfTypes = ["Wall Force/Stress/Strain", "Story Force", "Section Cut Force", "Pier Force", "Panel Zone Force", "Link Force", "Link Deformation", "Panel Zone Deformation", "Nonlinear Energy by Group", "Joint Velocity", "Joint Reaction", "Joint Displacement", "Joint Acceleration", "Input Load", "Column Force", "Brace Force", "Beam Force", "Energy", "Base Force"];
 const etfKind = n => etfKinds.find(k => k && k[0] === n), etfNorm = n => norm(n).replace(/stepbystep$/, "");
 // The results' table of a function's kind and response type, by the program's own list of tables.
 function etfTable(f) {
@@ -10621,8 +10784,15 @@ function etfRead(f, key) {
   const narrow = (label, i, say = x => x) => { const v = [...new Set(left.map(a => String(a[0][i] ?? "")))]; if (!v.includes(f.id[label])) f.id[label] = v[0] ?? ""; left = left.filter(a => String(a[0][i] ?? "") === f.id[label]); return [label, v.map(x => [x, say(x)])]; };
   for (const [label, ...n] of k[2]) { const i = col(F, ...n); if (i >= 0) out.ids.push(narrow(label, i)); }
   const at = n => { const i = col(F, n); return i < 0 ? -1 : i; }, loc = at("Location"), st = at("Station"), jt = at("Joint"), el = at("ShellElm");
-  if (/^(Beam|Column|Brace) Force$/.test(f.type) && st >= 0) { const v = [...new Set(left.map(a => String(a[0][st])))].sort((a, b) => a - b); if (!v.includes(f.id.st)) f.id.st = v[0] ?? ""; left = left.filter(a => String(a[0][st]) === f.id.st).slice(0, 1); out.more.push(["Location Type", null, "Absolute Distance"], [`Absolute Distance (${etrUnits().l})`, "st", v]); }
-  else if (f.type === "Wall Force/Stress/Strain") { if (jt >= 0) { const [l, v] = narrow("Joint Label", jt); out.more.push([l, l, v]); } if (el >= 0) { const [l, v] = narrow("Shell Element", el); out.more.push([l, l, v]); } }
+  if (/^(Beam|Column|Brace) Force$/.test(f.type) && st >= 0 || f.type === "Pier Force" && loc >= 0) {
+    // ETABS asks for a distance along the object, relative first; the table has the object's stations, and a place between two of them is in no table.
+    const pier = f.type === "Pier Force", u = at("UniqueName"), m = P.model || {}, one = left[0] && left[0][0], fr = !pier && one && u >= 0 && (m.frames || []).find(x => String(x[0]) === String(one[u])), sy = pier && (m.stories || []).find(x => x.name === f.id.Story);
+    const place = a => pier ? /^top$/i.test(a[0][loc]) ? 1 : 0 : +a[0][st], far = pier ? 1 : left.reduce((a, b) => Math.max(a, place(b)), 0), L = pier ? sy && sy.height || 1 : fr ? Math.hypot(fr[7] - fr[4], fr[8] - fr[5], fr[9] - fr[6]) || far : far || 1, rel = (f.id.lt = f.id.lt || "Relative Distance") === "Relative Distance"; if (!isNum(f.id.st)) f.id.st = "0";
+    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far); left = left.filter(a => Math.abs(place(a) - want) < 1e-3 * (pier ? 1 : L)).slice(0, 1); out.long = L;
+    if (!left.length && all.length) out.none = `ETABS's table has this ${f.type.split(" ")[0].toLowerCase()}'s forces at ${[...new Set(all)].sort((a, b) => a - b).map(x => +(rel && !pier ? x / L : pier && !rel ? x * L : x).toFixed(4)).join(", ")} only.`; // ETABS itself
+    out.more.push(["Location Type", "lt", ["Relative Distance", "Absolute Distance"]], [rel ? "Relative Distance" : `Absolute Distance (${etrUnits().l})`, "st", null]);
+  }
+  else if (f.type === "Wall Force/Stress/Strain") { out.more.push(["Output Loc Ref Pt Type", null, "Selected Joint"], ["Grid System", null, "Local"]); if (jt >= 0) { const [l, v] = narrow("Joint Label", jt); out.more.push([l, l, v]); } out.more.push(...[1, 2, 3].map(n => [`Offset ${n} (${etrUnits().l})`, null, "0"]), ["Move Output to Nearest Node", null, "No"]); if (el >= 0) { const [l, v] = narrow("Shell Element", el); out.more.push([l, l, v]); } }
   else if (loc >= 0) { const [l, v] = narrow("Location", loc, x => x.replace(/^([IJ])-End$/i, (_, a) => a.toUpperCase() + "-end")); out.more.push([l, l, v]); }
   const had = k[4] || numericCols(t, new Set([caseCol(F), stepCol(F), stepNumCol(F), jt, el, at("UniqueName")])).map(x => [x.name, x.name]), pre = f.type === "Nonlinear Energy by Group" ? f.way : ""; out.comps = had.filter(c => at(pre + c[1]) >= 0); if (!out.comps.some(c => c[0] === f.comp)) f.comp = (out.comps[0] || [""])[0];
   const c = out.comps.find(x => x[0] === f.comp), i = c ? at(pre + c[1]) : -1, sn = stepNumCol(F), sf = isFinite(+f.sf) && f.sf !== "" ? +f.sf : 1; if (i >= 0 && left[0]) out.pts = left[0].filter(r => isNum(r[i])).map(r => [parseFloat(r[sn]), parseFloat(r[i]) * sf]);
@@ -10648,7 +10818,7 @@ function etfWindow() {
     const R = (k, l, v, o, off) => `<tr${off ? ' class="off"' : ""}><td>${esc(l)}</td><td>${o ? `<select data-k="${k}">${opts(o, v)}</select>` : `<input data-k="${k}" value="${esc(v)}" ${off ? "disabled" : ""}>`}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`;
     q(d, "#tpG").innerHTML = hd("Name") + R("name", "Name", S.name) + hd("Plot Definition") + R("case", "Load Case", S.case, cs) + R("x", "Horizontal Function", S.x, [["", tw], ...S.fs.map(f => [f.name, f.name])]) + `<tr><td>Vertical Functions</td><td><button type="button" data-tb="ys2" style="width:100%;text-align:left;overflow:hidden;white-space:nowrap">${S.ys.length} Item${S.ys.length === 1 ? "" : "s"}: ${esc(S.ys.join(", "))}</button></td></tr>` + hd("Response Recovery") + R("ext", "Recovery Extent", S.ext, ["All", "User Specified"]) + R("a", "Start " + tw + un, lo, null, !user) + R("b", "End " + tw + un, hi, null, !user) + hd("Legend") + R("legend", "Legend Type", S.legend, ["None", "Integrated"]);
     const series = ys.map(y => ({name: y.f.name + (y.unit ? ", " + y.unit : ""), ink: y.f.ink, w: +y.f.w, dash: plotDash[y.f.t], steps: keep(y.pts), pts: X ? fnPairs(keep(X.pts), keep(y.pts)) : keep(y.pts)}));
-    q(d, "#tpM").textContent = etPlotSaid(q(d, "#tpC"), {xl: X ? X.f.name + (X.unit ? ", " + X.unit : "") : hist ? "Time, sec" : "Step", yl: S.ys.length === 1 && ys[0].unit ? `${S.ys[0]}, ${ys[0].unit}` : S.ys.join("; "), series, legend: S.legend !== "None", marks: series[0] && series[0].pts.length ? [{x: series[0].pts[0][0], y: series[0].pts[0][1], ink: "#ff0000", round: true}] : [], none: S.ys.length ? "This load case has no values at its steps for these functions." : "Pick the functions to plot under Vertical Functions."});
+    q(d, "#tpM").textContent = etPlotSaid(q(d, "#tpC"), {xl: X ? X.f.name + (X.unit ? ", " + X.unit : "") : hist ? "Time, sec" : "Step", yl: S.ys.length === 1 && ys[0].unit ? `${S.ys[0]}, ${ys[0].unit}` : S.ys.join("; "), series, legend: S.legend !== "None", marks: series[0] && series[0].pts.length ? [{x: series[0].pts[0][0], y: series[0].pts[0][1], ink: "#ff0000", round: true}] : [], none: ys.map(y => y.none).find(Boolean) || (S.ys.length ? "This load case has no values at its steps for these functions." : "Pick the functions to plot under Vertical Functions.")});
     const m = series.map(s => new Map(s.steps)), mx = X ? new Map(keep(X.pts)) : null, all = [...new Set(series.flatMap(s => s.steps.map(p => p[0])))].sort((a, b) => a - b);
     now = {table: {title: "Time History Plot", heads: [hist ? "Time sec" : "Step", ...(X ? [X.f.name + " " + X.unit] : []), ...ys.map(y => `${y.f.name} ${y.unit}`)], rows: all.map(s => [s, ...(mx ? [mx.get(s) ?? ""] : []), ...m.map(a => a.get(s) ?? "")])}};
     d.querySelectorAll("#tpG [data-k]").forEach(x => { const k = x.dataset.k; x.onfocus = () => { const h = help[k]; if (h) q(d, "#tpH").innerHTML = `<b>${h[0]}</b><br>${h[1]}`; }; x.onchange = () => { S[k] = x.value; show(); if (k === "case") ask(show); }; }); q(d, "[data-tb=ys2]").onclick = () => etfVertical(S, show);
@@ -10665,15 +10835,15 @@ function etfForm(S, done) {
   const fs = S.fs.map(f => ({...f, id: {...f.id}, was: f.name})); let at = Math.max(0, fs.length - 1);
   const d = dialog("Plot Functions", `<div class="etrTB" style="display:flex;gap:2px"><select id="pfA" title="Add a function" style="width:150px"></select><button type="button" id="pfC" title="Add a copy of the function">&#10697;</button><button type="button" id="pfD" title="Delete the function">&#10060;</button></div>
     <div style="height:150px;overflow:auto;border:1px solid var(--fgroup);margin:4px 0"><table class="list" id="pfL" style="width:100%"></table></div><div class="etrPG" style="width:auto;height:300px"><div style="overflow:auto"><table id="pfG"></table></div><div class="etrHelp"><b>Name</b><br>Item name</div></div>`, [["OK", () => { const to = n => (fs.find(f => f.was === n) || {}).name; S.ys = S.ys.map(to).filter(Boolean); S.x = S.x ? to(S.x) || "" : ""; S.fs = fs.map(({was, ...f}) => f); done(); }], ["Cancel"]], {width: 400, float: true});
-  q(d, "#pfA").innerHTML = `<option value="">Add Function</option>` + etfKinds.map(k => k ? etfHas(k) ? `<option>${esc(k[0])}</option>` : "" : "<hr>").join("").replace(/(<hr>)+/g, "<hr>").replace(/<hr>$/, "");
+  q(d, "#pfA").innerHTML = `<option value="">Add Function</option>` + etfKinds.map(k => k ? etfHas(k) || k[0].startsWith("Acceptance") ? `<option>${esc(k[0])}</option>` : "" : "<hr>").join("").replace(/(<hr>)+/g, "<hr>").replace(/<hr>$/, "");
   const R = (k, l, v, o) => `<tr><td>${esc(l)}</td><td>${o ? `<select data-k="${esc(k)}">${opts(o, v)}</select>` : `<input data-k="${esc(k)}" value="${esc(v)}">`}</td></tr>`, hd = l => `<tr class="h"><td colspan="2">&#8964; ${esc(l)}</td></tr>`, off = (l, v) => `<tr class="off"><td>${esc(l)}</td><td>${esc(v)}</td></tr>`;
   const show = () => {
     at = Math.min(at, fs.length - 1); q(d, "#pfL").innerHTML = `<tr><th>Function Name</th><th>Function Type</th></tr>` + fs.map((f, i) => `<tr data-i="${i}"${i === at ? ' class="on" style="background:#0078d7;color:#fff"' : ""}><td>${esc(f.name)}</td><td>${esc(f.type)}</td></tr>`).join(""); d.querySelectorAll("#pfL [data-i]").forEach(r => r.onclick = () => { at = +r.dataset.i; show(); });
     const f = fs[at]; if (!f) return q(d, "#pfG").innerHTML = ""; const k = etfKind(f.type), r = etfRead(f, S.case), group = f.type === "Nonlinear Energy by Group", ways = k[6] ? R("way", group ? "Element Type" : f.type.startsWith("Wall") ? "Plot Type" : "Response Type", f.way, k[6].filter(w => group || etfTable({...f, way: w[0]})).map(w => w[0])) : "", comp = R("comp", k[3], f.comp, r.comps.map(c => c[0])), more = r.more.map(([l, key, o]) => key ? R("id:" + key, l, f.id[key], o) : off(l, o)).join("");
-    q(d, "#pfG").innerHTML = hd("Name") + R("name", "Name", f.name) + hd("Function Type") + off("Plot Function Type", f.type) + (r.ids.length ? hd("ID") + r.ids.map(([l, o]) => R("id:" + l, l, f.id[l], o)).join("") + (group ? ways : "") : "") + (f.type === "Story Force" ? more : "") + hd(k[5]) + (group ? "" : ways) + (f.type === "Link Force" ? more + comp : comp + (f.type === "Story Force" ? "" : more)) + hd("Display Settings") + R("t", "Line Type", f.t, etLineT) + R("w", "Line Width", f.w, etLineW) + R("ink", "Line Color", f.ink, [...etfInks.map(x => [x[1], x[0]]), ...(etfInks.some(x => x[1] === f.ink) ? [] : [[f.ink, f.ink]])]) + R("sf", "Scale Factor", f.sf);
-    d.querySelectorAll("#pfG [data-k]").forEach(x => x.onchange = () => { const n = x.dataset.k, v = x.value.trim(); if (n.startsWith("id:")) f.id[n.slice(3)] = x.value; else if (n === "name") { if (!v || fs.some(o => o !== f && o.name === v)) return formError(d, v ? `There is already a function named ${v}.` : "Give the function a name."); f.name = v; } else if (n === "sf") { if (!isNum(v)) return formError(d, "The scale factor is a number."); f.sf = v; } else f[n] = x.value; show(); });
+    q(d, "#pfG").innerHTML = hd("Name") + R("name", "Name", f.name) + hd("Function Type") + R("type", "Plot Function Type", f.type, etfTypes.filter(n => n === f.type || etfHas(etfKind(n)))) + (r.ids.length ? hd("ID") + r.ids.map(([l, o]) => R("id:" + l, l, f.id[l], o)).join("") + (group ? ways : "") : "") + (f.type === "Story Force" ? more : "") + hd(k[5]) + (group ? "" : ways) + (f.type === "Link Force" ? more + comp : comp + (f.type === "Story Force" ? "" : more)) + hd("Display Settings") + R("t", "Line Type", f.t, etLineT) + R("w", "Line Width", f.w, etLineW) + R("ink", "Line Color", f.ink, [...etfInks.map(x => [x[1], x[0]]), ...(etfInks.some(x => x[1] === f.ink) ? [] : [[f.ink, f.ink]])]) + R("sf", "Scale Factor", f.sf);
+    d.querySelectorAll("#pfG [data-k]").forEach(x => x.onchange = () => { const n = x.dataset.k, v = x.value.trim(); if (n === "id:st") { if (!isNum(v) || +v < 0 || f.id.lt === "Relative Distance" && +v > 1) return formError(d, f.id.lt === "Relative Distance" ? "The relative distance is a number from 0 to 1." : "The distance is a number, 0 or more."); f.id.st = v; } else if (n === "id:lt") { if (x.value !== f.id.lt && r.long) f.id.st = String(+(x.value === "Relative Distance" ? Math.min(1, f.id.st / r.long) : f.id.st * r.long).toFixed(6)); f.id.lt = x.value; } else if (n === "type") { const to = etfNew([f], x.value); Object.assign(f, {type: x.value, id: {}, comp: "", way: to.way}); } else if (n.startsWith("id:")) f.id[n.slice(3)] = x.value; else if (n === "name") { if (!v || fs.some(o => o !== f && o.name === v)) return formError(d, v ? `There is already a function named ${v}.` : "Give the function a name."); f.name = v; } else if (n === "sf") { if (!isNum(v)) return formError(d, "The scale factor is a number."); f.sf = v; } else f[n] = x.value; show(); });
   };
-  q(d, "#pfA").onchange = e => { if (e.target.value) { fs.push(etfNew(fs, e.target.value)); at = fs.length - 1; e.target.value = ""; show(); } }; q(d, "#pfC").onclick = () => { if (fs[at]) { const c = {...fs[at], id: {...fs[at].id}, was: null, name: etfNew(fs, fs[at].type).name}; fs.push(c); at = fs.length - 1; show(); } }; q(d, "#pfD").onclick = () => { if (fs.length > 1) { fs.splice(at, 1); show(); } else formError(d, "The plot needs one function."); };
+  q(d, "#pfA").onchange = e => { if (e.target.value.startsWith("Acceptance")) { e.target.value = ""; return formError(d, "The program gives the D/C ratios of the acceptance criteria in none of its tables at every step: open this model there to plot them."); } if (e.target.value) { fs.push(etfNew(fs, e.target.value)); at = fs.length - 1; e.target.value = ""; show(); } }; q(d, "#pfC").onclick = () => { if (fs[at]) { const c = {...fs[at], id: {...fs[at].id}, was: null, name: etfNew(fs, fs[at].type).name}; fs.push(c); at = fs.length - 1; show(); } }; q(d, "#pfD").onclick = () => { if (fs.length > 1) { fs.splice(at, 1); show(); } else formError(d, "The plot needs one function."); };
   show(); return d;
 }
 const etEnergyInks = ["#008000", "#0000ff", "#ff00ff", "#00ffff", "#ffa500", "#ff0000"], etEnergySaid = [["Kinetic", "K"], ["Potential", "P"], ["Global Damping", "GD"], ["Nonlinear Viscous Damping", "NVD"], ["Nonlinear Hysteretic Damping", "NHD"], ["Error", "E"]];
@@ -11306,7 +11476,8 @@ function sapPcWork(kind, R, e, soil) {
   const r = spec ? rwnSapSpectral(S, a.o) : rwnSapTarget(S, a.o); r.fresh = a.fresh; r.told = a.told;
   // A curve that loses strength has not been seen in SAP2000's tables: every step up to the last one it looks at must hold what the one before had.
   const till = S.d.findIndex(x => x >= r.far * (1 - 1e-9)); if (S.v.some((v, i) => i && (till < 0 || i <= till) && v < S.v[i - 1] * (1 - 1e-9))) return {why: "The frame loses strength on the way to this demand."};
-  if (r.over) return {why: "The demand goes past the end of the curve: push the model further."}; if (r.unsure) return {why: "The frame's damping at this demand is past what has been compared with SAP2000."};
+  if (r.over && !r.vals) return {why: "The search for a target does not come to an end at this demand."}; if (r.over) r.told = ["The demand goes past the end of the curve (push the model further for a target on it): SAP2000 then names its last step as the target", ...r.told];
+  if (r.unsure) return {why: "The frame's damping at this demand is past what has been compared with SAP2000."};
   return r.straight ? {why: "The curve is still one straight line at this demand, and then SAP2000's own answer hangs on the last digits of its numbers."} : r;
 }
 const poOn = (R, k) => !/^no$/i.test(String(R[k] ?? "Yes"));
@@ -12272,13 +12443,13 @@ function infoMass(kind) {
 // The polar inertia in cm⁴ or in⁴, 6.104E+12 as the program writes a large number.
 function infoPolar(v) {
   const l = infoUnits().l, k = {m: 100, mm: 0.1, cm: 1, ft: 12, in: 1}[l.toLowerCase()], x = v * Math.pow(k || 1, 4);
-  return {v: Math.abs(x) >= 1e10 ? x.toExponential(3).toUpperCase().replace(/E\+(\d)$/, "E+0$1") : String(+x.toPrecision(10)), unit: (k ? /^(ft|in)$/i.test(l) ? "in" : "cm" : l) + "⁴"};
+  return {v: Math.abs(x) >= (program === "etabs" ? 1e12 : 1e10) ? x.toExponential(3).toUpperCase().replace(/E\+(\d)$/, "E+0$1") : String(+x.toPrecision(12)), unit: (k ? /^(ft|in)$/i.test(l) ? "in" : "cm" : l) + "⁴"};
 }
 const infoRo = {ro: true}, infoPick = (key, options) => ({key, type: "select", options}), infoYesNo = key => infoPick(key, ["No", "Yes"]);
 function infoJointRows(o, now, ends, labels) {
   const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link) return labels[i].replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
   const at = q => q.map(v => infoLenText(D.show(v))).join("; ") + (D.label ? " " + D.label : "");
-  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
+  return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link || o.type === "f" && program === "etabs" && n ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
 }
 const infoLenText = v => num(+v);
 function infoGeometry(o, now, ends, labels) {
@@ -12305,6 +12476,9 @@ const infoTable = (now, t) => ((now.tables || {})[t] || []);
 const infoOffsets = {Mirror2: "No", Mirror3: "No", OffsetCSys: "Local", NoTransform: "Yes"};
 // A frame's insertion point row: the table's, else what the file's words say.
 const infoInsertion = now => { const w = now.words || {}, r = infoTable(now, "Frame Assignments - Insertion Point")[0]; return {...infoOffsets, ...(infoYes(w.TRANSFORMSTIFF) ? {NoTransform: "No"} : {}), ...(/global/i.test(w.OFFSETSYS || "") ? {OffsetCSys: "Global"} : {}), ...(r || {})}; };
+// A concrete column's and a wall's reinforcement for creep (103-column-assignments, 103-wall-assignments, 2027-01-01); what stands under the closed row is in no picture.
+const infoConcrete = (o, L) => { const m = ((L.pd.frame_sections || []).find(s => s.name === o.section) || {}).material; return /^concrete/i.test(((L.defs.materials || []).find(x => x.name === m) || {}).type || ""); };
+const infoCreep = (row, form, design) => { const own = /^user/i.test(row.RebarOpt || row.RebarOption || ""), from = own ? "User Specified" : "From Design"; return pr("Rebar Ratio", from, [pr("Rebar Ratio from", from, null, null, {form}), pr("Rebar Ratio", own ? infoNum(row.UserRatio) : design > 0 ? infoNum(design) : "", null, null, {form})], null, {form}); };
 function infoFrameRows(o, L, now) {
   const w = now.words || {}, T = "Frame Assignments - ", tb = t => infoTable(now, T + t)[0] || {}, etabs = program === "etabs", DS = etDU("secLen"), DM = infoMass("massLen"), F = infoUnits().f;
   const sections = L.defs.frame_sections.map(s => s.name), ends = ["P", "V2", "V3", "T", "M2", "M3"], ri = now.release_i || [], rj = now.release_j || [], fix = Object.entries(now.partial_fixity || {});
@@ -12316,6 +12490,8 @@ function infoFrameRows(o, L, now) {
   const conn = tb("Moment Frame Beam Connection Type").Type || (/rbs/i.test(w.SPECMOMENTBEAM || "") ? "Reduced Beam Section" : w.SPECMOMENTBEAM ? "Sideplate" : ""), inm = tb("Frame Floor Meshing Option").MeshOption || (w.FLOORMESH === undefined ? "" : infoYes(w.FLOORMESH) ? "Include" : "Exclude");
   const hinges = now.hinges || [], sp = L.pd.springs.filter(x => x.kind === "line").map(x => x.name), mats = (L.defs.materials || []).map(m => m.name), mat = tb("Material Overwrites").Material || "None";
   const labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), yes = b => b ? "Yes" : "No", user = now.offset_user ?? !!(now.offset_i || now.offset_j), eo = tb("End Length Offsets"), slab = infoTable(now, "Area Assignments - Slab Line Releases")[0] || {};
+  // Automatic end offsets: ETABS's own, kept in its file as shares of the length (C2 of C1.EDB: 0 and 600); blank when the file has none.
+  const endsOf = now.worked_out || {}, whole = o.curve ? o.curve.slice(1).reduce((t, q, i) => t + len(sub(q, o.curve[i])), 0) : o.a && o.b ? len(sub(o.b, o.a)) : 0, autoEnd = e => endsOf.offset_i !== undefined ? infoNum(DS.show(endsOf["offset_" + e] * whole)) : "";
   const card = String(now.cardinal || 10), cards = cardinals.map((t, i) => [String(i + 1), t.replace(/^(\d+) (.*)$/, "$1 - $2")]), wall = o.kind === "column", U = (n, v, more) => pr(n, v, null, null, {...infoRo, ...more});
   return infoHead("Assignments", [
     pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
@@ -12325,7 +12501,7 @@ function infoFrameRows(o, L, now) {
     pr("End Releases", ri.length || rj.length ? "Yes" : "None", ends.map(k => pr(relName[k], startEnd(ri.includes(k), rj.includes(k)), [pr("Start", yes(ri.includes(k)), null, infoYesNo("reli:" + k)), pr("End", yes(rj.includes(k)), null, infoYesNo("relj:" + k)),
       ...fix.filter(([n]) => n.replace(/[ _]?(I|J|Start|End)$/i, "") === k).map(([n, v]) => U("Spring " + n, infoNum(v)))])), null, {form: "fReleases"}),
     etabs && o.kind === "beam" ? pr("Slab Line Releases", ["ShearL", "MomentL", "ShearR", "MomentR"].some(k => infoYes(slab[k])) ? "Yes" : "None", [["Left Vert. Disp. (Shear)", "ShearL"], ["Left Rotn. (Moment)", "MomentL"], ["Right Vert. Disp. (Shear)", "ShearR"], ["Right Rotn. (Moment)", "MomentR"]].map(([n, k]) => pr(n, yes(infoYes(slab[k])), null, infoYesNo("slr:" + k)))) : null,
-    pr("End Length Offsets", user ? "User" : "Auto", [pr("Auto from Connectivity", yes(!user), null, null, {form: "fOffsets"}), ...["i", "j"].map(e => user ? pr("End " + e.toUpperCase(), infoNum(DS.show(now["offset_" + e] || 0)), null, {key: "offset_" + e, type: "num"}, {unit: DS.label}) : U("End " + e.toUpperCase(), now["offset_" + e] ? infoNum(DS.show(now["offset_" + e])) : "", {unit: DS.label})),
+    pr("End Length Offsets", user ? "User" : "Auto", [pr("Auto from Connectivity", yes(!user), null, null, {form: "fOffsets"}), ...["i", "j"].map(e => user ? pr("End " + e.toUpperCase(), infoNum(DS.show(now["offset_" + e] || 0)), null, {key: "offset_" + e, type: "num"}, {unit: DS.label}) : U("End " + e.toUpperCase(), autoEnd(e), {unit: DS.label})),
       pr("Rigid Zone Factor", infoNum(now.rigid_zone || 0), null, {key: "rigid_zone", type: "num"}), pr("Self Weight Option", eo.SelfWtOpt || "Auto", null, null, {form: "fOffsets"})], null, {form: "fOffsets"}),
     pr("Insertion Point", "CP at " + cards[card - 1][1], [pr("Cardinal Point", card, [pr("Mirror about 2", yes(infoYes(ins.Mirror2)), null, infoYesNo("mirror2")), pr("Mirror about 3", yes(infoYes(ins.Mirror3)), null, null, {form: "fInsertion"})], infoPick("cardinal", cards)),
       pr("Joint Offsets", moved ? "Yes" : "None", ["I", "J"].map(e => U("End " + e, off(e))), null, {form: "fInsertion"}), etabs ? pr("Transform Frame Stiffness", yes(!infoYes(ins.NoTransform)), null, infoYesNo("trf")) : null].filter(Boolean), null, {form: "fInsertion"}),
@@ -12338,6 +12514,7 @@ function infoFrameRows(o, L, now) {
     // A column's form has Pier and a beam's Spandrel; a brace's neither, unless it has the label.
     etabs && (wall || now.pier) ? pr("Pier", now.pier || "None", null, labels("pier")) : null, etabs && (o.kind === "beam" || now.spandrel) ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
     pr("Material Overwrite", mat, null, infoPick("material", ["None"].concat(mats))),
+    etabs && o.kind === "column" && infoConcrete(o, L) ? infoCreep(tb("Rebar Ratio For Creep Analysis"), "fCreep", (now.worked_out || {}).rebar_ratio) : null,
     pr("Auto Mesh", auto ? "Yes" + (atJt || atInt ? ": " + [atJt ? "Jt" : "", atInt ? "Int" : ""].filter(Boolean).join(", ") : "") : "No", [["Auto Mesh", auto], ["Mesh at Joints", atJt], ["Mesh at Intersections", atInt], ["Consider Min # Segments", least], ["Consider Max Seg Length", most]].map(([n, b]) => pr(n, yes(b), null, null, {form: "fAutoMesh"})), null, {form: "fAutoMesh"}),
     pr("Include in Analysis Mesh", /^not|exclude|do not/i.test(inm) ? "No" : /include/i.test(inm) ? "Yes" : "Program Determined", null, infoPick("inmesh", ["Program Determined", "Yes", "No"])),
     etabs && o.kind === "beam" ? pr("Consider for Floor Cracking", yes(infoYes(tb("Floor Cracking").Consider)), null, null, {grey: true, ro: true}) : null,
@@ -12417,6 +12594,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     hole ? null : pr("Create Auto Edge Constraints", con === undefined || infoYes(con) ? "Yes" : "No", null, infoYesNo("edgec")),
     pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", etabs && !edge.some(r => freed(r).length) ? [] : o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
     hole ? null : pr("Material Overwrite", one("Material Overwrites").Material || "None", null, infoPick("material", ["None"].concat(mats))),
+    wall && etabs && !hole ? infoCreep(one("Wall Rebar Ratio for Creep Analysis"), "aCreep", (now.worked_out || {}).rebar_ratio) : null,
     infoGroups(now.groups || []),
     wall && etabs && !hole ? pr("Hinge Reinforcement", Object.keys(steel).length ? "User" : "Current design", null, null, {form: "aWallHingeRebar"}) : null,
     !wall && etabs && !hole ? pr("Consider for Floor Cracking", infoYes(one("Floor Cracking").Consider) ? "Yes" : "No", null, null, {grey: true, ro: true}) : null]);
@@ -12927,7 +13105,7 @@ const hmSayOr = t => typeof hmSay === "function" && window.cpmLive ? hmSay(t, tr
 const frameFam = k => ["steel", "composite", "compcol", "joist", "aluminum", "coldformed", "otherframe", "connection"].includes(k);
 function designOutputName(fam, s) {
   if (s.id === "dc" && !s.a) return "Demand/Capacity Ratios"; // no ratio of its own: the largest the table has
-  if (s.id === "dc") return fam.key === "composite" || fam.key === "joist" ? "Overall Ratio" : frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? "Punching Shear Capacity Ratios" : "Demand/Capacity Ratios";
+  if (s.id === "dc") return fam.key === "composite" || fam.key === "joist" ? "Overall Ratio" : frameFam(fam.key) ? "P-M Ratio Colors & Values" : fam.key === "concrete" ? "Column P-M-M Interaction Ratios" : fam.key === "punching" ? program === "sap2000" ? "Punching Shear Capacity Ratios" : "Punching Shear D/C Ratios/Shear Reinforcement" : "Demand/Capacity Ratios";
   return ({long: "Longitudinal Reinforcing", pmm: fam.key === "pier" ? "Longitudinal Reinforcing" : "Longitudinal Reinforcing", edge: "Edge Reinforcing", pct: fam.key === "pier" ? "Required Reinforcing Percentage" : "Rebar Percentage", cur: "Current Reinforcing Percentage", rq: "PMM Ratio or Rebar %", shear: "Shear Reinforcing", tor: "Torsion Reinforcing", tol: "Torsion Longitudinal Reinforcing",
     be: "Boundary Element Check", bs: "Boundary Zones, Left and Right", l2: "Reinforcing in Direction 2", ss: "Shear Reinforcing in Both Directions", s12: "Shear Reinforcing by Direction", vc: "Shear over the Concrete's Own Capacity", cb: "Column/Beam Capacity Ratios", ja: "Joint Shear Reinforcing", wk: "Crack Widths", sc: "Concrete Stresses", sg: "Reinforcing Stresses", cp: "Continuity Plate Areas", dp: "Doubler Plate Thicknesses", bf: "Largest Brace Forces", ev: "Beam End Shears", tr: "Torsion Ratios", vr: "Shear Ratios", bc: "Beam/Column Capacity Ratios", js: "Joint Shear Ratios", def: "Deflection Ratios", st: "Flexural Stress Ratios", pr: "Axial Ratios", mr: fam.key === "spandrel" ? "Flexure Ratios" : "Bending Ratios", ws: "Steel Area", dg: "Diagonal Reinforcing", eq: "Equivalent Stress Ratios", str: "Strength Ratios", con: "Construction Ratios", bdf: "Deflection Ratios", vib: "Vibration Ratios", bst: "Bottom Flange and Concrete Stress Ratios", tot: "Longitudinal Reinforcing with Torsion", tie: "Shear Reinforcing with Torsion", ft: "Tensile Stresses", fc: "Compressive Stresses", stu: "Stud Layout", cam: "Camber", rea: "End Reactions", cf: "Connection Forces", avc: "Shear Reinforcing (Concrete)", avs: "Shear Reinforcing (Steel)"})[s.id] || s.name;
 }
@@ -15474,6 +15652,16 @@ function etgWallDisplay() {
   return d;
 }
 const etgNone = t => { hmSay(t, true); return false; };
+// A display the program works out in its own window and gives in none of its tables (slab bars on the finite elements, crack widths, some components of the concrete shells):
+// its title and its colour bar are shown with no number on them, and the window says why; no number is made up (Ahmed 2027-01-01: what can't be reached from knowledge, named
+// in docs/NOT-PROVEN.md). A range typed in the form stands on the bar.
+function etgNoValues(title, unit, why, range) {
+  res.none = {title, unit, why, range: range || [0, 0]}; res.mode = "design"; res.dfam = res.dfam || "slab"; res.dshow = "etg:none"; colourDirty = true; syncResults(); syncTools(); draw(); hmSay(why, true); return true;
+}
+function etgNoneView() {
+  const n = res.none; if (!n) return; const [lo, hi] = n.range;
+  dview = {fam: {key: "slab", name: "", list: [], fields: []}, show: {id: "etg:none", name: n.title}, byObj: new Map(), labels: [], lo, hi: Math.max(lo, hi), k: 1, suffix: "", own: true, none: n.why, title: n.title + (n.unit ? ` [${n.unit}]` : "")};
+}
 // The views of their own these forms show: members that fail, a pier's material and section, and a slab's strips.
 function etgDesignView(fam, what) {
   const byObj = new Map(), labels = [], mid = it => { const pts = it.objs.flatMap(o => o.type === "f" ? [o.a, o.b] : o.pts); return [0, 1, 2].map(i => pts.reduce((m, k) => m + k[i], 0) / pts.length); };
@@ -15520,7 +15708,7 @@ function etgSlabDisplay() {
   const paint = () => { q(d, ".etgR").innerHTML = etgOptIn + `<div style="display:grid;grid-template-columns:1fr 1.05fr;gap:10px">${S.basis === "fe" ? fe() : strip()}</div>`; q(d, ".etgR").querySelectorAll(":scope>div>div").forEach(x => { x.style.cssText = "display:flex;flex-direction:column"; });
     q(d, "#sdB").onchange = () => { keep(); S.basis = q(d, "#sdB").value; if (S.basis === "fe") S.type = "flex"; paint(); }; d.querySelectorAll("[name=sdA],[name=sdT],[name=sdN],#sdPk").forEach(x => x.onchange = () => { keep(); paint(); }); if (d.querySelector("#sdG")) q(d, "#sdG").onclick = () => etrSelectGroups(); };
   const go = x => { keep(); S.basis = q(x, "#sdB").value; res.etgS = S;
-    if (S.basis === "fe") return etgNone("The program gives finite element based slab reinforcing in its own window only, not in its tables: open this model there to see it. Strip Based shows the strips' reinforcing here.");
+    if (S.basis === "fe") return etgNoValues(`Slab Finite Element Design - Direction ${S.dir[0]} - ${S.dir[1] === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural)`, A[1], "The program gives finite element based slab reinforcing in its own window only, not in its tables: open this model there to see the values. Strip Based shows the strips' reinforcing here.", S.range);
     if (!fam || !fam.list.some(i => i.key.startsWith("strip:"))) return etgNone("The results hold no strip based slab design. Draw design strips, then run the analysis and Start Design.");
     if (S.above === "obj") return etgNone("Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing.");
     S.bars = bars; if (S.above === "typ") five(); showDesign("slab", "etg:strips"); };
@@ -15569,6 +15757,11 @@ function etgPeaks(v) {
 const etgShellCase = "Concrete Shell Design";
 const etgShellOf = {As: (f, n) => [`As${n}${f}`, "Longitudinal Reinforcement Intensity As Diagram - " + (f === "Bot" ? "Bottom" : "Top") + " Direction " + n, l => `${l}²/${l}`], AsWs: () => ["Asw/s", "Shear Reinforcement Intensity Asw/s Diagram - Principal Shear Direction", l => `${l}²/${l}/${l}`], PhiMax: () => ["PhiMax", "Cracking Phi Diagram - Max of Top, Middle, and Bottom", () => "Unitless"],
   VRdc: () => ["VEd/VRdc", "Shear Ratio Vo/VRdc Diagram - Principal Shear Direction", () => "Unitless"], VRdmax: () => ["VEd/VRdmax", "Shear Ratio Vo/VRdmax Diagram - Principal Shear Direction", () => "Unitless"]}; // the words of the program's titles (displays-0102, c10, 2027-01-01)
+// The other components, by the fields and the titles SAP2000 has for the same design; not seen in ETABS yet (docs/NOT-PROVEN.md). // ETABS itself
+for (const k of ["N11", "N22", "N12", "NDes", "Nc", "fc", "LayerT"]) etgShellOf[k] = (f, n) => {
+  const c = sapShellDes[k], at = c[2][f === "Bot" ? 1 : 0], F = etrUnits().f || ((P.manifest || {}).units || {}).force || "";
+  return [Array.isArray(at) ? at[n - 1] : at, `${c[0]} - ${f === "Bot" ? "Bottom" : "Top"}${c[4] ? " Direction " + n : ""}`, l => c[1] === "f" ? `${F}/${l}` : c[1] === "s" ? `${F}/${l}²` : l];
+};
 function etgShellDisplay() {
   const S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
   const cols = [[["N11", "N11"], ["N22", "N22"], ["N12", "N12"]], [["NDes", "NDes"], ["Nc", "Nc"], ["fc", "fc"], ["PhiMax", "Crack Phi"]], [["As", "As"], ["LayerT", "Layer Thickness"], ["VRdc", "Vo/VRdc"], ["VRdmax", "Vo/VRdmax"], ["AsWs", "Asw/s"]]];
@@ -15591,7 +15784,7 @@ function etgApplyShell(d) {
   const S = res.etgSh = {comp: q(d, "[name=comp]:checked").value, face: q(d, "[name=shF]:checked").value, dir: q(d, "[name=shD]:checked").value, copt: q(d, "#sO").value, lines: q(d, "#sL").checked, lw: +q(d, "#sW").value || 1, fill: q(d, "#sFl").checked, transp: q(d, "#sTr").value, values: q(d, "#sV").checked, arrows: q(d, "#sA").checked, avg: q(d, "#sAv").value, range: [etrNum(d, "#sMin"), etrNum(d, "#sMax")]};
   const fam = design.find(f => f.key === "shell"), of = etgShellOf[S.comp], pick = of && of(S.face, S.dir);
   if (!fam) return etgNone("The results hold no concrete shell design. Define a design request, then run the analysis and Start Concrete Shell Design.");
-  if (!pick || !fam.fields.some(f => norm(f.name) === norm(pick[0]))) return etgNone("The table of the concrete shell design does not give this component: it holds As in both directions and faces, Asw/s, Crack Phi and, for some codes, the shear ratios. The program shows the others in its own window.");
+  if (!pick || !fam.fields.some(f => norm(f.name) === norm(pick[0]))) return etgNoValues(pick ? pick[1] : S.comp, pick ? pick[2](etrUnits().l) : "", "The table of the concrete shell design does not give this component: the program shows it in its own window.", S.range);
   const k = 1, m = new Map(); // in the model's own units, as the program shows them
   for (const it of fam.list) for (const r of it.rows) { const j = col(r.fields, "Joint"), v = r.vals[r.fields.find(f => norm(f) === norm(pick[0]))]; if (j < 0 || v === undefined) continue; const n = String(r.raw[j]); if (!m.has(n)) m.set(n, {[pick[1]]: [0, 0]}); const e = m.get(n)[pick[1]]; e[0] += v * k; e[1]++; }
   S.field = pick[0]; S.k = k; S.unit = pick[2](etrUnits().l); shellPartsKept = null;
@@ -15613,7 +15806,7 @@ async function etgCrackWidth() {
     <fieldset><legend>Scaling</legend><label><input type="radio" name="cwS" value="auto" checked> Automatic</label><div style="display:grid;grid-template-columns:1fr 50px 90px 34px;align-items:center"><label><input type="radio" name="cwS" value="user"> User Defined</label><span id="cwSl" class="off">Scale</span><input id="cwSv" class="grey" readonly><span></span></div></fieldset>
     <fieldset><legend>Contour Range</legend><div style="display:grid;grid-template-columns:1fr 90px 34px;gap:6px;align-items:center">${row("Minimum", "cwLo", "0", esc(D.label))}${row("Maximum", "cwHi", "0", esc(D.label))}</div></fieldset><div style="text-align:center;padding:8px 0 0"><button type="button" id="cwD" style="width:110px">Reset Defaults</button></div></div>`,
     [["OK", go], ["Close"], ["Apply", x => { go(x); return false; }]], {width: 410, float: true});
-  function go() { return etgNone("The program works crack widths out in its own window and gives them in none of its tables, so they are not shown here: open this model there and use the same form."); }
+  function go(x) { const c = q(x, "[name=cwK]:checked").value === "case", s = q(x, c ? "#cwC" : "#cwB").querySelector("select"); return etgNoValues(`Crack Width - Slab ${q(x, "[name=cwF]:checked").value === "top" ? "Top" : "Bottom"} Face (${s ? s.value : ""})`, D.label, "The program works crack widths out in its own window and gives them in none of its tables: open this model there and use the same form to see the values.", [etrNum(x, "#cwLo") || 0, etrNum(x, "#cwHi") || 0]); }
   const start = [...d.querySelectorAll(".etgR input:not([type=radio])")].map(x => [x, x.value]);
   const paint = () => { const c = q(d, "[name=cwK]:checked").value === "case"; q(d, "#cwC").innerHTML = c ? `<select style="width:100%">${opts(cases)}</select>` : box(); q(d, "#cwB").innerHTML = c ? box() : `<select style="width:100%">${opts(combos)}</select>`; const s = q(d, "[name=cwS]:checked").value === "user", v = q(d, "#cwSv"); v.readOnly = !s; v.className = s ? "" : "grey"; q(d, "#cwSl").className = s ? "" : "off"; };
   d.querySelectorAll("[name=cwK],[name=cwS]").forEach(x => x.onchange = paint); q(d, "#cwD").onclick = () => start.forEach(([x, v]) => { x.value = v; }); paint();
@@ -15744,28 +15937,41 @@ async function etgSlabOverwrites(names, table) {
 // A strip is drawn over the slab and not picked in the view, so with more than one the form asks which first.
 // What a design form needs first, said in a box as the program says it.
 // The programs' own calculator (pictures P4-*, ETABS 23.2, 2027-01-01): Shift+Enter in a number's box opens it with the box's value; OK
-// puts the result in the box. Its menus, groups, lists and the Basic Math functions are as pictured; the functions of the other types, their
-// words and what the unit list does are in no picture (docs/NOT-PROVEN.md).
+// puts the result in the box. Its menus, groups, lists and functions are as pictured; the words of all but each list's first function and
+// what the unit list does are in no picture (docs/NOT-PROVEN.md).
 let csiCalcRad = false; const csiCalcMem = ["", ""], csiCalcShown = {f: false, n: false, m: false};
+function csiCalcTrig(kind, of, said) {
+  const words = {SIN: "sine", COS: "cosine", TAN: "tangent", SEC: "secant", CSC: "cosecant", COT: "cotangent"}, h = kind ? "H" : "", given = {HSIN: "0.5", SIN: "90", COS: "60", TAN: "45", SEC: "60", CSC: "30", COT: "45", AHCOS: "2", AHCSC: "2", AHCOT: "2", ASEC: "2", ACSC: "2", ACOT: "1", ATAN: "1"};
+  return ["", "A"].flatMap(a => Object.keys(words).map(w => { const n = a + h + w, x = given[n] || "0.5"; return [n + "( )", `Returns the ${a ? "inverse " : ""}${kind}${words[w]} of ${a ? "a number" : of}.`, () => `${said(n)}(${x}) = ${+csiCalcValue(`${n}(${x})`).toPrecision(3)}`]; }));
+}
+function csiCalcTurns(what, units) {
+  const given = {IN2FT: 12, LB2K: 1000};
+  return Object.keys(units).flatMap(a => Object.keys(units).filter(b => b !== a).map(b => { const n = a + "2" + b, x = given[n] || 1; return [n + "( )", `Converts a ${what} in ${units[a]} to a ${what} in ${units[b]}.`, () => `${n}(${x}) = ${+csiCalcValue(`${n}(${x})`).toPrecision(4)}`]; }));
+}
 const csiCalcTypes = {
   "Basic Math": [["ABS( )", "Returns the absolute value of a number.", "ABS(-3.4) = 3.4"], ["EVEN( )", "Rounds a number away from zero to the next even whole number.", "EVEN(3.4) = 4"], ["EXP( )", "Returns e raised to a power.", "EXP(1) = 2.71828"], ["FACT( )", "Returns the factorial of a whole number.", "FACT(4) = 24"],
     ["LOG10( )", "Returns the base 10 logarithm of a number.", "LOG10(100) = 2"], ["LN( )", "Returns the natural logarithm of a number.", "LN(2.71828) = 1"], ["M1( )", "Returns the value in Memory 1.", "M1()"], ["M2( )", "Returns the value in Memory 2.", "M2()"], ["MOD( )", "Returns the remainder of a division.", "MOD(7,3) = 1"],
     ["ODD( )", "Rounds a number away from zero to the next odd whole number.", "ODD(3.4) = 5"], ["PI()", "Returns pi.", "PI() = 3.14159"], ["RNDDN( )", "Rounds a number toward zero to a number of decimals.", "RNDDN(3.47,1) = 3.4"], ["RNDUP( )", "Rounds a number away from zero to a number of decimals.", "RNDUP(3.41,1) = 3.5"], ["SQR( )", "Returns the square root of a number.", "SQR(9) = 3"], ["TRUNC( )", "Leaves out the decimals of a number.", "TRUNC(3.9) = 3"]],
-  "Trigonometry": ["SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"].map(n => [n + "( )", `Returns the ${n[0] === "A" ? "inverse " : ""}${{SIN: "sine", COS: "cosine", TAN: "tangent"}[n.replace(/^A/, "")]} of ${n[0] === "A" ? "a number, as an angle" : "an angle"}.`, {SIN: "SIN(30) = 0.5", COS: "COS(60) = 0.5", TAN: "TAN(45) = 1", ASIN: "ASIN(0.5) = 30", ACOS: "ACOS(0.5) = 60", ATAN: "ATAN(1) = 45"}[n] + " in degrees"]),
-  "Length Conversions": [["INTOMM( )", "Turns inches into millimetres.", "INTOMM(1) = 25.4"], ["MMTOIN( )", "Turns millimetres into inches.", "MMTOIN(25.4) = 1"], ["FTTOM( )", "Turns feet into metres.", "FTTOM(1) = 0.3048"], ["MTOFT( )", "Turns metres into feet.", "MTOFT(0.3048) = 1"]],
-  "Force Conversions": [["KIPTOKN( )", "Turns kips into kilonewtons.", "KIPTOKN(1) = 4.44822"], ["KNTOKIP( )", "Turns kilonewtons into kips.", "KNTOKIP(4.44822) = 1"], ["LBTON( )", "Turns pounds into newtons.", "LBTON(1) = 4.44822"], ["NTOLB( )", "Turns newtons into pounds.", "NTOLB(4.44822) = 1"]],
-  "Temp Conversions": [["FTOC( )", "Turns degrees Fahrenheit into Celsius.", "FTOC(212) = 100"], ["CTOF( )", "Turns degrees Celsius into Fahrenheit.", "CTOF(100) = 212"]],
-  "Angle Conversions": [["DEGTORAD( )", "Turns degrees into radians.", "DEGTORAD(180) = 3.14159"], ["RADTODEG( )", "Turns radians into degrees.", "RADTODEG(3.14159265) = 180"]],
-  "Hyperbolic Trigonometry": [["SINH( )", "Returns the hyperbolic sine of a number.", "SINH(1) = 1.1752"], ["COSH( )", "Returns the hyperbolic cosine of a number.", "COSH(0) = 1"], ["TANH( )", "Returns the hyperbolic tangent of a number.", "TANH(1) = 0.76159"]],
+  // The other types as listed on 2027-01-01 (104-*): the names and their order are ETABS's, and so are the words of each list's first function; the others' follow it.
+  "Trigonometry": csiCalcTrig("", "an angle", n => "In degrees, " + n),
+  "Length Conversions": csiCalcTurns("length", {IN: "inches", FT: "feet", MM: "millimeters", CM: "centimeters", M: "meters"}),
+  "Force Conversions": csiCalcTurns("force", {LB: "pounds", K: "kips", N: "newtons", KN: "kilonewtons", KGF: "kilograms", MT: "metric tons"}),
+  "Temp Conversions": [["F2C( )", "Converts a temperature VALUE in Fahrenheit to a temperature VALUE in Centigrade.", "F2C(32) = 0"], ["C2F( )", "Converts a temperature VALUE in Centigrade to a temperature VALUE in Fahrenheit.", "C2F(0) = 32"],
+    ["DF2DC( )", "Converts a temperature DIFFERENCE in Fahrenheit to a temperature DIFFERENCE in Centigrade.", "DF2DC(9) = 5"], ["DC2DF( )", "Converts a temperature DIFFERENCE in Centigrade to a temperature DIFFERENCE in Fahrenheit.", "DC2DF(5) = 9"]],
+  "Angle Conversions": [["D2R( )", "Converts an angle in degrees to an angle in radians.", "D2R(45) = 0.7854"], ["R2D( )", "Converts an angle in radians to an angle in degrees.", "R2D(1) = 57.2958"]],
+  "Hyperbolic Trigonometry": csiCalcTrig("hyperbolic ", "a number", n => n),
 };
 function csiCalcValue(text) {
   const t = String(text).trim().toLowerCase(), k = csiCalcRad ? 1 : Math.PI / 180, away = (x, odd) => { const a = Math.abs(x); let n = Math.ceil(a - 1e-12); if (n % 2 !== odd) n++; return x < 0 ? -n : n; }, mem = i => { const v = csiCalcMem[i].trim(); return v === "" ? 0 : Number(v); };
-  const to = (x, n, f) => { const p = 10 ** (n || 0), v = f(+(Math.abs(x) * p).toPrecision(14)) / p; return x < 0 ? -v : v; }, lb = 4.4482216152605, pi = () => Math.PI;
+  const to = (x, n, f) => { const p = 10 ** (n || 0), v = f(+(Math.abs(x) * p).toPrecision(14)) / p; return x < 0 ? -v : v; }, pi = () => Math.PI;
   const F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, sqr: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10,
     even: x => away(x, 0), odd: x => away(x, 1), fact: x => { if (!(Number.isInteger(x) && x >= 0 && x <= 170)) return NaN; let v = 1; for (let i = 2; i <= x; i++) v *= i; return v; }, m1: () => mem(0), m2: () => mem(1), mod: (a, b) => a - b * Math.floor(a / b), rnddn: (x, n) => to(x, n, Math.floor), rndup: (x, n) => to(x, n, Math.ceil), trunc: Math.trunc, pi,
-    intomm: x => x * 25.4, mmtoin: x => x / 25.4, fttom: x => x * 0.3048, mtoft: x => x / 0.3048, kiptokn: x => x * lb, kntokip: x => x / lb, lbton: x => x * lb, ntolb: x => x / lb, ftoc: x => (x - 32) / 1.8, ctof: x => x * 1.8 + 32, degtorad: x => x * Math.PI / 180, radtodeg: x => x * 180 / Math.PI};
-  const words = t.replace(/\b(log10|m1|m2)\b/g, "ln").replace(/\d\.?e[-+]?\d+/g, "1");
-  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (words.match(/[a-z]+/g) || []).some(w => !Object.hasOwn(F, w)) || /[a-z]\s+[a-z]/.test(words)) return NaN;
+    sec: x => 1 / Math.cos(x * k), csc: x => 1 / Math.sin(x * k), cot: x => 1 / Math.tan(x * k), asec: x => Math.acos(1 / x) / k, acsc: x => Math.asin(1 / x) / k, acot: x => Math.atan(1 / x) / k,
+    hsin: Math.sinh, hcos: Math.cosh, htan: Math.tanh, hsec: x => 1 / Math.cosh(x), hcsc: x => 1 / Math.sinh(x), hcot: x => 1 / Math.tanh(x), ahsin: Math.asinh, ahcos: Math.acosh, ahtan: Math.atanh, ahsec: x => Math.acosh(1 / x), ahcsc: x => Math.asinh(1 / x), ahcot: x => Math.atanh(1 / x),
+    f2c: x => (x - 32) / 1.8, c2f: x => x * 1.8 + 32, df2dc: x => x / 1.8, dc2df: x => x * 1.8, d2r: x => x * Math.PI / 180, r2d: x => x * 180 / Math.PI};
+  for (const of of [{in: 25.4, ft: 304.8, mm: 1, cm: 10, m: 1000}, {lb: 4.4482216152605, k: 4448.2216152605, n: 1, kn: 1000, kgf: 9.80665, mt: 9806.65}]) for (const a in of) for (const b in of) if (a !== b) F[a + "2" + b] = x => x * of[a] / of[b];
+  const words = t.replace(/(^|[^a-z\d])((?:\d+\.?\d*|\.\d+)e[-+]?\d+)/g, "$11");
+  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (words.match(/[a-z][a-z\d]*/g) || []).some(w => !Object.hasOwn(F, w)) || /[a-z]\s+[a-z]/.test(words) || /(^|[^a-z\d])[\d.]+[a-z]/.test(words)) return NaN;
   // "2+3" to a power is written with ^; pi alone is pi().
   const js = t.replace(/\bpi\b(?!\s*\()/g, "pi()").replace(/\^/g, "**");
   try { const v = Function(...Object.keys(F), `"use strict"; return (${js});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
@@ -15782,7 +15988,7 @@ function csiCalculator(box) {
   if (kind && !units.includes(unit)) units.push(unit);
   const memory = n => `<button type="button" data-ms="${n}" style="min-width:0">Memory${n ? " 2" : "1"}</button><input data-mv="${n}" value="${esc(csiCalcMem[n])}"><button type="button" data-mr="${n}" style="min-width:0">Recall ${n + 1}</button>`;
   const d = dialog("CSI Calculator", `<div style="display:flex;gap:18px;margin:-4px 0 8px">${["View", "Edit", "Angles", "Close"].map(x => `<span data-cm="${x}" style="cursor:default">${x}</span>`).join("")}</div>
-    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr 46px 78px;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off" ${units.length ? "" : 'style="grid-column:2/5"'}>${units.length ? `<span>${kind}</span><select id="ccU">${opts(units, unit)}</select>` : ""}<span>Result</span><input id="ccR" value="${esc(box.value)}" readonly><button type="button" id="ccC" style="grid-column:3/5">Calculate</button></div></fieldset>
+    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr 46px 78px;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off" ${units.length ? "" : 'style="grid-column:2/5"'}>${units.length ? `<span>${kind}</span><select id="ccU">${opts(units, unit)}</select>` : ""}<span>Result</span><input id="ccR" readonly><button type="button" id="ccC" style="grid-column:3/5">Calculate</button></div></fieldset>
     <fieldset data-cg="f"><legend>Result Format</legend><div style="display:grid;grid-template-columns:190px 90px 1fr;gap:4px 40px;align-items:center;padding:4px"><span>Format</span><span>Decimal</span><span></span><select id="ccT">${opts(["General", "Number  (e.g., 7.43)", "Percentage  (e.g., 6.89%)", "Scientific  (e.g., 4.32E+03)"])}</select><select id="ccD">${opts(Array.from({length: 11}, (_, i) => String(i)), "2")}</select><label><input type="checkbox" id="ccS"> Show 1000's separator</label></div></fieldset>
     <fieldset data-cg="n"><legend>Insert Function in Formula</legend><div style="display:grid;grid-template-columns:60px 150px 1fr 80px;gap:12px 8px;align-items:center;padding:4px"><span>Type</span><select id="ccY">${opts(Object.keys(csiCalcTypes))}</select><div id="ccW" style="grid-row:1/3;grid-column:3;height:52px;overflow:auto;white-space:pre-line;font-size:11px"></div><button type="button" id="ccI" style="grid-row:1/3;grid-column:4;min-width:0">Insert</button><span>Function</span><select id="ccN"></select></div></fieldset>
     <fieldset data-cg="m"><legend>Memory</legend><div style="display:grid;grid-template-columns:80px 1fr 100px;gap:10px 14px;align-items:center;padding:4px">${memory(0)}${memory(1)}</div></fieldset>`,
@@ -15794,7 +16000,7 @@ function csiCalculator(box) {
   const show = () => { R.value = csiCalcText(value(), q(d, "#ccT").value, q(d, "#ccD").value, q(d, "#ccS").checked); };
   const calculate = () => { if (Number.isFinite(value())) show(); else formError(d, "The formula gives no number."); };
   const groups = () => d.querySelectorAll("[data-cg]").forEach(g => g.style.display = csiCalcShown[g.dataset.cg] ? "" : "none");
-  const words = () => { const f = csiCalcTypes[q(d, "#ccY").value].find(x => x[0] === q(d, "#ccN").value); q(d, "#ccW").textContent = f ? `${f[1]}\nExample:  ${f[2]}` : ""; };
+  const words = () => { const f = csiCalcTypes[q(d, "#ccY").value].find(x => x[0] === q(d, "#ccN").value); q(d, "#ccW").textContent = f ? `${f[1]}\nExample:  ${typeof f[2] === "function" ? f[2]() : f[2]}` : ""; };
   const list = () => { q(d, "#ccN").innerHTML = opts(csiCalcTypes[q(d, "#ccY").value].map(x => x[0])); words(); };
   const put = (i, v) => { csiCalcMem[i] = v; d.querySelector(`[data-mv="${i}"]`).value = v; }, insert = t => { const a = F.selectionStart ?? F.value.length, b = F.selectionEnd ?? a; F.setRangeText(t, a, b, "end"); const at = a + t.indexOf("(") + 1; F.focus(); if (/\( \)/.test(t)) F.setSelectionRange(at, at + 1); };
   const clear = {"Clear Formula": () => { F.value = ""; }, "Clear Result": () => { R.value = ""; }, "Clear Memory": () => { put(0, ""); put(1, ""); }}, copy = () => { R.select(); if (navigator.clipboard) navigator.clipboard.writeText(R.value).catch(() => document.execCommand("copy")); else document.execCommand("copy"); };
@@ -30297,12 +30503,21 @@ function matCurvePoints(type, V, val, user, psi) {
 // can take up: their volume ratio times the area under the rebar's own curve; ETABS adds it up point by point and goes straight between
 // two points. s: {D, B, cover, tieArea, spacing} and round: {bars, barArea, spiral}, tied: {n3, n2}; bar: {fy, pts}. // ETABS itself
 // A tied core's strength is Mander's chart, read at every 0.02 of the smaller (rows) and larger pressure over f'c, as the gain in
-// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; null = not read, so no curve is drawn there.
+// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; the others are matMander's.
 const matChart = [[0, 4], [0, 13, 20], [0, 0, 25]];
+// Where no peak of ETABS is read, the chart's own source: the five-parameter failure surface of William and Warnke with the constants Mander has of Elwi and Murray, rounded to
+// the chart's hundredths. With two equal pressures it is Mander's formula to the last digit; with two unequal ones it is up to 1.6 hundredths of f'c from the two places read.
+function matMander(a, b) {
+  const over = k => { // how far the octahedral shear at k times f'c is above the surface's
+    const o = -(a + b + k) / 3, t = Math.sqrt((a - b) ** 2 + (b - k) ** 2 + (k - a) ** 2) / 3, c = (-a - o) / (Math.SQRT2 * t), T = 0.069232 - 0.661091 * o - 0.04935 * o * o, C = 0.122965 - 1.150502 * o - 0.315545 * o * o, D = 4 * (C * C - T * T) * c * c;
+    return t - C * (D / (2 * c) + (2 * T - C) * Math.sqrt(Math.max(0, D + 5 * T * T - 4 * T * C))) / (D + (2 * T - C) ** 2);
+  };
+  let lo = 0.99 + b, hi = 6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (over(m) > 0) hi = m; else lo = m; } return Math.round((lo - 1) * 100);
+}
 function matChartAt(a, b) {
-  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? null;
+  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? matMander(Math.min(m, n) * 0.02, Math.max(m, n) * 0.02);
   const q = [[i, j, (1 - p) * (1 - t)], [i + 1, j, p * (1 - t)], [i, j + 1, (1 - p) * t], [i + 1, j + 1, p * t]].map(([m, n, w]) => [v(m, n), w]);
-  return q.some(x => x[0] === null) ? null : q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
+  return q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
 }
 function matConfined(V, val, s, bar, psi) {
   const un = matCurvePoints("Concrete", V, k => k === "SSTYPE" ? "Mander" : val(k), [], psi); if (!un || !bar || !bar.pts) return null;
@@ -30316,7 +30531,7 @@ function matConfined(V, val, s, bar, psi) {
     const d3 = s.D - 2 * s.cover, d2 = s.B - 2 * s.cover, r3 = s.n3 * s.tieArea / (s.spacing * d3), r2 = s.n2 * s.tieArea / (s.spacing * d2), w = (d, n) => (n - 1) * ((d - n * db - db) / (n - 1)) ** 2 / 3;
     if (!(d3 > 0 && d2 > 0 && s.n3 > 1 && s.n2 > 1)) return null;
     const ke = (1 - (w(d3, s.n3) + w(d2, s.n2)) / (d3 * d2)) * (1 - gap / (2 * d3)) * (1 - gap / (2 * d2)), a = ke * r3 * bar.fy / fc, b = ke * r2 * bar.fy / fc; if (!(a > 0 && b > 0)) return null;
-    const gain = matChartAt(Math.min(a, b), Math.max(a, b)); if (gain === null) return "heavy"; rho = r3 + r2; top = fc * (1 + gain);
+    const gain = matChartAt(Math.min(a, b), Math.max(a, b)); rho = r3 + r2; top = fc * (1 + gain);
   }
   const ec = e0 * (1 + 5 * (top / fc - 1)), E = Math.max(+V.E, 1.01 * fc / e0, 1.2 * top / ec), r = E / (E - top / ec);
   const f = e => top * (e / ec) * r / (r - 1 + Math.pow(e / ec, r)), steel = bar.pts.filter(p => p[0] >= 0), most = rho * area(steel.slice(0, -1)) + -area(un.filter(p => p[0] <= 0));
@@ -30466,7 +30681,6 @@ function hmMaterialNonlinear(type, st, V, row, setRow, pd, name, typeLabel) {
           const mv = m && m.values || {}, mt = m && m.texts || {}, kept = (pd.material_nonlinear.Rebar || {}).defaults || {}, bar = m && !/^user$/i.test(mt.SSTYPE || "") && {fy: +mv.FY, pts: matCurvePoints("Rebar", mv, k => mv[k] ?? mt[k] ?? kept[k] ?? "", [], psi)};
           const o2 = {D: +s.depth, B: +s.width, cover: +r.COVER, tieArea: sizeArea(r, "BarSizeConf", "CONFINEBARAREA"), spacing: +r.CONFINEBARSPACING};
           const pts = matConfined(V, formVal, round ? {...o2, bars: +pat[1], barArea: sizeArea(r, "BarSizeLong", "LONGBARAREA"), spiral: r.TRANSREINF === "SPIRAL"} : {...o2, n3: +r.NUMCONFINEBARS3, n2: +r.NUMCONFINEBARS2}, bar, psi);
-          if (pts === "heavy") return {why: "These ties confine the column more than the values read from the program so far, so its confined curve is not drawn."};
           return pts ? {pts} : {why: "This section's reinforcement gives no confined curve: check its ties, cover and rebar material."};
         };
       }
@@ -30526,20 +30740,24 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     const g = t => t / (n("A") + n("Beta") * t);
     if (item === matTimeItems[0]) return on(t => g(t) * fc, 0.001);
     if (item === matTimeItems[1]) return on(t => Math.sqrt(g(t)) * E, 0.001);
-    // Only what was seen equal: moist cured and loaded at 7 days, in 40% humidity or more (the age, curing and dry air factors were not).
+    // Seen equal: moist cured and loaded at 7 days, in 40% humidity or more. The rest is ACI 209R-92's own: the age at loading (2.5.1: 1.25 t^-0.118 moist, 1.13 t^-0.094 steam
+    // cured, over its value at 7 days and at 1 to 3, where ETABS's is 1), steam's 55 days (2.5.2), and humidities and sand outside those (2.5.4, 2.6.4). // ETABS itself
+    const steam = v.CuringType === "Steam";
     if (item === matTimeItems[3]) {
       // The humidity factor is 1.40 - 0.0102 RH: 1.40 - 0.010 RH came out 1% above ETABS's three numbers (2027-01-01). Another curing, humidity or sand was not seen.
-      const s = n("ShrinkStart"); if (v.CuringType === "Steam" || rh < 40 || rh > 80 || n("FineAgg") > 50 || !(h > 0)) return null;
-      const u = 780e-6 * (1.4 - 0.0102 * rh) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (0.3 + 0.014 * n("FineAgg")) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
-      return on(t => t > s ? u * (t - s) / (35 + t - s) : 0);
+      const s = n("ShrinkStart"); if (!(h > 0)) return null;
+      const fa = n("FineAgg"), u = 780e-6 * (rh > 80 ? 3 - 0.03 * rh : 1.4 - 0.0102 * Math.max(40, rh)) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (fa > 50 ? 0.9 + 0.002 * fa : 0.3 + 0.014 * fa) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
+      return on(t => t > s ? u * (t - s) / ((steam ? 55 : 35) + t - s) : 0);
     }
-    if (item !== matTimeItems[2] || v.CuringType === "Steam" || t0 !== 7 || rh < 40 || !(h > 0)) return null;
-    const k = 2.35 * (1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
+    if (item !== matTimeItems[2] || !(t0 > 0) || !(h > 0)) return null;
+    const k = 2.35 * (steam ? t0 <= 3 ? 1 : P(t0 / 3, -0.094) : P(t0 / 7, -0.118)) * (rh < 40 ? 1 : 1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
     return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);
   }
-  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete's were not seen.
+  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete goes by its code's own factors, not seen in ETABS: EN 1992-1-1 11.3.3
+  // and MC2010 5.1.9.4: creep times (density / 2200)^2, 1.3 more in the low grades; shrinkage 1.5 times in the low grades, 1.2 in the others. The other codes have none.
+  const light = v.LtwtGrade ? {low: /lower|^LC ?8\b/i.test(v.LtwtGrade), d: P((n("LtwtDensity") || 2200) / 2200, 2)} : null, lc = light ? light.d * (light.low ? 1.3 : 1) : 1, ls = light ? light.low ? 1.5 : 1.2 : 1;
   const x = rh / 100, s = n("ShrinkStart") || 0, at2 = matTimeItems.indexOf(item), cem = v.CementType, exp = Math.exp, rt = Math.sqrt;
-  if (v.LtwtGrade || at2 > 1 && !(h > 0)) return null;
+  if (at2 > 1 && !(h > 0)) return null;
   // the age at loading as the cement makes it (EN 1992-1-1 B.9, fib MC2010 5.1-73), and the strength that grows with time of both
   const aged = k => Math.max(0.5, t0 * P(9 / (2 + P(t0, 1.2)) + 1, k)), grown = k => t => t > 0 ? exp(k * (1 - rt(28 / t))) : 0;
   const mc = {"32.5N": [0.38, -1, 800, 3, 0.013], "32.5R": [0.25, 0, 700, 4, 0.012], "42.5N": [0.25, 0, 700, 4, 0.012]}[cem] || [0.2, 1, 600, 6, 0.012];
@@ -30548,11 +30766,11 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     const b = grown(c[0]), a = k => fm > 35 ? P(35 / fm, k) : 1;
     if (at2 === 0) return on(t => b(t) * fm); if (at2 === 1) return on(t => P(b(t), 0.3) * E, 0.001);
     if (at2 === 2) {
-      const k = (1 + (1 - x) / (0.1 * Math.cbrt(h)) * a(0.7)) * a(0.2) * 16.8 / rt(fm) / (0.1 + P(aged(c[1]), 0.2)), bh = Math.min(1500 * a(0.5), 1.5 * (1 + P(0.012 * rh, 18)) * h + 250 * a(0.5));
+      const k = lc * (1 + (1 - x) / (0.1 * Math.cbrt(h)) * a(0.7)) * a(0.2) * 16.8 / rt(fm) / (0.1 + P(aged(c[1]), 0.2)), bh = Math.min(1500 * a(0.5), 1.5 * (1 + P(0.012 * rh, 18)) * h + 250 * a(0.5));
       return on(t => t > t0 ? k * P((t - t0) / (bh + t - t0), 0.3) : 0);
     }
     const kh = h <= 100 ? 1 : h < 200 ? 1 - 0.0015 * (h - 100) : h < 300 ? 0.85 - 0.001 * (h - 200) : h < 500 ? 0.75 - 0.00025 * (h - 300) : 0.7;
-    const dry = 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
+    const dry = ls * 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
     return on(t => t > s ? dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t))) : 0);
   }
   if (code === "CEB-FIP 2010") { // fib Model Code 2010, 5.1.9.1, 5.1.9.3 and 5.1.9.4
@@ -30560,11 +30778,11 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     if (at2 === 0) return on(t => b(t) * fm); if (at2 === 1) return on(t => rt(b(t)) * E);
     if (at2 === 2) {
       const ta = aged(mc[1]), own = 1.8 / P(fm, 0.7), dry = 412 / P(fm, 1.4) * (1 - x) / Math.cbrt(0.1 * h / 100) / (0.1 + P(ta, 0.2)), g = 1 / (2.3 + 3.5 / rt(ta)), bh = Math.min(1500 * a, 1.5 * h + 250 * a);
-      return on(t => t > t0 ? own * Math.log(P(30 / ta + 0.035, 2) * (t - t0) + 1) + dry * P((t - t0) / (bh + t - t0), g) : 0);
+      return on(t => t > t0 ? lc * (own * Math.log(P(30 / ta + 0.035, 2) * (t - t0) + 1) + dry * P((t - t0) / (bh + t - t0), g)) : 0);
     }
     if (rh >= 99 * Math.min(1, P(35 / fm, 0.1))) return null;
     const own = mc[2] * P(0.1 * fm / (6 + 0.1 * fm), 2.5) * 1e-6, dry = (220 + 110 * mc[3]) * exp(-mc[4] * fm) * 1e-6 * 1.55 * (1 - x * x * x);
-    return on(t => t > s ? dry * rt((t - s) / (0.035 * h * h + t - s)) + own * (1 - exp(-0.2 * rt(t))) : 0);
+    return on(t => t > s ? ls * (dry * rt((t - s) / (0.035 * h * h + t - s)) + own * (1 - exp(-0.2 * rt(t)))) : 0);
   }
   if (code === "GL2000") { // Gardner and Lockman 2001 (ACI 209.2R-08, A.4); the stiffness is the material's own, grown as the code's formula grows
     const c = {"Type I": [0.335, 1], "Type II": [0.4, 0.75], "Type III": [0.13, 1.15], "User Defined": [n("StrDevParam"), n("Correction")]}[cem], fm = 1.1 * fc + 5, vs = h / 2; if (!c) return null;
@@ -30757,8 +30975,8 @@ function hmMaterialTime(st, row, setRow, pd, name, typeLabel) {
     if (!on && program === "etabs") t.querySelectorAll("#tP [data-k]").forEach(x => { x.value = ""; if (x.tagName === "SELECT") x.selectedIndex = -1; });
   };
   q(t, "#tT").onchange = params; ["#tE", "#tC", "#tS"].forEach(id => q(t, id).onchange = params); t.querySelectorAll("input[name=tCt]").forEach(r => r.onchange = params); params();
-  // Show Plot...: the type's curves. A lightweight concrete's are not drawn: none was seen in the program.
-  q(t, "#tPlot").onclick = () => matTimePlot(q(t, "#tT").value, row("Concrete Data").LtWtConc === "Yes" ? {} : typed(), st.values.FC, st.values.E, name, typeLabel);
+  // Show Plot...: the type's curves.
+  q(t, "#tPlot").onclick = () => matTimePlot(q(t, "#tT").value, typed(), st.values.FC, st.values.E, name, typeLabel);
   return t;
 }
 
@@ -32305,13 +32523,27 @@ function sdStrainCurve(m, psi) {
   const user = kind === "USER" ? ((m.tables || {})["User Stress-Strain Curves"] || []).map(r => [+r.Strain, +r.Stress]).filter(q2 => q2.every(isFinite)).sort((a, b) => a[0] - b[0]) : []; if (kind === "USER" && user.length < 2) return null;
   const pts = matCurvePoints(m.type, {...V, FYE: V.FY, FUE: V.FU}, k => V[k] ?? X[k] ?? "", user, psi); return pts && [pts.map(q2 => q2[0]), pts.map(q2 => q2[1])];
 }
+// A steel shape as its plates, for the curve: the flanges as wide as the shape and the webs between them, as the I is taken; a pipe or an arc as its straight sides. The I's plates are
+// ETABS's (C7); the others are taken the same way, from knowledge, and not seen (the coordinator's gap 19, 2027-01-01). So the concrete inside a tube or a pipe counts.
+function sdSteelPlates(s) {
+  if (!s.ext) return sdOutline(s);
+  const g = k => sdNum(s.main, k), D = g("D"), w = g("B") / 2, h = D / 2, TF = g("TF"), TW = g("TW"), rect = (a, b, c, d) => [[c, d], [a, d], [a, b], [c, b]], turned = l => l.map(p => p.map(([x, y]) => sdRot(s, x, y)));
+  if (s.type === "STEEL CHANNEL") return turned([rect(-w, h - TF, w, h), rect(-w, -h + TF, -w + TW, h - TF), rect(-w, -h, w, -h + TF)]);
+  if (s.type === "STEEL TEE") return turned([rect(-w, h - TF, w, h), rect(-TW / 2, -h, TW / 2, h - TF)]);
+  if (s.type === "STEEL ANGLE") return turned([rect(-w, -h + TF, -w + TW, h), rect(-w, -h, w, -h + TF)]);
+  if (s.type === "STEEL TUBE") return turned([rect(-w, h - TF, w, h), rect(-w, -h + TF, -w + TW, h - TF), rect(w - TW, -h + TF, w, h - TF), rect(-w, -h, w, -h + TF)]);
+  const o = sdOutline(s);
+  if (s.type === "STEEL PIPE" && o.length === 2) { const [a, b] = [o[0], [...o[1]].reverse()]; return a.map((p, i) => [p, a[(i + 1) % a.length], b[(i + 1) % b.length], b[i]]); }
+  if (s.type === "ARC" && o.length) { const p = o[0], n = p.length / 2; return Array.from({length: n - 1}, (_, i) => [p[i], p[i + 1], p[2 * n - 2 - i], p[2 * n - 1 - i]]); }
+  return o;
+}
 // The curve's points as {k, m} in the model's units, or {why} when the section holds something not compared with ETABS.
 function sdMomentCurvature(sd, base, bars, u, P, angle) {
   const mat = n => sdMatTable.find(m => m.name === n), rows = [], breaks = [], psi = etKipIn(0.001, 1, -2, u), t = angle * Math.PI / 180, V = (x, y) => y * Math.cos(t) - x * Math.sin(t); let lever = 0, last = 0;
   const area = sd.shapes.filter(s => s.known && sdOutline(s).length), steel = s => s.type === "STEEL I/WIDE FLANGE" || (s.ext && sdX[s.type].steel), pr = sdProps(sd, 0);
   if (!pr) return {why: "The section has no area shape."};
   const own = s => s.material || (s.ext ? sdUnq(sdGet(s.main, "MATERIAL")) : ""), rebar = s => s.rebarMat || (s.ext ? sdUnq(sdGet(s.main, "REBARMATERIAL")) : "") || own(s), curveOf = n => { const c = sdStrainCurve(mat(n), psi); return c || null; };
-  const polys = area.flatMap(s => sdOutline(s).map(p => ({p, n: own(s) || base, hole: p.hole, steel: steel(s)})));
+  const polys = area.flatMap(s => (steel(s) ? sdSteelPlates(s) : sdOutline(s)).map(p => ({p, n: own(s) || base, hole: p.hole, steel: steel(s)})));
   const barsOf = area.concat(sd.shapes.filter(s => !area.includes(s))).flatMap(s => sdBars(s, bars).map(b => ({b, n: rebar(s)})));
   const y0 = V(pr.xc, pr.yc), inside = (p, x, y) => p.reduce((r, a, j) => { const b = p[(j + 1) % p.length]; return (a[1] > y) !== (b[1] > y) && x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) ? !r : r; }, false);
   for (const {p, n, hole, steel: st} of polys) { const c = curveOf(n); if (!c) return {why: "Material " + n + ": its values make no stress-strain curve."};
@@ -45864,8 +46096,9 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   const recalc = d => {
     const s = spec.table && spec.table !== etabsCaseForms.forms[st.form].table ? st.vt[spec.table] || {} : st.v, by = s.ProBy;
     if (!JSON.stringify(spec.cols).includes('"ProBy"') || by !== "Period" && by !== "Frequency" || s.DampType && !/Prop/i.test(s.DampType)) return true;
-    if (/^yes$/i.test(s._UseRatio || "")) return null;
-    const f = i => by === "Period" ? 1 / +s["ProTimeVal" + i] : +s["ProTimeVal" + i];
+    // By ratio: of the mode's period (or frequency) in the results of the last run, by the program's own table; before a run only the program can tell.
+    const ratio = /^yes$/i.test(s._UseRatio || ""), own = ratio ? etabsModePeriod(s.Mode4Ratio, s.ModalCase || st.v.ModalCase) : 0; if (ratio && !(own > 0)) return null;
+    const f = i => by === "Period" ? 1 / (+s["ProTimeVal" + i] * (own || 1)) : +s["ProTimeVal" + i] / (own || 1);
     try { if (!(f(1) > 0 && f(2) > 0 && isFinite(f(1)) && isFinite(f(2)))) throw new Error(`Give a ${by.toLowerCase()} above 0.`); [s.MassCoeff, s.StiffCoeff] = sapRayleigh(f(1), +s.ProDamping1 || 0, f(2), +s.ProDamping2 || 0).map(x => String(+x.toPrecision(12))); }
     catch (e) { formError(d, e.message); return false; }
     return true;
@@ -45873,7 +46106,7 @@ function hmEtabsCaseSub(key, st, ctx, back) {
   const d = dialog(spec.title.replace("<name>", st.name || ""), b.html, [["OK", d => { const bad = key === "safe-floor-cracking" ? safeCrackRow(st) : null; if (typeof bad === "string") { formError(d, bad.replace("Floor Cracking Analysis Parameters: ", "")); return false; } if (recalc(d) === false) return false; back(); }], ["Cancel", () => { const s = JSON.parse(snap); st.v = s.v; st.vt = s.vt; st.lists = s.lists; }]], {width: spec.width || 560});
   b.bind(d, {type: () => {}, form: () => {}, button: it => {
     const k = it.sub || it.act;
-    if (k === "recalc") { formError(d, ""); if (recalc(d) === null) formError(d, "By ratio the coefficients follow the mode's own period, so the program finds them when it runs."); return b.sync(d); }
+    if (k === "recalc") { formError(d, ""); if (recalc(d) === null) formError(d, "By ratio the coefficients follow the mode's own period, and the results hold no such mode: run the modal case first. The program finds them when it runs."); return b.sync(d); }
     if (k === "defaults") { for (const [kk, x] of Object.entries(etabsCaseForms.forms[st.form].def || {})) if (!Array.isArray(x) && typeof x !== "object" && !kk.startsWith("_")) { const f = JSON.stringify(spec.cols); if (f.includes(`"${kk}"`)) st.v[kk] = String(x); } return b.sync(d); }
     if (k === "staged-tree") return hmEtabsStageTree(st);
     if (/stage$/.test(k || "")) { const n = (st.lists.stages || []).length; st.stageAt = Math.max(0, Math.min(n - 1, k === "first-stage" ? 0 : k === "last-stage" ? n - 1 : (st.stageAt || 0) + (k === "next-stage" ? 1 : -1))); st.v.Stage = String(st.stageAt + 1); st.v.StageName = (st.lists.stages[st.stageAt] || {}).StageName || ""; return b.sync(d); }
@@ -46016,6 +46249,12 @@ function sapCaseList(at, heads, rows, first, changed, off) {
 // SAP2000 keeps a frequency also where the damping was given by period (W2, W3). The proportional choice (pictures
 // sap-modal-damping-coefficient-*, 2026-12-22) keeps its row in md.prop: {SpecifyType, MassCoeff, StiffCoeff, Period1...}.
 // Rayleigh's two coefficients from two frequencies (Hz) and dampings, as SAP2000's saves W2 and W11 have them.
+// A mode's period from the program's table of the last run: of the modal case named, else of the table's first; 0 where there is none.
+function etabsModePeriod(mode, name) {
+  const t = P && Object.values(P.tables).find(t => t.rows && t.rows.length && /^modalperiodsandfrequencies$|^modalparticipatingmassratios$/.test(norm(t.name))); if (!t) return 0;
+  const c = caseCol(t.fields), m = col(t.fields, "Mode"), p = col(t.fields, "Period"); if (m < 0 || p < 0) return 0; const has = c >= 0 && name && t.rows.some(r => String(r[c]) === name), of = has ? name : c >= 0 ? String(t.rows[0][c]) : "";
+  const r = t.rows.find(r => (c < 0 || String(r[c]) === of) && +r[m] === +mode); return r ? +r[p] : 0;
+}
 function sapRayleigh(f1, x1, f2, x2) {
   const w1 = 2 * Math.PI * f1, w2 = 2 * Math.PI * f2, den = w2 * w2 - w1 * w1;
   if (!(Math.abs(den) > 1e-12)) throw new Error("The two periods or frequencies must differ.");
@@ -48588,24 +48827,39 @@ function hmChooseProgram() {
 // A model file double-clicked while this Engine window is open (Ahmed 2026-11-27): the window hands it here and it
 // opens, as File > Open would. Unsaved changes are asked about first; while the first question (which program) is still
 // up, the file answers it: it opens for its own program.
+// A file that can't be opened is said in a box, not only in the line at the bottom: with a double-click nobody looks there (2027-01-01).
 let hmPendingBusy = false;
-async function hmPendingOpen() {
-  if (hmPendingBusy) return;
+function hmNotOpened(path, error) {
+  const f = dialog("Open Model", `<p class="kv" style="max-width:460px;margin-top:0"><b>${esc(path.split(/[\\/]/).pop())}</b> was not opened.</p><p style="max-width:460px;margin-bottom:0">${esc(error || "That did not work.")}</p>`,
+    [["OK", () => { if (hm.state && hm.state.choose_program && !document.querySelector(".dlg[data-choose-program]")) hmChooseProgram(); }]], {width: 500});
+  f.dataset.notOpened = "1";
+}
+// True when a file was waiting. At the start (first) nothing is open yet, so the file opens for its own program with no question.
+async function hmPendingOpen(first) {
+  if (hmPendingBusy || hm.busy) return false;
   let path = "";
-  try { const r = await fetch("pending-open", {cache: "no-store"}); if (r.ok) path = ((await r.json()) || {}).path || ""; } catch (e) { return; }
-  if (!path) return;
+  try { const r = await fetch("pending-open", {cache: "no-store"}); if (r.ok) path = ((await r.json()) || {}).path || ""; } catch (e) { return false; }
+  if (!path) return false;
   hmPendingBusy = true;
   try {
     const choose = document.querySelector(".dlg[data-choose-program]");
-    if (choose) { choose.close(); const j = await hmRun("open_model_file", {path}); if (j.ok) { hmSay("Opened " + path); await workspaceLoad(); } return; }
+    if (choose || first === true) {
+      if (choose) choose.close();
+      hmSay("Opening " + path + "...");
+      const j = await hmRun("open_model_file", {path});
+      if (j.ok) { etfRemember(path); hmSay("Opened " + path); await workspaceLoad(); } else hmNotOpened(path, j.error);
+      return true;
+    }
     if (hm.state && hm.state.saved === false) {
       const go = await new Promise(done => { let said = false; const a = dialog("CSI ProMax Engine", `<p class="kv" style="max-width:420px;margin-top:0">The model has changes that are not saved. Save them before opening <b>${esc(path.split(/[\\/]/).pop())}</b>?</p>`,
         [["Save", () => { said = true; hmSave(false).then(() => done(!(hm.state && hm.state.saved === false))); }], ["Don't Save", () => { said = true; done(true); }], ["Cancel", () => { said = true; done(false); }]], {width: 440});
         // Closed with its X or Escape: the same as Cancel.
         const t = setInterval(() => { if (!a.isConnected) { clearInterval(t); if (!said) done(false); } }, 300); });
-      if (!go) return;
+      if (!go) return true;
     }
-    await hmOpenFile(path);
+    const j = await hmOpenFile(path);
+    if (!j.ok && !j.cancelled) hmNotOpened(path, j.error);
+    return true;
   } finally { hmPendingBusy = false; }
 }
 function hmOpenTyped() {
@@ -56820,8 +57074,8 @@ function modelerStart() {
     // A number typed while a line is drawn goes into the draft helper's L, θ box.
     else if (!ctrl && !e.altKey && /^[0-9.\-]$/.test(k) && draftOn()) { e.preventDefault(); e.stopImmediatePropagation(); draftType(k); }
   }, true);
-  hmDefs().then(() => { if (hm.state && hm.state.choose_program) hmChooseProgram(); else { if (hm.state && hm.state.file) stpRemember(hm.state.file); workspaceLoad(); } }); // a file given at the start: its windows as saved
-  setInterval(hmPendingOpen, 1000);
+  hmDefs().then(async () => { if (hm.state && hm.state.choose_program) { if (!await hmPendingOpen(true)) hmChooseProgram(); } else { if (hm.state && hm.state.file) stpRemember(hm.state.file); workspaceLoad(); } }) // a file given at the start: its windows as saved
+    .finally(() => { setInterval(hmPendingOpen, 1000); }); // after the start, so a file given there never meets the question which program
 }
 // A fault in this page's own script stopped a click without a word before (Ahmed 2026-12-31: crash reports in plain
 // words). It is said in the status bar, and kept in CSI ProMax's errors.txt with where it happened. The same fault once,
