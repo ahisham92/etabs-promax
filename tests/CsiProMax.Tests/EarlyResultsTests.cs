@@ -481,9 +481,9 @@ static partial class SolvedResultsTests
         {
             var m = new MemoryEtabs();
             TableData One(string v) => new(["Story", "Label", "Status"], [["S1", v, "OK"]]);
-            foreach (var name in new[] { "Story Drifts", "Concrete Beam Design - Flexural Stress Check - Normal", "Concrete Beam Design Summary - ACI 318-19", "Concrete Column PMM Envelope - ACI 318-19" }) m.ResultTables[name] = One(name);
+            foreach (var name in new[] { "Story Drifts", "Concrete Beam Design - Flexural Stress Check - Normal", "Pier Label Definitions", "Concrete Beam Design Summary - ACI 318-19", "Concrete Column PMM Envelope - ACI 318-19", "Concrete Column Design Summary - ACI 318-19", "Shear Wall Pier Design Summary - ACI 318-19", "Area Assignments - Pier Labels" }) m.ResultTables[name] = One(name);
             var read = Pack.DesignFirst(m, () => false).Select(some => string.Join(",", some.Select(t => t.Name))).ToList();
-            Check(read.SequenceEqual(["Concrete Beam Design Summary - ACI 318-19,Concrete Column PMM Envelope - ACI 318-19", "Concrete Beam Design - Flexural Stress Check - Normal"]), string.Join(" | ", read));
+            Check(read.SequenceEqual(["Area Assignments - Pier Labels,Shear Wall Pier Design Summary - ACI 318-19", "Concrete Column Design Summary - ACI 318-19", "Concrete Beam Design Summary - ACI 318-19", "Concrete Column PMM Envelope - ACI 318-19", "Pier Label Definitions", "Concrete Beam Design - Flexural Stress Check - Normal"]), string.Join(" | ", read));
             Check(!Pack.DesignFirst(m, () => true).Any(), "a cancelled run reads none");
             var made = new MadeTables();
             Check(made.Own([("D", One("B1"))]) is null, "nothing is put before a pack is shown");

@@ -545,7 +545,16 @@ public static class Pack
         if (!known.Any(t => DesignResults.IsDesignTable(t.Name))) yield break;
         IReadOnlyList<string> cases = e.LoadCases(), combos = e.Combos();
         var timing = new Timing();
-        foreach (var some in known.GroupBy(t => DesignResults.IsWallTable(t.Name) || t.Name.Contains("Summary", StringComparison.OrdinalIgnoreCase) || t.Name.Contains("Envelope", StringComparison.OrdinalIgnoreCase) ? 0 : 1).OrderBy(g => g.Key))
+        // The quick ones first: on the large building the walls' summary took ETABS 0.3 s, the joints' 0.5, the columns' 1.2 and the beams' (24,581 rows) 4.8,
+        // and nothing was on the model before the beams' were here (Run of 2027-01-01, 7 s). The labels' and sections' own definitions wait for the rest.
+        static int Turn(string name)
+        {
+            bool Has(string word) => name.Contains(word, StringComparison.OrdinalIgnoreCase);
+            if (DesignResults.IsWallTable(name)) return Has("Assign") ? 0 : 9;
+            if (!Has("Summary") && !Has("Envelope")) return 10;
+            return (Has("Wall") || Has("Pier") || Has("Spandrel") ? 1 : Has("Joint") ? 2 : Has("Column") ? 3 : 4) + (Has("Summary") ? 0 : 4);
+        }
+        foreach (var some in known.OrderBy(t => Turn(t.Name)).GroupBy(t => Turn(t.Name) is 0 or 1 ? 1 : Turn(t.Name)))
         {
             // What is read is shown every 2 seconds, not when the last one is here.
             var (read, since) = (new List<(string, TableData)>(), System.Diagnostics.Stopwatch.StartNew());

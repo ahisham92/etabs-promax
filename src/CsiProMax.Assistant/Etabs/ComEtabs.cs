@@ -157,9 +157,10 @@ public sealed class ComEtabs : ICsiLink, IDisposable
     /// ones are wrong inside (<see cref="EditableTables.SetUnitsAgain"/>). On the analysed large building setting them takes 2.3 s, and as
     /// each table took longer than a second they were set before every one: 30 of the 49 s its 13 design tables took (Run of 2027-01-01).
     /// The reads of <see cref="Tools.NumericResults"/> set them themselves, each time.
+    /// Nor do names: the load cases and combinations asked for before the first design table cost another 2.3 s.
     /// </summary>
     internal static bool ByUnits(string what) =>
-        what is not ("read a table" or "list the tables" or "read the fields of a table" or "count the objects") && !Tools.NumericResults.SetsUnits(what);
+        what is not ("read a table" or "list the tables" or "read the fields of a table" or "count the objects" or "list the load cases" or "list the load combinations") && !Tools.NumericResults.SetsUnits(what);
 
     /// <summary>
     /// Runs one piece of work on the program's thread and waits for it, for at most <see cref="CallLimit"/>
