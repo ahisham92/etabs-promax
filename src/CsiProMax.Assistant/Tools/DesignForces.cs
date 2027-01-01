@@ -20,7 +20,7 @@ internal static class DesignForces
     /// <summary>The other ways seen (REF6, ETABS 23.2, 2027-01-01): Step-by-Step gave every row of Step-by-Step - All, and both Envelopes the eight sets of a
     /// largest and smallest. Last Step is not among them: there a wind load of several steps counted for nothing, and no case with a last step was in the model.</summary>
     private static readonly string[] BySteps = [StepByStep, "Step-by-Step"], ByEnvelope = ["Envelopes", "Envelopes - All"];
-    private const char ByFactor = '\u0001';
+    private const char ByFactor = '\u0001', AsLive = '\u0002', NotLive = '\u0003';
     private const string StateFile = "design forces.json", Call = "FrameForce";
     private static readonly string[] Forces = ["P", "V2", "V3", "T", "M2", "M3"];
     private static CultureInfo Inv => CultureInfo.InvariantCulture;
@@ -68,7 +68,8 @@ internal static class DesignForces
             // Without a pick of the engineer's the program makes its own when the design starts.
             picked.AddRange(defs.Keys.Where(c => c.StartsWith(d.Auto, StringComparison.Ordinal) && c[d.Auto.Length..].All(char.IsAsciiDigit) && !model.Combos.Any(m => m.Name == c)).ToList());
             if (picked.Count == 0) { said.Add($"Not read: the design forces of {d.Word} design, as the combinations it took are not known."); continue; }
-            var pattern = d.Preferences is null ? 0.75 : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
+            var pattern = d.Preferences is null ? 1 : // a composite beam's has no such part (RX2, 2027-01-01)
+                tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
             var method = d.Preferences is null ? null : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => RowsOf(t.Value as JsonObject, "MultiMethod").FirstOrDefault()?[0]).FirstOrDefault(v => v is not null);
             foreach (var name in names)
             {
@@ -129,7 +130,7 @@ internal static class DesignForces
     /// <summary>
     /// What a load case is of, for the second set of a combination with live load (<see cref="Sets"/>). The roof's live load counts as
     /// live. A wind load leaves the second set out (a design of 2026-12-31); that an earthquake's does is taken from it. What a load of
-    /// another kind does (snow, temperature) is not known, and is said. A case of a dead or other load first, with live loads beside
+    /// snow does the same, and one of temperature does not (RX2, 2027-01-01). What a load of another kind does is not known, and is said. A case of a dead or other load first, with live loads beside
     /// it, gives no second set of its own (the large model, 2027-01-01: its frames of steel, every row of two combinations the same).
     /// </summary>
     private static string LoadsOf(StructuralModel model, LoadCase c)
@@ -137,7 +138,7 @@ internal static class DesignForces
         if (EarlyResults.LoadsOf(c) is not { Count: > 0 } loads) return Other;
         var kinds = loads.Select(l => model.LoadPatterns.FirstOrDefault(p => p.Name == l.Item1)?.Type switch
         {
-            "Live" => Live, "Roof Live" => Roof, "Reducible Live" => Reduced, "Dead" or "Super Dead" or "Other" => Other, "Wind" or "Seismic" => Lateral, _ => Unknown,
+            "Live" => Live, "Roof Live" => Roof, "Reducible Live" => Reduced, "Dead" or "Super Dead" or "Other" => Other, "Wind" or "Seismic" or "Snow" => Lateral, "Temperature" => Other, _ => Unknown,
         }).Distinct().ToList();
         if (kinds.Count > 1 && kinds.Remove(Roof) && !kinds.Contains(Live)) kinds.Add(Live);
         return kinds.Count == 1 ? kinds[0] : kinds.Contains(Lateral) ? Lateral : kinds.Count == 2 && kinds[0] == Other && kinds[1] == Live ? Mixed : kinds.Contains(Live) || kinds.Contains(Reduced) ? Unknown : kinds.Contains(Unknown) ? Unknown : Other;
@@ -208,9 +209,8 @@ internal static class DesignForces
         /// <summary>Whether the combination has a load case of several steps, and whether it has live load of its own.</summary>
         public bool Stepped { get; private set; }
         public bool HasLive => _live.Count > 0;
-        /// <summary>Whether it has a live load that is reduced, and whether how that is done on a member with a factor of its own was not seen in a design.</summary>
+        /// <summary>Whether it has a live load that is reduced.</summary>
         public bool Reduces { get; }
-        public bool ReducedUnsure { get; }
         /// <summary>Whether it is not known that the program has the same number of sets.</summary>
         public bool Unsure { get; }
 
@@ -220,26 +220,34 @@ internal static class DesignForces
         {
             // ETABS reduces what stands in the combination itself (REF6, 2027-01-01, 18 members of concrete and steel): a load case that is a
             // reducible live load, or the whole of a combination that holds one, its dead load too. All of it is live load in the second set as well. So those go by a name of their own here.
-            int Depth(string name, int deep) => deep > 20 ? throw new Combos.NotBuilt($"the combination {name} holds itself")
-                : !defs.TryGetValue(name, out var d) ? loads(name) == Reduced ? 1 : 0 : d.Parts.Select(p => Depth(p.Name, deep + 1)).DefaultIfEmpty(0).Max() is > 0 and var n ? n + 1 : 0;
-            Reduces = defs.TryGetValue(combo, out var own) && own.Parts.Any(p => Depth(p.Name, 0) > 0);
-            if (Reduces && reduce is not null)
+            // Only what stands in the part itself counts (RX2, 2027-01-01): a combination that holds a live load is live load as a whole, also where that is a plain
+            // one beside a dead load, and one that holds it only through another combination is neither reduced nor live load.
+            static bool IsLive(string of) => of is Live or Roof or Reduced;
+            bool Deep(string name, int deep) => deep > 20 ? throw new Combos.NotBuilt($"the combination {name} holds itself") : defs.TryGetValue(name, out var d) ? d.Parts.Any(p => Deep(p.Name, deep + 1)) : IsLive(loads(name));
+            char? Mark(string name)
             {
-                ReducedUnsure = own!.Parts.Any(p => Depth(p.Name, 0) > 2);
+                if (!defs.TryGetValue(name, out var d)) return loads(name) == Reduced ? ByFactor : null;
+                var own = d.Parts.Where(p => !defs.ContainsKey(p.Name)).Select(p => loads(p.Name)).ToList();
+                return own.Contains(Reduced) ? ByFactor : own.Exists(IsLive) ? AsLive : Deep(name, 0) ? NotLive : null;
+            }
+            var parts = defs.TryGetValue(combo, out var own) ? own.Parts : [];
+            Reduces = parts.Any(p => Mark(p.Name) == ByFactor);
+            if (parts.Any(p => Mark(p.Name) is not null) && (!Reduces || reduce is not null))
+            {
                 var (all, plain, plainSteps, plainLoads) = (new Dictionary<string, Combos.Def>(defs, StringComparer.Ordinal), load, steps, loads);
-                string With(string name)
+                string With(string name, char mark)
                 {
-                    var to = name + ByFactor;
-                    if (defs.TryGetValue(name, out var d)) all.TryAdd(to, d with { Name = to, Parts = [.. d.Parts.Select(p => (With(p.Name), p.IsCombo, p.Factor))] });
+                    var to = name + mark;
+                    if (defs.TryGetValue(name, out var d)) all.TryAdd(to, d with { Name = to, Parts = [.. d.Parts.Select(p => (With(p.Name, mark), p.IsCombo, p.Factor))] });
                     return to;
                 }
-                all[combo] = own with { Parts = [.. own.Parts.Select(p => (Depth(p.Name, 0) > 0 ? With(p.Name) : p.Name, p.IsCombo, p.Factor))] };
-                foreach (var (n, d) in all.ToList()) all[n] = d with { Nonlinear = d.Nonlinear.Concat(d.Nonlinear.Select(x => x + ByFactor)).ToHashSet(StringComparer.Ordinal) };
-                static string Bare(string n) => n.EndsWith(ByFactor) ? n[..^1] : n;
+                all[combo] = own! with { Parts = [.. parts.Select(p => (Mark(p.Name) is { } mark ? With(p.Name, mark) : p.Name, p.IsCombo, p.Factor))] };
+                foreach (var (n, d) in all.ToList()) all[n] = d with { Nonlinear = d.Nonlinear.Concat(new[] { ByFactor, AsLive, NotLive }.SelectMany(m => d.Nonlinear.Select(x => x + m))).ToHashSet(StringComparer.Ordinal) };
+                static string Bare(string n) => n.TrimEnd(ByFactor, AsLive, NotLive);
                 defs = all;
-                load = n => n.EndsWith(ByFactor) ? reduce(plain(Bare(n))) : plain(n);
-                steps = n => n.EndsWith(ByFactor) ? [.. plainSteps(Bare(n)).Select(reduce)] : plainSteps(n);
-                loads = n => plainLoads(Bare(n));
+                load = n => n.EndsWith(ByFactor) ? reduce!(plain(Bare(n))) : plain(Bare(n));
+                steps = n => n.EndsWith(ByFactor) ? [.. plainSteps(Bare(n)).Select(reduce!)] : plainSteps(Bare(n));
+                loads = n => n.EndsWith(AsLive) ? plainLoads(Bare(n)) is Lateral ? Lateral : Live : n.EndsWith(NotLive) && IsLive(plainLoads(Bare(n))) ? Other : plainLoads(Bare(n));
             }
             var leaves = new Dictionary<string, double>(StringComparer.Ordinal);
             var linear = true;
@@ -252,7 +260,6 @@ internal static class DesignForces
             }
             Down(combo, 1, 0);
             if (leaves.Count == 0) throw new Combos.NotBuilt($"the combination {combo} has no load case");
-            static bool IsLive(string of) => of is Live or Roof or Reduced;
             var reads = leaves.Keys.ToDictionary(c => c, load, StringComparer.Ordinal);
             var several = reads.Where(r => Text(r.Value, "StepType")?.Any(t => t is not ("" or "Single Value")) == true).Select(r => r.Key).ToList();
             Stepped = several.Any(c => Text(reads[c], "StepType")!.Any(t => t is not ("" or "Single Value" or "Max")));
@@ -264,9 +271,7 @@ internal static class DesignForces
                 foreach (var (c, by) in leaves) if (!several.Contains(c)) (stepped.Count == 0 && (IsLive(loads(c)) || c.EndsWith(ByFactor)) ? _live : _sum).Add((reads[c], by));
                 if (stepped.Count > 0) (_steps, _stepFactor) = ([.. stepped], leaves[several[0]]);
                 else if (_live.Count > 0 && leaves.Keys.Any(c => loads(c) == Lateral)) { _sum.AddRange(_live); _live.Clear(); }
-                // a combination of dead and plain live load in this one: whether it is live load as a whole there too was not seen
-                bool Any(string n, bool live) => !defs.TryGetValue(n, out var d) ? IsLive(loads(n)) == live : d.Parts.Any(p => Any(p.Name, live));
-                Unsure = _live.Count > 0 && defs[combo].Parts.Any(p => !p.Name.EndsWith(ByFactor) && defs.ContainsKey(p.Name) && Any(p.Name, true) && Any(p.Name, false)) || stepped.Count == 0 && leaves.Keys.Any(c => loads(c) == Unknown || _live.Count > 0 && loads(c) == Mixed); // a mixed case beside a live one was not in them
+                Unsure = stepped.Count == 0 && leaves.Keys.Any(c => loads(c) == Unknown || _live.Count > 0 && loads(c) == Mixed); // a mixed case beside a live one was not in them
                 _at = _low = Places(reads.First(r => !several.Contains(r.Key) || reads.Count == 1).Value, several.Count == reads.Count ? "Max" : "");
                 if (several.Count == reads.Count) _at = _low = Places(_steps[0], "");
                 return;
@@ -343,13 +348,19 @@ internal static class DesignForces
             sets.Add(new Set(1, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
             // Where the live load bends the beam up the most between its ends, as over a support, the program takes its parts on their own (3 of 27 beams of REF6
             // in two combinations, 49 of 70,328 rows); how it parts it is not known.
-            Parted = beam && Enumerable.Range(1, Math.Max(0, live.Length - 1)).Any(i => live[i - 1][1] > Least(live) && live[i][1] < -Least(live) && live[i][5] < 0);
-            static double Least(double[][] f) => 1e-9 * f.Max(x => Math.Abs(x[1]));
+            var bent = live.Select(x => x[5]).ToArray(); // as it is before its turns
             var (first, last, length) = (live[0][5], live[^1][5], s[^1] - s[0]);
             var flat = 1e-9 * live.Max(x => Math.Abs(x[5]));
             if (first <= flat && last <= flat && length > 0)
                 for (var i = 0; i < live.Length; i++)
                     (live[i][1], live[i][5]) = beam ? (pattern * (live[i][1] + (last - first) / length), pattern * (live[i][5] - first - (last - first) * (s[i] - s[0]) / length)) : (0, 0);
+            // Where it bends the member up between its ends too, the program takes such a place for a support and the spans beside it by turns; also a loaded member it bends up at one
+            // end only is not as above. How it picks the places is not known, so those members are named (RX2, 2027-01-01: 3 of 25 beams in most combinations, all 11 that a live load
+            // lifts; of the columns only the 2 that carry load between their ends).
+            bool up = first <= flat && last <= flat, one = !up && (first < -flat || last < -flat);
+            if (length > 0 && live.Length > 2 && live.Any(x => Math.Abs(x[1] - live[0][1]) > 1e-6 * live.Max(y => Math.Abs(y[1])) || beam && one))
+                Parted = Enumerable.Range(1, live.Length - 2).Any(i => bent[i] < -flat && (!up && s[i] - s[0] >= 0.25 * length && s[^1] - s[i] >= 0.25 * length || beam && bent[i] < bent[i - 1] - flat && bent[i + 1] > bent[i] + flat))
+                    || beam && one && bent.Max() > Math.Max(first, last) + flat;
             sets.Add(new Set(2, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
             return (s, sets);
         }
@@ -417,7 +428,7 @@ internal static class DesignForces
                 if (one.Reduces && factors is null) throw new Combos.NotBuilt("it has a live load that is reduced, by a factor for each member that is not known here");
                 var without = new List<string>();
                 var left = new List<string>();
-                var parted = new List<string>();
+                var parted = new List<string>(); var mixed = new List<string>();
                 var made = new List<string[]>();
                 var unsure = false;
                 foreach (var d in of)
@@ -426,8 +437,10 @@ internal static class DesignForces
                     unsure |= sets.Unsure || sets.HasLive && d.Crack.Contains(c);
                     foreach (var m in d.Members)
                     {
-                        if (sets.Reduces && Kind(name) != "Brace" && (!factors!.TryGetValue(m.Name, out var factor) || factor != 1 && (sets.ReducedUnsure || d.Word is not ("Concrete" or "Steel")))) { left.Add(m.Name); continue; }
+                        if (sets.Reduces && Kind(name) != "Brace" && !factors!.ContainsKey(m.Name)) { left.Add(m.Name); continue; }
                         if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length) is not { } got) { without.Add(m.Name); continue; }
+                        // a composite beam in the eight sets of a largest and smallest is not as another member there (CB1 of RX2 with a nonlinear case, 2027-01-01)
+                        if (d.Word == "Composite" && got.Of.Count == 8 && got.Of.Exists(x => x.Forces.Zip(got.Of[0].Forces).Any(z => z.First.Zip(z.Second).Any(v => Math.Abs(v.First - v.Second) > 1e-6)))) { mixed.Add(m.Name); continue; }
                         if (sets.Parted) { parted.Add(m.Name); continue; }
                         foreach (var set in got.Of)
                             for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
@@ -437,6 +450,7 @@ internal static class DesignForces
                 if (without.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", without.Take(8))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
                 if (left.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", left.Take(8))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}: its live load is reduced there in a way that was not held against a design yet.");
                 if (parted.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", parted.Take(8))}{(parted.Count > 8 ? $" and {parted.Count - 8} more" : "")}: its live load bends it upwards the most between its ends, and how the program takes it by turns there is not known.");
+                if (mixed.Count > 0) notes.Add($"{name} for {c} is without the composite beams {string.Join(", ", mixed.Take(8))}{(mixed.Count > 8 ? $" and {mixed.Count - 8} more" : "")}: how the program takes a largest and smallest there is not known.");
                 if (unsure) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
                 served.Add(c);
             }

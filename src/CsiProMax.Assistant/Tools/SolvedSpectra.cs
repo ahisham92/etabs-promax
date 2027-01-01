@@ -88,7 +88,7 @@ internal sealed partial class SolvedResults
     {
         lock (_lock)
         {
-            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); _starts.Clear();
+            _spectra.Clear(); _shares.Clear(); _histories.Clear(); _steps.Clear(); _nonlinear.Clear(); _stepLoads.Clear(); _bends.Clear(); _bends.UnionWith(bends ?? []); _bendsKnown = bends is not null; _starts.Clear();
             foreach (var (name, s) in spectra) _spectra[name] = s;
             foreach (var (name, t) in times) _steps[name] = t;
             foreach (var (name, l) in stepped ?? new Dictionary<string, List<SdbEdits.StepLoad>>()) _stepLoads[name] = l;

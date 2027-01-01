@@ -480,6 +480,15 @@ static class ExtrasTests
                 Check(html.Contains(part), "Moment-Curvature lacks " + part);
             Check(!html.Contains("notYet(\"Moment-Curvature Curve\")"), "Moment-Curvature is still a not-yet item");
         });
+        yield return ("extras: the Moment-Curvature Curve equals ETABS 23.2's tables with a steel I in the concrete, a user curve and Park's rebar (C7, C9, C10, 2027-01-01)", () =>
+        {
+            var root = SourceText.Root(); var html = File.ReadAllText(Path.Combine(root, "src", "CsiProMax.Viewer", "viewer.html"));
+            string Cut(string from, string to) { int a = html.IndexOf(from, StringComparison.Ordinal); return html[a..html.IndexOf(to, a, StringComparison.Ordinal)]; }
+            var js = Cut("const uForce = ", "\n") + "\n" + Cut("const sdTok = l", "function sdMomentCurvatureForm(") + Cut("function matCurvePoints(", "// Mander's confined curve of a column") + Cut("const etKipIn = ", "\n") + "\n"
+                + File.ReadAllText(Path.Combine(root, "tests/fixtures/moment-curvature-etabs-check.js"));
+            if (SpectrumFormCurveTests.Node(js, Path.Combine(root, "tests/fixtures/moment-curvature-etabs.json")) is { } told) Check(told == "ok", told); // null: no node here
+            Check(html.Contains("() => !hasConcrete() || !hasBars()]"), "without bars ETABS greys the curve (C8)");
+        });
         yield return ("extras: Load Cases has ETABS 23.2's up and down arrows (LC 1), and order_load_cases puts the cases in the order given", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));

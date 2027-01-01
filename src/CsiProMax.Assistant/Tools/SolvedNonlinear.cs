@@ -28,6 +28,8 @@ internal sealed partial class SolvedResults
 
     /// <summary>The cases the model has with P-delta.</summary>
     private readonly HashSet<string> _bends = new(StringComparer.Ordinal);
+    /// <summary>Whether <see cref="_bends"/> was told at all: a case it does not name is without P-delta only then.</summary>
+    private bool _bendsKnown;
 
     private readonly Dictionary<string, Nonlinear?> _nonlinear = new(StringComparer.Ordinal);
 
