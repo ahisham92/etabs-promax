@@ -1,9 +1,9 @@
-M	Story2	B2	BX210	Beams
-M	Story1	B9	BU0	Beams
-M	Story2	D1	BS	Braces
-M	Story1	C1	C100	Columns
-M	Story3	C3	C310	Columns
-M	Story1	C5	CR1	Columns
+M	Story2	B2	BX210	Beams	6
+M	Story1	B9	BU0	Beams	5
+M	Story2	D1	BS	Braces	6.94622
+M	Story1	C1	C100	Columns	3.5
+M	Story3	C3	C310	Columns	3.5
+M	Story1	C5	CR1	Columns	3.5
 C	U01	Linear Add	Dead*1.2	LIV*1.6
 C	U03	Linear Add	Dead*1.2	LIV*1.6	LRF*0.5
 C	U04	Linear Add	Dead*1.2	LIV*1.6	PU*1

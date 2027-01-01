@@ -16,9 +16,9 @@ static class DesignForcesTests
     static double D(string v) => double.Parse(v, Inv);
     static readonly string[] F6 = ["P", "V2", "V3", "T", "M2", "M3"];
 
-    sealed class Link(ICsiLink inner, Dictionary<string, string> kinds) : TesterBugTests.Forward(inner)
+    sealed class Link(ICsiLink inner, Dictionary<string, (string Kind, double Length)> kinds) : TesterBugTests.Forward(inner)
     {
-        public override IReadOnlyList<FrameRow> Frames() => [.. kinds.Select(k => new FrameRow(k.Key, "", "", k.Value, 0, 0, 0, 1, 0, 0))];
+        public override IReadOnlyList<FrameRow> Frames() => [.. kinds.Select(k => new FrameRow(k.Key, "", "", k.Value.Kind, 0, 0, 0, k.Value.Length, 0, 0))];
     }
 
     sealed class Sample
@@ -126,7 +126,7 @@ static class DesignForcesTests
     }
 
     static List<string> Make(Sample s, string folder, JsonObject content, StructuralModel? model = null) =>
-        DesignForces.Make(new Link(new OfflineEtabs(), s.Members.ToDictionary(m => m[2], m => m[3] == "Columns" ? "brace" : m[3].TrimEnd('s').ToLowerInvariant())), content, folder, new HashSet<string> { "FrameForce" }, model ?? s.Model(), s.Defs);
+        DesignForces.Make(new Link(new OfflineEtabs(), s.Members.ToDictionary(m => m[2], m => (m[3] == "Columns" ? "brace" : m[3].TrimEnd('s').ToLowerInvariant(), D(m[4])))), content, folder, new HashSet<string> { "FrameForce" }, model ?? s.Model(), s.Defs);
 
     /// <summary>Every row of the program's against ours: member, set, station and the six forces, to the table's four decimals.</summary>
     static int Same(Sample s, string folder, List<string> cases)
@@ -178,6 +178,18 @@ static class DesignForcesTests
             var t = NumericResults.Tables(folder, "S", [Names[0]], ["U01", "Dead", "WA"], notes, served, s.Defs)![Names[0]]!;
             Check(t["rows"]!.AsArray().Count > 0 && served.Count == 3 && notes.Single().Contains("no rows for Dead, WA: no design of these members took them", StringComparison.Ordinal), string.Join(" / ", notes));
         }));
+
+        yield return ("design forces of an envelope turn at the station nearest to the middle of the whole member, its stiff ends too (the large model, 2027-01-01)", () =>
+        {
+            void At(double length, double turn, params double[] stations) => Check(stations[DesignForces.Turn(stations, length)] == turn && (turn == stations[0] || stations[DesignForces.Turn(stations, length) - 1] < turn), $"{length}: {stations[DesignForces.Turn(stations, length)]}, not {turn}");
+            At(5.4, 2.7, 0, 2.7, 5.4);
+            At(7.2, 3.15, 0, 3.15, 6.3);
+            At(2.5, 0.9331, 0, 0.4666, 0.9331);
+            At(2.5, 0.002, 0, 0.002);
+            At(7.2, 3.6, 0, 0.9, 0.9, 1.8, 1.8, 2.7, 2.7, 3.15, 3.6, 3.6, 4.5, 4.5, 5.4, 5.4, 6.3, 6.3, 6.3001);
+            At(4.8, 1.95, 0, 0.96, 0.96, 1.92, 1.92, 1.95, 2.88, 2.88, 3.84, 3.84, 3.9001);
+            At(9.75, 4.875, 0, 0.975, 0.975, 1.95, 1.95, 2.925, 2.925, 3.7256, 3.9, 3.9, 4.875, 4.875, 5.85, 5.85, 6.825, 6.825, 7.4511);
+        });
 
         yield return ("design forces whose rule is not known are named and not given: a live load that is reduced, steps taken another way", () => With(Small, (s, folder, cases) =>
         {

@@ -30,7 +30,7 @@ internal static class DesignForces
         new("Composite Column", ["Composite Column Filled Summary", "Composite Column Encased Summary", "Composite Column Design Summary"], "DCmcS", "Composite Column Design Preferences"),
     ];
 
-    private sealed record Member(string Story, string Label, string Name);
+    private sealed record Member(string Story, string Label, string Name, double Length = 0);
 
     /// <summary>The member a table is of ("Beam" of "Design Forces - Beams").</summary>
     private static string Kind(string table) => table[(table.LastIndexOf(' ') + 1)..].TrimEnd('s');
@@ -44,7 +44,12 @@ internal static class DesignForces
         if (names.Count == 0 || !calls.Contains(Call) || NumericResults.Index(folder) is not { } index) return said;
         // The program's own word for each frame: a column that leans is a column in its tables, and a brace by its shape alone.
         var kinds = RowsOf(tables["Frame Assignments - Summary"] as JsonObject, "UniqueName", "Type").GroupBy(r => r[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First()[1], StringComparer.Ordinal);
-        foreach (var f in link.Frames()) kinds.TryAdd(f.Name, f.Kind);
+        var lengths = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var f in link.Frames())
+        {
+            kinds.TryAdd(f.Name, f.Kind);
+            lengths.TryAdd(f.Name, Math.Sqrt((f.X2 - f.X1) * (f.X2 - f.X1) + (f.Y2 - f.Y1) * (f.Y2 - f.Y1) + (f.Z2 - f.Z1) * (f.Z2 - f.Z1)));
+        }
         var made = new JsonObject();
         foreach (var name in names) made[ResultTools.Norm(name)] = new JsonArray();
         foreach (var d in Designs)
@@ -67,7 +72,7 @@ internal static class DesignForces
                 ((JsonArray)made[ResultTools.Norm(name)]!).Add(new JsonObject
                 {
                     ["pattern"] = pattern, ["method"] = method ?? StepByStep, ["crack"] = new JsonArray(crack.Select(c => (JsonNode)c).ToArray()), ["combinations"] = new JsonArray(picked.Select(c => (JsonNode)c).ToArray()),
-                    ["members"] = new JsonArray(of.Select(m => (JsonNode)new JsonArray(m.Story, m.Label, m.Name)).ToArray()),
+                    ["members"] = new JsonArray(of.Select(m => (JsonNode)new JsonArray(m.Story, m.Label, m.Name, lengths.GetValueOrDefault(m.Name))).ToArray()),
                 });
             }
         }
@@ -134,6 +139,20 @@ internal static class DesignForces
         return new At(of.ToDictionary(x => x.Key, x => x.Value.ToArray(), StringComparer.Ordinal), Number(r, "ObjSta"));
     }
 
+    /// <summary>
+    /// The station the eight sets of an envelope turn at: the one nearest to the middle of the whole member, from joint to joint. Its
+    /// stations leave the stiff ends out, so on a column with a deep slab or a wall at its top it is not the middle one (the large model of
+    /// 2027-01-01: 7.2 m high, clear 6.3 m with stations at 3.15 and 3.6 turns at 3.6; clear 0.93 of 2.5 m turns at its last one).
+    /// </summary>
+    internal static int Turn(IReadOnlyList<double> stations, double length)
+    {
+        var at = 0;
+        // of two as near the later one
+        for (var i = 1; i < stations.Count; i++)
+            if (stations[i] > stations[at] && Math.Abs(stations[i] - length / 2) <= Math.Abs(stations[at] - length / 2) + 1e-6 * length) at = i;
+        return at;
+    }
+
     /// <summary>One set of a member: its number in the combination, and the forces of each station.</summary>
     private sealed record Set(int Number, double[][] Forces);
 
@@ -147,7 +166,7 @@ internal static class DesignForces
     /// <item>one load case of several steps, added straight to others of one value: a set for each step;</item>
     /// <item>any other with a largest and a smallest (an envelope, a spectrum, several steps twice or through another combination): eight
     /// sets. P and T are the largest in the first four; V3 and M3 in every first two of four, V2 and M2 in every other one, and these
-    /// four change places from half of the clear length on.</item>
+    /// four change places from the middle on (<see cref="Turn"/>).</item>
     /// </list>
     /// </summary>
     private sealed class Sets
@@ -223,22 +242,22 @@ internal static class DesignForces
         private static double[][] Zero(int n) => Enumerable.Range(0, n).Select(_ => new double[6]).ToArray();
 
         /// <summary>The member's stations and its sets; null when they were not all kept.</summary>
-        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern)
+        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern, double whole)
         {
             if (!_at.Frames.TryGetValue(frame, out var rows)) return null;
             var s = rows.Select(i => _at.Stations[i]).ToArray();
             var sets = new List<Set>();
             if (_built is not null)
             {
-                if (!_low.Frames.TryGetValue(frame, out var low) || low.Length != rows.Length) return null;
+                if (!_low.Frames.TryGetValue(frame, out var low) || low.Length != rows.Length || whole <= 0) return null;
                 var f = ForcesOf(_built);
-                var half = (s[^1] - s[0]) / 2;
+                var turn = s[Turn(s, whole)];
                 for (var n = 0; n < 8; n++)
                 {
                     var set = Zero(rows.Length);
                     for (var i = 0; i < rows.Length; i++)
                     {
-                        var second = s[i] >= half - 1e-9 * Math.Max(1, Math.Abs(half));
+                        var second = s[i] >= turn - 1e-9 * Math.Max(1, Math.Abs(turn));
                         for (var k = 0; k < 6; k++)
                         {
                             var most = k is 0 or 3 ? n < 4 : (k is 2 or 5 ? n % 4 < 2 : n % 2 == 0) != second;
@@ -289,7 +308,7 @@ internal static class DesignForces
         var state = State(folder, stamp)!;
         var designs = state["tables"]![ResultTools.Norm(name)]!.AsArray().Select(d => (
             Pattern: d!["pattern"]!.GetValue<double>(), Method: d["method"]!.ToString(), Crack: d["crack"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal), Combos: d["combinations"]!.AsArray().Select(c => c!.ToString()).ToHashSet(StringComparer.Ordinal),
-            Members: d["members"]!.AsArray().Select(m => new Member(m![0]!.ToString(), m[1]!.ToString(), m[2]!.ToString())).ToList())).ToList();
+            Members: d["members"]!.AsArray().Select(m => new Member(m![0]!.ToString(), m[1]!.ToString(), m[2]!.ToString(), m.AsArray().Count > 3 ? m[3]!.GetValue<double>() : 0)).ToList())).ToList();
         var loads = state["loads"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToString(), StringComparer.Ordinal);
         string[] fields = ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces];
         var rows = new List<string[]>();
@@ -322,7 +341,7 @@ internal static class DesignForces
                 foreach (var d in of)
                     foreach (var m in d.Members)
                     {
-                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern) is not { } got) { without.Add(m.Name); continue; }
+                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length) is not { } got) { without.Add(m.Name); continue; }
                         foreach (var set in got.Of)
                             for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
                     }
