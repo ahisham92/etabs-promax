@@ -11,8 +11,8 @@ namespace CsiProMax.Model;
 /// <item>a frame became one area per step, on its I and J ends and their moved copies (J, then I);</item>
 /// <item>the path itself is not written to the .$2k.</item>
 /// </list>
-/// Twist, skew and scale were left at 0 and 1 there. Ahmed 2027-01-01: write them from what we know and prove them on his PC
-/// once it is unlocked (REF6, part 5: EX1 to EX5), so <see cref="Turned"/> is NOT PROVEN yet (docs/NOT-PROVEN.md).
+/// Twist, skew and scale are those SAP2000 made on Ahmed's PC on 2027-01-01 (pc-captures/clicks-1620, EX1 to EX5): about the
+/// object's own middle, whatever the path's first point is. One object at a time: what two turn about was not seen.
 /// The objects are added as SAP2000's tables and read back, so a step to any height comes in as SAP2000's file would.
 /// </summary>
 public static class SapPathExtrude
@@ -28,10 +28,10 @@ public static class SapPathExtrude
     }
 
     /// <summary>Where the corner <paramref name="p"/> of an object stands at path point <paramref name="k"/>: moved by that point less the first, and,
-    /// where the point has them, scaled along 2 and 3, skewed about 2 and 3 and twisted about 1 (degrees, right hand), all about the path's first
-    /// point. Axis 1 runs along the path's first step; 2 and 3 stand to it as a frame's local axes do (2 upwards, or along X for an upright
-    /// path), as an object without a twist keeps its direction round a bend (part 3 07). NOT PROVEN: no sample of SAP2000 has one yet.</summary>
-    public static double[] Turned(double[] p, IReadOnlyList<double[]> path, int k)
+    /// where the point has them, scaled along 2 and 3, skewed about 2 and 3 and twisted about 1 (degrees, right hand), all about
+    /// <paramref name="middle"/>, the object's own. Axis 1 runs along the path's first step; 2 and 3 stand to it as a frame's local axes do (2 upwards, or along X for an upright
+    /// path), as an object without a twist keeps its direction round a bend (part 3 07).</summary>
+    public static double[] Turned(double[] p, IReadOnlyList<double[]> path, int k, double[] middle)
     {
         var (o, at) = (path[0], path[k]);
         double[] by = [at[0] - o[0], at[1] - o[1], at[2] - o[2]];
@@ -43,12 +43,21 @@ public static class SapPathExtrude
         double[] e2 = [1, 0, 0];
         if (Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1]) > 1e-3) { e2 = [-e1[2] * e1[0], -e1[2] * e1[1], 1 - e1[2] * e1[2]]; var n = Math.Sqrt(Dot(e2, e2)); e2 = [e2[0] / n, e2[1] / n, e2[2] / n]; }
         double[] e3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-        double[] d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+        double[] d = [p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]];
         var (a, b, c) = (Dot(d, e1), Dot(d, e2) * at[6], Dot(d, e3) * at[7]);
         (c, a) = Turn(c, a, at[4]);
         (a, b) = Turn(a, b, at[5]);
         (b, c) = Turn(b, c, at[3]);
-        return [.. Enumerable.Range(0, 3).Select(i => o[i] + by[i] + a * e1[i] + b * e2[i] + c * e3[i])];
+        return [.. Enumerable.Range(0, 3).Select(i => middle[i] + by[i] + a * e1[i] + b * e2[i] + c * e3[i])];
+    }
+
+    private static double[] Middle(IReadOnlyList<double[]> corners) => [corners.Average(c => c[0]), corners.Average(c => c[1]), corners.Average(c => c[2])];
+
+    /// <summary>Refuses a path that turns or scales for more than one object at a time: each about its own middle, or all about one, was not seen in SAP2000.</summary>
+    public static void OneAtATime(int objects, IReadOnlyList<double[]> path)
+    {
+        if (objects > 1 && path.Skip(1).Any(p => p.Length == 8 && !(p[3] == 0 && p[4] == 0 && p[5] == 0 && p[6] == 1 && p[7] == 1)))
+            throw new ArgumentException("With a twist, skew or scale along the path, extrude one object at a time: it turns about that object's own middle.");
     }
 
     private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -67,6 +76,7 @@ public static class SapPathExtrude
     public static (StructuralModel Model, int Made) Frames(StructuralModel m, IReadOnlyList<double[]> points, IReadOnlyList<double[]> path, string section)
     {
         Offsets(path);
+        OneAtATime(points.Count, path);
         var written = S2kWriter.Write(m).Text;
         var s = new SapSheet(written);
         var tol = SapFoundations.Tolerance(m);
@@ -77,7 +87,7 @@ public static class SapPathExtrude
             var from = J(p);
             for (var k = 1; k < path.Count; k++)
             {
-                var to = J(Turned(p, path, k));
+                var to = J(Turned(p, path, k, p));
                 Frame(s, from, to, section);
                 from = to; made++;
             }
@@ -91,6 +101,7 @@ public static class SapPathExtrude
     public static (StructuralModel Model, int Made) Areas(StructuralModel m, IReadOnlyList<(double[] I, double[] J)> lines, IReadOnlyList<double[]> path, string section)
     {
         Offsets(path);
+        OneAtATime(lines.Count, path);
         var written = S2kWriter.Write(m).Text;
         var s = new SapSheet(written);
         var tol = SapFoundations.Tolerance(m);
@@ -98,10 +109,10 @@ public static class SapPathExtrude
         var made = 0;
         foreach (var (i, j) in lines)
         {
-            var (a, b) = (J(i), J(j));
+            var (a, b) = (J(i), J(j)); var middle = Middle([i, j]);
             for (var k = 1; k < path.Count; k++)
             {
-                var (a2, b2) = (J(Turned(i, path, k)), J(Turned(j, path, k)));
+                var (a2, b2) = (J(Turned(i, path, k, middle)), J(Turned(j, path, k, middle)));
                 var name = s.Next("area", "CONNECTIVITY - AREA", "Area");
                 s.Add("CONNECTIVITY - AREA", ("Area", name), ("Joint1", a), ("Joint2", b), ("Joint3", b2), ("Joint4", a2));
                 s.Add("AREA SECTION ASSIGNMENTS", ("Area", name), ("Section", section), ("MatProp", "Default"));
@@ -118,9 +129,10 @@ public static class SapPathExtrude
     {
         if (area.Count != 4) throw new ArgumentException("Only a four-sided area extrudes to solids.");
         Offsets(path);
+        var middle = Middle(area);
         var order = new[] { 0, 1, 3, 2 };
         var solids = new List<double[][]>();
-        double[] At(int c, int k) => k == 0 ? area[c] : Turned(area[c], path, k);
+        double[] At(int c, int k) => k == 0 ? area[c] : Turned(area[c], path, k, middle);
         for (var k = 1; k < path.Count; k++)
             solids.Add([.. order.Select(c => At(c, k - 1)), .. order.Select(c => At(c, k))]);
         return solids;
