@@ -1346,8 +1346,8 @@ internal static class NumericResults
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
         // Joint Drifts and Joint Design Reactions of a large model, made from the joint results (JointTables)
-        // and its frame stresses, made from the frame forces (FrameStresses)
-        if (names.Where(n => JointTables.Serves(folder, stamp, n) || FrameStresses.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)
+        // and its frame stresses and the forces its frames are designed for, made from the frame forces (FrameStresses, DesignForces)
+        if (names.Where(n => JointTables.Serves(folder, stamp, n) || FrameStresses.Serves(folder, stamp, n) || DesignForces.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)
         {
             var given0 = new List<string>();
             var others = names.Except(joint).ToList();
@@ -1357,7 +1357,7 @@ internal static class NumericResults
             foreach (var n in joint)
             {
                 var mine = new List<string>();
-                all[n] = FrameStresses.Is(n) ? FrameStresses.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
+                all[n] = ResultsCheck.IsFrameDesignForces(n) ? DesignForces.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : FrameStresses.Is(n) ? FrameStresses.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
                 both = both.Intersect(mine).ToList();
             }
             served?.AddRange(both);
