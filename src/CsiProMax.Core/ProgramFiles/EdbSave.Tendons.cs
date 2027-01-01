@@ -115,6 +115,8 @@ public static partial class EdbSave
     static string TendonNormal(string line, Units units) =>
         line.StartsWith("TENDON ", StringComparison.Ordinal) ? Regex.Replace(Regex.Replace(line, " DATUMOFFSET 0(?= |$)", ""), " MINCRADIUS ([^ ]+)", r => E2k.E2kText.TryNumber(r.Groups[1].Value, out var v) && Math.Abs(v - SlabDefs.DefaultMinRadius(units)) < 1e-6 * v ? "" : r.Value)
         : line.StartsWith("TENDONVP ", StringComparison.Ordinal) ? Regex.Replace(line, " SPANLABEL (\"[^\"]*\"|\\S+)", "")
+        // What a support is (a column strip's line, a wall) is the program's own finding too: 0.5.0 refused the save of every new tendon of two or more spans over it.
+        : line.StartsWith("TENDONSP ", StringComparison.Ordinal) ? Regex.Replace(line, " SUPPORTTYPE (\"[^\"]*\"|\\S+)", "")
         : line;
 
     /// <summary>The jacking stress and fixed losses ETABS gives a tendon drawn with none, in a model's units: 216000, 27000 and
