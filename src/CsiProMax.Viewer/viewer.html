@@ -2189,7 +2189,7 @@ function load(pack, keep, moved) {
   stories = (m.stories || []).slice().sort((a, b) => a.elevation - b.elevation);
   sizes = m.frame_sizes || {}; slabT = m.area_sizes || {};
   sectionMat = new Map(Object.entries(m.section_materials || {}));
-  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3], tower: s[4]}));
+  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3], tower: s[4], held: s[5]}));
   // Each support is a joint: by its name where the model has the point, else by where it stands.
   for (const s of supports) { const n = pointAt.get(key(...s.p)); s.name = n === undefined ? "(" + s.p.map(v => +v.toFixed(3)).join(", ") + ")" : String(n); if (n === undefined) pointXyz.set(s.name, s.p); }
   supportOf = new Map(supports.map(s => [s.name, s]));
@@ -4944,6 +4944,58 @@ function gridSpan() {
 function gridsIn(p) { const all = grids, on = g => !p.noTowers.has(g.tower); return p.noTowers && p.noTowers.size ? {...all, X: all.X.filter(on), Y: all.Y.filter(on)} : all; }
 // Its dimension lines too, which run between its own grid lines.
 function onHiddenGrids(p, x, y) { const on = (list, v) => list.some(g => p.noTowers.has(g.tower) && Math.abs(g.at - v) <= tol() * 10); return on(grids.X, x) && on(grids.Y, y); }
+// The width of SAP2000's support symbols in the model's units. On the screen it is 24 to 45 dots and grows slowly as one zooms in (DM's elevation 24; RS2U in 3-D 28 whole, 45 close
+// to the slab; 26.3, 2027-01-02).
+function sapMark(p) { const dot = ((p.R && p.R.h) || 700) / (2 * p.cam.hh); return Math.min(45, Math.max(24, 26 * Math.pow(dot * size / 400, 0.27))) / dot; }
+// The lines of a held joint: two crossed rectangles for a fixed one, two crossed triangles for a pinned one, in the XZ and the YZ plane. Two crossed circles for one held upright alone: not seen.
+function sapHeld(q, kind, w) {
+  const at = (k, u, z) => { const v = [...q]; v[k] += u * w; v[2] -= z * w; return v; }, out = [];
+  for (const k of [0, 1]) {
+    const c = kind === "fixed" ? [at(k, -0.5, 0.25), at(k, 0.5, 0.25), at(k, 0.5, 0.72), at(k, -0.5, 0.72)] : kind === "pinned" ? [q, at(k, 0.5, 0.72), at(k, -0.5, 0.72)] : Array.from({length: 12}, (_, i) => at(k, 0.3 * Math.sin(i * Math.PI / 6), 0.3 - 0.3 * Math.cos(i * Math.PI / 6)));
+    c.forEach((v, i) => out.push([v, c[(i + 1) % c.length]]));
+  }
+  if (kind === "fixed") out.push([q, at(0, 0, 0.25)]);
+  return out;
+}
+// SAP2000's marks of the other joints, measured on its close-up pictures of RS2U (26.3, 2027-01-02). A joint held in some directions has a star through it: the two free axes and the
+// three diagonals. One held in turning alone has a post and two lines. A joint spring has a coil with a cap for each direction, the three movements green and below, the turnings red and
+// above. The joints of areas and frames on springs have a small link and a fixed joint under it, and only in a window with results. // SAP2000 itself
+function sapMarks(p, g, to, T) {
+  if (p.mode === "plan" || !opt.supports || res.mode === "reactions") return;
+  const w = sapMark(p), D = curDefK && disp.get(res.case), moved = q => { const i = D ? pointAt.get(key(...q)) : undefined, d = i === undefined ? null : D.get(String(i)); return d ? add(q, mul(d, curDefK)) : q; };
+  const shown = q => (p.mode !== "elev" || !p.line || onLine(q, p.line)) && etvInLimits({type: "f", a: q, b: q}, p);
+  const put = (q, list, ink) => { g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); for (const line of list) { const pts = line.map(to); if (pts.some(v => !v[3])) continue; pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); } g.stroke(); };
+  const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diag = [[0, 1, 1], [1, 0, 1], [1, -1, 0]], red = "#ff0000";
+  g.save();
+  for (const sp of supports) {
+    if (sp.kind !== "other" || p.noTowers && p.noTowers.has(sp.tower) || !shown(sp.p)) continue;
+    const q = moved(sp.p), h = sp.held || "", on = (v, u) => add(q, mul(v, u * w)), list = [];
+    if (h && !h.slice(0, 3).includes("1")) {
+      const foot = (k, z, u) => [add(on(unit[k], -u), [0, 0, -z * w]), add(on(unit[k], u), [0, 0, -z * w])];
+      list.push([q, on(unit[2], -0.4)]); for (const k of [0, 1]) if (h[5] === "1" || h[k ? 3 : 4] === "1") list.push(foot(k, 0.4, 0.2), foot(k, 0.57, 0.39));
+    } else { unit.forEach((v, k) => { if (h[k] !== "1") list.push([on(v, -0.35), on(v, 0.35)]); }); for (const v of diag) list.push([on(v, -0.35), on(v, 0.35)]); }
+    put(q, list, T.support);
+  }
+  for (const pt of sprungJoints()) {
+    const q0 = [pt[1], pt[2], pt[3]]; if (!shown(q0)) continue;
+    const q = moved(q0), has = (shownWords.sprung || {})[assign.j[String(pt[0])].spr] || "111000", L = 0.52 * w, t = 0.13 * w;
+    for (let k = 0; k < 6; k++) {
+      if (has[k] !== "1") continue;
+      const a = mul(unit[k % 3], k < 3 ? -1 : 1), v = mul(diag[k % 3], k < 3 ? 1 : -1), on = (s, u) => add(add(q, mul(a, s * L)), mul(v, u * t));
+      put(q, [[q, on(0.32, 0), on(0.32, -0.9), on(0.65, 0.9), on(0.65, 0), on(1, 0)], [on(1, -1), on(1, 1)]], k < 3 ? T.support : red);
+    }
+  }
+  const under = sapResView() && shownWords.onSprings;
+  if (under) {
+    const seen = new Set(), names = new Set(under), bare = n => String(n).split("@")[0];
+    for (const q0 of frames.filter(f => names.has("f|" + bare(f.name))).flatMap(f => [f.a, f.b]).concat(areas.filter(a => names.has("a|" + bare(a.name))).flatMap(a => a.pts))) {
+      const k = key(...q0); if (seen.has(k) || !shown(q0)) continue; seen.add(k);
+      const q = moved(q0), on = (x, z) => add(q, [x * w, 0, z * w]);
+      put(q, [[on(-0.25, -0.12), on(0.25, -0.12), on(0.25, 0.12), on(-0.25, 0.12), on(-0.25, -0.12)], [on(-0.05, 0.12), on(-0.05, 0), on(0.05, 0), on(0.05, -0.12)]].concat(sapHeld(q, "fixed", w)), T.support);
+    }
+  }
+  g.restore();
+}
 function auxLines(p) {
   const grids = gridsIn(p);
   // Grid lines dashed, story levels solid, in the window's own plane. Returned with where the bubbles go.
@@ -4967,14 +5019,8 @@ function auxLines(p) {
     if (p.mode === "plan" && (zPlan === null || Math.abs(sp.p[2] - zPlan) > tol() * 10)) continue;
     if (p.mode === "plan" && program === "sap2000") { sym(sp.p, [[-9, 0], [9, 0], [0, -9], [0, 9]]); continue; } // a green cross
     if (p.mode === "plan") { sym(sp.p, [[-7, -7], [7, -7], [7, -7], [7, 7], [7, 7], [-7, 7], [-7, 7], [-7, -7]].concat(sp.kind === "fixed" ? [[-7, -7], [7, 7], [7, -7], [-7, 7]] : [])); continue; }
-    // SAP2000's own symbols outside plan, in the model's size and standing in both directions: two crossed rectangles under a fixed joint, two crossed triangles under a pinned one
-    // (measured on DM's elevation: 0.0486 of the model's largest side wide, the rectangle from a quarter of that width under the joint to 0.72 of it; 2027-01-02).
-    if (program === "sap2000" && (sp.kind === "fixed" || sp.kind === "pinned")) {
-      const w = size * 0.0486, at = (k, u, z) => { const q = [...sp.p]; q[k] += u * w; q[2] -= z * w; return q; }, down = sp.kind === "fixed" ? 0.25 : 0;
-      for (const k of [0, 1]) { const c = down ? [at(k, -0.5, down), at(k, 0.5, down), at(k, 0.5, 0.72), at(k, -0.5, 0.72)] : [sp.p, at(k, 0.5, 0.72), at(k, -0.5, 0.72)]; c.forEach((q, i) => seg(S, q, c[(i + 1) % c.length], 0)); }
-      if (down) seg(S, sp.p, at(0, 0, 0.72), 0);
-      continue;
-    }
+    // SAP2000's own symbols outside plan stand in both directions; the partly held joints are drawn with the members, as they go with the deformed shape (sapMarks).
+    if (program === "sap2000") { if (sp.kind !== "other") for (const [a, b] of sapHeld(sp.p, sp.kind, sapMark(p))) seg(S, a, b, 0); continue; }
     if (sp.kind === "fixed") { const h = [[-8, 0], [8, 0]]; for (let x = -7; x <= 9; x += 4) h.push([x, 0], [x - 4, -5]); sym(sp.p, h); }
     else { const b = sp.kind === "roller" ? -13 : -10; sym(sp.p, [[0, 0], [-6, -10], [-6, -10], [6, -10], [6, -10], [0, 0], [-9, b], [9, b]]); }
   }
@@ -5434,7 +5480,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if ((!see || contourOn) && !ownAreas) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid && !sapResView()) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid && !sapResView()) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, program === "sap2000" ? 1 : lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
@@ -5491,7 +5537,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
   curDefK = devReal ? 0 : video ? video.k : deformK(p) * (res.anim && swings() ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
-  const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) : ""].join("|");
+  const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) + "|" + Math.round(8 * Math.log2(p.cam.hh)) + "|" + R.h : ""].join("|");
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
@@ -5628,6 +5674,7 @@ function overlay(p, g, M, T, w, h) {
   if (p.mode === "plan" && !opt.extrude) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
   drawAssigns(p, g, to, T);
+  if (program === "sap2000") sapMarks(p, g, to, T);
   if (opt.bbox) { g.strokeStyle = T.dark ? "#8f9aa1" : "#9aa4aa"; g.lineWidth = 1; g.setLineDash([4, 3]); const c = [0, 1, 2, 3, 4, 5, 6, 7].map(i => to([i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]]));
     for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) if (c[i][3] && c[j][3]) { g.beginPath(); g.moveTo(c[i][0], c[i][1]); g.lineTo(c[j][0], c[j][1]); g.stroke(); } g.setLineDash([]); }
   if (opt.supports && !gl) drawSupports(p, g, to, T);
@@ -5866,7 +5913,7 @@ function drawAssigns(p, g, to, T) {
       if (held && !held.has(key(...at))) continue;
       if (p.mode === "plan" && (z === null || Math.abs(at[2] - z) > tol() * 10)) continue;
       if (p.mode === "elev" && p.line && !onLine(at, p.line)) continue;
-      if ((opt.supports || opt.jSprings) && s.spr) { const q = to(at); if (q[3]) { g.strokeStyle = T.support; g.lineWidth = 1.2; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 1; i <= 6; i++) g.lineTo(q[0] + (i % 2 ? 4 : -4), q[1] + i * 2.5); g.lineTo(q[0], q[1] + 17); g.stroke(); } }
+      if ((opt.supports || opt.jSprings) && s.spr && (program !== "sap2000" || p.mode === "plan")) { const q = to(at); if (q[3]) { g.strokeStyle = T.support; g.lineWidth = 1.2; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 1; i <= 6; i++) g.lineTo(q[0] + (i % 2 ? 4 : -4), q[1] + i * 2.5); g.lineTo(q[0], q[1] + 17); g.stroke(); } }
       if (opt.jAxes) arrows(at, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
       const list = jOn.map(it => asgText(it, o, s)).filter(Boolean).concat(opt.dia && s.dia ? [s.dia] : []);
       if (list.length) { const q = to(at); if (q[3] && !many) { g.textAlign = "left"; g.fillStyle = T.text; list.forEach((t, i) => g.fillText(t, q[0] + 5, q[1] - 6 - i * 11)); g.textAlign = "center"; } }
