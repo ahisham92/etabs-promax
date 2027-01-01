@@ -58,6 +58,8 @@ static class SapRunTests
                             var c = At(name);
                             if (!most.TryGetValue(c, out var big)) most[c] = big = of.Max(x => Math.Abs(Num(x[c])));
                             var theirs = Num(r[c]);
+                            // where a shell's largest and smallest are the same it has no direction, and 90 degrees one way is 90 the other
+                            if (name is "FAngle" or "MAngle" && (Math.Abs(Num(r[At(name[0] + "Max")]) - Num(r[At(name[0] + "Min")])) <= 1e-9 * (1 + big) || Math.Abs(Math.Abs(values[i] - theirs) - 180) <= 1e-6)) continue;
                             if (!(Math.Abs(values[i] - theirs) <= 5e-9 + 2e-6 * big)) odd.Add($"{call} {of.Key} {g.Key} {key.Key} {name}: {values[i]:R}, SAP2000 gave {theirs:R}");
                         }
                     }
