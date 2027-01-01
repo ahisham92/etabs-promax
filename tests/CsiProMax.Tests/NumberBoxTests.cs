@@ -33,6 +33,31 @@ static class NumberBoxTests
             }
             finally { File.Delete(file); }
         });
+        yield return ("what the program gives in no table is shown with its title and no number: slab bars on finite elements, crack widths, a tendon's calculated loads (Ahmed 2027-01-01)", () =>
+        {
+            int a = page.IndexOf("function tendonCalculated(", StringComparison.Ordinal), b = page.IndexOf("async function openTendonLoads(", StringComparison.Ordinal); Check(a > 0 && b > a, "the tendons' calculated loads are gone");
+            int c = page.IndexOf("function etgNoneView()", StringComparison.Ordinal), e = page.IndexOf("\n}", c, StringComparison.Ordinal); Check(c > 0, "the view without values is gone");
+            var file = Path.Combine(Path.GetTempPath(), "cpm-none-" + Guid.NewGuid().ToString("N")[..8] + ".js");
+            File.WriteAllText(file, """
+                const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, ...n) => { for (const x of n) if (f.includes(x)) return f.indexOf(x); return -1; }, caseCol = f => f.indexOf("OutputCase"), isNum = v => v !== '' && !isNaN(v), infoNum = v => String(v), disp = new Map(), forces = new Map(), laterFor = () => [], tendons = [{name: "T1"}];
+                let tables = [], dview, res = {none: {title: "Crack Width", unit: "mm", why: "none", range: [0, 0]}}; const tablesLike = f => tables.filter(t => f(norm(t.name)));
+                """ + "\n" + page[a..b] + page[c..(e + 2)] + """
+
+                if (!/run the analysis first/.test(tendonCalculated("PT"))) throw new Error("before a run");
+                disp.set("PT", 1); if (!/give no calculated loads/.test(tendonCalculated("PT"))) throw new Error("after a run");
+                tables = [{name: "Tendon Forces", fields: ["Tendon", "Station", "OutputCase", "P"], rows: [["T1", "0", "PT", "1000"], ["T1", "6", "PT", "900"], ["T1", "0", "DEAD", "5"]]}];
+                const got = tendonCalculated("PT"); if (JSON.stringify([...got.at]) !== '[["T1",[[0,"1000"],[6,"900"]]]]') throw new Error(JSON.stringify([...got.at]));
+                etgNoneView(); if (dview.title !== "Crack Width [mm]" || dview.labels.length || dview.byObj.size || dview.hi !== dview.lo) throw new Error("numbers where there are none");
+                """);
+            try
+            {
+                Process? node;
+                try { node = Process.Start(new ProcessStartInfo("node", $"\"{file}\"") { RedirectStandardError = true, UseShellExecute = false }); }
+                catch (System.ComponentModel.Win32Exception) { return; } // no node here
+                var said = node!.StandardError.ReadToEnd(); node.WaitForExit(); Check(node.ExitCode == 0, said);
+            }
+            finally { File.Delete(file); }
+        });
         yield return ("SAP2000's layered shells: one layer and one point is shown, never the mean of all layers (2027-01-01)", () =>
         {
             string Line(string start) { int i = page.IndexOf(start, StringComparison.Ordinal); Check(i > 0, start + " is gone"); return page[i..page.IndexOf('\n', i)]; }

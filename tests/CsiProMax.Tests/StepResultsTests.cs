@@ -166,7 +166,7 @@ static class StepResultsTests
 
         // ETABS's own Plot Functions (pictures of RS1N, 2027-01-01): each kind reads the program's table of its kind, its choices are that table's own.
         yield return ("plot functions: ETABS's kinds of function read the table of their kind, with its objects, places and scale factor", () => Same("""
-            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"});
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"}), frames = [], runName = (k, n) => n;
             """ + "\n" + Columns(html) + Cut(html, "const fnIsStep = v =>", "let fnState = null;") + Cut(html, "const etfForces = ", "const etfKept = ") + """
             const T = (name, fields, ...rows) => ({name, fields: fields.split("|"), rows: rows.map(r => r.split("|"))}), N = "OutputCase|CaseType|StepType|StepNumber|", S = "FNA|H|Step By Step|";
             const t = [
@@ -175,8 +175,8 @@ static class StepResultsTests
               T("Element Nonlinear Energy By Group", "Group|" + N + "InternalDamp|InternalHyst|SupportDamp|SupportHyst", `All|${S}0.1|1|2|3|4`)];
             const P = {tables: Object.fromEntries(t.map(x => [x.name, x]))}, R = f => { const r = etfRead(f, "FNA"); return JSON.stringify(r.pts) + r.unit; };
             console.log([etfKinds.filter(k => k && etfHas(k)).map(k => k[0]).join(), R({type: "Joint Velocity", id: {}, way: "Relative Velocity", comp: "Uy", sf: "2"}), R({type: "Joint Velocity", id: {Story: "S1"}, way: "Relative Velocity", comp: "Ux", sf: "1"}), R({type: "Joint Velocity", id: {}, way: "Absolute Velocity", comp: "Ux", sf: "1"}),
-              R({type: "Beam Force", id: {st: "6"}, comp: "Shear 2-2", sf: "1"}), R({type: "Story Force", id: {Location: "Bottom"}, comp: "Shear X", sf: "-1"}), R({type: "Nonlinear Energy by Group", id: {}, way: "Internal", comp: "Nonlinear Hysteretic Damping", sf: "1"})].join("\n"));
-            """, "Joint Velocity,Beam Force,Story Force,Nonlinear Energy by Group\n[[0,0],[0.1,8]]m/sec\n[[0.1,5]]m/sec\n[[0.1,30]]m/sec\n[[0.1,8]]kN\n[[0.1,-4]]kN\n[[0.1,2]]kN-m"));
+              R({type: "Beam Force", id: {lt: "Absolute Distance", st: "6"}, comp: "Shear 2-2", sf: "1"}), R({type: "Beam Force", id: {rd: "0.9"}, comp: "Shear 2-2", sf: "1"}), R({type: "Story Force", id: {Location: "Bottom"}, comp: "Shear X", sf: "-1"}), R({type: "Nonlinear Energy by Group", id: {}, way: "Internal", comp: "Nonlinear Hysteretic Damping", sf: "1"})].join("\n"));
+            """, "Joint Velocity,Beam Force,Story Force,Nonlinear Energy by Group\n[[0,0],[0.1,8]]m/sec\n[[0.1,5]]m/sec\n[[0.1,30]]m/sec\n[[0.1,8]]kN\n[[0.1,8]]kN\n[[0.1,-4]]kN\n[[0.1,2]]kN-m"));
 
         yield return ("plot functions: ETABS's Input Load is the case's function by its scale, time factor and arrival time, every load of the same name added", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), laterLike = () => [], etrUnits = () => ({f: "kN", l: "m"}), P = {tables: {}};
