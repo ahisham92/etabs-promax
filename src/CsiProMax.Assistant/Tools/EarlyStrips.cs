@@ -29,8 +29,9 @@ internal static class EarlyStrips
     private sealed record Line(string Story, string Strip, EdbModel.StripCut Cut, double X, double Y, List<Share> Of);
 
     /// <summary>The table, of each load case whose shell forces the files give; null for a model without strips, or with none that can be made.</summary>
+    /// <param name="defs">The model's combinations: those that do more than add are made here, from the floor's forces (<see cref="Combos.Linear"/>); the others are added up by <see cref="Combos.WithCombos"/>.</param>
     /// <param name="each">Given the rows of each step of the load cases of several (<see cref="StepRows"/>).</param>
-    internal static TableData? Make(SolvedResults solved, OfflineEtabs model, IReadOnlyList<string> cases, IReadOnlySet<string> ritz, Func<bool>? stop = null, Dictionary<string, List<string[]>>? each = null)
+    internal static TableData? Make(SolvedResults solved, OfflineEtabs model, IReadOnlyList<string> cases, IReadOnlySet<string> ritz, Func<bool>? stop = null, Dictionary<string, List<string[]>>? each = null, IReadOnlyDictionary<string, Combos.Def>? defs = null)
     {
         var drawn = SlabDefs.Strips(model.Model).GroupBy(s => s.Name).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First().Story, StringComparer.Ordinal);
         if (drawn.Count == 0) return null;
@@ -41,27 +42,51 @@ internal static class EarlyStrips
 
         var rows = lines.Select(_ => new List<string[]>()).ToList();
         var whole = lines.Select(_ => true).ToArray();
+        // the floor's largest and smallest forces in the load cases of those combinations
+        var others = (defs?.Keys ?? []).Where(c => !Combos.Linear(c, defs!)).ToList();
+        HashSet<string> wanted = new(StringComparer.Ordinal), met = new(StringComparer.Ordinal);
+        void Want(string c) { if (!met.Add(c)) return; if (defs!.TryGetValue(c, out var d)) foreach (var p in d.Parts) Want(p.Name); else wanted.Add(c); }
+        foreach (var c in others) Want(c);
+        var held = new Dictionary<string, NumericResults.Read>(StringComparer.Ordinal);
         foreach (var name in cases)
         {
             if (stop?.Invoke() == true) return null;
             if (solved.IsSpectrum(name) && solved.HasEndForcesOfModes(name))
             {
-                var most = solved.SpectrumSums(name, [], shells, All, inside: true);
+                // the largest forces at each corner, and the strip's from those (RS3, 2027-01-01)
+                var high = Back(solved.SpectrumSums(name, [], shells, Whole, inside: true));
+                Hold(name, high, null, "Max");
+                var most = All(high);
+                foreach (var v in most) for (var k = 0; k < v.Length; k++) v[k] = Math.Abs(v[k]); // plus or minus
                 for (var i = 0; i < lines.Count; i++) Row(i, name, "Max", "", most[i]);
             }
             else if (solved.HistoryOf(name) is { } history && solved.HasEndForcesOfModes(name))
-                Steps(name, history.Steps, solved.HistorySums(name, [], shells, All, inside: true), ends: true);
+                Steps(name, history.Steps, solved.HistorySums(name, [], shells, Whole, inside: true).Select(Back), ends: true);
             else if (solved.NonlinearSteps(name) is > 0 and var kept)
             {
-                if (each is not null && StepRows.Few(kept, lines.Count)) Steps(name, kept, Enumerable.Range(0, kept).Select(s => All(solved.NonlinearForces(name, s, [], shells, inside: true))), ends: false);
+                if (each is not null && StepRows.Few(kept, lines.Count)) Steps(name, kept, Enumerable.Range(0, kept).Select(s => solved.NonlinearForces(name, s, [], shells, inside: true)), ends: false);
             }
             else if (solved.HasShellForces(name))
             {
                 if (solved.IsModes(name))
                     for (var s = 0; s < solved.ModesOfCase(name); s++) { var of = All(solved.EndForces(name, s, [], shells, inside: true)); for (var i = 0; i < lines.Count; i++) Row(i, name, "Mode", (s + 1).ToString(CultureInfo.InvariantCulture), of[i]); }
-                else if (Math.Max(1, solved.StepsOfCase(name)) is > 1 and var many) Steps(name, many, Enumerable.Range(0, many).Select(s => All(solved.EndForces(name, s, [], shells, inside: true))), ends: true);
-                else { var of = All(solved.EndForces(name, 0, [], shells, inside: true)); for (var i = 0; i < lines.Count; i++) Row(i, name, "", "", of[i]); }
+                else if (Math.Max(1, solved.StepsOfCase(name)) is > 1 and var many) Steps(name, many, Enumerable.Range(0, many).Select(s => solved.EndForces(name, s, [], shells, inside: true)), ends: true);
+                else { var one = solved.EndForces(name, 0, [], shells, inside: true); Hold(name, one, null, ""); var of = All(one); for (var i = 0; i < lines.Count; i++) Row(i, name, "", "", of[i]); }
             }
+        }
+        foreach (var combo in others)
+        {
+            if (stop?.Invoke() == true) return null;
+            NumericResults.Read made;
+            try { made = Combos.Build(Name, combo, defs!, c => held.TryGetValue(c, out var r) ? r : throw new KeyNotFoundException(c)); }
+            catch (Combos.NotBuilt) { continue; } // the program's own table has it
+            // the rows are the corners in turn, each with its largest and its smallest
+            double[][] Side(int start)
+            {
+                var at = start;
+                return All([.. shells.Select(k => { var f = new double[8 * solved.Members.Shells[k].Joints.Length]; for (var i = 0; i < f.Length; i++) f[i] = made.Numbers[i % 8].Values[at + 2 * (i / 8)]; at += f.Length / 4; return f; })]);
+            }
+            Ends(combo, Side(0), Side(1), "Combination");
         }
         // a strip with an element that is not worked out is the program's own
         var odd = lines.Where((_, i) => !whole[i]).Select(l => l.Strip).ToHashSet(StringComparer.Ordinal);
@@ -70,25 +95,60 @@ internal static class EarlyStrips
         return all.Count == 0 ? null : new(Fields, all);
 
         // each step, where there is room for them, and the largest and smallest
-        void Steps(string name, int count, IEnumerable<double[][]> of, bool ends)
+        void Steps(string name, int count, IEnumerable<double[]?[]> of, bool ends)
         {
-            double[][]? high = null, low = null;
+            double[]?[]? high = null, low = null;
             var listed = each is not null && StepRows.Few(count, lines.Count);
             var at = 0;
-            foreach (var v in of)
+            foreach (var floor in of)
             {
+                var v = All(floor);
                 if (listed) for (var i = 0; i < lines.Count; i++) Row(i, name, StepRows.Type, solved.StepName(name, at).ToString("G10", CultureInfo.InvariantCulture), v[i]);
-                high = high is null ? v : [.. high.Zip(v, (a, b) => a.Zip(b, Math.Max).ToArray())]; low = low is null ? v : [.. low.Zip(v, (a, b) => a.Zip(b, Math.Min).ToArray())];
+                if (ends) { high = high is null ? floor : Both(high, floor, Math.Max); low = low is null ? floor : Both(low, floor, Math.Min); }
                 at++;
             }
-            if (ends && high is not null) for (var i = 0; i < lines.Count; i++) { Row(i, name, "Max", "", high[i]); Row(i, name, "Min", "", low![i]); }
+            if (high is null) return;
+            // as with a spectrum, the floor's own largest and smallest, and the strip's from those
+            Hold(name, high, low, "Max");
+            Ends(name, All(high), All(low!));
         }
 
-        void Row(int i, string name, string step, string number, double[] v)
+        // a strip along the building's Y has its twist the other way round from the floor's, so its largest is of the floor's smallest
+        void Ends(string name, double[][] a, double[][] b, string? type = null)
+        {
+            for (var i = 0; i < lines.Count; i++) { Row(i, name, "Max", "", [.. a[i].Zip(b[i], Math.Max)], type); Row(i, name, "Min", "", [.. a[i].Zip(b[i], Math.Min)], type); }
+        }
+
+        static double[]?[] Both(double[]?[] a, double[]?[] b, Func<double, double, double> pick) => [.. a.Zip(b, (x, y) => x is null || y is null ? null : x.Zip(y, pick).ToArray())];
+        static double[][] Whole(double[]?[] forces) => [.. forces.Select(f => f ?? [])];
+        static double[]?[] Back(double[][] forces) => [.. forces.Select(f => f.Length == 0 ? null : f)];
+
+        // a load case's forces at every corner as the combinations take them: the largest, and then the smallest where it has both
+        void Hold(string name, double[]?[] high, double[]?[]? low, string type)
+        {
+            if (!wanted.Contains(name)) return;
+            var corners = shells.Sum(k => solved.Members.Shells[k].Joints.Length);
+            var sides = low is null ? 1 : 2;
+            var read = new NumericResults.Read { Rows = corners * sides };
+            read.Texts.Add(("Elm", [.. Enumerable.Range(0, sides).SelectMany(_ => shells.SelectMany(k => Enumerable.Range(0, solved.Members.Shells[k].Joints.Length).Select(c => $"{k} {c}")))]));
+            read.Texts.Add(("StepType", [.. Enumerable.Range(0, corners * sides).Select(i => i < corners ? type : "Min")]));
+            for (var f = 0; f < 8; f++)
+            {
+                var column = new double[corners * sides];
+                var at = 0;
+                foreach (var of in new[] { high, low })
+                    for (var k = 0; of is not null && k < shells.Count; k++)
+                        for (var c = 0; c < solved.Members.Shells[shells[k]].Joints.Length; c++, at++) column[at] = of[k]?[8 * c + f] ?? 0;
+                read.Numbers.Add(("F" + f.ToString(CultureInfo.InvariantCulture), column));
+            }
+            held[name] = read;
+        }
+
+        void Row(int i, string name, string step, string number, double[] v, string? type = null)
         {
             var l = lines[i];
             double unit = solved.LengthScale, width = Math.Sqrt(l.Cut.Left.Zip(l.Cut.Right, (a, b) => (a - b) * (a - b)).Sum());
-            rows[i].Add([l.Story, l.Strip, Place(l.Cut.Station * unit), l.Cut.After ? "After" : "Before", name, solved.TypeOf(name, ritz), step, number, .. v.Select(Shown), Place(width * unit), .. l.Cut.At.Select(x => Place(x * unit))]);
+            rows[i].Add([l.Story, l.Strip, Place(l.Cut.Station * unit), l.Cut.After ? "After" : "Before", name, type ?? solved.TypeOf(name, ritz), step, number, .. v.Select(x => Shown(x * unit)), Place(width * unit), .. l.Cut.At.Select(x => Place(x * unit))]);
         }
 
         double[][] All(double[]?[] forces) => [.. Enumerable.Range(0, lines.Count).Select(i => Sum(i, forces))];
@@ -160,15 +220,27 @@ internal static class EarlyStrips
                     if (s.Max() <= cut.Along || s.Min() >= cut.Along) continue;
                     var meets = Meets(s, t, cut.Along, cut.Along);
                     if (meets.Count != 2) continue;
-                    double from = Math.Max(lo, meets[0].At), to = Math.Min(hi, meets[1].At), half = (to - from) / 2;
-                    if (2 * half <= small) continue;
-                    if (!places.TryGetValue(k, out var shell)) { places[k] = shell = shells.Count; shells.Add(k); axes.Add(solved.Members.Shells[k].Axes ?? Global); }
+                    double from = Math.Max(lo, meets[0].At), to = Math.Min(hi, meets[1].At);
+                    // A corner that stands where the strip's own edge meets the station: the element beyond it, which has no more than that corner there, is
+                    // not taken, and the one the station goes through reaches to the corner, with the corner's own value (a mat with an uneven mesh, RS3, 2027-01-01).
                     var n = s.Length;
+                    int Corner(double place) => Enumerable.Range(0, n).Where(i => Math.Abs(s[i] - cut.Station) <= hair / 1000 && Math.Abs(t[i] - place) <= small).FirstOrDefault(-1);
+                    int low = Corner(lo), high = Corner(hi);
+                    if ((low >= 0 || high >= 0) && s.Count(v => Math.Abs(v - cut.Station) <= hair / 1000) < 2 && (s.Max() <= cut.Station + hair / 1000 || s.Min() >= cut.Station - hair / 1000)) continue;
+                    if (low >= 0 && Own(0, low, lo)) from = lo; else low = -1;
+                    if (high >= 0 && Own(1, high, hi)) to = hi; else high = -1;
+                    // so too where the edge that the cut meets starts at that corner and is all but on the strip's own (the two ends of a strip across a skewed mesh)
+                    bool Own(int edge, int corner, double place) => meets[edge].Of is var two && two.Any(c => c.Corner == corner)
+                        && (Math.Abs(meets[edge].At - place) is var gap && gap > hair / 2 || gap > small && two[0].Corner == corner);
+                    var half = (to - from) / 2;
+                    if (2 * half <= hair / 2) continue;
+                    if (!places.TryGetValue(k, out var shell)) { places[k] = shell = shells.Count; shells.Add(k); axes.Add(solved.Members.Shells[k].Axes ?? Global); }
                     // an edge of the element's on the station itself: the value at the strip's edge is that edge's own
                     var on = Enumerable.Range(0, n).Any(i => Math.Abs(s[i] - cut.Station) < hair / 2 && Math.Abs(s[(i + 1) % n] - cut.Station) < hair / 2) ? Meets(s, t, cut.Station, cut.Along) : meets;
                     foreach (var (place, edge) in new[] { (from, 0), (to, 1) })
                     {
-                        if (Math.Abs(place - meets[edge].At) <= small) { foreach (var (corner, w) in meets[edge].Of) of.Add(new(shell, corner, half * w)); continue; }
+                        if ((edge == 0 ? low : high) is >= 0 and var own) { of.Add(new(shell, own, half)); continue; }
+                        if (Math.Abs(place - meets[edge].At) <= hair / 2) { foreach (var (corner, w) in meets[edge].Of) of.Add(new(shell, corner, half * w)); continue; }
                         var share = (place - on[0].At) / (on[1].At - on[0].At);
                         foreach (var (corner, w) in on[0].Of) of.Add(new(shell, corner, half * (1 - share) * w));
                         foreach (var (corner, w) in on[1].Of) of.Add(new(shell, corner, half * share * w));

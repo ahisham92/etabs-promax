@@ -555,6 +555,13 @@ public static class Combos
         "integratedwallreactions",
     };
 
+    /// <summary>
+    /// Whether a combination only adds, and so do those in it. The forces of a design strip in any other kind are not made from the strip's own in the
+    /// load cases: ETABS 23.2 takes the envelope of the floor's forces at each corner and adds those up along the strip's line (RS3, 2027-01-01).
+    /// </summary>
+    internal static bool Linear(string combo, IReadOnlyDictionary<string, Def> defs, int deep = 0) =>
+        !defs.TryGetValue(combo, out var d) || deep < 20 && d.Type == "linear" && d.Parts.All(p => Linear(p.Name, defs, deep + 1));
+
     /// <summary>A results table whose values are sums over the load cases' results, so its combinations add up as the joints' do.</summary>
     internal static bool IsSumTable(string name) => SumTables.Contains(ResultTools.Norm(name));
 
@@ -664,13 +671,18 @@ public static class Combos
         }
         var all = cases.Rows.ToList();
         var turned = TurnedRound(table);
+        var strips = ResultTools.Norm(table) == "stripforces";
         var notBuilt = new List<string>();
         var noRoom = new List<string>();
         for (var c = 0; c < combos.Count; c++)
         {
             var combo = combos[c];
             NumericResults.Read b;
-            try { Ready(combo); b = Build(table, combo, defs, Load); }
+            try
+            {
+                if (strips && !Linear(combo, defs)) throw new NotBuilt("the program makes a strip's envelope from the floor's own, not from the strip's forces");
+                Ready(combo); b = Build(table, combo, defs, Load);
+            }
             catch (NotBuilt ex) { notBuilt.Add($"{combo} ({ex.Message})"); continue; }
             if (all.Count - cases.Rows.Count + b.Rows > MostBuilt) { noRoom.Add(combo); continue; } // a smaller one after it may still go in
             for (var i = 0; i < b.Rows; i++)
