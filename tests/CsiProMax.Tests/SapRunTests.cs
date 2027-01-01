@@ -684,7 +684,8 @@ static class SapRunTests
     /// <summary>The section cuts made from a run's files against the program's own table of it, a case of many steps by its largest and smallest.</summary>
     internal static (List<string> Cuts, int Same, List<string> Odd) CutsAgainst(string tables, OfflineEtabs model, CsiProgram program, SolvedResults solved)
     {
-        var mine = EarlyCuts.Make(solved, model, program, SolvedResults.CasesOf(model.Model), new HashSet<string>()) ?? throw new Exception("no cut was made");
+        var each = new Dictionary<string, List<string[]>>();
+        var mine = EarlyCuts.Make(solved, model, program, SolvedResults.CasesOf(model.Model), new HashSet<string>(), each: each) ?? throw new Exception("no cut was made");
         var (f, rows) = Table(tables, EarlyCuts.Name);
         int type = Array.IndexOf(f, "StepType"), first = Array.IndexOf(f, "F1"), to = first + 9;
         rows = [.. rows.Select(r => r.Length < to ? [.. r, .. Enumerable.Repeat("", to - r.Length)] : r)];
@@ -703,6 +704,20 @@ static class SapRunTests
             if (!theirs.TryGetValue(key, out var v)) { if (r[3] != "Mode" && rows.Exists(x => x[1] == r[1])) odd.Add("only ours: " + key); continue; }
             var most = v[..6].Max(Math.Abs);
             for (var k = 0; k < 9; k++) if (Math.Abs(Num(r[5 + k]) - v[k]) <= 1.01e-4 + 2e-6 * most) same++; else odd.Add($"{key} {"F1 F2 F3 M1 M2 M3 X Y Z".Split(' ')[k]}: {r[5 + k]}, the program gave {v[k]:G8}");
+        }
+        // and every step, by its number (Ahmed 2027-01-01: nothing stays that was not held against the program)
+        if (each.GetValueOrDefault(EarlyCuts.Name) is { } steps)
+        {
+            var own = rows.Where(r => r[type] is "Step" or "Time" or "Step By Step").GroupBy(r => $"{r[0]}|{r[1]}|{Num(r[type + 1]):G6}").ToDictionary(g => g.Key, g => g.First()[first..to].Select(Num).ToArray());
+            var met = 0;
+            foreach (var r in steps)
+            {
+                if (!own.TryGetValue($"{r[0]}|{r[1]}|{Num(r[4]):G6}", out var v)) { if (rows.Exists(x => x[1] == r[1])) odd.Add($"only ours: {r[0]}|{r[1]}|step {r[4]}"); continue; }
+                met++; var most = v[..6].Max(Math.Abs);
+                for (var k = 0; k < 9; k++) if (Math.Abs(Num(r[5 + k]) - v[k]) <= 1.01e-4 + 2e-6 * most) same++; else odd.Add($"{r[0]}|{r[1]}|step {r[4]} {"F1 F2 F3 M1 M2 M3 X Y Z".Split(' ')[k]}: {r[5 + k]}, the program gave {v[k]:G8}");
+            }
+            Console.WriteLine($"      {met:N0} rows of steps in {string.Join(" ", steps.Select(r => r[1]).Distinct())}");
+            Check(met > 0 && met == own.Count, $"{met} rows of steps of the program's {own.Count} were compared");
         }
         return ([.. mine.Rows.Select(r => r[0]).Distinct()], same, odd);
     }
