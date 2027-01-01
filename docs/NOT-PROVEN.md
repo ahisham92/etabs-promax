@@ -13,7 +13,7 @@ Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ET
 | --- | --- | --- |
 | The curve's last point, where the bars break: ETABS halves its last step up to three times, or stops, when its own search finds no balance. The Engine does the same by its own search, which can end elsewhere: of eleven curves two differ in their last point (C9: 201 against 85 kN-m at P 0, 22 against 14 at P -1000) | ETABS's tables of C1 to C10 | Nothing asked: it is how ETABS's own search ends |
 | ETABS takes half a step at a point in the middle where its search fails (one point in C7, C9 and C10, two in C10); the Engine takes the whole step, a point of the same curve | The same tables | Nothing asked |
-| A steel shape other than the I in the concrete, and the strand or the parabola as a material's curve: the form says it is not compared. (Proven 2027-01-01, C7, C9, C10: a steel I in the concrete, a user curve, Park's rebar; a section without bars has no curve, C8) | The rules of the steel I | One table with a steel tube or channel |
+| A steel shape other than the I in the concrete, and the strand or the parabola as a material's curve: the form says it is not compared. A channel, tee, angle, tube, pipe or arc is taken as its plates, each as the I's are, and the concrete inside a tube or pipe counts (2027-01-01, from knowledge). (Proven 2027-01-01, C7, C9, C10: a steel I in the concrete, a user curve, Park's rebar; a section without bars has no curve, C8) | The rules of the steel I | One table with a steel tube or channel |
 
 ## ETABS 24: nothing here has run in ETABS 24 yet
 

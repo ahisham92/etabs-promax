@@ -284,14 +284,15 @@ static class ExtrasTests
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
             var at = html.IndexOf("\nconst matTimeItems = ", StringComparison.Ordinal);
             var js = html[at..html.IndexOf('\n', at + 1)] + Fn("function matTimeCurve(") + Fn("function etabsModePeriod(") + "\n" +
-                "const v = {RelHumid: '50', ShrinkStart: '0', CementType: 'Class R', LtwtGrade: ''}, end = (i, o) => matTimeCurve('Eurocode 2-2004', matTimeItems[i], {...v, ...o}, 27.57903, 24855.57806, 300, 7, 0, 10000).at(-1)[1];\n" +
-                "const r = [2, 3].flatMap(i => [{LtwtGrade: 'LC16/18 or lower', LtwtDensity: '1760'}, {LtwtGrade: 'LC20/22 or higher', LtwtDensity: '1760'}].map(o => (end(i, o) / end(i, {})).toFixed(3)));\n" +
+                "const v = {RelHumid: '50', ShrinkStart: '0', CementType: 'Class R', LtwtGrade: ''}, end = (i, o, c) => matTimeCurve(c || 'Eurocode 2-2004', matTimeItems[i], {...v, ...o}, 27.57903, 24855.57806, 300, 7, 0, 10000).at(-1)[1];\n" +
+                "const r = [2, 3].flatMap(i => [{LtwtGrade: 'LC 16/18 and lower', LtwtDensity: '1760'}, {LtwtGrade: 'LC 20/22 and higher', LtwtDensity: '1760'}].map(o => (end(i, o) / end(i, {})).toFixed(3)));\n" +
+                "for (const g of ['LC8 to LC16', 'LC20 to LC80']) r.push((end(2, {CementType: '42.5N', LtwtGrade: g, LtwtDensity: '2200'}, 'CEB-FIP 2010') / end(2, {CementType: '42.5N'}, 'CEB-FIP 2010')).toFixed(3));\n" +
                 "const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, ''), col = (f, n) => f.indexOf(n), caseCol = f => f.indexOf('Case');\n" +
                 "var P = {tables: {a: {name: 'Modal Periods And Frequencies', fields: ['Case', 'Mode', 'Period'], rows: [['Modal', '1', '2.5'], ['Modal', '2', '1.25'], ['Ritz', '2', '0.5']]}}};\n" +
                 "r.push(etabsModePeriod(2, 'Modal'), etabsModePeriod('2', 'Ritz'), etabsModePeriod(2, ''), etabsModePeriod(9, 'Modal')); P = null; r.push(etabsModePeriod(1, 'Modal')); console.log(r.join(' '));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
             // 11.3.3 (2) raises the drying part of the shrinkage only, by 1.5 and 1.2.
-            Check(said == "0.832 0.640 1.460 1.184 1.25 0.5 1.25 0 0", said);
+            Check(said == "0.832 0.640 1.460 1.184 1.300 1.000 1.25 0.5 1.25 0 0", said);
         });
         yield return ("extras: an arc of SAP2000's general reference line has as many steps as SAP2000 draws (four arcs of 26.3, read 2027-01-01)", () =>
         {
