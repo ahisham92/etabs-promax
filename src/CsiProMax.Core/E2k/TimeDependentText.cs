@@ -5,10 +5,11 @@ using static CsiProMax.E2k.E2kText;
 namespace CsiProMax.E2k;
 
 /// <summary>A concrete's Time Dependent Properties as lines of ETABS's text file, written and read. The words and their order are those of ETABS 23.2's own
-/// .e2k of one concrete of each code (TD1, 2027-01-01). A value whose word was not seen there is named as left out, never guessed.</summary>
+/// .e2k of concretes of each code (TD1 and TD2, 2027-01-01). A value with no word there is named as left out, never guessed.</summary>
 static class TimeDependentText
 {
-    sealed record Word(string Text, string Key, bool Quoted = false);
+    /// <summary>A word, its field, whether it is quoted, and whether ETABS leaves it out at its starting value.</summary>
+    sealed record Word(string Text, string Key, bool Quoted = false, bool OnlyChanged = false);
 
     static readonly Word Humidity = new("RELHUMIDITY", "RelHumid"), Start = new("SHRINKSTARTAGE", "ShrinkStart"), Cement = new("CEMENTTYPE", "CementType", true), Grade = new("LTWTCONCGRADE", "LtwtGrade", true),
         Creep = new("BASICCREEPCOEFF", "CreepCoeff"), Dry = new("BASICDRYINGSHRINKAGESTRAIN", "DryShrink");
@@ -16,9 +17,10 @@ static class TimeDependentText
 
     static readonly Dictionary<string, Word[]> Codes = new()
     {
-        ["ACI 209R-92"] = [new("ACI209R92A", "A"), new("ACI209R92BETA", "Beta"), new("CURINGTYPE", "CuringType", true), new("SLUMP", "Slump")],
-        ["CEB-FIP 2010"] = [Cement, Grade, new("LTWTDENSITY", "LtwtDensity")],
-        ["Eurocode 2-2004"] = [Humidity, Start, Cement, Grade],
+        ["ACI 209R-92"] = [Humidity with { OnlyChanged = true }, Start with { OnlyChanged = true }, new("ACI209R92A", "A"), new("ACI209R92BETA", "Beta"), new("CURINGTYPE", "CuringType", true, true), new("SLUMP", "Slump"), new("FINEAGGREGATE", "FineAgg", false, true), new("AIRCONTENT", "AirContent", false, true), new("CEMENTCONTENT", "CementCont", false, true)],
+        ["CEB-FIP 90"] = [new("CEMENTTYPECOEFF", "CementCoeff"), Humidity, new("SHRINKAGECOEFF", "BetaSC"), Start],
+        ["CEB-FIP 2010"] = [Humidity with { OnlyChanged = true }, Start with { OnlyChanged = true }, Cement, Grade with { OnlyChanged = true }, new("LTWTDENSITY", "LtwtDensity")],
+        ["Eurocode 2-2004"] = [Humidity, Start, Cement, Grade, new("LTWTDENSITYKGOVERM3", "LtwtDensity", false, true)],
         ["AS 3600-2009"] = Australian,
         ["AS 3600-2018"] = Australian,
         ["GL2000"] = [Humidity, Start, Cement, new("STRENGTHDEVELPARAM", "StrDevParam"), new("CORRECTIONTERM", "Correction")],
@@ -42,7 +44,7 @@ static class TimeDependentText
     static string? StartOf(string code, string key) => EdbEdits.MaterialPlaces.FirstOrDefault(p => p.Table == "Time Dependence - " + code && p.Key == key) is { Start: { } v } p ? EdbEdits.MaterialTextOf(p, v) : null;
 
     /// <summary>A material's lines with its time dependent values, where the Engine has them as form values; the lines as they are where it has none.</summary>
-    public static List<List<string>> Lines(Material m, List<string> leftOut)
+    public static List<List<string>> Lines(StructuralModel model, Material m, List<string> leftOut)
     {
         if (!m.IsConcrete || m.Tables?.GetValueOrDefault("Concrete Data") is not [var row]) return m.Lines;
         var start = m.Lines.ToList();
@@ -66,9 +68,9 @@ static class TimeDependentText
         foreach (var w in Codes.GetValueOrDefault(code) ?? [])
         {
             written.Add(w.Key);
-            if (own.GetValueOrDefault(w.Key) is not { Length: > 0 } v && (v = StartOf(code, w.Key)) is null) continue;
+            if (own.GetValueOrDefault(w.Key) is not { Length: > 0 } v && (v = w.Key == "Slump" ? Number(model.FromMetres(0.06858)) : StartOf(code, w.Key)) is null || w.OnlyChanged && v == StartOf(code, w.Key)) continue;
             if (w.Key.StartsWith("Ltwt", StringComparison.Ordinal) && !light) continue;
-            if (code == "ACI 209R-92" && w.Key is "CuringType" or "Slump" && (!own.ContainsKey(w.Key) || row.GetValueOrDefault("TimeCreep") != "Yes" && row.GetValueOrDefault("TimeShrink") != "Yes")) continue;
+            if (code == "ACI 209R-92" && w.Key is not ("A" or "Beta") && row.GetValueOrDefault("TimeCreep") != "Yes" && row.GetValueOrDefault("TimeShrink") != "Yes") continue;
             if (w.Key is "StrDevParam" or "Correction" && own.GetValueOrDefault("CementType") != "User Defined") continue;
             line.AddRange([w.Text, w.Quoted ? Quote(GradeText(code, v)) : v]);
         }
@@ -107,7 +109,7 @@ static class TimeDependentText
                     if (Of(flagWord) == "Yes") { row[flag] = "Yes"; row[factor] = Of(factorWord) ?? "1"; }
                 if (Of("CREEPTYPE") == "Dirichlet") { row["CreepType"] = "Dirichlet Series"; row["CreepTerms"] = Of("NUMBERCREEPTERMS") ?? "10"; }
                 foreach (var w in Codes.GetValueOrDefault(code) ?? [])
-                    if (Of(w.Text) is { } v) Row(m, "Time Dependence - " + code)[w.Key] = w == Grade && code == "Eurocode 2-2004" ? v.Replace("LC", "LC ", StringComparison.Ordinal) : v;
+                    if (Of(w.Text) is { } v) Row(m, "Time Dependence - " + code)[w.Key] = w.Key == "LtwtGrade" && code == "Eurocode 2-2004" ? v.Replace("LC", "LC ", StringComparison.Ordinal) : v;
             }
             else if (Array.Find(Curves, c => c.Point[0].Text == l[0]) is { Table: { } table } curve)
             {

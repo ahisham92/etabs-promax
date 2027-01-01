@@ -93,6 +93,11 @@ static class TimeDependentSaveTests
                 var all = E2kReader.Read(E2kWriter.Write(EdbSave.Open(Path.Combine(own, "TD1-aci-all.EDB")), null, left));
                 Check(!left.Any(l => l.Contains("TD-", StringComparison.Ordinal)), "left out: " + string.Join("; ", left));
                 Same(TimeLines(all, "TD-ACI"), TimeLines(E2kReader.ReadFile(Path.Combine(own, "TD1-aci-all.e2k")), "TD-ACI"));
+                // TD2: the other words of the lists, and every value of ACI 209R-92 and the two CEB-FIP codes changed.
+                var second = EdbSave.Open(Path.Combine(own, "TD2.EDB"));
+                var (ours, theirs) = (E2kReader.Read(E2kWriter.Write(second, null, left)), E2kReader.ReadFile(Path.Combine(own, "TD2.e2k")));
+                foreach (var x in theirs.Materials.Where(x => x.Name.StartsWith("T", StringComparison.Ordinal) && x.Name.Contains('-'))) Same(TimeLines(ours, x.Name), TimeLines(theirs, x.Name));
+                Check(!left.Any(l => l.Contains("T2-", StringComparison.Ordinal)), "left out: " + string.Join("; ", left));
                 // The same curves given to another concrete, which has none: what is written is what ETABS wrote for TD-USR.
                 var tables = m.Materials.First(x => x.Name == "TD-USR").Tables!.ToDictionary(t => t.Key, t => t.Value);
                 m = Saved(file, y => { var c = y.Materials.First(x => x.Name == "TD-AS"); PropertyDefs.SetMaterial(y, c.Name, c.Name, "Concrete", c.Get("GRADE"), new Dictionary<string, double> { ["FC"] = c.Number("FC")!.Value, ["E"] = c.Number("E")!.Value, ["U"] = c.Number("U")!.Value }, null, tables); }, Path.Combine(Path.GetTempPath(), "cpm-time-user.EDB"));
