@@ -6129,7 +6129,7 @@ function viewTitle(p) {
 }
 function paneTitle(p) {
   const mine = etrOn() && (/^(deformed|contour|reactions)$/.test(res.mode) || res.mode === "energy" && etrEnergy || res.mode === "forces" || res.mode === "shell" && res.case !== etgShellCase && res.comp !== rwSoil && (casePart(res.case).by === "Mode" || res.etrS && (res.etrS.type === "forces" ? res.etrS.comp === res.comp : res.etrS.field === res.comp)));
-  const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? `${res.comp}   (Enveloped) [${(res.etgSh || {}).unit || ""}]` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
+  const what = mine ? etrTitle() : res.mode === "design" && dview ? dview.title + (dview.code ? `  (${dview.code})` : "") : res.mode === "deformed" ? (periodOf(res.case) ? `Mode Shape (${res.case} · ${periodOf(res.case)})` : `Deformed Shape (${res.case})`) : res.mode === "forces" ? `${compName()} Diagram (${res.case})` : res.mode === "shell" ? (res.comp === rwSoil && program === "etabs" ? `Soil Pressures   (${res.case}) [${etrUnits().f}/${etrUnits().l}²]` : res.case === etgShellCase ? (res.etgSh || {}).title || `${res.comp}   (Enveloped) [${(res.etgSh || {}).unit || ""}]` : program === "etabs" && res.etrS && res.etrS.type === "forces" && res.etrS.comp === res.comp ? `Resultant ${res.comp} Diagram (${res.case}) [${etrUnits().f}${/^M/.test(res.comp) ? "-" + etrUnits().l : ""}/${etrUnits().l}]` : `Shell ${res.comp} (${res.case})`) : (res.mode === "values" || res.mode === "strips") && dview ? dview.title : res.mode === "loads" ? loadTitle() : res.mode === "energy" && program === "sap2000" && sapVwShown.now ? `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})` : res.mode === "contour" ? `Joint Displacement Contours (${res.case})` : res.mode === "reactions" ? `Joint Reactions (${res.case})` : $("colour").value === "ratio" ? "Design Ratios" : "";
   if (p.mode === "plot") return viewTitle(p); const t = viewTitle(p);
   const own = program === "sap2000" ? sapResTitle() : ""; if (own) return own + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "");
   return what ? t + "\u00a0 " + what + (laterUnproven(res.mode, res.case) ? " (not proven)" : "") + (laterWhy(res.mode, res.case) ? " - no results: " + laterWhy(res.mode, res.case) : "") : t;
@@ -9842,7 +9842,7 @@ function sapShellDesignForm() {
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset id="srFf"><legend>Face</legend>${radio("srF", "Top", "Top")}${radio("srF", "Bottom", "Bottom")}</fieldset><fieldset id="srRf"><legend>Direction</legend>${radio("srI", "1", "Direction 1")}${radio("srI", "2", "Direction 2")}${radio("srI", "p", "Principal", true)}</fieldset></div></div></div>${sapFoot}</div>`, etrBtns(d => show(d)), {width: 760});
   const set = (n, v) => d.querySelectorAll(`[name=${n}]`).forEach(x => { x.checked = x.value === v; }), got = n => (q(d, `[name=${n}]:checked`) || {}).value;
   const grey = () => { const c = sapShellDes[got("srP")]; for (const [id, on] of [["#srFf", c[3]], ["#srRf", c[4]]]) { q(d, id).classList.toggle("off", !on); q(d, id).querySelectorAll("input").forEach(x => { x.disabled = !on || x.value === "p"; }); } q(d, "#srS").disabled = got("srA") !== "over"; };
-  const fill = first => { const S = !first && res.etgSh && res.etgSh.table ? res.etgSh : S0; set("srP", S.comp); set("srF", S.face); set("srI", S.dir); set("srA", first ? "all" : now ? sapR.avg : "all"); q(d, "#srQ").checked = !first && now && sapR.smooth; sapRangePut(d, first || !(res.mode === "shell" && res.case === etgShellCase), set); if (range) range(); grey(); };
+  const fill = first => { const S = !first && res.etgSh && res.etgSh.table && res.etgSh.comp ? res.etgSh : S0; set("srP", S.comp); set("srF", S.face); set("srI", S.dir); set("srA", first ? "all" : now ? sapR.avg : "all"); q(d, "#srQ").checked = !first && now && sapR.smooth; sapRangePut(d, first || !(res.mode === "shell" && res.case === etgShellCase), set); if (range) range(); grey(); };
   function show() { const said = sapShellDesign({comp: got("srP"), face: got("srF"), dir: got("srI")}, got("srA"), groups, q(d, "#srQ").checked, sapRange(d, got)); if (said) return formError(d, said); q(d, "#srO").disabled = false; }
   range = sapRangeWire(d); fill(!now); d.querySelectorAll("[name=srP],[name=srA]").forEach(x => { x.onchange = grey; }); q(d, "#srR").onclick = () => fill(true); q(d, "#srO").onclick = () => fill(false); q(d, "#srO").disabled = !now; q(d, "#srS").onclick = () => sapPickGroups(groups, g => { groups = g; }); return d;
 }
@@ -15713,12 +15713,45 @@ function etgSlabDisplay() {
   const paint = () => { q(d, ".etgR").innerHTML = etgOptIn + `<div style="display:grid;grid-template-columns:1fr 1.05fr;gap:10px">${S.basis === "fe" ? fe() : strip()}</div>`; q(d, ".etgR").querySelectorAll(":scope>div>div").forEach(x => { x.style.cssText = "display:flex;flex-direction:column"; });
     q(d, "#sdB").onchange = () => { keep(); S.basis = q(d, "#sdB").value; if (S.basis === "fe") S.type = "flex"; paint(); }; d.querySelectorAll("[name=sdA],[name=sdT],[name=sdN],#sdPk").forEach(x => x.onchange = () => { keep(); paint(); }); if (d.querySelector("#sdG")) q(d, "#sdG").onclick = () => etrSelectGroups(); };
   const go = x => { keep(); S.basis = q(x, "#sdB").value; res.etgS = S;
-    if (S.basis === "fe") return etgNoValues(`Slab Finite Element Design - Direction ${S.dir[0]} - ${S.dir[1] === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural)`, A[1], "The program gives finite element based slab reinforcing in its own window only, not in its tables: open this model there to see the values. Strip Based shows the strips' reinforcing here.", S.range);
+    if (S.basis === "fe") { S.bars = bars; if (S.above === "typ") five(); const said = slabFemShow(S); if (!said) return; if (slabFemTable()) return etgNone(said); return etgNoValues(`Slab Finite Element Design - Direction ${S.dir[0]} - ${S.dir[1] === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural)`, A[1], said, S.range); }
     if (!fam || !fam.list.some(i => i.key.startsWith("strip:"))) return etgNone("The results hold no strip based slab design. Draw design strips, then run the analysis and Start Design.");
     if (S.above === "obj") return etgNone("Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing.");
     S.bars = bars; if (S.above === "typ") five(); showDesign("slab", "etg:strips"); };
   hmRun("definition_data", {}, true).then(j => { bars = (j.result || {}).rebar_sizes || []; paint(); }); paint();
   return d;
+}
+// Slab design by finite elements, from whichever table of the results gives reinforcing at the joints of the slabs' elements (Ahmed 2027-01-01: what
+// waits for a program is built, so that it only needs a check). No such table has been seen from SAFE or ETABS: it is known by its columns, not by a
+// and without one nothing is drawn. Areas are per unit width, in the model's own units, as the programs' other design tables hold them.
+function slabFemTable() {
+  for (const t of tablesLike(n => /slab/.test(n) && /(design|reinf|rebar)/.test(n) && !/(overwrite|preference|combination|punch|strip)/.test(n))) {
+    if (!t.rows || !t.fields || !t.rows.length) continue;
+    const f = t.fields, j = col(f, "Joint", "Point", "PointElm", "JointLabel", "Node"), a = col(f, "UniqueName", "Unique Name", "Area", "Shell", "Slab"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm"); if (j < 0 || a < 0) continue;
+    const steel = n => /(area|reinf|rebar|steel|^as|as$|intensity)/.test(n), no = n => /(combo|comb|case|ratio|name|elem|object|size|spacing)/.test(n), at = {}, one = {};
+    f.forEach((x, i) => { const n = norm(x), side = /top/.test(n) ? "t" : /bot/.test(n) ? "b" : "", dir = /(1|dira)/.test(n) ? "1" : /(2|dirb)/.test(n) ? "2" : ""; if (i === a || i === e || i === j || no(n) || !steel(n)) return; const min = /min/.test(n) ? "min" : "";
+      if (side && dir) { const k = dir + side + min; if (at[k] === undefined) at[k] = i; } else if (!side && !dir && one["v" + min] === undefined && t.rows.some(r => isNum(r[i]))) one["v" + min] = i; });
+    if (["1t", "1b", "2t", "2b"].some(k => at[k] !== undefined)) return {t, j, a, e, at};
+    // Or a row for each face and direction, with one column of areas.
+    const face = f.findIndex(x => /^(face|location|layer|rebarlocation|rebarface)$/.test(norm(x))), dir = f.findIndex(x => /^(dir|direction|rebardir|rebardirection)$/.test(norm(x)));
+    if (one.v !== undefined && face >= 0 && dir >= 0) return {t, j, a, e, at: one, face, dir};
+  }
+  return null;
+}
+// Draws it as the concrete shell design's contours are drawn; the answer is what is wrong, if it cannot.
+function slabFemShow(S) {
+  const T = slabFemTable(); if (!T) return "The results hold no slab design by finite elements: the program has listed no table of reinforcing at the joints of the slabs' elements. Its own window shows it; Strip Based shows the strips' reinforcing here.";
+  if (S.above === "obj") return "Reinforcing in slab rebar objects is not in the design table: pick None or Typical Uniform Reinforcing."; if (S.peak) return "Averaging at peaks is done by the program in its own window: take Average At Peaks off to see the table's own values here.";
+  const A = etgAreaU(), side = S.dir[1], rowOf = r => T.face === undefined || (/top/i.test(r[T.face]) ? "t" : /bot/i.test(r[T.face]) ? "b" : "") === side && (/(1|a$)/i.test(String(r[T.dir])) ? "1" : "2") === S.dir[0], i = T.face === undefined ? T.at[S.dir] : T.at.v, m = T.face === undefined ? T.at[S.dir + "min"] : T.at.vmin; if (i === undefined) return "The design's table does not have this direction and face.";
+  let less = 0; if (S.above === "typ") { const size = S.typ !== "area", a = size ? +((S.bars || []).find(b => b.name === S[side + "1"]) || {}).area : +etDU("rebarArea").back(S[side + "a"]), sp = +etDU("secLen").back(S[side + "2"]); if (!(a > 0 && sp > 0)) return "Give the typical reinforcing and its spacing."; less = a / sp; }
+  const by = new Map(), one = /^(1|1t|1b)$/.test(S.dir) ? "1" : "2";
+  for (const r of T.t.rows) { if (!rowOf(r)) continue; let v = parseFloat(r[i]); if (isNaN(v)) continue; if (S.min && m !== undefined && isNum(r[m])) v = Math.max(v, +r[m]); v = Math.max(0, v - less) * A[0]; const k = `${r[T.a]}\u0001${T.e >= 0 ? r[T.e] : ""}\u0001${r[T.j]}`, had = by.get(k); if (had === undefined || v > had) by.set(k, v); } // a row of each combination: the largest counts
+  if (!by.size) return "The design's table has no value of this direction and face.";
+  const rows = [...by].map(([k, v]) => [...k.split("\u0001"), v]), own = `Slab design Direction ${one} ${side === "t" ? "Top" : "Bottom"}`, at = new Map();
+  for (const [, , n, v] of rows) { const pn = runName("p", n); if (!at.has(pn)) at.set(pn, {[own]: [0, 0]}); const w = at.get(pn)[own]; w[0] += v; w[1]++; }
+  res.etgSh = {table: {name: "", fields: ["Area", "AreaElem", "Joint", "V"], rows}, stamp: Math.random(), title: `Slab Design - Finite Element Based - Direction ${one} ${side === "t" ? "Top" : "Bottom"} Reinforcement Intensity (Enveloping Flexural) [${A[1]}]`};
+  shellRes.set(etgShellCase, at); if (!shellFields.some(x => x.name === own)) shellFields.push({name: own, derived: true}); shellPartsKept = null;
+  res.etrS = {...(res.etrS || {type: "forces", face: "Visible Face", comp: "F11", scale: "auto", sf: 1, copt: "Display on Undeformed Shape", fill: true, transp: "0.0"}), avg: {none: "None", obj: "By Objects", grp: "By Selected Groups"}[S.avg] || "By Objects"};
+  res.mode = "shell"; syncResults(); res.case = etgShellCase; res.comp = own; res.range = etrRange(...S.range); $("case").value = res.case; geometryDirty = true; geometryStamp++; pointsDirty = true; colourDirty = true; syncResults(); syncTools(); draw(); return "";
 }
 function etgStripView(fam) {
   const S = res.etgS || {}, A = etgAreaU(), bar = n => (S.bars || []).find(b => b.name === n) || {}, labels = [], strips = [], shear = S.type === "shear"; let hi = 0;
@@ -15768,7 +15801,7 @@ for (const k of ["N11", "N22", "N12", "NDes", "Nc", "fc", "LayerT"]) etgShellOf[
   return [Array.isArray(at) ? at[n - 1] : at, `${c[0]} - ${f === "Bot" ? "Bottom" : "Top"}${c[4] ? " Direction " + n : ""}`, l => c[1] === "f" ? `${F}/${l}` : c[1] === "s" ? `${F}/${l}²` : l];
 };
 function etgShellDisplay() {
-  const S = res.etgSh || {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
+  const S = res.etgSh && res.etgSh.comp ? res.etgSh : {comp: "As", face: "Top", dir: "1", copt: "Display on Undeformed Shape", lines: false, lw: 1, fill: true, transp: "0.0", values: false, arrows: false, avg: "None", range: [0, 0]};
   const cols = [[["N11", "N11"], ["N22", "N22"], ["N12", "N12"]], [["NDes", "NDes"], ["Nc", "Nc"], ["fc", "fc"], ["PhiMax", "Crack Phi"]], [["As", "As"], ["LayerT", "Layer Thickness"], ["VRdc", "Vo/VRdc"], ["VRdmax", "Vo/VRdmax"], ["AsWs", "Asw/s"]]];
   const d = dialog("Concrete Shell Design Results", `<div class="etr"><fieldset><legend>Component</legend><div style="display:grid;grid-template-columns:1fr 1fr 1.15fr;gap:0 8px">${cols.map(c => `<div>${c.map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="comp" value="${v}" ${S.comp === v ? "checked" : ""}>${t}</label>`).join("")}</div>`).join("")}</div></fieldset>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><fieldset><legend>Face</legend>${[["Top", "Top"], ["Bot", "Bottom"]].map(([v, t]) => `<label style="display:block;margin:5px 0"><input type="radio" name="shF" value="${v}" ${S.face === v ? "checked" : ""}>${t}</label>`).join("")}</fieldset>
@@ -45698,23 +45731,46 @@ function etabsCaseModelArgs(st, name, was) {
     : /^Load/i.test(l.LoadType || "Load Pattern") && l.LoadName ? [{pattern: l.LoadName, factor: +(l.LoadSF ?? 1) || 0}] : []);
   const dt = st.vt[etabsDampModal] || {};
   return {name, was, type, loads, initial_case: (/^Continue/i.test(v.InitialCond || "") || program === "safe" && v.StiffType === "Nonlinear Case") && v.NonlinCase && v.NonlinCase !== "None" ? v.NonlinCase : undefined,
-    max_modes: parseInt(v.MaxModes) || undefined, min_modes: parseInt(v.MinModes) || undefined, modal_case: v.ModalCase || undefined, modal_combo: v.ModalCombo || undefined, dir_combo: v.DirCombo || undefined,
+    max_modes: parseInt(v.MaxModes) || undefined, min_modes: parseInt(v.MinModes) || undefined, ...(st.form === "Modal - Eigen" && v.FreqShift !== undefined ? {eigen_shift: +v.FreqShift || 0, eigen_cutoff: +v.CutoffFreq || 0, eigen_tolerance: +v.ConvTol || 1e-9} : {}), modal_case: v.ModalCase || undefined, modal_combo: v.ModalCombo || undefined, dir_combo: v.DirCombo || undefined,
     damping: dt.ConstDamp !== undefined ? +dt.ConstDamp : undefined, eccentricity: v.EccenRatio !== undefined ? +v.EccenRatio : undefined, steps: parseInt(v.NumSteps) || undefined, step_size: v.StepSize !== undefined ? +v.StepSize : undefined,
     geometric: v.GeoNonlin === "P-Delta plus Large Displacements" ? "P-Delta and Large Displacements" : v.GeoNonlin || undefined};
 }
 
-// SAFE has none of ETABS's load case tables: what its Load Case Data sets is the case itself (define_load_case). What was
-// changed beyond that has no place in SAFE's file yet, so OK names it and changes nothing, instead of a case that no save takes.
-const safeCaseHeld = new Set(["StiffType", "InitialCond", "NonlinCase", "GeoNonlin", "ModalCase", "ModalCombo", "DirCombo", "EccenRatio", "NumSteps", "StepSize", "MaxModes", "MinModes", "Notes"]);
+// SAFE has none of ETABS's load case tables: what its Load Case Data sets is the case itself (define_load_case) and, since 2027-01-01, a
+// row of what it sets beside it (safeCaseMore): the save writes what has a place into SAFE's file and keeps the rest beside it
+// (EdbCaseMore.cs, not proven). A field in neither is named by OK, which then changes nothing.
+const safeCaseMore = {MassSource: "Mass Source", GeoNonlin: "Geometric Nonlinearity", ResultsType: "Results Type", MinStates: "Min States", MaxStates: "Max States", MaxTotal: "Max Total Steps", MaxNull: "Max Null Steps", MaxCSIters: "Max CS Iterations", MaxNRIters: "Max NR Iterations",
+  IterTol: "Iteration Tolerance", LineSearch: "Line Search?", MaxSearches: "Max Searches", SearchTol: "Search Tolerance", SearchFact: "Search Factor", MinInstant: "Min Instantaneous", MinTimeDep: "Min Time Dependent", AutoShift: "Auto Shift?",
+  DesignType: "Design Type", UserDesType: "User Design Type"};
+const safeCaseByLoad = {TargetRatio: ["Target Mass Participation Ratios", "99"], StatCorr: ["Static Corrections", "No"], MaxCycles: ["Maximum Cycles", "0"]};
+const safeLoadName = n => ({U1: "UX", U2: "UY", U3: "UZ"})[n] || n;
+// The row of a case's further values; null when it says nothing. had: the row it had before.
+function safeCaseMoreRow(st, had) {
+  const staged = st.form === "Nonlinear Staged Construction", base = {...etabsCaseState(st.form, "\u0000", {}).v}, row = {}, same = (a, b) => String(a) === String(b) || String(a) !== "" && String(b) !== "" && +a === +b;
+  for (const x of Object.values(etabsCaseForms.sub)) for (const [k, d] of Object.entries(x.def || {})) if (!(k in base)) base[k] = d;
+  for (const [k, f] of Object.entries(safeCaseMore)) {
+    const x = st.v[k]; if (x === undefined || x === null || String(x) === "") continue;
+    if (k === "MassSource") { if (/^Nonlinear S/.test(st.form) && (x !== "Previous" || had && had[f] && had[f] !== x)) row[f] = x; continue; }
+    if (k === "GeoNonlin" ? !staged || x === "None" : k === "UserDesType" ? st.v.DesignType !== "User Defined" : staged && (/^Max(Total|Null)$/.test(k) || k === "ResultsType" && !/^Two/.test(x))) continue;
+    if (/^M(in|ax)States$/.test(k) ? st.v.ResultsType !== "Multiple States" : /^Min(Instant|TimeDep)$/.test(k) ? !/^Two/.test(st.v.ResultsType || "") : k !== "UserDesType" && same(x, base[k] ?? "")) continue;
+    row[f] = String(x);
+  }
+  if (/^Modal/.test(st.form) && !(st.form === "Modal - Eigen" && st.v._Advanced !== "Yes"))
+    for (const [k, [f, d]] of Object.entries(safeCaseByLoad)) { const said = (st.lists.loads || []).filter(l => l.LoadName && l[k] !== undefined && l[k] !== "" && !same(l[k], d)).map(l => safeLoadName(l.LoadName) + "=" + l[k]); if (said.length) row[f] = said.join("; "); }
+  return Object.keys(row).length ? row : null;
+}
+function safeCaseMoreTake(st, row) {
+  for (const [k, f] of Object.entries(safeCaseMore)) if (row[f]) st.v[k] = row[f];
+  for (const [k, [f]] of Object.entries(safeCaseByLoad)) for (const p of (row[f] || "").split(";")) { const i = p.lastIndexOf("="); if (i < 0) continue; const l = (st.lists.loads || []).find(l => safeLoadName(l.LoadName) === p.slice(0, i).trim()); if (l) l[k] = p.slice(i + 1).trim(); }
+}
+const safeCaseHeld = new Set(["StiffType", "InitialCond", "NonlinCase", "GeoNonlin", "ModalCase", "ModalCombo", "DirCombo", "EccenRatio", "NumSteps", "StepSize", "MaxModes", "MinModes", "FreqShift", "CutoffFreq", "ConvTol", "Notes", ...Object.keys(safeCaseMore)]);
 function safeCaseNotHeld(st) {
   const base = {}, labels = {}, same = (a, b) => String(a) === String(b) || String(a) !== "" && String(b) !== "" && +a === +b;
   for (const x of Object.values(etabsCaseForms.sub)) Object.assign(base, x.def || {});
   Object.assign(base, etabsCaseState(st.form, "\u0000", {}).v);
   const walk = x => { if (Array.isArray(x)) x.forEach(walk); else if (x && typeof x === "object") { const k = x.num || x.sel || x.chk || x.rad || x.out || x.text; if (typeof k === "string" && x.l && !labels[k]) labels[k] = x.rad ? "" : x.l; Object.values(x).forEach(walk); } };
   walk(safeCaseSpec(etabsCaseForms.forms[st.form]).cols); walk(Object.values(etabsCaseForms.sub));
-  const own = {TargetRatio: ["99", "Target Mass Participation Ratio"], StatCorr: ["No", "Static Correction"], MaxCycles: ["0", "Maximum Cycles"]};
-  const perLoad = st.form === "Modal - Eigen" && st.v._Advanced !== "Yes" ? [] : (st.lists.loads || []).flatMap(l => Object.entries(own).filter(([k, [d]]) => l[k] !== undefined && !same(l[k], d)).map(([k, [, n]]) => `${n} ${l[k]}`));
-  return perLoad.concat(Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {DesignType: "Design Load Type", ResultsType: "Results Saved", LoadAppType: "Load Application"}[k] || k) + " " + x));
+  return (Object.entries(st.v).filter(([k, x]) => !k.startsWith("_") && !safeCaseHeld.has(k) && x !== undefined && x !== null && String(x) !== "" && !same(x, base[k] ?? "")).map(([k, x]) => (labels[k] || {LoadAppType: "Load Application"}[k] || k) + " " + x));
 }
 
 // The model's lists a form's drop-downs name ("@patterns", "@modal-cases", ...).
@@ -46024,7 +46080,7 @@ async function hmEtabsCase(c, form, after, copy) {
   if (mc && !((tables[etabsCaseForms.forms[form].table] || {}).rows || []).some(r => r.Name === c.name)) {
     if (mc.loads.length) st.lists.loads = mc.loads.map(l => l.accel ? {LoadType: "Acceleration", LoadName: l.accel, LoadSF: String(l.factor), Function: l.function || undefined, Angle: l.angle ? String(l.angle) : undefined} : {LoadType: "Load Pattern", LoadName: l.pattern, LoadSF: String(l.factor)});
     const set = (k, x) => { if (x !== undefined && x !== null && x !== "") st.v[k] = String(x); };
-    set("MaxModes", mc.max_modes); set("MinModes", mc.min_modes); set("ModalCase", mc.modal_case); set("ModalCombo", mc.modal_combo); set("DirCombo", mc.dir_combo); set("EccenRatio", mc.eccentricity); set("NumSteps", mc.steps); set("StepSize", mc.step_size);
+    set("MaxModes", mc.max_modes); set("MinModes", mc.min_modes); if (form === "Modal - Eigen") { set("FreqShift", mc.eigen_shift); set("CutoffFreq", mc.eigen_cutoff); set("ConvTol", mc.eigen_tolerance); if (program === "safe" && mc.loads.length) st.v._Advanced = "Yes"; } set("ModalCase", mc.modal_case); set("ModalCombo", mc.modal_combo); set("DirCombo", mc.dir_combo); set("EccenRatio", mc.eccentricity); set("NumSteps", mc.steps); set("StepSize", mc.step_size);
     if (mc.geometric) st.v.GeoNonlin = mc.geometric === "P-Delta and Large Displacements" ? "P-Delta plus Large Displacements" : mc.geometric;
     if (mc.initial_case) { st.v.InitialCond = "Continue from State"; st.v.NonlinCase = mc.initial_case; if (program === "safe" && "StiffType" in st.v) st.v.StiffType = "Nonlinear Case"; }
     if (mc.damping !== undefined && mc.damping !== null) st.vt[etabsDampModal] = Object.assign({DampType: "Constant", ConstDamp: String(mc.damping)}, st.vt[etabsDampModal] || {});
@@ -46037,6 +46093,7 @@ async function hmEtabsCase(c, form, after, copy) {
     ctx.lists["@cases"] = a.load_cases.filter(x => x.type === "Linear Static").map(x => x.name); if (!c && !ctx.lists["@cases"].includes(st.v.BaseCase)) st.v.BaseCase = ctx.lists["@cases"][0] || "";
     const r = c ? await safeKeptRow("Load Case Definitions - Hyperstatic", c.name) : {}; if (r["Restraint Type"]) st.v.RestType = "Advanced"; [1, 2, 3].forEach(i => { if (r["User Point " + i]) st.v["UserPoint" + i] = r["User Point " + i]; });
   }
+  const hadMore = program === "safe" && c ? await safeKeptRow("Load Case Data", c.name) : {}; safeCaseMoreTake(st, hadMore);
   let d;
   const open = () => {
     const spec = etabsCaseForms.forms[st.form], b = etabsCaseBody(spec, st, ctx, false);
@@ -46081,9 +46138,10 @@ async function hmEtabsCase(c, form, after, copy) {
     if (c && !copy && c.form !== st.form && etabsCaseForms.forms[c.form]) await hmRun("define_table_rows", {table: etabsCaseForms.forms[c.form].table, name: nm, rows: []}, true);
     for (const [table, rows0] of program === "safe" && (args || st.form === "Hyperstatic") ? [] : Object.entries(etabsCaseRows(st))) {
       // Only the table's own fields go in (form-only choices such as Advanced have none).
-      const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), rows = rows0.map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
+      const own = new Set(((tables[table] || {}).fields || []).map(f => f[0])), safeStaged = program === "safe" && st.form === "Nonlinear Staged Construction", rows = rows0.map(r => safeStaged ? Object.fromEntries(Object.entries(r).filter(([k, x]) => !(k in safeCaseMore) || /^Max(Total|Null)$/.test(k) || k === "ResultsType" && !/^Two/.test(x))) : r).map(r => own.size ? Object.fromEntries(Object.entries(r).filter(([k]) => own.has(k))) : r);
       const j = await hmRun("define_table_rows", {table, name: nm, rows, ...(program === "safe" && was ? {was} : {})}, true); if (!j.ok) return formError(d, program === "safe" ? j.error : table + ": " + j.error); } // SAFE's staged case is the model's own (StagedCases.cs)
     if (program === "safe" && /^Nonlinear S/.test(st.form) && (st.v._FloorCrack || hadCrack)) { const j = await safeKeptSet("Load Case Definitions - Nonlinear Static", nm, crack); if (!j.ok) return formError(d, j.error); }
+    if (program === "safe") { const more = safeCaseMoreRow(st, hadMore); if (more || Object.keys(hadMore).length) { const j = await safeKeptSet("Load Case Data", nm, more); if (!j.ok) return formError(d, j.error); } }
     if (st.v.Notes) await hmRun("define_table_rows", {table: etabsCaseSummary, name: nm, rows: [{Notes: st.v.Notes}]}, true);
     d.close(); hmSay(`Done: load case ${nm}. Edit > Undo steps back.`); if (after) after();
   };

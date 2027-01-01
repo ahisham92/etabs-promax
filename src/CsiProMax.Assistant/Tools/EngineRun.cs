@@ -1181,7 +1181,7 @@ public static class EngineRun
 
     /// <summary>
     /// A large model's joint and member results made ready once the program has answered its analysis, while it designs
-    /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model, SAFE (nothing of it is shown before it is proven).
+    /// (<see cref="EarlyResults"/>); null when they come the usual way: a small model.
     /// <paramref name="kept"/>: the analysis is an earlier Run's, so its files are whole already.
     /// </summary>
     private static EarlyResults? Early(RunMonitor mon, DateTime started, CsiProgram program, string folder, string? copyName, string? stamp, bool designing, bool kept = false)

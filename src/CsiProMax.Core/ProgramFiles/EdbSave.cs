@@ -1327,7 +1327,7 @@ public static partial class EdbSave
          + @"|^move grid line |^grid line .+: bubble "
         + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^area .+ at .+: slab design overwrites, |^SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
-        + @"|^(point|line|area) spring .+: |^slab property .+: orthotropic |^load case .+: floor cracking analysis$|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
+        + @"|^(point|line|area) spring .+: |^slab property .+: orthotropic |^load case .+: (floor cracking analysis$|Load Case Data, )|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
         // The run record's and the dimension record's items (EdbEdits.RunOptions.cs), rebar and tendon sizes changed, a strip moved.
         + @"|^analysis option |^tolerance |^rebar size .+: |^tendon section .+: |^strip .+: other points"
         // An area's assignments whose fields SAFE 20.1's record has with ETABS's values in them (RC-PN, 2026-12-24).
@@ -3820,7 +3820,13 @@ public static partial class EdbSave
         {
             var (max, min) = (d.MaxModes, d.MinModes);
             var preset = c.Lines.Any(l => E2kText.Value(l, "INITCOND") is "PRESET");
-            Do($"add modal eigen case {name} ({max} to {min} modes)", e => e.AddModalEigenCase(name, max, min, preset));
+            Do($"add modal eigen case {name} ({max} to {min} modes)", e =>
+            {
+                e.AddModalEigenCase(name, max, min, preset);
+                // Its own frequency shift, cut-off and tolerance (2027-01-01): a new case had the program's own whatever the Engine said, and the save was refused.
+                if (AnalysisDefs.ReadCase(c) is { } own && own is not { EigenShift: 0, EigenCutoff: 0, EigenTolerance: 1e-9 })
+                    e.SetCaseModes(name, new Dictionary<string, double> { ["EIGENSHIFTFREQ"] = own.EigenShift, ["EIGENCUTOFF"] = own.EigenCutoff, ["EIGENTOL"] = own.EigenTolerance });
+            });
             return;
         }
         if (!CaseKinds.Contains(d.Type)) { No(what); return; }

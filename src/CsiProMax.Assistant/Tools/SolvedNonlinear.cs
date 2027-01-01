@@ -171,6 +171,7 @@ internal sealed partial class SolvedResults
         if (IsJoint(call)) return IsReaction(call) && !_sap && _bends.Contains(loadCase) && (_grounds ??= Grounds()).Count > 0 ? 0 : c.Steps;
         // an element that is not worked out in a linear case is not in these either, and its steps are not read from the program
         lock (_lock) if (!_calls.ContainsKey(call)) return 0;
+        if (IsShell(call) && Cracked(loadCase)) return 0; // SAFE's own: a cracked slab is softer than its section says
         if (NonlinearOf(loadCase) is not { } n1) return 0;
         return MostAre(n1) ? c.Steps : 0;
     }

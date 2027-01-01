@@ -162,6 +162,24 @@ static class ExtrasTests
             Refused(link, "define_strip", new { name = "X", points = new[] { new[] { 0.0, 0.0 }, new[] { 1.0, 0.0 } } }, "a width");
         });
 
+        // What a Run in another SAFE takes by text file (gaps line 33, built 2027-01-01): a spectrum case with its function, and both kinds of modes.
+        yield return ("extras: response spectrum and modal cases go into the SAFE file and come back the same (2027-01-01)", () =>
+        {
+            var link = Frame();
+            Run(link, "define_load_case", new { name = "EIG", type = "Modal - Eigen", max_modes = 8, min_modes = 2, eigen_shift = 0.5, eigen_cutoff = 3, eigen_tolerance = 1e-7 });
+            Run(link, "define_load_case", new { name = "RTZ", type = "Modal - Ritz", max_modes = 9, min_modes = 1, loads = new object[] { new { accel = "U1" }, new { pattern = "Dead" } } });
+            AnalysisDefs.SetFunction(link.Model, new FunctionDef("RS1", "spectrum", [(0, 0.4), (0.5, 1), (2, 0.25)], 0.03));
+            Run(link, "define_load_case", new { name = "SX", type = "Response Spectrum", modal_case = "EIG", damping = 0.03, eccentricity = 0.05, loads = new object[] { new { accel = "U1", function = "RS1", factor = 9.81, angle = 30 } } });
+            var written = F2kWriter.Write(link.Model); var back = F2kReader.Read(written.Text, "t").Model;
+            foreach (var n in new[] { "EIG", "RTZ", "SX" })
+            {
+                var (a, b) = (AnalysisDefs.ReadCase(link.Model.LoadCases.Find(c => c.Name == n)!), AnalysisDefs.ReadCase(back.LoadCases.Find(c => c.Name == n) ?? throw new Exception(n + " did not come back: " + string.Join("; ", written.Notes))));
+                string Said(CaseDef d) => string.Join(" ", d.Type, d.MaxModes, d.MinModes, d.EigenShift, d.EigenCutoff, d.EigenTolerance, E2kText.Unquote(d.ModalCase ?? ""), d.ModalCombo, d.DirCombo, d.Damping, d.Eccentricity, string.Join(", ", d.Loads.Select(l => $"{l.Kind} {l.Name} {l.Factor} {E2kText.Unquote(l.Function ?? "")} {l.Angle}")));
+                Check(Said(a) == Said(b), $"{n}: {Said(a)} / {Said(b)}");
+            }
+            Check(AnalysisDefs.ListFunctions(back).Find(f => f.Name == "RS1") is { Points.Count: 3 } f1 && f1.Points[1].Y == 1, "the function");
+        });
+
         yield return ("extras: the Modeler gives its loads as the programs' load tables, so Properties and the information window show them (Ahmed 2026-11-26)", () =>
         {
             var link = Frame();
