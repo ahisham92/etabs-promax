@@ -1055,7 +1055,7 @@ public static partial class EdbSave
                     if (E2kText.TryNumber(E2kText.Value(it, own), out var ownSize) && E2kText.TryNumber(E2kText.Value(it, like), out var topSize) && ownSize == topSize)
                         line = Regex.Replace(line, $" {own} [^ ]+", "");
             line = NoSectionNormal(line, noSection);
-            line = TendonNormal(line);
+            line = TendonNormal(line, m.Units);
             line = HingeNormal(line); // ETABS's defaults of an auto hinge (EdbSave.HingeAssigns.cs)
             if (line.Length == 0) continue;
             // A slab/wall property's stiffness modifiers: 1 is the value the file holds when none is set, and the reader

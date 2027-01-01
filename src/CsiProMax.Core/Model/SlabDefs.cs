@@ -175,10 +175,10 @@ public static class SlabDefs
 
     // ---- tendons ----
 
-    /// <summary>One span of a tendon's vertical profile (a reverse parabola, ETABS's span type; with A = B = 0 it is a
-    /// simple parabola): its length, the inflection points A and B and the low point C as fractions of the length, and
+    /// <summary>One span of a tendon's vertical profile, of one of ETABS's eleven types (<see cref="SpanTypes"/>); D and ZD are the second point of a span
+    /// harped at two points (D from the left end too): its length, the inflection points A and B and the low point C as fractions of the length, and
     /// the height of the tendon's centroid at the left end, the low point and the right end (ZL, ZC, ZR, elevations).</summary>
-    public sealed record TendonSpan(double Length, double A, double B, double C, double ZL, double ZC, double ZR, string Label = "", string Type = "Reverse Parabola");
+    public sealed record TendonSpan(double Length, double A, double B, double C, double ZL, double ZC, double ZR, string Label = "", string Type = "Reverse Parabola", double D = 0.7, double? ZD = null);
 
     public sealed record TendonJack(string TransferPattern, string FinalPattern, double Stress, string End);
 
@@ -226,6 +226,9 @@ public static class SlabDefs
         /// <summary>The tendon's layer, SAFE's Tendon Layer list: Other, A or B.</summary>
         public string Layer { get; init; } = "Other";
 
+        /// <summary>The form's Minimum Radius, in the model's length; null when its line does not say.</summary>
+        public double? MinRadius { get; init; }
+
         /// <summary>The plan length of the tendon.</summary>
         public double Length => Enumerable.Range(1, Math.Max(0, Plan.Count - 1)).Sum(i => Math.Sqrt(Math.Pow(Plan[i][0] - Plan[i - 1][0], 2) + Math.Pow(Plan[i][1] - Plan[i - 1][1], 2)));
 
@@ -248,9 +251,17 @@ public static class SlabDefs
             var total = Length;
             if (total <= 0) return list;
             var n = Math.Max(2, perSpan * Math.Max(1, Spans.Count));
-            for (var k = 0; k <= n; k++)
+            var places = Enumerable.Range(0, n + 1).Select(k => total * k / n).ToList();
+            // A harped or straight span turns at its own points, which an even step passes by.
+            var from = 0.0;
+            foreach (var sp in Spans)
             {
-                var s = total * k / n;
+                if (sp.Type is not ("Parabola" or "Reverse Parabola"))
+                    places.AddRange(new[] { sp.A, sp.C, sp.Type == "Harped Two Points" ? sp.D : sp.C, 1 - sp.B }.Where(f => f is > 0 and < 1).Select(f => from + f * sp.Length));
+                from += sp.Length;
+            }
+            foreach (var s in places.Where(s => s <= total).Distinct().Order())
+            {
                 var (x, y) = PlanAt(s);
                 list.Add([x, y, ZAt(s)]);
             }
@@ -273,25 +284,66 @@ public static class SlabDefs
         }
     }
 
-    /// <summary>The height of a reverse parabola span at x from its left end: a parabola from the left end down to the
-    /// low point C, reversed (curving the other way) over the first A of the span, and the same on the right with B.</summary>
+    /// <summary>The height of a span at x from its left end, as ETABS 23.2 draws each of its eleven profiles (its own drawing points of one tendon saved
+    /// with each, 2026-12-31): level over A and B but for the reversed ones. A reverse parabola curves the other way over them.</summary>
     public static double SpanZ(TendonSpan sp, double x)
     {
         var L = sp.Length;
         if (L <= 0) return sp.ZL;
-        if (sp.Type == "Linear")
+        static double Line(double x, double x0, double z0, double x1, double z1) => x1 - x0 <= 1e-12 ? z1 : z0 + (z1 - z0) * (x - x0) / (x1 - x0);
+        static double Sq(double v) => v * v;
+        double a = Math.Clamp(sp.A, 0, 1) * L, b = Math.Clamp(sp.B, 0, 1) * L, e = L - b, xc = sp.C * L, zl = sp.ZL, zr = sp.ZR;
+        switch (sp.Type)
         {
-            double la = Math.Clamp(sp.A, 0, 1) * L, lb = L - Math.Clamp(sp.B, 0, 1) * L;
-            return x <= la ? sp.ZL : x >= lb ? sp.ZR : sp.ZL + (sp.ZR - sp.ZL) * (x - la) / (lb - la);
+            case "Linear": return x <= a ? zl : x >= e ? zr : Line(x, a, zl, e, zr);
+            case "Partial Harp - Left": return x >= e ? zr : Line(x, 0, zl, e, zr);
+            case "Partial Harp - Right": return x <= a ? zl : Line(x, a, zl, L, zr);
+            case "Partial Parabola - Left": return x >= e ? zr : zl + (zr - zl) * Sq(x / e);
+            case "Partial Parabola - Right": return x <= a ? zl : zr + (zl - zr) * Sq((L - x) / (L - a));
+            case "Partial Reverse Parabola - Left": return x <= e ? zl + (zr - zl) * x * x / (L * (L - Math.Min(b, L * 0.999999))) : zr - (zr - zl) * Sq(L - x) / (L * b);
+            case "Partial Reverse Parabola - Right":
+            {
+                // ETABS's own points, which have a step at A: they are not the mirror of the left one's.
+                double f = a / L, n = Sq(1 - f) + f * f;
+                return x <= a ? zl - (zl - zr) * Sq(x / L) * f * f / n : zr + (zl - zr) * Sq((L - x) / L) / n;
+            }
+            case "Harped One Point": return x <= a ? zl : x >= e ? zr : x <= xc ? Line(x, a, zl, xc, sp.ZC) : Line(x, xc, sp.ZC, e, zr);
+            case "Harped Two Points":
+            {
+                double xd = sp.D * L, zd = sp.ZD ?? MiddleD(sp.ZC, zr);
+                return x <= a ? zl : x >= e ? zr : x <= xc ? Line(x, a, zl, xc, sp.ZC) : x <= xd ? Line(x, xc, sp.ZC, xd, zd) : Line(x, xd, zd, e, zr);
+            }
+            case "Parabola": return x <= a ? zl : x >= e ? zr : x <= xc ? sp.ZC + (zl - sp.ZC) * Sq((xc - x) / (xc - a)) : sp.ZC + (zr - sp.ZC) * Sq((x - xc) / (e - xc));
         }
-        var xc = sp.C * L;
-        if (x <= xc)
+        return x <= xc ? Half(x, xc, zl, sp.ZC, Math.Min(a, xc)) : Half(L - x, L - xc, zr, sp.ZC, Math.Min(b, L - xc));
+    }
+
+    /// <summary>The minimum radius ETABS 23.2 gives a tendon drawn in it: 1 m, and 36 in in a U.S. model (its saves of each).</summary>
+    public static double DefaultMinRadius(Units units)
+    {
+        var us = units.Force.Equals("LB", StringComparison.OrdinalIgnoreCase) || units.Force.Equals("KIP", StringComparison.OrdinalIgnoreCase);
+        return Math.Round((us ? 0.9144 : 1) / (ModelUnits.LengthM(units.Length) ?? 1), 9);
+    }
+
+    /// <summary>The height ETABS gives the second point of a span that has none of its own: half way from the low point to the right end (its Quick Tendon Layout, 2026-12-31).</summary>
+    internal static double MiddleD(double zc, double zr) => (zc + zr) / 2;
+
+    /// <summary>The places ETABS 23.2 draws a span at, from its left end. Its own A, C, D and B and the plan points of the tendon in it (<paramref name="plan"/>, from the
+    /// span's left end) part it, and each part has equal steps of 24 in (0.6096 m, <paramref name="inches24"/> in the model's length), a tenth of a step over being let
+    /// go: 1.3 m has three, 0.65 m one. Every tendon of LAYOUT, 2 to 38 m long with one to five spans, has its points there (2026-12-31).</summary>
+    public static List<double> SpanSteps(TendonSpan sp, double inches24, IEnumerable<double>? plan = null)
+    {
+        var stops = new List<double> { 0 };
+        foreach (var v in new[] { sp.A, sp.C, sp.D, 1 - sp.B, 1 }.Concat((plan ?? []).Select(p => p / sp.Length)).Where(v => v is > 0 and <= 1).Order())
+            if (v - stops[^1] > 1e-7) stops.Add(v);
+        var steps = new List<double> { 0 };
+        for (var i = 1; i < stops.Count; i++)
         {
-            var a = Math.Clamp(sp.A, 0, sp.C) * L;
-            return Half(x, xc, sp.ZL, sp.ZC, a);
+            double from = stops[i - 1], part = stops[i] - from;
+            var n = Math.Max(1, (int)Math.Ceiling(part * sp.Length / inches24 - 0.1));
+            for (var k = 1; k <= n; k++) steps.Add(k == n ? stops[i] * sp.Length : (from + part * k / n) * sp.Length);
         }
-        var b = Math.Clamp(sp.B, 0, 1 - sp.C) * L;
-        return Half(L - x, L - xc, sp.ZR, sp.ZC, b);
+        return steps;
     }
 
     /// <summary>From the high end (u = 0, height zh) to the low point (u = w, height zl), with a reversed parabola over the
@@ -339,7 +391,7 @@ public static class SlabDefs
                 var t = Tokenize(l);
                 if (t.Count < 3 || t[0] != "TENDONVP" || !datum.TryGetValue((Unquote(t[1]), Unquote(t[2]).ToUpperInvariant()), out var d)) return l;
                 for (var i = 3; i + 1 < t.Count; i++)
-                    if (t[i] is "ZL" or "ZC" or "ZR" && TryNumber(t[i + 1], out var z)) t[i + 1] = N(z - d);
+                    if (t[i] is "ZL" or "ZC" or "ZD" or "ZR" && TryNumber(t[i + 1], out var z)) t[i + 1] = N(z - d);
                 return Line(t);
             }).ToList();
             list.Add(new RawSection { Heading = r.Heading, After = TendonSupports, Lines = lines });
@@ -413,7 +465,7 @@ public static class SlabDefs
             var t = Tokenize(l);
             if (t.Count < 3 || t[0] != "TENDONVP" || !datum.TryGetValue((Unquote(t[1]), Unquote(t[2]).ToUpperInvariant()), out var d)) return l;
             for (var i = 3; i + 1 < t.Count; i++)
-                if (t[i] is "ZL" or "ZC" or "ZR" && TryNumber(t[i + 1], out var z)) t[i + 1] = N(z + d);
+                if (t[i] is "ZL" or "ZC" or "ZD" or "ZR" && TryNumber(t[i + 1], out var z)) t[i + 1] = N(z + d);
             return Line(t);
         }).ToList();
     }
@@ -438,7 +490,7 @@ public static class SlabDefs
                 return Line(w);
             }).ToList();
             var relative = Find(m, TendonSupports) is not null; // ETABS 23's form: the profile is from the datum
-            foreach (var (heading, word, keys) in new[] { (TendonLayout, "TENDONHL", new[] { "GLOBALZ" }), (TendonSupports, "TENDONSP", ["GLOBALZ"]), (TendonProfile, "TENDONVP", relative ? [] : ["ZL", "ZC", "ZR"]) })
+            foreach (var (heading, word, keys) in new[] { (TendonLayout, "TENDONHL", new[] { "GLOBALZ" }), (TendonSupports, "TENDONSP", ["GLOBALZ"]), (TendonProfile, "TENDONVP", relative ? [] : ["ZL", "ZC", "ZD", "ZR"]) })
                 if (Find(m, heading) is { } section)
                     section.Lines = section.Lines.Select(l =>
                     {
@@ -454,7 +506,7 @@ public static class SlabDefs
     public static Tendon Raised(Tendon t, double up)
     {
         double Z(double z) => Math.Round(z + up, 9);
-        return up == 0 ? t : t with { Datum = Z(t.Datum), Spans = t.Spans.Select(s => s with { ZL = Z(s.ZL), ZC = Z(s.ZC), ZR = Z(s.ZR) }).ToList() };
+        return up == 0 ? t : t with { Datum = Z(t.Datum), Spans = t.Spans.Select(s => s with { ZL = Z(s.ZL), ZC = Z(s.ZC), ZR = Z(s.ZR), ZD = s.ZD is { } d ? Z(d) : null }).ToList() };
     }
 
     public static List<Tendon> Tendons(StructuralModel m)
@@ -479,7 +531,14 @@ public static class SlabDefs
             if (!gotZ && m.StoryIndex(story) >= 0) datum = m.Elevation(m.StoryIndex(story));
             var spans = Rows(m, TendonProfile, "TENDONVP").Where(v => Is(v, name, story))
                 .OrderBy(v => D(v, "SPANNUM"))
-                .Select(v => new TendonSpan(D(v, "L"), D(v, "A"), D(v, "B"), D(v, "C", 0.5), D(v, "ZL", datum), D(v, "ZC", datum), D(v, "ZR", datum), Value(v, "SPANLABEL") ?? "", Value(v, "SPANTYPE") ?? "Reverse Parabola"))
+                .Select(v =>
+                {
+                    var type = Value(v, "SPANTYPE") ?? "Reverse Parabola"; double left = D(v, "ZL", datum), right = D(v, "ZR", datum);
+                    // What a type has no use for is not in the program's line: its own first values stand for it.
+                    var bare = SpanColumns(type);
+                    return new TendonSpan(D(v, "L"), D(v, "A", bare == "ABC" ? 0 : 0.1), D(v, "B", bare == "ABC" ? 0 : 0.1), D(v, "C", 0.5), left, D(v, "ZC", bare.Contains('C') ? datum : (left + right) / 2), right, Value(v, "SPANLABEL") ?? "", type,
+                        D(v, "D", 0.7), Value(v, "ZD") is null ? null : D(v, "ZD"));
+                })
                 .ToList();
             var asg = Rows(m, TendonAssigns, "TENDONASSIGN").FirstOrDefault(a => Is(a, name, story));
             TendonJack? jack = null; TendonLoss? loss = null;
@@ -494,25 +553,46 @@ public static class SlabDefs
                     loss = ReadLoss(l);
             }
             list.Add(new Tendon(name, story, points, plan, datum, spans, asg is null ? "" : Value(asg, "PROPERTY") ?? "",
-                asg is null ? 1 : (int)D(asg, "NUMSTRANDS", 1), asg is not null && string.Equals(Value(asg, "BONDED"), "YES", StringComparison.OrdinalIgnoreCase), jack, loss) { Layer = TendonLayers.FirstOrDefault(x => x.Equals(Value(t, "LAYER") ?? "", StringComparison.OrdinalIgnoreCase)) ?? "Other" });
+                asg is null ? 1 : (int)D(asg, "NUMSTRANDS", 1), asg is not null && string.Equals(Value(asg, "BONDED"), "YES", StringComparison.OrdinalIgnoreCase), jack, loss) { Layer = TendonLayers.FirstOrDefault(x => x.Equals(Value(t, "LAYER") ?? "", StringComparison.OrdinalIgnoreCase)) ?? "Other", MinRadius = Value(t, "MINCRADIUS") is null ? null : D(t, "MINCRADIUS") });
         }
         return list;
     }
 
-    /// <summary>The span types the program's files show: 1 a parabola and 2 a reverse parabola (ETABS's W01 and W02), and Linear, which stands
-    /// before them in ETABS's own list (picture Edit/Tendon Vertical Profile list), so it is taken as 0: not proven (docs/NOT-PROVEN.md).</summary>
-    public static readonly string[] SpanTypes = ["Linear", "Parabola", "Reverse Parabola"];
+    /// <summary>The eleven span profiles of ETABS 23.2's Tendon Vertical Profile form, in its list's order (its saves of one tendon with each, 2026-12-31).</summary>
+    public static readonly string[] SpanTypes = ["Linear", "Parabola", "Reverse Parabola", "Partial Parabola - Left", "Partial Parabola - Right", "Partial Reverse Parabola - Left", "Partial Reverse Parabola - Right",
+        "Harped One Point", "Harped Two Points", "Partial Harp - Left", "Partial Harp - Right"];
+
+    /// <summary>Which of A, B, C and D a span type has, as ETABS's form and text file give them; ZC goes with C and ZD with D.</summary>
+    public static string SpanColumns(string type) => type switch
+    {
+        "Linear" => "AB", "Harped Two Points" => "ABCD", "Partial Parabola - Left" or "Partial Harp - Left" => "B", "Partial Parabola - Right" or "Partial Harp - Right" => "A",
+        "Partial Reverse Parabola - Left" or "Partial Reverse Parabola - Right" => "", _ => "ABC",
+    };
+
+    /// <summary>A span's numbers as the program's text line gives them: only those its type has.</summary>
+    public static IEnumerable<string> SpanWords(TendonSpan s, Func<double, string> number, double datum = 0)
+    {
+        var has = SpanColumns(s.Type);
+        yield return "L"; yield return N(s.Length);
+        foreach (var (k, v) in new[] { ('A', s.A), ('B', s.B), ('C', s.C), ('D', s.D) }) if (has.Contains(k)) { yield return k.ToString(); yield return number(v); }
+        yield return "ZL"; yield return number(s.ZL - datum);
+        if (has.Contains('C')) { yield return "ZC"; yield return number(s.ZC - datum); }
+        if (has.Contains('D')) { yield return "ZD"; yield return number((s.ZD ?? MiddleD(s.ZC, s.ZR)) - datum); }
+        yield return "ZR"; yield return number(s.ZR - datum);
+    }
 
     /// <summary>A span as the tools give it: its length (0: the rest of the tendon shared out), the depth of the tendon's
     /// centroid below the slab top at its left end, low point and right end, and A, B, C as fractions of its length.</summary>
-    /// <param name="Type">Parabola, or Reverse Parabola with its inflection points at A and B.</param>
-    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5, string Type = "Reverse Parabola");
+    /// <param name="Type">One of <see cref="SpanTypes"/>.</param>
+    /// <param name="D">Where the second point of a span harped at two points is; <paramref name="DepthD"/> is its depth, half way from the low point to the right end when left out.</param>
+    public sealed record SpanInput(double Length, double DepthLeft, double DepthLow, double DepthRight, double A = 0.1, double B = 0.1, double C = 0.5, string Type = "Reverse Parabola", double D = 0.7, double? DepthD = null);
 
     /// <summary>Adds or replaces a tendon on a story: through plan points (x, y) at the slab top of the story, its profile
     /// span by span, its section and strands, and its jacking and losses.</summary>
     public static Tendon SetTendon(StructuralModel m, string name, string story, IReadOnlyList<double[]> plan, IReadOnlyList<SpanInput> spans,
-        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string? layer = null)
+        string section, int strands, bool bonded, TendonJack? jack, TendonLoss? loss, string? layer = null, double? minRadius = null, bool steps = false)
     {
+        if (minRadius is { } rm && !(rm >= 0 && double.IsFinite(rm))) throw new ArgumentException("A tendon's minimum radius is 0 or more.");
         var onLayer = TendonLayers.FirstOrDefault(x => x.Equals(layer is { Length: > 0 } ? layer : "Other", StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException("A tendon's layer is Other, A or B.");
         Named(name, "tendon");
         var si = m.StoryIndex(story);
@@ -539,28 +619,33 @@ public static class SlabDefs
         for (var i = 0; i < spans.Count; i++)
         {
             var s = spans[i];
-            foreach (var (v, what) in new[] { (s.DepthLeft, "left"), (s.DepthLow, "low point"), (s.DepthRight, "right") })
+            var type = Array.Find(SpanTypes, x => x.Equals(s.Type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Span {i + 1}: a span is a {string.Join(" or a ", SpanTypes)}.");
+            var has = SpanColumns(type);
+            // A type with no low point has it half way, where the table's own columns are grey.
+            if (!has.Contains('C')) s = s with { C = 0.5, DepthLow = (s.DepthLeft + s.DepthRight) / 2 };
+            var depthD = has.Contains('D') ? s.DepthD ?? (s.DepthLow + s.DepthRight) / 2 : 0;
+            foreach (var (v, what) in new[] { (s.DepthLeft, "left"), (s.DepthLow, "low point"), (depthD, "second point"), (s.DepthRight, "right") })
             {
                 if (!double.IsFinite(v) || v < 0) throw new ArgumentException($"Span {i + 1}: the depth at the {what} is the distance below the slab top, 0 or more.");
                 if (thick > 0 && v > thick) throw new ArgumentException($"Span {i + 1}: the depth at the {what} ({N(v)}) is below the slab, which is {N(thick)} thick.");
             }
             if (!(s.C > 0 && s.C < 1)) throw new ArgumentException($"Span {i + 1}: C (where the low point is, as a fraction of the span) is between 0 and 1.");
-            if (!s.Type.Equals("Linear", StringComparison.OrdinalIgnoreCase) && (s.A < 0 || s.A > s.C || s.B < 0 || s.B > 1 - s.C)) throw new ArgumentException($"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
-            if (i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
+            if (!(s.A >= 0 && s.B >= 0 && s.A <= 1 && s.B <= 1)) throw new ArgumentException($"Span {i + 1}: A and B are fractions of the span, from 0 to 1.");
+            if (has.Contains('D') ? !(s.D > s.C && s.D < 1 && s.A <= s.C && s.B <= 1 - s.D) : has.Contains('C') && (s.A > s.C || s.B > 1 - s.C))
+                throw new ArgumentException(has.Contains('D') ? $"Span {i + 1}: A is from 0 to C, D from C to 1, and B from 0 to 1 - D." : $"Span {i + 1}: A is from 0 to C, and B from 0 to 1 - C.");
+            if (type == "Linear" && s.A + s.B > 1) throw new ArgumentException($"Span {i + 1}: A and B together are the span at most.");
+            // ETABS keeps a span that starts off the last one's end (Add Support of its form makes one, F1, 2026-12-31); only who asks for it gets one here.
+            if (!steps && i > 0 && Math.Abs(spans[i - 1].DepthRight - s.DepthLeft) > 1e-9) throw new ArgumentException($"Span {i + 1} starts at depth {N(s.DepthLeft)} but span {i} ends at {N(spans[i - 1].DepthRight)}: a tendon is continuous.");
             var len = s.Length > 0 ? s.Length : share;
             var label = spans.Count == 1 ? "Span 1" : $"Span {i + 1}";
-            // A parabola has no inflection points; the other eight types of the program's list have no save yet (docs/NOT-PROVEN.md).
-            var type = Array.Find(SpanTypes, x => x.Equals(s.Type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"Span {i + 1}: a span is a {string.Join(" or a ", SpanTypes)}.");
-            var bare = type == "Parabola";
-            // A linear span has no low point: it stands half way, where the table's own columns are grey.
-            if (type == "Linear") { if (s.A + s.B > 1) throw new ArgumentException($"Span {i + 1}: A and B together are the span at most."); s = s with { C = 0.5, DepthLow = (s.DepthLeft + s.DepthRight) / 2 }; }
-            made.Add(new TendonSpan(len, bare ? 0 : s.A, bare ? 0 : s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, type));
+            made.Add(new TendonSpan(len, s.A, s.B, s.C, datum - s.DepthLeft, datum - s.DepthLow, datum - s.DepthRight, label, type, s.D, has.Contains('D') ? datum - depthD : null));
         }
         (jack, loss) = CheckedLoads(m, jack, loss);
 
+        minRadius ??= Tendons(m).Find(x => x.Name == name && x.Story == story)?.MinRadius;
         DeleteTendonRows(m, name, story);
         var points = draft.Plan.Select(p => m.PointAt(p[0], p[1]).Name).ToList();
-        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote(onLayer == "Other" ? "OTHER" : onLayer)]));
+        Section(m, TendonConnect).Lines.Add(Line(["TENDON", Quote(name), Quote(story), "NUMPTS", points.Count.ToString(CultureInfo.InvariantCulture)], points.Select(Quote), ["LAYER", Quote(onLayer == "Other" ? "OTHER" : onLayer)], minRadius is { } least ? ["MINCRADIUS", N(least)] : []));
         var hl = Section(m, TendonLayout).Lines;
         hl.Add(Line(["TENDONHL", Quote(name), Quote(story), "NUMSEGS", (points.Count - 1).ToString(CultureInfo.InvariantCulture)]));
         for (var i = 1; i < draft.Plan.Count; i++)
@@ -576,8 +661,7 @@ public static class SlabDefs
         for (var i = 0; i < made.Count; i++)
         {
             var s = made[i];
-            vp.Add(Line(["TENDONVP", Quote(name), Quote(story), "SPANNUM", (i + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Quote(s.Label), "SPANTYPE", Quote(s.Type),
-                "L", N(s.Length), "A", N(s.A), "B", N(s.B), "C", N(s.C), "ZL", N(s.ZL), "ZC", N(s.ZC), "ZR", N(s.ZR)]));
+            vp.Add(Line(["TENDONVP", Quote(name), Quote(story), "SPANNUM", (i + 1).ToString(CultureInfo.InvariantCulture), "SPANLABEL", Quote(s.Label), "SPANTYPE", Quote(s.Type)], SpanWords(s, N)));
         }
         Section(m, TendonAssigns).Lines.Add(AssignLine(name, story, section, strands, bonded));
         if (jack is not null) Section(m, TendonLoads).Lines.Add(JackLine(name, story, jack));

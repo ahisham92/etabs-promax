@@ -150,7 +150,7 @@ public static class Drawing
             // The profile's control points: each span's ends and its low point.
             var points = new JsonArray(); var at = 0.0;
             void Point(double s, double z) { var (x, y) = t.PlanAt(s); points.Add(new JsonArray(R(x), R(y), R(z))); }
-            foreach (var sp in t.Spans) { if (points.Count == 0) Point(at, sp.ZL); if (sp.C is > 0 and < 1) Point(at + sp.C * sp.Length, sp.ZC); Point(at += sp.Length, sp.ZR); }
+            foreach (var sp in t.Spans) { if (points.Count == 0) Point(at, sp.ZL); if (sp.C is > 0 and < 1) Point(at + sp.C * sp.Length, CsiProMax.Model.SlabDefs.SpanZ(sp, sp.C * sp.Length)); if (sp.Type == "Harped Two Points") Point(at + sp.D * sp.Length, CsiProMax.Model.SlabDefs.SpanZ(sp, sp.D * sp.Length)); Point(at += sp.Length, sp.ZR); }
             o["points"] = points;
             (tendons ??= [])[t.Name] = o;
         }

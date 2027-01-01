@@ -16384,56 +16384,84 @@ async function etlTendons(from) {
   return d;
 }
 // ---- Tendon Vertical Profile, ETABS 23.2's form (picture Edit/Tendon Vertical Profile, 2026-12-30): the tendon drawn along its length in the
-// slab, its high and low points, supports and inflection points dragged there or typed in the span table. Its list has eleven span types; the
-// files show the numbers of the first three only, so the others are listed and cannot be picked (docs/NOT-PROVEN.md). ----
+// slab, its high and low points, supports and inflection points dragged there or typed in the span table. Its eleven span types are as ETABS 23.2
+// saved and drew one tendon with each (2026-12-31). ----
 const tvTypes = ["Linear", "Parabola", "Reverse Parabola", "Partial Parabola - Left", "Partial Parabola - Right", "Partial Reverse Parabola - Left", "Partial Reverse Parabola - Right", "Harped One Point", "Harped Two Points", "Partial Harp - Left", "Partial Harp - Right"];
 const tvCalc = {
+  // Which of A, B, C and D a span type has, as SlabDefs.SpanColumns: ZC goes with C, ZD with D.
+  has: t => ({"Linear": "AB", "Harped Two Points": "ABCD", "Partial Parabola - Left": "B", "Partial Harp - Left": "B", "Partial Parabola - Right": "A", "Partial Harp - Right": "A", "Partial Reverse Parabola - Left": "", "Partial Reverse Parabola - Right": ""})[t] ?? "ABC",
   // The depth under the slab top at x along a span, as SlabDefs.SpanZ has it.
   depth(s, x) {
-    const L = s.length, cl = v => Math.max(0, Math.min(1, v)); if (!(L > 0)) return s.depth_left;
-    if (s.type === "Linear") { const a = cl(s.a) * L, b = L - cl(s.b) * L; return x <= a ? s.depth_left : x >= b ? s.depth_right : s.depth_left + (s.depth_right - s.depth_left) * (x - a) / (b - a); }
-    const half = (u, w, h, l, r) => { if (w <= 0) return l; const f = h - l; if (s.type === "Parabola" || r <= 1e-12) return l + f * ((w - u) / w) ** 2; if (r >= w) return h - f * (u / w) ** 2; return u >= r ? l + f * (w - u) ** 2 / (w * (w - r)) : h - f * u * u / (w * r); }, xc = s.c * L;
-    return x <= xc ? half(x, xc, s.depth_left, s.depth_low, Math.min(s.a, s.c) * L) : half(L - x, L - xc, s.depth_right, s.depth_low, Math.min(s.b, 1 - s.c) * L);
+    const L = s.length, cl = v => Math.max(0, Math.min(1, v)), zl = s.depth_left, zr = s.depth_right, zc = s.depth_low; if (!(L > 0)) return zl;
+    const a = cl(s.a) * L, b = cl(s.b) * L, e = L - b, xc = s.c * L, line = (x0, z0, x1, z1) => x1 - x0 <= 1e-12 ? z1 : z0 + (z1 - z0) * (x - x0) / (x1 - x0);
+    switch (s.type) {
+      case "Linear": return x <= a ? zl : x >= e ? zr : line(a, zl, e, zr);
+      case "Partial Harp - Left": return x >= e ? zr : line(0, zl, e, zr);
+      case "Partial Harp - Right": return x <= a ? zl : line(a, zl, L, zr);
+      case "Partial Parabola - Left": return x >= e ? zr : zl + (zr - zl) * (x / e) ** 2;
+      case "Partial Parabola - Right": return x <= a ? zl : zr + (zl - zr) * ((L - x) / (L - a)) ** 2;
+      case "Partial Reverse Parabola - Left": return x <= e ? zl + (zr - zl) * x * x / (L * (L - Math.min(b, L * 0.999999))) : zr - (zr - zl) * (L - x) ** 2 / (L * b);
+      case "Partial Reverse Parabola - Right": { const f = a / L, n = (1 - f) ** 2 + f * f; return x <= a ? zl - (zl - zr) * (x / L) ** 2 * f * f / n : zr + (zl - zr) * ((L - x) / L) ** 2 / n; }
+      case "Harped One Point": return x <= a ? zl : x >= e ? zr : x <= xc ? line(a, zl, xc, zc) : line(xc, zc, e, zr);
+      case "Harped Two Points": { const xd = s.d * L, zd = s.depth_d; return x <= a ? zl : x >= e ? zr : x <= xc ? line(a, zl, xc, zc) : x <= xd ? line(xc, zc, xd, zd) : line(xd, zd, e, zr); }
+      case "Parabola": return x <= a ? zl : x >= e ? zr : x <= xc ? zc + (zl - zc) * ((xc - x) / (xc - a)) ** 2 : zc + (zr - zc) * ((x - xc) / (e - xc)) ** 2;
+    }
+    const half = (u, w, h, l, r) => { if (w <= 0) return l; const f = h - l; if (r <= 1e-12) return l + f * ((w - u) / w) ** 2; if (r >= w) return h - f * (u / w) ** 2; return u >= r ? l + f * (w - u) ** 2 / (w * (w - r)) : h - f * u * u / (w * r); };
+    return x <= xc ? half(x, xc, zl, zc, Math.min(s.a, s.c) * L) : half(L - x, L - xc, zr, zc, Math.min(s.b, 1 - s.c) * L);
   },
   at(spans, s) { let from = 0; for (let i = 0; i < spans.length; i++) { if (s <= from + spans[i].length + 1e-9 || i === spans.length - 1) return tvCalc.depth(spans[i], Math.max(0, Math.min(spans[i].length, s - from))); from += spans[i].length; } return 0; },
   // The points of the drawing that move: k = left end, low point, right end of a span, or an inflection point (a, b).
-  nodes(spans) { const out = []; let from = 0; spans.forEach((s, i) => { if (!i) out.push({i, k: "left", s: 0, d: s.depth_left}); if (s.type !== "Linear") out.push({i, k: "low", s: from + s.c * s.length, d: s.depth_low});
-    if (s.type !== "Parabola") { if (s.a > 0) out.push({i, k: "a", s: from + s.a * s.length, d: tvCalc.depth(s, s.a * s.length)}); if (s.b > 0) out.push({i, k: "b", s: from + (1 - s.b) * s.length, d: tvCalc.depth(s, (1 - s.b) * s.length)}); }
+  nodes(spans) { const out = []; let from = 0; spans.forEach((s, i) => { if (!i) out.push({i, k: "left", s: 0, d: s.depth_left}); const has = tvCalc.has(s.type); if (has.includes("C")) out.push({i, k: "low", s: from + s.c * s.length, d: s.depth_low}); if (has.includes("D")) out.push({i, k: "second", s: from + s.d * s.length, d: s.depth_d});
+    { if (has.includes("A") && s.a > 0) out.push({i, k: "a", s: from + s.a * s.length, d: tvCalc.depth(s, s.a * s.length)}); if (has.includes("B") && s.b > 0) out.push({i, k: "b", s: from + (1 - s.b) * s.length, d: tvCalc.depth(s, (1 - s.b) * s.length)}); }
     from += s.length; out.push({i, k: "right", s: from, d: s.depth_right}); }); return out; },
+  // How far A and B go: to the low point, the second point, or where the other one ends.
+  most: (s, k) => { const has = tvCalc.has(s.type); return k === "a" ? has.includes("C") ? s.c : 1 - (has.includes("B") ? s.b : 0) : has.includes("D") ? 1 - s.d : has.includes("C") ? 1 - s.c : 1 - (has.includes("A") ? s.a : 0); },
   // One of them dragged to a place s along the tendon and a depth d, within the limits.
   move(spans, n, s, d, lim) {
     const v = spans.map(x => ({...x})), at = v[n.i], from = v.slice(0, n.i).reduce((t, x) => t + x.length, 0), keep = x => lim ? Math.max(lim.top, Math.min(lim.low, x)) : Math.max(0, x), r = (s - from) / at.length, mm = (x, a, b) => Math.max(a, Math.min(b, x));
     if (n.k === "left") at.depth_left = keep(d);
-    else if (n.k === "low") { at.depth_low = keep(d); at.c = mm(r, Math.max(0.01, at.a), Math.min(0.99, 1 - at.b)); }
-    else if (n.k === "a") at.a = mm(r, 0, at.type === "Linear" ? 1 - at.b : at.c); else if (n.k === "b") at.b = mm(1 - r, 0, at.type === "Linear" ? 1 - at.a : 1 - at.c);
+    else if (n.k === "low") { at.depth_low = keep(d); at.c = mm(r, Math.max(0.01, at.a), Math.min(0.99, at.type === "Harped Two Points" ? at.d - 0.01 : 1 - at.b)); }
+    else if (n.k === "second") { at.depth_d = keep(d); at.d = mm(r, at.c + 0.01, Math.min(0.99, 1 - at.b)); }
+    else if (n.k === "a") at.a = mm(r, 0, tvCalc.most(at, "a")); else if (n.k === "b") at.b = mm(1 - r, 0, tvCalc.most(at, "b"));
     else { at.depth_right = keep(d); const next = v[n.i + 1]; if (next) { next.depth_left = at.depth_right; const both = at.length + next.length, l = mm(s - from, both * 0.02, both * 0.98); at.length = l; next.length = both - l; } }
     return v;
   },
-  // A support added at s divides its span there at the tendon's height; one taken away joins the two spans beside it.
-  split(spans, s) { let from = 0; for (let i = 0; i < spans.length; i++) { const x = spans[i], l = s - from; if (l > x.length * 0.02 && l < x.length * 0.98) { const d = tvCalc.depth(x, l), part = (len, a, b, o) => ({...x, length: len, depth_left: a, depth_right: b, depth_low: tvCalc.depth(x, o + len / 2), c: 0.5, a: Math.min(x.a, 0.5), b: Math.min(x.b, 0.5)});
-    return [...spans.slice(0, i), part(l, x.depth_left, d, 0), part(x.length - l, d, x.depth_right, l), ...spans.slice(i + 1)]; } from += x.length; } return spans; },
-  join(spans, i) { if (i < 0 || i >= spans.length - 1) return spans; const a = spans[i], b = spans[i + 1]; return [...spans.slice(0, i), {...a, length: a.length + b.length, depth_right: b.depth_right, depth_low: Math.max(a.depth_low, b.depth_low), c: 0.5}, ...spans.slice(i + 2)]; },
+  // A support added at a distance along span i: both new spans take the profile of an old one, each on its own length, as ETABS's Add Support To Span does
+  // (F1, 2026-12-31: the right one starts at the old left height again).
+  split(spans, i, l, left = i, right = i) { const x = spans[i]; if (!x || !(l > 0 && l < x.length)) return spans; return [...spans.slice(0, i), {...spans[left], length: l}, {...spans[right], length: x.length - l}, ...spans.slice(i + 1)]; },
+  join(spans, i) { if (i < 0 || i >= spans.length - 1) return spans; const a = spans[i], b = spans[i + 1]; return [...spans.slice(0, i), {...a, length: a.length + b.length, depth_right: b.depth_right, depth_low: Math.max(a.depth_low, b.depth_low), c: 0.5, d: 0.7, depth_d: (Math.max(a.depth_low, b.depth_low) + b.depth_right) / 2, b: Math.min(a.b, 0.3)}, ...spans.slice(i + 2)]; },
 };
+// The form's Span Profile Parameters: the picture of a type with its own letters, as ETABS 23.2's (pictures of the eleven, 2026-12-31).
+function tvPicture(type) {
+  const has = k => tvCalc.has(type).includes(k), part = type.startsWith("Partial"), one = type === "Linear" || part, up = type.endsWith("Left"), two = has("D"), hp = type.startsWith("Harped");
+  const sp = {type, length: 1, a: 0.15, b: type === "Partial Parabola - Left" ? 0.22 : 0.15, c: two || hp ? 0.35 : 0.5, d: 0.66, depth_left: one && up ? 0.45 : 0.12, depth_right: one && !up ? 0.45 : 0.12, depth_low: 0.45, depth_d: 0.38}, X = f => 14 + f * 152, Y = z => 18 + z * 70, line = [];
+  // ETABS's pictures of the partial parabolas round off at their high end, which its own drawing of them does not: the pictures are followed here.
+  const bend = f => { const w = 1 - (type === "Partial Parabola - Left" ? sp.b : type === "Partial Parabola - Right" ? sp.a : 0), t = Math.min(1, (up ? f : 1 - f) / w), h = type.includes("Reverse") ? t < 0.6 ? 1.25 * t : 1 - 1.5625 * (1 - t) ** 2 : 1 - (1 - t) ** 2; return 0.45 - 0.33 * h; };
+  for (let i = 0; i <= 76; i++) line.push(`${X(i / 76)},${Y(part && type.includes("Parabola") ? bend(i / 76) : tvCalc.depth(sp, i / 76)).toFixed(1)}`);
+  const w = (x, y, s) => `<text x="${x}" y="${y}" font-size="8" font-weight="600" text-anchor="middle">${s}</text>`, h = (a, b, y) => `<path d="M${a} ${y}H${b}M${a + 4} ${y - 2}L${a} ${y}L${a + 4} ${y + 2}M${b - 4} ${y - 2}L${b} ${y}L${b - 4} ${y + 2}" fill="none" stroke="#555" stroke-width=".8"/>`, v = (x, z, s, side) => `<path d="M${x} ${Y(z)}V66" stroke="#555" stroke-width=".8"/>${w(x + side * 9, (Y(z) + 66) / 2 + 4, s)}`;
+  return `<svg viewBox="0 0 180 110" style="width:100%;height:100%"><path d="M14 6V104M166 6V104" stroke="#c65" stroke-dasharray="5 3"/><path d="M8 66H172" stroke="#333" stroke-dasharray="3 2"/><polyline points="${line.join(" ")}" fill="none" stroke="#4353a4" stroke-width="1.6"/>
+    ${has("A") ? h(X(0), X(sp.a), 14) + w(X(sp.a / 2), 10, "A") : ""}${has("B") ? h(X(1 - sp.b), X(1), 14) + w(X(1 - sp.b / 2), 10, "B") : ""}${v(18, sp.depth_left, "ZL", 1)}${v(162, sp.depth_right, "ZR", -1)}${has("C") ? v(X(sp.c), sp.depth_low, "ZC", 1) + h(X(0), X(sp.c), 76) + w(X(sp.c / 2), 74, "C") : ""}${two ? v(X(sp.d), sp.depth_d, "ZD", 1) + h(X(0), X(sp.d), 88) + w(X(sp.d / 2), 86, "D") : ""}${h(14, 166, 97)}${w(90, 107, "Span L")}</svg>`;
+}
 async function tvForm(name) {
   const xd = (await hmRun("extra_definitions", {}, true)).result, t = xd && xd.tendons.find(x => x.name === name); if (!t) return;
   const u = esc(hmU().l), slab = t.slab_thickness || 0, len = t.length, R0 = v => +(+v).toPrecision(7), copy = v => v.map(x => ({...x})), first = copy(t.spans);
-  let spans = copy(first), past = [], next = [], pick = null, zoom = 1, mid = len / 2, drag = null;
+  let spans = copy(first), past = [], next = [], pick = null, zoom = 1, tall = 1, mid = len / 2, drag = null, jack = t.jacking, loss = t.losses;
   const row = (l, x, a) => `<span>${l}</span>${x}<span>${a || ""}</span>`, ro = (id, w) => `<input id="${id}" readonly style="width:${w || 80}px">`;
-  const tb = [["undo", "↶", "Undo"], ["redo", "↷", "Redo"], 0, ["full", "⤢", "Restore Full View"], ["in", "＋", "Zoom In"], ["out", "－", "Zoom Out"], 0, ["addS", "▲＋", "Add Support Point: then click on the tendon"], ["delS", "▲✕", "Delete the Support Point picked"], 0, ["copy", "⧉", "Copy Vertical Profile"], ["paste", "📋", "Paste Vertical Profile"]];
+  const tb = [["undo", "↶", "Undo"], ["redo", "↷", "Redo"], 0, ["full", "⤢", "Restore Full View"], ["in", "＋", "Zoom In"], ["out", "－", "Zoom Out"], 0, ["up", "↕＋", "Increase Vertical Scale"], ["down", "↕－", "Decrease Vertical Scale"], ["flat", "↕", "Reset Vertical Scale"], 0, ["addS", "▲＋", "Add Support Point: then click on the tendon"], ["delS", "▲✕", "Delete the Support Point picked"], 0, ["copy", "⧉", "Copy Vertical Profile"], ["paste", "📋", "Paste Vertical Profile"]];
   const d = dialog("Tendon Vertical Profile", `<div id="tvB" style="display:flex;gap:4px;margin-bottom:4px">${tb.map(b => b ? `<button type="button" data-t="${b[0]}" title="${b[2]}" style="min-width:26px">${b[1]}</button>` : '<span style="width:8px"></span>').join("")}<span id="tvH" class="kv" style="margin-left:10px"></span></div>
     <div id="tvG" style="background:#fff;border:1px solid #bbb;height:190px;touch-action:none;user-select:none"></div>
-    <div style="display:flex;gap:8px;align-items:center;margin:8px 0">Story <input value="${esc(t.story)}" readonly style="width:110px">GX ${ro("tvX")}${u} &nbsp; GY ${ro("tvY")}${u} &nbsp; GZ ${ro("tvZ")}${u} &nbsp; S ${ro("tvS")}${u} &nbsp; Z from Datum ${ro("tvD")}${u}</div>
-    <div style="display:grid;grid-template-columns:minmax(0,1fr) 220px 300px;gap:10px"><fieldset style="min-width:0"><legend>Span and Other Data</legend><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">Select Tendon <select id="tvN">${opts(xd.tendons.map(x => x.name), name)}</select><span style="flex:1"></span>Datum <input value="0" readonly style="width:60px">${u}</div>
+    <div style="display:flex;gap:8px;align-items:center;margin:8px 0">Current Vertical ${ro("tvV", 60)} &nbsp; Story <input value="${esc(t.story)}" readonly style="width:90px">GX ${ro("tvX")}${u} &nbsp; GY ${ro("tvY")}${u} &nbsp; GZ ${ro("tvZ")}${u} &nbsp; S ${ro("tvS")}${u} &nbsp; Z from Datum ${ro("tvD")}${u}</div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 205px 290px;gap:10px"><fieldset style="min-width:0"><legend>Span and Other Data</legend><div style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><span style="white-space:nowrap">Select Tendon</span> <select id="tvN" style="width:130px">${opts(xd.tendons.map(x => x.name), name)}</select><span style="flex:1"></span>Datum <input value="0" readonly style="width:60px">${u}<span style="flex:1"></span><span style="white-space:nowrap">Minimum Radius of</span> <input id="tvI" value="${R0(t.min_radius ?? 0)}" style="width:60px">${u}</div>
         <div style="height:200px;overflow:auto;background:#9d9f9f;border:1px solid #555"><table class="list hmgrid" id="tvT" style="width:100%"></table></div></fieldset>
       <div><fieldset><legend>Span Profile Parameters</legend><div id="tvK" style="background:#fff;border:1px solid #888;height:112px"></div><div id="tvW" style="text-align:center;margin-top:4px"></div></fieldset>
-        <fieldset><legend>Tendon System, Strands and Layer</legend><div class="g2" style="grid-template-columns:1fr 84px">${`<span>Tendon System</span><select id="tvU">${opts(["Bonded", "Unbonded"], t.bonded ? "Bonded" : "Unbonded")}</select><span>Tendon Layer</span><select id="tvL"${program === "safe" ? "" : " disabled"}>${opts(["A", "B", "Other"], t.layer || "Other")}</select><span>Number of Strands</span><input id="tvM" value="${t.strands}">`}</div></fieldset></div>
+        <fieldset><legend>Tendon System, Strands and Layer</legend><div class="g2" style="grid-template-columns:1fr 84px">${`<span>Tendon System</span><select id="tvU">${opts(["Bonded", "Unbonded"], t.bonded ? "Bonded" : "Unbonded")}</select><span>Tendon Layer</span><select id="tvL">${opts(["A", "B", "Other"], t.layer || "Other")}</select><span>Number of Strands</span><input id="tvM" value="${t.strands}">`}</div></fieldset></div>
       <div><fieldset><legend>Click To:</legend><div style="display:grid;gap:6px"><button type="button" id="tvP">Modify/Show Tendon Plan Layout</button><button type="button" id="tvQ">Show Generated Tendon Point Table...</button><button type="button" id="tvR">Reset Supports and Spans to Default</button></div></fieldset>
-        <fieldset><legend>Tendon Editing Options</legend><label style="display:block"><input type="checkbox" id="tvC" checked> Limit Tendon Vertical Location Within Section</label><div class="g2" style="grid-template-columns:1fr 70px 24px">${row("Max. Top Tendon CGS", '<input id="tv1" value="0">', u)}${row("Min. Bottom Tendon CGS", `<input id="tv2" value="${R0(-slab)}">`, u)}</div><label style="display:block"><input type="checkbox" id="tvO"> Hide Tendon Node Point Note</label></fieldset>
+        <fieldset><legend>Tendon Editing Options</legend><label style="display:block"><input type="checkbox" id="tvC" checked> Limit Tendon Vertical Location Within Section</label><div class="g2" style="grid-template-columns:1fr 70px 24px">${row("Max. Top Tendon CGS", '<input id="tv1" value="0">', u)}${row("Min. BottomTendon CGS", `<input id="tv2" value="${R0(-slab)}">`, u)}</div><label style="display:block"><input type="checkbox" id="tvO"> Hide Tendon Node Point Note</label></fieldset>
         <fieldset><legend>Tendon Loads and Losses</legend><div style="display:flex;gap:8px"><button type="button" class="tvJ" style="flex:1">Tendon Loads</button><button type="button" class="tvJ" style="flex:1">Tendon Losses</button></div></fieldset></div></div>`,
     [["OK", x => { ok(x); return false; }], ["Cancel"]], {width: 1240});
   const G = q(d, "#tvG"), W = 900, H = 188, lim = () => q(d, "#tvC").checked ? {top: -fnum(d, "#tv1") || 0, low: Math.max(0, -fnum(d, "#tv2") || 0) || slab} : null;
-  const deep = () => Math.max(slab, ...spans.map(s => Math.max(s.depth_left, s.depth_low, s.depth_right))) || 1, view = () => { const w = len / zoom, a = Math.max(0, Math.min(len - w, mid - w / 2)); return [a, a + w]; };
-  const X = s => { const [a, b] = view(); return 34 + (s - a) / (b - a) * (W - 68); }, S = x => { const [a, b] = view(); return a + (x - 34) / (W - 68) * (b - a); }, Y = z => 44 + z / deep() * 120, D = y => (y - 44) / 120 * deep();
+  const deep = () => Math.max(slab, ...spans.map(s => Math.max(s.depth_left, s.depth_low, s.depth_right, s.type === "Harped Two Points" ? s.depth_d : 0))) || 1, view = () => { const w = len / zoom, a = Math.max(0, Math.min(len - w, mid - w / 2)); return [a, a + w]; };
+  const X = s => { const [a, b] = view(); return 34 + (s - a) / (b - a) * (W - 68); }, S = x => { const [a, b] = view(); return a + (x - 34) / (W - 68) * (b - a); }, Y = z => 44 + z / deep() * 120 * tall, D = y => (y - 44) / 120 / tall * deep();
   const plan = s => { let at = 0; for (let i = 1; i < t.points.length; i++) { const [p, r] = [t.points[i - 1], t.points[i]], l = Math.hypot(r[0] - p[0], r[1] - p[1]); if (s <= at + l + 1e-9 || i === t.points.length - 1) { const f = l ? Math.min(1, (s - at) / l) : 0; return [p[0] + f * (r[0] - p[0]), p[1] + f * (r[1] - p[1])]; } at += l; } return t.points[0]; };
   // The grid lines the tendon crosses and the columns it passes, by place along it.
   const marks = [], cols = []; { let at = 0; for (let i = 1; i < t.points.length; i++) { const [p, r] = [t.points[i - 1], t.points[i]], l = Math.hypot(r[0] - p[0], r[1] - p[1]);
@@ -16442,7 +16470,7 @@ async function tvForm(name) {
   const set = v => { past.push(copy(spans)); next = []; spans = v; paint(); };
   function draw_() {
     const [a, b] = view(), pts = []; for (let i = 0; i <= 160; i++) { const s = a + (b - a) * i / 160; pts.push(`${X(s).toFixed(1)},${Y(tvCalc.at(spans, s)).toFixed(1)}`); }
-    const inView = s => s >= a - 1e-9 && s <= b + 1e-9, note = q(d, "#tvO").checked;
+    const inView = s => s >= a - 1e-9 && s <= b + 1e-9, note = q(d, "#tvO").checked; q(d, "#tvV").value = (120 * tall / deep() / ((W - 68) / (b - a))).toPrecision(5);
     G.innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%"><rect x="${X(Math.max(a, 0))}" y="${Y(0)}" width="${X(b) - X(a)}" height="${Y(slab) - Y(0)}" fill="#ececec" stroke="#aaa"/>
       ${cols.filter(inView).map(s => `<rect x="${X(s) - 7}" y="${Y(slab)}" width="14" height="${H - Y(slab)}" fill="#e2e2e2" stroke="#bbb"/>`).join("")}
       ${marks.filter(m => inView(m[1])).map(m => `<line x1="${X(m[1])}" x2="${X(m[1])}" y1="24" y2="${H}" stroke="#777" stroke-dasharray="8 3 2 3"/><circle cx="${X(m[1])}" cy="14" r="9" fill="#fff" stroke="#777"/><text x="${X(m[1])}" y="18" font-size="10" text-anchor="middle">${esc(m[0])}</text>`).join("")}
@@ -16451,28 +16479,36 @@ async function tvForm(name) {
   }
   function paint() {
     draw_(); const i0 = pick ? pick.i : 0, k = spans[i0] || spans[0];
-    const cell = (i, f, v, on) => on ? `<td><input data-i="${i}" data-f="${f}" value="${R0(v)}" style="width:100%;min-width:52px;padding:2px 3px"></td>` : '<td style="background:#d5d5d5"></td>';
-    q(d, "#tvT").innerHTML = `<tr>${["Span", "Profile", ...["L", "A", "B", "C", "D", "ZL", "ZC", "ZD", "ZR"].map(h => `${h}<br>(${u})`)].map(h => `<th>${h}</th>`).join("")}</tr>` + spans.map((s, i) => { const lin = s.type === "Linear", par = s.type === "Parabola";
-      return `<tr style="background:#fff"><td style="background:#bbb">${esc(i === spans.length - 1 ? "Right Cantilever" : i ? "Span " + (i + 1) : "Left Cantilever")}</td><td><select data-i="${i}" data-f="type" style="min-width:118px">${tvTypes.map((x, n) => `<option${x === s.type ? " selected" : ""}${n > 2 ? ' disabled title="No saved file shows this type yet"' : ""}>${esc(x)}</option>`).join("")}</select></td>${cell(i, "length", s.length, spans.length > 1)}${cell(i, "a", s.a * s.length, !par)}${cell(i, "b", s.b * s.length, !par)}${cell(i, "c", s.c * s.length, !lin)}${cell(i, "", 0, false)}${cell(i, "depth_left", -s.depth_left, true)}${cell(i, "depth_low", -s.depth_low, !lin)}${cell(i, "", 0, false)}${cell(i, "depth_right", -s.depth_right, true)}</tr>`; }).join("");
+    const cell = (i, f, v, on) => on ? `<td><input data-i="${i}" data-f="${f}" value="${R0(v)}" style="width:100%;min-width:36px;padding:2px 3px"></td>` : f === "length" ? `<td>${R0(v)}</td>` : '<td style="background:#d5d5d5"></td>';
+    q(d, "#tvT").innerHTML = `<tr>${["Span", "Profile", ...["L", "A", "B", "C", "D", "ZL", "ZC", "ZD", "ZR"].map(h => `${h}<br>(${u})`)].map(h => `<th>${h}</th>`).join("")}</tr>`.replaceAll("<th>", '<th style="padding:2px 3px">') + spans.map((s, i) => { const has = k => tvCalc.has(s.type).includes(k);
+      return `<tr style="background:#fff"><td style="background:#bbb">${esc(spans.length === 1 ? "Right Cantilever" : spanName(i))}</td><td><select data-i="${i}" data-f="type" style="min-width:118px">${opts(tvTypes, s.type)}</select></td>${cell(i, "length", s.length, spans.length > 1)}${["A", "B", "C", "D"].map(k => cell(i, k.toLowerCase(), s[k.toLowerCase()] * s.length, has(k))).join("")}${cell(i, "depth_left", -s.depth_left, true)}${cell(i, "depth_low", -s.depth_low, has("C"))}${cell(i, "depth_d", -s.depth_d, has("D"))}${cell(i, "depth_right", -s.depth_right, true)}</tr>`; }).join("");
     q(d, "#tvT").querySelectorAll("[data-f]").forEach(x => x.onchange = () => typed(+x.dataset.i, x.dataset.f, x.value));
-    const sp = {type: k.type, length: 1, depth_left: k.type === "Linear" ? 0.25 : 0.2, depth_low: 0.8, depth_right: k.type === "Linear" ? 0.65 : 0.2, a: 0.15, b: 0.15, c: 0.5}, line = []; for (let i = 0; i <= 60; i++) line.push(`${15 + i * 2.5},${15 + tvCalc.depth(sp, i / 60) * 80}`);
-    const w = (x, y, s) => `<text x="${x}" y="${y}" font-size="9">${s}</text>`;
-    q(d, "#tvK").innerHTML = `<svg viewBox="0 0 180 110" style="width:100%;height:100%"><path d="M15 6V104M165 6V104" stroke="#a52" stroke-dasharray="5 3"/><path d="M15 92H165" stroke="#333"/><polyline points="${line.join(" ")}" fill="none" stroke="#4353a4" stroke-width="2"/>${w(74, 104, "Span L")}${k.type === "Parabola" ? "" : w(22, 12, "A") + w(150, 12, "B")}${k.type === "Linear" ? "" : w(92, 90, "ZC")}${w(18, 46, "ZL")}${w(148, 60, "ZR")}</svg>`;
+    q(d, "#tvK").innerHTML = tvPicture(k.type);
     q(d, "#tvW").textContent = k.type; for (const [b, on] of [["undo", past.length], ["redo", next.length], ["delS", pick && pick.k === "right" && pick.i < spans.length - 1], ["paste", etlClip && xd.tendons.some(x => x.name === etlClip)]]) q(d, `[data-t=${b}]`).disabled = !on;
   }
   function typed(i, f, v) {
-    const s = copy(spans), x = s[i]; if (f === "type") { x.type = v; if (v !== "Parabola" && !x.a && !x.b) x.a = x.b = 0.1; if (v === "Linear") x.depth_low = (x.depth_left + x.depth_right) / 2; pick = {i, k: "right"}; return set(s); }
+    const s = copy(spans), x = s[i]; if (f === "type") { const old = tvCalc.has(x.type), has = tvCalc.has(v); x.type = v; if (!x.a && !x.b) x.a = x.b = 0.1; if (has.includes("D") && !old.includes("D")) { if (!(x.d > x.c && x.d < 1 - x.b)) x.d = (x.c + 1 - x.b) / 2; x.depth_d = (x.depth_low + x.depth_right) / 2; } pick = {i, k: "right"}; return set(s); }
     const n = Number(String(v).replace(",", ".")), l = lim(); formError(d, "");
     const bad = !isFinite(n) || String(v).trim() === "" ? "Enter a number." : f.startsWith("depth") && (n > 1e-9 || l && (-n < l.top - 1e-9 || -n > l.low + 1e-9)) ? `The tendon stays within the section: from ${R0(l ? -l.top : 0)} to ${R0(-(l ? l.low : slab))}.`
-      : f === "a" && !(n >= 0 && n <= (x.type === "Linear" ? 1 - x.b : x.c) * x.length + 1e-9) ? "A ends before the low point." : f === "b" && !(n >= 0 && n <= (x.type === "Linear" ? 1 - x.a : 1 - x.c) * x.length + 1e-9) ? "B ends before the low point." : f === "c" && !(n > 0 && n < x.length) ? "C is inside the span." : f === "length" && !(n > 0) ? "A span has a length." : "";
+      : f === "a" && !(n >= 0 && n <= tvCalc.most(x, "a") * x.length + 1e-9) ? "A ends before the next point of the span." : f === "b" && !(n >= 0 && n <= tvCalc.most(x, "b") * x.length + 1e-9) ? "B starts after the last point of the span." : f === "c" && !(n > 0 && n >= x.a * x.length - 1e-9 && n < (x.type === "Harped Two Points" ? x.d : 1) * x.length) ? "C is inside the span, after A and before D." : f === "d" && !(n > x.c * x.length && n <= (1 - x.b) * x.length + 1e-9) ? "D is after C and before B." : f === "length" && !(n > 0) ? "A span has a length." : "";
     if (bad) { formError(d, bad); return paint(); }
     if (f === "length") { const o = s[i + 1] || s[i - 1], both = x.length + o.length; if (n >= both) { formError(d, "The span beside it has no length left."); return paint(); } o.length = both - n; x.length = n; }
-    else if (f.startsWith("depth")) { x[f] = -n; if (f === "depth_right" && s[i + 1]) s[i + 1].depth_left = -n; if (f === "depth_left" && i) s[i - 1].depth_right = -n; }
+    else if (f.startsWith("depth")) { x[f] = -n; if (f === "depth_right" && s[i + 1] && s[i + 1].depth_left === spans[i].depth_right) s[i + 1].depth_left = -n; if (f === "depth_left" && i && s[i - 1].depth_right === spans[i].depth_left) s[i - 1].depth_right = -n; }
     else x[f] = n / x.length;
     set(s);
   }
+  const spanName = i => i === 0 ? "Left Cantilever" : i === spans.length - 1 ? "Right Cantilever" : "Span " + (i + 1);
+  // Add Support To Span (picture F1-add-support, 2026-12-31): the distance from the span's left end, and the old span each new one takes its profile from.
+  function support(i, at) {
+    const L = spans[i].length, names = spans.map((_, k) => [k, spanName(k)]), v = R0(Math.abs(at - L / 2) < L * 0.03 ? L / 2 : at);
+    const f = dialog(`Add Support To Span ${i + 1}`, `<fieldset><legend>Support Location</legend><label style="display:block;margin:5px 0"><input type="radio" name="tsM" value="a" checked> Absolute Distance</label><label style="display:block;margin:5px 0"><input type="radio" name="tsM" value="r"> Relative Distance</label>
+        <div class="g2" style="grid-template-columns:1fr 84px 24px"><span>Distance From Span Left End</span><input id="tsD" value="${v}"><span id="tsU">${u}</span></div></fieldset>
+      <fieldset><legend>Base New Span Geometry on Specified Old Span</legend><div class="g2"><span>New Left Span</span><select id="tsL">${opts(names, i)}</select><span>New Right Span</span><select id="tsR">${opts(names, i)}</select></div></fieldset>`,
+      [["OK", y => { const rel = q(y, "[name=tsM]:checked").value === "r", l = fnum(y, "#tsD") * (rel ? L : 1); if (!(l > 0 && l < L)) { formError(y, "The support is inside the span."); return false; } pick = null; set(tvCalc.split(spans, i, l, +q(y, "#tsL").value, +q(y, "#tsR").value)); return true; }], ["Cancel"]], {width: 340});
+    f.querySelectorAll("[name=tsM]").forEach(x => x.onchange = () => { const rel = x.value === "r", b = q(f, "#tsD"); b.value = R0(rel ? b.value / L : b.value * L); q(f, "#tsU").textContent = rel ? "" : hmU().l; });
+  }
   let adding = false; const spot = e => { const r = G.getBoundingClientRect(), k = Math.min(r.width / W, r.height / H); return [(e.clientX - r.left - (r.width - W * k) / 2) / k, (e.clientY - r.top - (r.height - H * k) / 2) / k]; };
-  G.onpointerdown = e => { const [x] = spot(e); if (adding) { adding = false; q(d, "#tvH").textContent = ""; return set(tvCalc.split(spans, S(x))); } const c = e.target.closest("[data-n]"); if (!c) { pick = null; return paint(); } pick = tvCalc.nodes(spans)[+c.dataset.n]; drag = {n: pick, was: copy(spans), moved: false}; G.setPointerCapture(e.pointerId); paint(); };
+  G.onpointerdown = e => { const [x] = spot(e); if (adding) { adding = false; q(d, "#tvH").textContent = ""; let i = 0, at = 0; const s = Math.max(0, Math.min(len, S(x))); while (i < spans.length - 1 && s > at + spans[i].length) at += spans[i++].length; return support(i, s - at); } const c = e.target.closest("[data-n]"); if (!c) { pick = null; return paint(); } pick = tvCalc.nodes(spans)[+c.dataset.n]; drag = {n: pick, was: copy(spans), moved: false}; G.setPointerCapture(e.pointerId); paint(); };
   G.onpointermove = e => { const [x, y] = spot(e), s = Math.max(0, Math.min(len, S(x))), z = tvCalc.at(spans, s), p = plan(s); q(d, "#tvX").value = R0(p[0]).toPrecision(6); q(d, "#tvY").value = R0(p[1]).toPrecision(6); q(d, "#tvS").value = R0(s).toPrecision(5); q(d, "#tvD").value = (-z).toPrecision(4); q(d, "#tvZ").value = (t.datum - z).toPrecision(6);
     if (drag) { drag.moved = true; spans = tvCalc.move(drag.was, drag.n, S(x), D(y), lim()); draw_(); } };
   G.onpointerup = () => { if (drag && drag.moved) { past.push(drag.was); next = []; } drag = null; paint(); };
@@ -16480,17 +16516,22 @@ async function tvForm(name) {
   d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const a = b.dataset.t;
     if (a === "undo" && past.length) { next.push(copy(spans)); spans = past.pop(); paint(); } else if (a === "redo" && next.length) { past.push(copy(spans)); spans = next.pop(); paint(); }
     else if (a === "full") { zoom = 1; draw_(); } else if (a === "in" || a === "out") { zoom = Math.max(1, Math.min(40, zoom * (a === "in" ? 1.5 : 1 / 1.5))); if (pick) mid = pick.s; draw_(); }
+    else if (a === "up" || a === "down" || a === "flat") { tall = a === "flat" ? 1 : Math.max(0.1, Math.min(10, tall * (a === "up" ? 1.25 : 0.8))); draw_(); }
     else if (a === "addS") { adding = true; q(d, "#tvH").textContent = "Click where the new support is."; } else if (a === "delS" && pick) { const i = pick.i; pick = null; set(tvCalc.join(spans, i)); }
     else if (a === "copy") { etlClip = name; hmSay(`Copied the vertical profile of tendon ${name} as it is in the model.`); paint(); }
     else if (a === "paste") { const o = xd.tendons.find(x => x.name === etlClip); if (o) set(o.spans.map(s => ({...s, length: s.length * len / o.length}))); } });
   q(d, "#tvN").onchange = e => { const n = e.target.value; if (JSON.stringify(spans) !== JSON.stringify(first)) { e.target.value = name; return formError(d, "OK keeps what you changed, Cancel drops it: do one of them before another tendon."); } d.close(); tvForm(n); };
-  q(d, "#tvO").onchange = draw_; q(d, "#tvP").onclick = () => { d.close(); hmExtras("tendons", {name}); }; d.querySelectorAll(".tvJ").forEach(b => b.onclick = () => { d.close(); hmExtras("tendons", {name}); });
-  q(d, "#tvQ").onclick = () => { const rows = []; let at = 0; const stops = new Set([0, len]); spans.forEach(s => { for (let i = 1; i <= 10; i++) stops.add(R0(at + s.length * i / 10)); at += s.length; });
-    [...stops].sort((a, b) => a - b).forEach((s, i) => { const p = plan(s), z = tvCalc.at(spans, s); rows.push([i + 1, R0(s), R0(p[0]), R0(p[1]), R0(t.datum - z), R0(-z)]); });
-    dialog("Generated Tendon Point Table", `<div style="max-height:360px;overflow:auto"><table class="list" style="width:100%"><tr>${["Point", "S", "GX", "GY", "GZ", "Z from Datum"].map((h, i) => `<th>${h}${i ? ` (${u})` : ""}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</table></div>`, [["OK"]], {width: 520}); };
+  q(d, "#tvO").onchange = draw_; q(d, "#tvP").onclick = () => { d.close(); hmExtras("tendons", {name}); };
+  d.querySelectorAll(".tvJ").forEach((b, i) => b.onclick = () => etaTendon(i ? "losses" : "loads", {name, jacking: jack, losses: loss, set: a => { if (a.jacking) { jack = a.jacking; loss = loss || (own => ({method: "Fixed", stressing: own.stressing || 0, long_term: own.long_term || 0}))(xd.default_jacking || {}); } if (a.losses) loss = a.losses; }}));
+  // Show Generated Tendon Point Table: ETABS's Tendon Discretized Points, at the places it draws the tendon (SlabDefs.SpanSteps).
+  q(d, "#tvQ").onclick = () => { const stops = [0]; let at = 0, run = 0; const turns = t.points.slice(1, -1).map((p, i) => run += Math.hypot(p[0] - t.points[i][0], p[1] - t.points[i][1]));
+      spans.forEach(s => { const part = [0]; [s.a, s.c, s.d, 1 - s.b, 1, ...turns.map(v => (v - at) / s.length)].filter(v => v > 0 && v <= 1).sort((a, b) => a - b).forEach(v => { if (v - part[part.length - 1] > 1e-7) part.push(v); });
+        for (let i = 1; i < part.length; i++) { const w = part[i] - part[i - 1], n = Math.max(1, Math.ceil(w * s.length / etlUnit(609.6) - 0.1)); for (let k = 1; k <= n; k++) stops.push(at + (part[i - 1] + w * k / n) * s.length); } at += s.length; });
+    const rows = stops.map((s, i) => { const p = plan(s); return [name, t.story, i + 1, R0(p[0]), R0(p[1]), R0(t.datum - tvCalc.at(spans, s))]; });
+    dialog("Tendon Discretized Points", `<div style="max-height:360px;overflow:auto"><table class="list" style="width:100%"><tr>${["Name", "Story", "Point<br>Number", ...["X", "Y", "Z"].map(h => `Global ${h}<br>${u}`)].map(h => `<th>${h}</th>`).join("")}</tr>${rows.map(r => `<tr>${r.map(v => `<td>${esc(String(v))}</td>`).join("")}</tr>`).join("")}</table></div><p class="kv">${rows.length} points</p>`, [["Done"]], {width: 520}); };
   q(d, "#tvR").onclick = async () => { const j = await hmRun("lay_out_slab", {what: "default_spans", tendons: [name], top: etlUnit(25), bottom: etlUnit(25)}, true); if (!j.ok) return formError(d, j.error); formError(d, ""); pick = null; set(j.result.spans); };
-  const ok = x => { const n = parseInt(q(x, "#tvM").value); if (!(n >= 1)) return formError(x, "A tendon has 1 strand at least.");
-    return eteApply(x, "draw_tendon", {name, story: t.story, points: t.points, spans, section: t.section, strands: n, bonded: q(x, "#tvU").value === "Bonded", ...(t.jacking ? {jacking: t.jacking} : {}), ...(t.losses ? {losses: t.losses} : {}), ...(program === "safe" ? {layer: q(x, "#tvL").value} : {})}, true); };
+  const ok = x => { const n = parseInt(q(x, "#tvM").value), rad = fnum(x, "#tvI"); if (!(rad >= 0)) return formError(x, "Give the minimum radius."); if (!(n >= 1)) return formError(x, "A tendon has 1 strand at least.");
+    return eteApply(x, "draw_tendon", {name, story: t.story, points: t.points, spans, steps: true, section: t.section, strands: n, bonded: q(x, "#tvU").value === "Bonded", ...(jack ? {jacking: jack} : {}), ...(jack && loss ? {losses: loss} : {}), layer: q(x, "#tvL").value, ...(t.min_radius === undefined || rad === R0(t.min_radius) ? {} : {min_radius: rad})}, true); };
   paint(); return d;
 }
 // ---- Engine Commands (Ctrl+Alt+E): the Engine's own items that ETABS's menus have not got. ETABS has no "Engine
@@ -22715,12 +22756,14 @@ const etaCopied = k => !!(hm.copiedAssigns && hm.copiedAssigns.etabs && hm.copie
 const etaAssignForms = {};
 // Assign > Tendon and Tendon Loads as ETABS Ultimate 23.2 has them (pictures Assign/Tendon Property, Tendon Load, Tendon Loss Options,
 // 2026-12-30): the forms work on the tendons selected, and start from the first one's values.
-async function etaTendon(what) {
-  const names = overSel("tendons"); if (!names.length) return hmSay("Select the tendons first.", true);
-  const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = (xd.tendons || []).filter(t => names.includes(t.name)), t = list[0]; if (!t) return;
+// Tendon Vertical Profile opens the last two for its own tendon: from = {name, jacking, losses, set}, and what is given goes to set.
+async function etaTendon(what, from) {
+  const names = from ? [from.name] : overSel("tendons"); if (!names.length) return hmSay("Select the tendons first.", true);
+  const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = (xd.tendons || []).filter(t => names.includes(t.name)), t = from && list[0] ? {...list[0], jacking: from.jacking, losses: from.losses} : list[0]; if (!t) return;
   const tr = xd.prestress_transfer_patterns || [], fi = xd.prestress_final_patterns || [], S = etDU("stress"), L = etDU("secLen"), DJ = xd.default_jacking || {}, W = etDU("absLen");
   if (what !== "props" && !(tr.length && fi.length)) return hmSay("Define a Prestress-Transfer and a Prestress-Final load pattern first (Define > Load Patterns).", true);
   const run = args => (async () => {
+    if (from) { from.set(args); return true; }
     for (const x of list) { const a = {...args}; if (what === "loads" && !x.losses) a.losses = {method: "Fixed", stressing: DJ.stressing || 0, long_term: DJ.long_term || 0};
       if (what === "losses" && !x.jacking) { formError(d, `${x.name} has no jacking stress: give it one first (Tendon Loads...).`); return false; }
       const j = await hmRun("draw_tendon", {name: x.name, story: x.story, ...a}, true); if (!j.ok) { formError(d, x.name + ": " + j.error); return false; } }
@@ -22742,7 +22785,7 @@ async function etaTendon(what) {
   // Each method opens on its own values: the tendon's, or what ETABS starts a new one with.
   const l = t.losses || {method: "Fixed", stressing: DJ.stressing || 0, long_term: DJ.long_term || 0}, m1 = perM(), det = l.method === "Detailed", fix = l.method === "Fixed", v = {
     Percent: [l.method === "Percent" ? l.stressing : 10, l.method === "Percent" ? l.long_term : 5], Fixed: [S.show(fix ? l.stressing : DJ.stressing || 0), S.show(fix ? l.long_term : DJ.long_term || 0)],
-    Detailed: [det ? l.curvature : 0.15, (det ? l.wobble : 0.039 / m1) * W.back(1), L.show(det ? l.anchor_slip : 0.0064 * m1), ...[["elastic_shortening", 0], ["creep", (DJ.stressing || 0) / 5], ["shrinkage", (DJ.stressing || 0) / 5], ["relaxation", (DJ.stressing || 0) / 10]].map(([k, s]) => S.show(det ? l[k] : s))]};
+    Detailed: [det ? l.curvature : 0.15, (det ? l.wobble : 0.03937 / m1) * W.back(1), L.show(det ? l.anchor_slip : 0.00635 * m1), ...[["elastic_shortening", 0], ["creep", (DJ.stressing || 0) / 5], ["shrinkage", (DJ.stressing || 0) / 5], ["relaxation", (DJ.stressing || 0) / 10]].map(([k, s]) => S.show(det ? l[k] : s))]};
   const box = (m, i, w, unit) => `<span style="padding-left:34px">${w}</span><input data-m="${m}" data-i="${i}" style="width:74px"><span>${esc(unit)}</span>`, head = (m, w) => `<label style="grid-column:1/4"><input type="radio" name="tlM" value="${m}" ${l.method === m ? "checked" : ""}> ${w}</label>`, sub = w => `<span style="grid-column:1/4;padding-left:20px">${w}</span>`;
   d = dialog("Tendon Loss Options", `<fieldset><legend>Loss Calculation Method</legend><div style="display:grid;grid-template-columns:1fr auto 44px;gap:7px 8px;align-items:center">${head("Percent", "Based on Force Percentage (%)")}${box("Percent", 0, "Stressing Losses", "")}${box("Percent", 1, "Long Term Losses", "")}
       ${head("Fixed", "Based on Fixed Stress Value")}${box("Fixed", 0, "Stressing Losses", S.label)}${box("Fixed", 1, "Long Term Losses", S.label)}${head("Detailed", "Based on Detailed Calculations")}${sub("Short Term Losses")}${box("Detailed", 0, "Curvature Coefficient", "")}${box("Detailed", 1, "Wobble Coefficient", "1/" + W.label)}${box("Detailed", 2, "Anchorage Set Slip", L.label)}${box("Detailed", 3, "Elastic Shortening Stress", S.label)}

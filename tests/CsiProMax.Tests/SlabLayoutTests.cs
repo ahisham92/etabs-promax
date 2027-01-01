@@ -170,7 +170,7 @@ static class SlabLayoutTests
             var js = SapTableFormatTests.Node(HistorySpectraTests.Const("tvCalc") + $$"""
 
                 const s = {{spans}}, sum = v => v.reduce((t, x) => t + x.length, 0), lim = {top: 0.02, low: 0.18}, joined = v => v.every((x, i) => !i || x.depth_left === v[i - 1].depth_right);
-                const right = tvCalc.move(s, {i: 0, k: "right"}, 7, 0.5, lim), low = tvCalc.move(s, {i: 0, k: "low"}, 0.1, -1, lim), cut = tvCalc.split(s, 9), back = tvCalc.join(cut, 1);
+                const right = tvCalc.move(s, {i: 0, k: "right"}, 7, 0.5, lim), low = tvCalc.move(s, {i: 0, k: "low"}, 0.1, -1, lim), cut = tvCalc.split(s, 1, 3), back = tvCalc.join(cut, 1);
                 console.log(JSON.stringify({z: [0, 0.3, 1.5, 3, 5.8, 6, 8, 11, 14, 14.2, 15, 15.6].map(x => tvCalc.at(s, x)), right: [right[0].length, right[1].length, right[0].depth_right, joined(right)], low: [low[0].c, low[0].depth_low], cut: [cut.length, sum(cut), joined(cut)], back: [back.length, sum(back), joined(back)], n: tvCalc.nodes(s).map(n => n.k).join(" ")}));
                 """);
             if (js.Length == 0) return;
@@ -181,7 +181,7 @@ static class SlabLayoutTests
             foreach (var x in new[] { 0, 0.3, 1.5, 3, 5.8, 6, 8, 11, 14, 14.2, 15, 15.6 }) Check(Math.Abs(-t.ZAt(x) - r.GetProperty("z")[at++].GetDouble()) < 1e-9, $"at {x}: the form {r.GetProperty("z")[at - 1]}, the Core {-t.ZAt(x)}");
             Check(r.GetProperty("right").GetRawText() == "[7,7,0.18,true]", "a support dragged: " + r.GetProperty("right").GetRawText());
             Check(r.GetProperty("low").GetRawText() == "[0.1,0.02]", "a low point stops at the inflection point and the cover: " + r.GetProperty("low").GetRawText());
-            Check(r.GetProperty("cut").GetRawText() == "[4,16,true]" && r.GetProperty("back").GetRawText() == "[3,16,true]", "a support added and taken away");
+            Check(r.GetProperty("cut").GetRawText() == "[4,16,false]" && r.GetProperty("back").GetRawText() == "[3,16,true]", "a support added and taken away");
             Check(r.GetProperty("n").GetString() == "left low a b right low right a b right", "the points that move: " + r.GetProperty("n"));
         });
     }

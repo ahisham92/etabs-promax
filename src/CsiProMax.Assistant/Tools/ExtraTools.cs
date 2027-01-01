@@ -133,13 +133,13 @@ public static class ExtraTools
             "Adds, changes or deletes a post-tensioning tendon in a slab (Draw > Draw Tendons, Assign > Tendon Loads), for ETABS, SAFE and SAP2000. " + // ETABS itself
             "story: the slab's story (the tendon's datum is the slab top there). points: its plan [[x, y], ...] (points and spans left out: only the other values of a tendon that is there change). spans: its vertical profile, span by span along it: " +
             "length (0 or left out: the rest of the tendon, shared out), depth_left, depth_low and depth_right (the tendon's centroid below the slab top at the span's left end, low point and right end), " +
-            "and a, b, c (default 0.1, 0.1, 0.5: the inflection points from each end and the low point, as fractions of the span; a = b = 0 is a simple parabola), type Linear (level over A and B, straight between), Parabola or Reverse Parabola (default). " +
-            "section (a tendon section), strands (default 1), bonded (default false), layer (SAFE's Tendon Layer: Other, A or B; A when left out). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " +
+            "and a, b, c (default 0.1, 0.1, 0.5: the inflection points from each end and the low point, as fractions of the span; a = b = 0 is a simple parabola), type (Reverse Parabola when left out): Linear (level over A and B, straight between), Parabola, Partial Parabola, Partial Reverse Parabola or Partial Harp (- Left or - Right: no low point), Harped One Point (straight to the low point and on), Harped Two Points (a second point at d, default 0.7, and depth_d). " +
+            "section (a tendon section), strands (default 1), bonded (default false), layer (Tendon Layer: Other, A or B; what it has when left out, and for a new one A in SAFE and Other in ETABS). jacking: {transfer_pattern, final_pattern (load patterns of type Prestress-Transfer and Prestress-Final), stress, end: I, J or Both}. " + // ETABS itself
             "losses: {method: Fixed (stressing and long_term are stresses lost), Percent (stressing and long_term in % of the jacking stress) or Detailed " +
             "(curvature and wobble friction coefficients, anchor_slip, and the long-term stresses lost to elastic_shortening, creep, shrinkage and relaxation)}.",
             """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"story":{"type":"string"},"points":{"type":"array","items":{"type":"array","items":{"type":"number"}}},""" +
-            """ "spans":{"type":"array","items":{"type":"object","properties":{"length":{"type":"number"},"depth_left":{"type":"number"},"depth_low":{"type":"number"},"depth_right":{"type":"number"},"a":{"type":"number"},"b":{"type":"number"},"c":{"type":"number"},"type":{"type":"string","enum":["Linear","Parabola","Reverse Parabola"]}}}},""" +
-            """ "section":{"type":"string"},"strands":{"type":"integer"},"bonded":{"type":"boolean"},"layer":{"type":"string","enum":["Other","A","B"]},""" +
+            """ "spans":{"type":"array","items":{"type":"object","properties":{"length":{"type":"number"},"depth_left":{"type":"number"},"depth_low":{"type":"number"},"depth_right":{"type":"number"},"a":{"type":"number"},"b":{"type":"number"},"c":{"type":"number"},"type":{"type":"string","enum":["Linear","Parabola","Reverse Parabola","Partial Parabola - Left","Partial Parabola - Right","Partial Reverse Parabola - Left","Partial Reverse Parabola - Right","Harped One Point","Harped Two Points","Partial Harp - Left","Partial Harp - Right"]},"d":{"type":"number"},"depth_d":{"type":"number"}}}},""" +
+            """ "section":{"type":"string"},"strands":{"type":"integer"},"bonded":{"type":"boolean"},"steps":{"type":"boolean","description":"true only when a span is meant to start off the end of the one before it"},"min_radius":{"type":"number","description":"the least radius of the profile, model length; 1 m (36 in) when left out"},"layer":{"type":"string","enum":["Other","A","B"]},""" +
             """ "jacking":{"type":"object","properties":{"transfer_pattern":{"type":"string"},"final_pattern":{"type":"string"},"stress":{"type":"number"},"end":{"type":"string","enum":["I","J","Both"]}}},""" +
             """ "losses":{"type":"object","properties":{"method":{"type":"string","enum":["Fixed","Percent","Detailed"]},"stressing":{"type":"number"},"long_term":{"type":"number"},""" +
             """ "curvature":{"type":"number"},"wobble":{"type":"number"},"anchor_slip":{"type":"number"},"elastic_shortening":{"type":"number"},"creep":{"type":"number"},"shrinkage":{"type":"number"},"relaxation":{"type":"number"}}}""" + Del + "}}",
@@ -148,21 +148,22 @@ public static class ExtraTools
                 var name = a.Need("name");
                 if (a.Flag("delete")) { SlabDefs.DeleteTendon(m, name, a.Text("story") is { Length: > 0 } st ? st : null); return new JsonObject { ["deleted"] = name }; }
                 var points = Has(a, "points") ? a.Items("points").Select(p => { var (x, y) = p.Point(); return new[] { x, y }; }).ToList() : [];
-                var spans = Has(a, "spans") ? a.Items("spans").Select(s => new SlabDefs.SpanInput(s.Number("length", 0), s.Number("depth_left"), s.Text("type") == "Linear" ? s.Number("depth_low", (s.Number("depth_left") + s.Number("depth_right")) / 2) : s.Number("depth_low"), s.Number("depth_right"),
-                    s.Number("a", 0.1), s.Number("b", 0.1), s.Number("c", 0.5), s.Text("type", "Reverse Parabola"))).ToList() : [];
+                var spans = Has(a, "spans") ? a.Items("spans").Select(s => new SlabDefs.SpanInput(s.Number("length", 0), s.Number("depth_left"), !SlabDefs.SpanColumns(s.Text("type", "Reverse Parabola")).Contains('C') ? s.Number("depth_low", (s.Number("depth_left") + s.Number("depth_right")) / 2) : s.Number("depth_low"), s.Number("depth_right"),
+                    s.Number("a", 0.1), s.Number("b", 0.1), s.Number("c", 0.5), s.Text("type", "Reverse Parabola"), s.Number("d", 0.7), Has(s, "depth_d") ? s.Number("depth_d") : null)).ToList() : [];
                 var (jack, loss) = JackAndLoss(a);
                 var story = a.Text("story");
                 if (story.Length == 0) story = SlabDefs.Tendons(m).Find(x => x.Name == name)?.Story ?? F2k.F2kWriter.BusiestStory(m);
                 var layer = a.Text("layer");
                 if (m.Target == ProgramOptions.Safe) { if (layer.Length == 0) layer = SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story)?.Layer ?? "A"; }
-                else if (layer is not ("" or "Other")) throw new ToolInputException("A tendon's layer is set on a SAFE model only.");
+                else if (layer.Length == 0) layer = SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story)?.Layer ?? "Other";
                 // No plan and no profile: the rest of a tendon that is there (SAFE's Assign > Tendon and Tendon Loads); what is left out stays.
                 var t = points.Count == 0 && spans.Count == 0 && SlabDefs.Tendons(m).Find(x => x.Name == name && x.Story == story) is { } had
                     ? SlabDefs.SetTendonAssigns(m, name, story, a.Text("section", had.Section), a.Whole("strands", had.Strands), Has(a, "bonded") ? a.Flag("bonded") : had.Bonded, jack ?? had.Jack, loss ?? had.Loss, layer.Length > 0 ? layer : had.Layer)
-                    : SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss, layer);
+                    : SlabDefs.SetTendon(m, name, story, points, spans, a.Need("section"), a.Whole("strands", 1), a.Flag("bonded"), jack, loss, layer, Has(a, "min_radius") ? a.Number("min_radius") : null, a.Flag("steps"));
                 return new JsonObject
                 {
                     ["tendon"] = t.Name, ["story"] = t.Story, ["length"] = Math.Round(t.Length, 6), ["spans"] = t.Spans.Count, ["strands"] = t.Strands,
+                    ["steps_at_supports"] = Enumerable.Range(1, Math.Max(0, t.Spans.Count - 1)).Where(i => Math.Abs(t.Spans[i].ZL - t.Spans[i - 1].ZR) > 1e-9).Select(i => $"span {i + 1} starts {Math.Abs(t.Spans[i].ZL - t.Spans[i - 1].ZR):0.######} off the end of span {i}").ToList() is { Count: > 0 } off ? Strings(off) : null,
                     ["jacking"] = t.Jack is null ? "none" : $"{t.Jack.Stress} from {t.Jack.End}", ["losses"] = t.Loss is null ? "none" : t.Loss.Method + ": " + SlabDefs.Describe(t.Loss),
                 };
             }), a => $"{(a.Flag("delete") ? "Delete" : "Draw")} the tendon {a.Text("name")}"),
@@ -471,11 +472,11 @@ public static class ExtraTools
             ["tendon_sections"] = new JsonArray(SlabDefs.TendonSectionList(m).Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["material"] = t.Material, ["strand_area"] = t.StrandArea, ["notes"] = t.Notes }).ToArray()),
             ["tendons"] = new JsonArray(SlabDefs.Tendons(m).Select(t => (JsonNode)new JsonObject
             {
-                ["name"] = t.Name, ["story"] = t.Story, ["section"] = t.Section, ["strands"] = t.Strands, ["bonded"] = t.Bonded, ["length"] = Math.Round(t.Length, 6), ["layer"] = t.Layer, ["datum"] = t.Datum, ["slab_thickness"] = SlabDefs.SlabThicknessAt(m, t.Story, t.Plan),
+                ["name"] = t.Name, ["story"] = t.Story, ["section"] = t.Section, ["strands"] = t.Strands, ["bonded"] = t.Bonded, ["length"] = Math.Round(t.Length, 6), ["layer"] = t.Layer, ["datum"] = t.Datum, ["min_radius"] = t.MinRadius ?? SlabDefs.DefaultMinRadius(m.Units), ["slab_thickness"] = SlabDefs.SlabThicknessAt(m, t.Story, t.Plan),
                 ["points"] = new JsonArray(t.Plan.Select(p => (JsonNode)new JsonArray(p[0], p[1])).ToArray()),
                 ["spans"] = new JsonArray(t.Spans.Select(sp => (JsonNode)new JsonObject
                 {
-                    ["type"] = sp.Type, ["length"] = Math.Round(sp.Length, 6), ["a"] = sp.A, ["b"] = sp.B, ["c"] = sp.C,
+                    ["type"] = sp.Type, ["length"] = Math.Round(sp.Length, 6), ["a"] = sp.A, ["b"] = sp.B, ["c"] = sp.C, ["d"] = sp.D, ["depth_d"] = Math.Round(t.Datum - (sp.ZD ?? (sp.ZC + sp.ZR) / 2), 6),
                     ["depth_left"] = Math.Round(t.Datum - sp.ZL, 6), ["depth_low"] = Math.Round(t.Datum - sp.ZC, 6), ["depth_right"] = Math.Round(t.Datum - sp.ZR, 6),
                 }).ToArray()),
                 ["jacking"] = t.Jack is null ? null : new JsonObject { ["transfer_pattern"] = t.Jack.TransferPattern, ["final_pattern"] = t.Jack.FinalPattern, ["stress"] = t.Jack.Stress, ["end"] = t.Jack.End },
