@@ -325,6 +325,8 @@ public static class Pack
             ["load_cases"] = Texts(e.LoadCases()), ["combinations"] = Texts(e.Combos()),
         };
 
+        // The kind of each load case, for the step buttons of the Engine's results: they pass over histories and spectra, as the program's do (2027-01-01).
+        if (e is OfflineEtabs kinds) model["case_types"] = new JsonObject(kinds.Model.LoadCases.DistinctBy(c => c.Name).Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c))));
         if (given is not null) foreach (var part in new[] { "frames", "areas", "points" }) model.Remove(part);
         timing.Step("model");
         foreach (var (name, drawn) in PackSession.Keep(e, "drawing", () => { var o = new JsonObject(); Drawing.AddTo(o, e, points, assign: given is null); return o; })) model[name] = drawn?.DeepClone();
@@ -613,6 +615,7 @@ public static class Pack
             Add(zip, "model.json", content["model"]!.AsObject());
             if (content["checks"] is JsonObject checks) Add(zip, "checks.json", checks);
             if (content["instabilities"] is JsonObject found) Add(zip, "instabilities.json", found);
+            if (content["surfaces"] is JsonObject surfaces) Add(zip, "surfaces.json", surfaces);
             Add(zip, "comments.json", content["comments"] as JsonArray ?? []);
             var n = 0;
             foreach (var (_, table) in content["tables"] as JsonObject ?? []) AddTable(zip, $"tables/{++n:000}", table!.AsObject());
@@ -1030,6 +1033,22 @@ public static class Pack
         return [.. tables.Select(t => t.Key).Where(t => !before.Contains(t))];
     }
 
+    /// <summary>SAP2000's interaction surfaces of its designed concrete columns, for the Interaction window of a column's design details: kN and m, eight figures.</summary>
+    internal static void AddSurfaces(IReadOnlyList<ProgramFiles.SapInteractionSurface> found, JsonObject content)
+    {
+        if (found.Count == 0) return;
+        var all = new JsonObject();
+        foreach (var s in found)
+            all[s.Section] = new JsonObject
+            {
+                ["areas"] = new JsonArray([.. s.Areas.Select(v => (JsonNode)v)]),
+                ["sets"] = new JsonArray([.. s.Sets.Select(x => (JsonNode)new JsonObject { ["P"] = List(x.P), ["M3"] = List(x.M3), ["M2"] = List(x.M2) })]),
+            };
+        content["surfaces"] = all;
+
+        static JsonArray List(double[] values) => new([.. values.Select(v => (JsonNode)(Math.Abs(v) < 1e-9 ? 0 : double.Parse(v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)))]);
+    }
+
     /// <summary>What to do in the program to have a family's results in the next pack.</summary>
     internal static string HowToGet(DesignResults.Family f, CsiProgram program)
     {
@@ -1130,6 +1149,7 @@ public static class Pack
             ["comments"] = Text("comments.json") ?? new JsonArray(),
         };
         if (Text("instabilities.json") is { } found) content["instabilities"] = found;
+        if (Text("surfaces.json") is { } surfaces) content["surfaces"] = surfaces;
         var tables = new JsonObject();
         var parts = new List<JsonObject>();
         foreach (var entry in zip.Entries.Where(en => en.FullName.StartsWith("tables/", StringComparison.Ordinal)).OrderBy(en => en.FullName, StringComparer.Ordinal))

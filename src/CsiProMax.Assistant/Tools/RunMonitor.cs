@@ -478,6 +478,11 @@ public static class RunLog
                     examples.Add(new JsonObject { ["object"] = V(obj), ["status"] = s, ["message"] = e ? V(err) : V(warn) });
             }
             if (fail + errors + warnings == 0) continue;
+            // ETABS has the same answer in several tables of one design (an envelope, a summary, one for castellated beams): said once (one beam stood in the report four times, 2027-01-01).
+            string Kind(string table) => string.Join(" ", table.Split(' ').TakeWhile(w => !w.Equals("Design", StringComparison.OrdinalIgnoreCase)));
+            string Who(JsonNode? list) => string.Join("\n", (list as JsonArray ?? []).Select(x => x!["object"] + "\t" + x["status"] + "\t" + x["message"]).Order(StringComparer.Ordinal));
+            if (examples.Count > 0 && found.Any(f => Kind(f!["table"]!.ToString()) == Kind(name) && Who(f["examples"]) == Who(examples)
+                && f["failing"]!.GetValue<int>() == fail && f["errors"]!.GetValue<int>() == errors && f["warnings"]!.GetValue<int>() == warnings)) continue;
             found.Add(new JsonObject
             {
                 ["table"] = name, ["failing"] = fail, ["errors"] = errors, ["warnings"] = warnings, ["examples"] = examples,

@@ -6364,6 +6364,22 @@ public sealed partial class SdbEdits
         Clear("ConcreteDesignResults", "ConcretePreferences", 1);
         // The steel design's list goes the same way; its byte is the one before "has overwrites" (Records.cs, 2026-12-30).
         Clear("SteelDesignResults", "SteelPreferences", 2);
+        // A concrete design also leaves the interaction curves of its columns' drawn sections, and the concrete shell design of each area in the area itself. Both go back
+        // to what an area or section never designed holds: nothing, its 52 bytes 0 and one byte more after it (DM of 2027-01-01, the same model before and after its shell design).
+        foreach (var section in root.Field("SDSections")?.Items ?? [])
+            if (section.Field("InteractionCurves") is { Items: not null } curves) curves.Items = null;
+        foreach (var area in root.Field("Areas")?.Items ?? [])
+            if (Designed(area) is { Items: { } held } && held.FindIndex(v => v.Name == "ConcreteShellDesign") is var at && held[at].Items is not null
+                && held[at - 1] is { Kind: Kind.Raw } had && held[at + 1].Kind == Kind.Otherwise)
+            {
+                held[at] = new Value { Kind = Kind.GuidRecord, Name = "ConcreteShellDesign", Class = RecordReader.NothingObject };
+                had.Bytes = new byte[had.Bytes.Length];
+                held[at + 1].Items = [new Value { Kind = Kind.Byte }];
+            }
+
+        // The record stands inside the area's hinge record, not in the area's own fields.
+        static Value? Designed(Value v) => v.Items is not { } inner ? null : v.Kind == Kind.GuidRecord && v.Field("ConcreteShellDesign") is not null ? v
+            : inner.Where(x => x.Kind is Kind.GuidRecord or Kind.Record or Kind.RecordNoFlag).Select(Designed).FirstOrDefault(x => x is not null);
 
         void Clear(string list, string preferences, int fromEnd)
         {

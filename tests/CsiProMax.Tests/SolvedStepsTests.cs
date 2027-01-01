@@ -116,6 +116,13 @@ static class SolvedStepsTests
                     Check(Math.Abs(z[Array.IndexOf(whose, joint)] - own) < 6e-5, $"{joint} FZ: {z[Array.IndexOf(whose, joint)]}, ETABS {own}");
             }));
 
+        yield return ("results from the run's files: a mode's period stands in full, as ETABS writes it over the mode's view (RS1N, 2027-01-01)", () =>
+            With("solved-pushover.zip", "etabs.EDB", Model(4, 3), (_, folder) =>
+            {
+                var own = CsiProMax.Assistant.Tools.EarlyTables.Periods(Path.Combine(folder, "etabs.EDB"), ["Dead", "Modal"])["Modal"]?.AsArray().Select(v => v!.GetValue<double>()).ToList() ?? [];
+                Check(own.Count == 12 && Math.Abs(own[0] - 0.529349647881319) < 1e-10 && Math.Abs(own[1] - 0.43178681138747343) < 1e-10, $"{own.Count} modes, {string.Join(", ", own.Take(2))}");
+            }));
+
         yield return ("results from the run's files: a spectrum's movements and reactions are ETABS's own numbers (RS1P, 2026-12-31)", () =>
             With("solved-pushover.zip", "etabs.EDB", Model(4, 3), (solved, _) =>
             {

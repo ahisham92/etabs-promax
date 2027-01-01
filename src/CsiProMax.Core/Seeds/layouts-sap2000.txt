@@ -122,8 +122,13 @@ JOISTDATAARRAY@1: s:Name i i:JoistType d:Depth d:UnitWt d i i:Color b d:Analysis
 JOISTCAPACITYARRAY@1: d:SpanLength d:TLCap d:LLDeflCap d:I33
 # Drawn sections (Section Designer). SAP2000 makes one itself for the section of a Caltrans hinge: a circular pile with its bars, worked out from HA1b and
 # HA2b (2026-12-24), and a drawn steel I with its fibres in P22h (2026-12-17); the records ETABS has too are in ETABS's order.
-S_SDSection@3: s:Name b i i i:NumShapes L(o):Shapes d b d i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge -L:RebarEuro2004 -i   # SAP2000 22.1, 2026-12-31: format 5 without its last list and number
-S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d b d i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge L(o):RebarEuro2004 i
+# 2027-01-01 (DM, SAP2000 26.3, found by the PC test of 0.5.2): the curves of a Section Designer section, there while SAP2000's
+# concrete frame design stands in the file (a plain rectangular column gets a drawn section of its name too): three in the section, each with five lists of S_TwoDArray (24 points by 8 angles).
+S_SDInteractionCurves@2: d d d d L(d) L(o) L(o) L(o) L(o) L(o)
+S_TwoDArray@1: M(d)
+S_SDRebarEuro2004@2: L(d):X L(d):Y L(d):Area i:NumBars L(i)
+S_SDSection@3: s:Name b i i i:NumShapes L(o):Shapes d b d i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge -i -L:RebarEuro2004   # SAP2000 22.1, 2026-12-31: format 5 without its last list and number
+S_SDSection@5: s:Name b i i i:NumShapes L(o):Shapes d b d i b b i L(d) d d i i i i b*3 d d o:Properties b L(o):InteractionCurves b*9 o:FiberLayout o:FiberHinge i L(o):RebarEuro2004
 S_SDSectionObject@2: i s:Name i:ShapeType b i:Color i i i L(o):Material L(o):RebarMaterial i i i d:X d:Y b i:ZOrder i i o:Caltrans o:StructSteel o:RebarObject o:Solid o:PieArc o:Ref o:AreaLayout o:SolidLayout o:RefLine o:Properties b i:NumParts L(i):Parts s
 S_SDMaterialModel@1: i:Material i:Color i o:Rebar1 d*3 i i i d o:Rebar2 d*3
 S_SDRebar@2: i i:BarSize d:Area d:Diameter d   # format 3 without its last four numbers and seven bytes (SAP2000 22.1, 2026-12-31)
@@ -180,8 +185,9 @@ S_SOLIDOBJECTS@3: s:Name s:Guid L(i):Joints i:Property i L(d):Weights L(d):Centr
 # second (02-04; 0 in every file before). A link from joint I to joint J keeps both and a 0, its property's place.
 S_NLLINKOBJECTS@2: s:Name s:Guid L(i):Joints i:Property i d d b b L(b) L(b) x9 i:Number o o M(d) M(d) x45/53
 S_NLLINKOBJECTS@3: s:Name s:Guid L(i):Joints i:Property i d d b b L(b) L(b) x9 i:Number o o M(d) M(d) x53
-S_AREAOBJECTS@6: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 o:RebarRatio x8 A(s:Guid2 i i s b s:Guid3 i i s i i i d d d d i i s:Guid4 i i s i d d d Z(N(s:Guid i i s i:Face L(s:Guid i i s x29 o:Top o:Bottom x52):Stations)):ConcreteShellDesign b) -o:Hinge   # SAP2000 26.0: the area's concrete shell design, its overwrites and its results, inside the area
+S_AREAOBJECTS@6: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 o:RebarRatio x8 A(s:Guid2 i i s b s:Guid3 i i s i i i d d d d i i s:Guid4 i i s i d d d Z(N(s:Guid i i s i:Face L(s:Guid i i s x29 o:Top o:Bottom x50 L(o):Messages b):Stations)):ConcreteShellDesign b) -o:Hinge   # SAP2000 26.0: the area's concrete shell design, its overwrites and its results, inside the area
 S_ConcreteShellDesignLayer@1: x196
+S_ConcreteShellDesignMessage@1: i s:Text
 S_AREAOBJECTS@3: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x33/45 i i:Number2 A(b i) -o:RebarRatio -x8 -o:Hinge
 S_AREAOBJECTS@5: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 o:RebarRatio x8 -o:Hinge
 ShellEdgeRelease@1: b L(b) L(d)
@@ -454,7 +460,10 @@ S_HingeOverwrites@3: b d b b d
 S_HingeOverwrites@2: b d b -b d
 S_HingeProp@3: s:Name x@S_HingeCurveData+432   # 7410 bytes for a hinge of one curve and SAP2000's surfaces, others with their own (Z1, Z2, 2026-12-23). P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
 G_d20bcf9b_e828_4e18_b851_65ab553d76c2@1: i s:Guid b g
-G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g x2
+# 2027-01-01 (DM, SAP2000 26.3, found by the PC test of 0.5.2): an area's concrete shell design, there while the design stands in the file; the
+# same fields as SAP2000 26.0 keeps inside the area (S_AREAOBJECTS@6): for each face its stations, each with a top and a bottom layer and messages.
+G_bc8f5e7b_94bc_4b8d_8e24_fef681cb90e0@1: i s:Guid i d d d Z(N(s:Guid i i s i:Face L(s:Guid i i s x29 o:Top o:Bottom x50 L(o):Messages b):Stations)):Faces
+G_ebe18b27_f0c9_478c_aa38_282c25d14c14@1: i s:Guid x52 g:ConcreteShellDesign Y(b) b   # one byte less after a design than after none
 TYFLateralBrace@1: b i:Frame b i:Number L(s) L(d) L(d) i:Number2 L(s) L(d) L(d)
 S_FrameHingeAssign@1: -i:DistType i:Generated L(o):Hinges L(o):Results o:Overwrites -o:Hinge -x38
 S_FrameHingeAssign@2: i:DistType i:Generated L(o):Hinges L(o):Results o:Overwrites o:Hinge x38   # SAP2000 26: a frame's hinge, its overwrites and its property; P12 (2026-12-14): a user-defined hinge (DistType 5) is one S_Hinge in Hinges and one S_FrameHingeResult, Generated 1 once SAP2000 made its hinge (0 when it could not, concrete frames)

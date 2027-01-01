@@ -133,6 +133,23 @@ static class SapRunTests
                 var (made, same, odd) = CutsAgainst(Path.Combine(root, "tables"), model, CsiProgram.Etabs, solved);
                 Console.WriteLine($"      {string.Join(" ", made)}: {same:N0} values, {odd.Count} differ; left to the program: {EarlyCuts.Defs(model.Model).Left}");
                 Check(odd.Count == 0 && made.Count == 10, $"{odd.Count} differ: {string.Join(", ", odd.GroupBy(o => o.Split((char)124)[0]).Select(g => $"{g.Key} {g.Count()}"))}{Few(odd)}");
+                // Draw > Draw Section Cut in a response spectrum (refused until 0.5.2): the same lines drawn on a view give ETABS's own forces of these cuts, either side. ETABS lists the place to four decimals, so moments about it may be that far out.
+                var (f, rows) = Table(Path.Combine(root, "tables"), EarlyCuts.Name);
+                int at = Array.IndexOf(f, "F1"), drawn = 0;
+                foreach (var d in EarlyCuts.Defs(model.Model).Cuts.Where(d => d is { Quads: [var q], Group: "All" or "ALL", Turn: [_, 0, 0] } && Math.Abs(q[0][0] + q[2][0] - q[1][0] - q[3][0]) < 1e-6))
+                {
+                    var q = d.Quads![0]; double[] Mid(int i, int j, double s) => [.. Enumerable.Range(0, 3).Select(k => (q[i][k] + s * q[j][k]) / 2)];
+                    foreach (var r in rows.Where(r => r[0] == d.Name && solved.IsSpectrum(r[1])))
+                    {
+                        var said = EarlyCuts.Spectrum(solved, model, CsiProgram.Etabs, r[1], Mid(1, 2, 1), Mid(0, 3, 1), Mid(3, 0, -1), [Num(r[at + 6]), Num(r[at + 7]), Num(r[at + 8])], d.Turn[0], null);
+                        var ours = said[d.Negative ? "Right" : "Left"]!.AsArray().Select(v => v!.GetValue<double>()).ToArray(); var most = ours.Max();
+                        Check(Enumerable.Range(0, 6).All(k => Math.Abs(ours[k] - Num(r[at + k])) <= 1.01e-4 + 2e-6 * most + (k > 2 ? 1e-4 * ours[..3].Max() : 0)), $"{d.Name} drawn, {r[1]}: {string.Join(" ", ours)}; ETABS {string.Join(" ", r[at..(at + 6)])}");
+                        drawn++;
+                    }
+                }
+                Console.WriteLine($"      drawn on a view, in a spectrum: {drawn} sides");
+                Check(drawn > 0, "no cut of a spectrum was drawn");
+                Check(EarlyCuts.Spectrum(solved, model, CsiProgram.Etabs, model.Model.LoadCases.First(c => !solved.IsSpectrum(c.Name)).Name, [0, 0, 0], [1, 0, 0], [0, 0, 1], [0, 0, 0], 0, null)["other"] is not null, "another kind of case is told apart");
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
