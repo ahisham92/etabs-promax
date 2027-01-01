@@ -80,7 +80,7 @@ public sealed class SolvedMembers
         public bool Layered => Layers is not null;
     }
 
-    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain }
+    public enum LoadKind { SelfWeight, Force, Moment, Temperature, Unknown, Point, PointMoment, Strain, Strained, Target }
 
     /// <summary>
     /// A load on an element: its 0-based pattern, its direction (local when <see cref="Global"/> is false: 0, 1, 2 for
@@ -100,6 +100,8 @@ public sealed class SolvedMembers
         public double[]? Springs { get; init; }
         public double[]? Modifiers { get; init; }
         public bool Let { get; init; }
+        /// <summary>Its section is mirrored about its own axis 2.</summary>
+        public bool Mirrored { get; init; }
         /// <summary>It has hinges and nothing else that is not known (<see cref="LetHinges"/>).</summary>
         public bool Hinged { get; init; }
         /// <summary>How far its ends are from its joints, along X, Y and Z, I and then J, where the program moves its stiffness there (an insertion point with "transform frame stiffness"); null for none.</summary>
@@ -253,7 +255,7 @@ public sealed class SolvedMembers
     }
 
     private const int TagJoint = 0x2AF9, TagFrame = 0x1B59, TagShell = 0x1B60, TagPattern = 0x1F41, TagSection = 0x2329, TagShellSection = 0x232B, TagMaterial = 0x232D, TagSolid = 0x1B5F, TagSolidSection = 0x233C, TagPlane = 0x1B5E, TagPlaneSection = 0x233B, TagJointPattern = 0x1389;
-    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011;
+    private const int LoadSelfWeight = 6003, LoadTemperature = 6004, LoadStrain = 6005, LoadDeformed = 6012, LoadTarget = 6013, LoadPoint = 6006, LoadDistributed = 6007, LoadPressure = 6008, LoadArea = 6011;
 
     private static readonly byte[] ListHeader = [0xD1, 0x07, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1];
     /// <summary>What every element record has after its geometry: int32 44001 and 1.</summary>
@@ -502,6 +504,24 @@ public sealed class SolvedMembers
         _jointPatterns[number] = of;
     }
 
+    /// <summary>What a load that goes by a joint pattern counts at each of the joints: 1 where it goes by none, and null where the pattern is not known.</summary>
+    private double[]? ByJoints(int pattern, params int[] joints) =>
+        pattern == 0 ? [.. joints.Select(_ => 1.0)] : _jointPatterns.GetValueOrDefault(pattern) is { } of ? [.. joints.Select(j => of.GetValueOrDefault(j))] : null;
+
+    /// <summary>A frame's line, from its first end to its second, with how far its ends are from its joints.</summary>
+    private double[] Line(int i, int j, double[]? away) => [.. Enumerable.Range(0, 3).Select(k => Xyz[3 * j + k] - Xyz[3 * i + k] + (away is null ? 0 : away[3 + k] - away[k]))];
+
+    private double Long(int i, int j, double[]? away) => Math.Sqrt(Line(i, j, away).Sum(x => x * x));
+
+    /// <summary>The share of a frame's length that is seen along X, Y or Z, or that runs along it.</summary>
+    private double Seen(int i, int j, double[]? away, int axis, bool along)
+    {
+        var line = Line(i, j, away);
+        var all = line.Sum(x => x * x);
+        var runs = all > 0 ? line[axis] * line[axis] / all : 0;
+        return Math.Sqrt(along ? runs : Math.Max(0, 1 - runs));
+    }
+
     private static Material ReadMaterial(byte[] b, int at, int size)
     {
         var (name, q) = Str(b, at + 16);
@@ -742,17 +762,15 @@ public sealed class SolvedMembers
     }
 
     /// <summary>
-    /// Leaves to the program what was only held against SAP2000's own results (RS16, 2027-01-01): frames and shells whose stiffness is away from their joints, where
-    /// ETABS's or SAFE's own have not been seen yet.
+    /// Leaves to the program the sections and elements that only SAP2000's own results have shown (RS17, 2027-01-01). Members whose stiffness is away from their
+    /// joints are worked out in all three since ETABS's own numbers were the same (RX1, 2027-01-01).
     /// </summary>
-    public void LeaveAway()
+    public void LeaveAway(bool safe = false)
     {
-        // nor the sections and elements that only SAP2000's own numbers have shown yet
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || Sections[g.Section].I23 != 0 || Materials[Sections[g.Section].Material].Ways is not null)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
+        // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes are ETABS's own numbers too (RX7L and RX7N, 23.2, 2027-01-01), SAFE's have not been seen
+        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && (g.Varies is not null || safe && Sections[g.Section].I23 != 0 || Materials[Sections[g.Section].Material].Ways is not null)) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Materials[of.Material].Sheet is not null)) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
         for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
-        for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Away: not null } f) Frames[k] = (Frames[k].Index, f with { Why = f.Why ?? "its stiffness is offset from its joints", Hinged = false });
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Away: not null } s) Shells[k] = s with { Why = s.Why ?? "it is offset from its joints" };
     }
 
     /// <summary>A joint's movement at a place <paramref name="away"/> from it that it holds rigidly.</summary>
@@ -806,7 +824,10 @@ public sealed class SolvedMembers
             if ((code & 1) != 0) springs[k] = 0;
             if ((code & 2) != 0) springs[6 + k] = 0;
         }
-        if (!Zero(b, r + 60, 4)) let = true;
+        // 1 where its section is mirrored about its own axis 2 (RX1's QC1, ETABS 23.2, 2027-01-01): the other way round along axis 3, which changes nothing but the
+        // sign of what couples its two axes.
+        var mirrored = I32(b, r + 60) == 1;
+        if (!mirrored && !Zero(b, r + 60, 4)) let = true;
         double oi = F64(b, r + 65), oj = F64(b, r + 73);
         // The rigid zone factor comes after the two offsets, as in the program's own form and its API (0 in every file seen
         // so far); anything else there is not known.
@@ -881,6 +902,7 @@ public sealed class SolvedMembers
         var hinged = first.Count + last.Count == 0 && second.Count > 0 && second.All(x => x.Tag == Hinge && x.Size == 28);
         if (!hinged && first.Count + second.Count + last.Count > 0) return No(Within);
         var list = new List<Load>(loads.Count);
+        static int Way(int dir) => dir == 45 ? -1 : 1; // a bend about axis 2 counts the other way round (RSK2)
         foreach (var (tag, t, n) in loads)
         {
             int kind = I32(b, t), pattern = I32(b, t + 8) - 1, dir = I32(b, t + 12);
@@ -889,19 +911,36 @@ public sealed class SolvedMembers
             {
                 // along Z, or along X or Y where a pattern carries part of the weight sideways (a notional load; DIA, ETABS 23.2, 2026-12-31)
                 case LoadSelfWeight when kind == 1 && dir is >= 21 and <= 23 && n == 28: list.Add(new(LoadKind.SelfWeight, pattern, true, dir - 21, [F64(b, t + 20)], [])); break;
-                case LoadTemperature when kind == 4 && dir == 0 && n == 28: list.Add(new(LoadKind.Temperature, pattern, false, 0, [F64(b, t + 20)], [])); break;
-                // what a tendon is shortened by, to have its force: a part of its length, by a joint pattern, the two joints' mean
-                case LoadStrain when kind == 1 && dir == 41 && n == 28 && _jointPatterns.GetValueOrDefault(I32(b, t + 16)) is { } by:
-                    list.Add(new(LoadKind.Strain, pattern, false, 0, [F64(b, t + 20) * (by.GetValueOrDefault(i) + by.GetValueOrDefault(j)) / 2], []));
+                // even over the section, or so much a length along axis 2 or 3, which bends it; by a joint pattern, the two joints' values
+                case LoadTemperature when kind == 4 && dir is 0 or 2 or 3 && n == 28 && ByJoints(I32(b, t + 16), i, j) is { } warm:
+                    var degrees = F64(b, t + 20);
+                    if (dir == 0) list.Add(new(LoadKind.Temperature, pattern, false, 0, [degrees * (warm[0] + warm[1]) / 2], []));
+                    else { degrees *= Materials[Sections[sec].Material].Alpha * (dir == 2 ? -1 : 1); list.Add(new(LoadKind.Strained, pattern, false, dir == 2 ? 5 : 4, [degrees * warm[0], degrees * warm[1]], [])); }
                     break;
-                // 11-13 forces along the local axes, 21-23 along X, Y and Z, 14 a moment about axis 1
-                case LoadDistributed when kind == 1 && dir is (>= 11 and <= 14) or (>= 21 and <= 23):
+                // what a tendon is shortened by, to have its force: a part of its length, by a joint pattern, the two joints' mean
+                case LoadStrain when kind == 1 && dir == 41 && n == 28 && ByJoints(I32(b, t + 16), i, j) is { } by:
+                    list.Add(new(LoadKind.Strain, pattern, false, 0, [F64(b, t + 20) * (by[0] + by[1]) / 2], []));
+                    break;
+                // a strain given to it: 42 and 43 sheared, 44 twisted, 45 and 46 bent; a deformation is the same strain's sum along it
+                case LoadStrain when kind == 1 && dir is >= 42 and <= 46 && n == 28 && ByJoints(I32(b, t + 16), i, j) is { } bent:
+                    list.Add(new(LoadKind.Strained, pattern, false, dir - 41, [Way(dir) * F64(b, t + 20) * bent[0], Way(dir) * F64(b, t + 20) * bent[1]], []));
+                    break;
+                case LoadDeformed when kind == 1 && dir is >= 41 and <= 46 && n == 24:
+                    var even = Way(dir) * F64(b, t + 16) / Long(i, j, away);
+                    list.Add(new(LoadKind.Strained, pattern, false, dir - 41, [even, even], []));
+                    break;
+                // 11-13 forces along the local axes, 14-16 moments about them, 21-26 along and about X, Y and Z, 31-36 projected: a force over the length as seen along
+                // the axis, a moment over the length that runs along it (RSK2, SAP2000 26.3, and RXK1, ETABS 23.2, 2027-01-01)
+                case LoadDistributed when kind == 1 && dir is (>= 11 and <= 16) or (>= 21 and <= 26) or (>= 31 and <= 36):
                     var c = I32(b, t + 20);
                     if (c is < 2 or > 1000 || n != 28 + 16 * c || I32(b, t + 24 + 8 * c) != c) return No("it has a load of a kind not read yet");
                     var v = new double[c]; var x = new double[c];
-                    for (var k = 0; k < c; k++) { v[k] = F64(b, t + 24 + 8 * k); x[k] = F64(b, t + 28 + 8 * c + 8 * k); }
-                    list.Add(new(dir == 14 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, dir == 14 ? 0 : dir % 10 - 1, v, x));
+                    var seen = dir > 30 ? Seen(i, j, away, (dir % 10 - 1) % 3, dir % 10 > 3) : 1;
+                    for (var k = 0; k < c; k++) { v[k] = F64(b, t + 24 + 8 * k) * seen; x[k] = F64(b, t + 28 + 8 * c + 8 * k); }
+                    list.Add(new(dir % 10 > 3 ? LoadKind.Moment : LoadKind.Force, pattern, dir > 20, (dir % 10 - 1) % 3, v, x));
                     break;
+                // a force it is to be brought to gives nothing in a linear case (RSK2's FTF, all zeros); a nonlinear one is left to the program
+                case LoadTarget when kind == 1: list.Add(new(LoadKind.Target, pattern, false, 0, [], [])); break;
                 default:
                     return No("it has a load of a kind not read yet");
                 // One force or moment at a point, a record each: its value, then its place along the length (the small model with
@@ -914,7 +953,7 @@ public sealed class SolvedMembers
             }
         }
         if (varies?.Warms is double.NaN && list.Any(l => l.Kind == LoadKind.Temperature)) return No("it is warmed and a piece of two materials hardly changes at its end");
-        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies };
+        return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, Mirrored = mirrored };
     }
 
     private Plane ReadPlane(byte[] b, int at, int size, List<(int At, int Size)> sections)

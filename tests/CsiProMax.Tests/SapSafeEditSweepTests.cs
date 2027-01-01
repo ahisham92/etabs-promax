@@ -325,6 +325,36 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("edit sweep: SAP2000's own import of a drawing with every layer ticked, and its own reversed beam, go into the .sdb (D7-all, R1, SAP2000 26.3, 2027-01-01)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-d7-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "d.sdb");
+                Build("sap2000", file);
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model); var m = link.Model;
+                static string Count(StructuralModel x) => $"{x.LineAssigns.Count} {x.AreaAssigns.Count} {string.Join(" ", SapOtherObjects.List(x).GroupBy(o => o.Kind).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Key + g.Count()))} curved {x.Curves?.Count ?? 0}";
+                var before = Count(m);
+                var (frame, area) = (m.FrameSections[0].Name, m.ShellSections[0].Name);
+                // clear of the model: a mesh as a solid with a side and an edge, a point as a joint and a link of one joint, a line as a frame and a link, an arc
+                double[] P(double x, double y, double z) => [300 + x, y, z];
+                double[][] box = [P(0, 110, 0), P(1, 110, 0), P(0, 112, 0), P(1, 112, 0), P(0, 110, 3), P(1, 110, 3), P(0, 112, 3), P(1, 112, 3)];
+                double[][] lines = [[.. P(0, 0, 3), .. P(4, 0, 3)], [.. box[0], .. box[1]], [.. P(2, 71, 3), .. P(3, 70, 3)]];
+                double[][] links = [P(0, 60, 3), lines[0]];
+                EtabsObjectTools.All.First(t => t.Name == "add_dxf_model").Invoke(JsonSerializer.SerializeToElement(new
+                {
+                    kind = "3d", beam = frame, column = frame, brace = frame, floor = area, wall = area, frames = lines, frame_layers = new[] { "LN", "SO", "AR" }, areas = new[] { new[] { box[5], box[1], box[0], box[4] } }, area_layers = new[] { "SO" },
+                    curves = new[] { new[] { 2, 302.7071067811865475, 70.70710678118655, 3, 6 } }, links, link_layers = new[] { "PT", "LN" }, solids = new[] { box }, solid_layers = new[] { "SO" }, joints = new[] { P(0, 60, 3) }, joint_layers = new[] { "PT" },
+                }), link);
+                Edits("sap2000").First(e => e.Name == "reverse a beam with a trapezoid load").Edit(link);
+                if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said);
+                var n = ProgramModelOpen.ReadItself(file)!.Model;
+                var got = before + " -> " + Count(n) + "; " + string.Join(", ", StructureTools.Groups(n).Where(g => g.Name is "LN" or "SO" or "PT" or "AR").OrderBy(g => g.Name, StringComparer.Ordinal).Select(g => $"{g.Name} {g.Members.Count}"))
+                    + "; " + string.Join(" / ", n.LineLoads.Where(l => l.Tokens.Contains("FSTART")).Select(l => $"{CsiProMax.E2k.E2kText.Value(l.Tokens, "FSTART")} to {CsiProMax.E2k.E2kText.Value(l.Tokens, "FEND")} from {CsiProMax.E2k.E2kText.Value(l.Tokens, "RDSTART")} to {CsiProMax.E2k.E2kText.Value(l.Tokens, "RDEND")}").Distinct().Order(StringComparer.Ordinal));
+                if (!got.EndsWith("AR 1, LN 2, PT 2, SO 3; 2 to 8 from 0.2 to 0.9 / 8 to 2 from 0.1 to 0.8", StringComparison.Ordinal)) throw new Exception(got + " | " + said);
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         // In parts, so that several machines share them: one of the two alone took over ten minutes of a part of the checks (2027-01-01).
         foreach (var (program, part) in new[] { "sap2000", "safe" }.SelectMany(p => Enumerable.Range(1, Parts).Select(k => (p, k))))
             yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}, part {part} of {Parts}", () =>

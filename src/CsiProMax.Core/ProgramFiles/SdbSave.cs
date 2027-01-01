@@ -3521,6 +3521,8 @@ public static partial class SdbSave
                 var (g, kind, obj) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
                 // A new object goes into group ALL with it (the writer's add does that).
                 if (g == "ALL" && (owned.Contains((kind, obj)) || owned.Contains(("Frame", obj)) || owned.Contains(("Area", obj)) || owned.Contains(("Joint", obj)))) continue;
+                // a new link is made after the groups (below), and goes into them then
+                if (kind == "Link" && !ByKey(was, "CONNECTIVITY - LINK", "Link").ContainsKey(obj)) continue;
                 Do($"{kind.ToLowerInvariant()} {obj} into group {g}", e => e.AddToGroup(g, kind, obj));
             }
         }
@@ -4991,6 +4993,7 @@ public static partial class SdbSave
             var fd = S(assign[0], "LinkFDProp") is { Length: > 0 } given && given != "None" ? given : null;
             Do($"add link {name} from {ji} to {jj} ({prop}{(fd is null ? "" : ", " + fd)})", e => { e.AddLink(name, ji, jj, prop); if (fd is not null) e.SetLinkFdProperty(name, fd); if (modifier != 1) e.SetLinkModifier(name, modifier); if (axes1 != 0 || axes2 is not null) e.SetLocalAxes("Link", name, axes1, axes2); });
             foreach (var (t, _) in linkLoads) if (T(now, t).Any(x => S(x, "Link") == name)) LinkLoads(name, t, had: false);
+            foreach (var g in T(now, "GROUPS 2 - ASSIGNMENTS").Where(x => S(x, "ObjectType") == "Link" && S(x, "ObjectLabel") == name && S(x, "GroupName") != "ALL").Select(x => S(x, "GroupName"))) Do($"link {name} into group {g}", e => e.AddToGroup(g, "Link", name));
         }
         // A link the file has, given another link property (LinkObj.SetProperty), is written as SAP2000 26.3 saved it in P20a
         // (pc-captures/sap-forms/P20, 2026-12-16; SdbEdits.SetLinkProperty) when that is all that changed: its frequency
@@ -5107,6 +5110,14 @@ public static partial class SdbSave
                         Handled(overwrites, gone);
                         Do($"frame {frame}'s concrete design overwrites taken off, as it has no design", e => e.RemoveConcreteOverwrite(frame));
                     }
+            // Overwrites reset (SAP2000's Reset All Overwrites) leave the frame with no row at all until its design is asked for again (REF9's O2-6, 2027-01-01).
+            if (kind == "Concrete")
+                foreach (var (frame, gone) in had.Where(h => !ByKey(now, overwrites, "Frame").ContainsKey(h.Key) && ByKey(now, "CONNECTIVITY - FRAME", "Frame").ContainsKey(h.Key)
+                    && designed.TryGetValue(h.Key, out var still) && S(still, "DesignProc") != "No Design" && !T(now, "FRAME DESIGN PROCEDURES").Any(p => S(p, "Frame") == h.Key && S(p, "DesignProc") == "No Design")))
+                {
+                    Handled(overwrites, gone);
+                    Do($"frame {frame}'s concrete design overwrites reset", e => e.RemoveConcreteOverwrite(frame));
+                }
             foreach (var (frame, r) in ByKey(now, overwrites, "Frame"))
             {
                 var old = had.GetValueOrDefault(frame);

@@ -106,7 +106,7 @@ internal sealed partial class SolvedResults
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         if (_sap) m.LetHinges();
-        else m.LeaveAway(); // members whose ends are away from their joints were held against SAP2000's own numbers only (RS16, 2027-01-01)
+        else m.LeaveAway(safe: Wrote(y.BasePath + ".LOG", "SAFE")); // what only SAP2000's own numbers have shown (RS17, 2027-01-01)
         _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {
@@ -128,7 +128,7 @@ internal sealed partial class SolvedResults
     private readonly bool _safe201;
 
     /// <summary>Whether the .LOG beside the files names a program, and a version of it, as the one that ran them.</summary>
-    private static bool Wrote(string log, string program, string version = "")
+    internal static bool Wrote(string log, string program, string version = "")
     {
         try { return File.Exists(log) && File.ReadLines(log).FirstOrDefault(l => l.Trim().Length > 0)?.Trim() is { } first && first.StartsWith(program, StringComparison.OrdinalIgnoreCase) && first.Contains(version, StringComparison.Ordinal); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }

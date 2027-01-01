@@ -780,6 +780,7 @@ Test("modeler: a building is modelled with no ETABS and saved as an ETABS text f
         Call(mcp, "add_section", """{"name":"S180","kind":"slab","thickness":0.18}""");
         Call(mcp, "add_section", """{"name":"W200","kind":"wall","thickness":0.2}""");
         Check(Refused(mcp, "add_section", """{"name":"X","kind":"slab","thickness":0.2,"material":"Gold"}""").Contains("C30/37"), "an unknown material lists the real ones");
+        Check(Refused(mcp, "add_section", """{"name":" ","kind":"wall","thickness":0.2}""").Contains("needs a name"), "a section named with a blank, which the text files lose");
         Equal(8, (int)Call(mcp, "add_columns", """{"points":[[0,0],[6,0],[6,5],[0,5]],"section":"C400"}""")["added"]!, "columns on both stories");
         var beams = Call(mcp, "add_beams", """{"lines":[[0,0,6,0],[6,0,6,5],[6,5,0,5],[0,5,0,0]],"section":"B250x500"}""");
         Equal(8, (int)beams["added"]!, "beams"); Equal("B1@L1", (string)beams["names"]![0]!, "names carry the story");

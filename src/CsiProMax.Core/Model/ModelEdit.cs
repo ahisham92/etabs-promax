@@ -478,7 +478,7 @@ public static class ModelEdit
     /// on its model a joint goes anywhere: on the lowest level at or above it, as the file's own joints are read, and one above
     /// the highest level that far above it. In the programs with stories an end is on a level. (Checking the .dxf import on a
     /// SAP2000 file, 2026-12-31: a frame at a height without a level was refused, drawn or imported.)</summary>
-    internal static (int Level, double Below)[] PlacesOf(this StructuralModel m, IReadOnlyList<double> heights)
+    public static (int Level, double Below)[] PlacesOf(this StructuralModel m, IReadOnlyList<double> heights)
     {
         // ETABS has joints between its levels too: each hangs under the lowest level above it (the release after 0.5.2, Ahmed 2027-01-01). One
         // above the top story is that far over it, and one under the base hangs under the base's own level (F14 and F15 of refused-5). Not where

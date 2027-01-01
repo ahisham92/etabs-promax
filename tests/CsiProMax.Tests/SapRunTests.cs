@@ -644,6 +644,27 @@ static class SapRunTests
             foreach (var (name, data) in made) Same("RS20", Path.Combine(folder, "../tables"), name, data);
         }, "solved-sap-slant"));
 
+        // Any script's run (RSM1, RSK1 of pc-captures/one-check/rs): every element's numbers in every load case of one step, and what is left to the program.
+        if (Environment.GetEnvironmentVariable("CPM_SAP_NUMBERS") is { Length: > 0 } ran)
+            yield return ("sap2000's own numbers: every element of a small model of our own in every load case (CPM_SAP_NUMBERS)", () =>
+            {
+                var (model, solved) = Open(Directory.GetFiles(ran, "*.sdb").Single(), Path.Combine(ran, "results"));
+                foreach (var (name, why) in solved.Members.Frames.Select(f => (f.Frame.Name, f.Frame.Why)).Concat(solved.Members.Shells.Select(s => (s.Name, s.Why))).Concat(solved.Members.Solids.Select(s => (s.Name, s.Why))).Concat(solved.Members.Planes.Select(s => (s.Name, s.Why))))
+                    if (why is not null) Console.WriteLine($"      {name}: {why}");
+                var all = new List<string>();
+                foreach (var file in Directory.GetFiles(Path.Combine(ran, "numbers")).Order(StringComparer.Ordinal))
+                {
+                    var call = Path.GetFileNameWithoutExtension(file);
+                    if (!call.StartsWith("Frame", StringComparison.Ordinal) && !call.StartsWith("Area", StringComparison.Ordinal) && !call.StartsWith("Solid", StringComparison.Ordinal)) continue;
+                    if (solved.Take(call) is { } not) { Console.WriteLine($"      {call}: {not}"); continue; }
+                    var cases = Table(Path.Combine(ran, "numbers"), call) is var (f, rows) ? rows.Select(r => r[Array.IndexOf(f, "LoadCase")]).Distinct().ToList() : [];
+                    var odd = Compare(Path.Combine(ran, "numbers"), call, solved, _ => true, _ => true, out var n).Where(o => call != "FrameForce" || !o.Contains("only SAP2000's", StringComparison.Ordinal)).ToList(); // the stations under a point load come with the program's own rows
+                    var bad = odd.Select(o => o.Split(' ')[1].TrimEnd(':')).ToHashSet();
+                    Console.WriteLine($"      {call}: same {string.Join(" ", n.Keys.Where(k => !bad.Contains(k)))}; not worked out {string.Join(" ", cases.Except(n.Keys))}; differ {string.Join(" ", bad)}{string.Concat(odd.GroupBy(o => o.Split(' ')[1]).SelectMany(g => g.Take(4)).Select(o => "\n          " + o))}");
+                    all.AddRange(odd);
+                }
+                Check(all.Count == 0, $"{all.Count} differ");
+            });
         if (Environment.GetEnvironmentVariable("CPM_SAP_SMALL") is { Length: > 0 } others)
             yield return ("sap2000's own runs: the smaller tables of other models (CPM_SAP_SMALL: folders of a run with its tables)", () =>
             {
