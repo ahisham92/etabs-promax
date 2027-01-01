@@ -383,6 +383,15 @@ static class RunMonitorTests
                 Check(EngineRun.SourceToRunFrom(back, CsiProgram.Etabs) is null, "a changed model goes in from its text file");
                 File.SetLastWriteTimeUtc(edb, DateTime.UtcNow.AddHours(1));
                 Check(EngineRun.SourceToRunFrom(model, CsiProgram.Etabs) is null, "an .EDB written since is not the model that was opened");
+                Check(EngineRun.WhyAsText(model, CsiProgram.Etabs, []) is { } said && said.Contains("written by something else"), "and the run says why it goes in as text");
+                // Two stamps at once never leave the model without its file (an unchanged .EDB went in as text, 2027-01-01).
+                var from = model.OpenedFrom;
+                var seen = 0;
+                {
+                    var stamps = Enumerable.Range(0, 2).Select(_ => Task.Run(() => { for (var n = 0; n < 40; n++) CsiProMax.Model.ModelFile.Stamp(model); })).ToArray();
+                    while (!Task.WaitAll(stamps, 0)) if (!ReferenceEquals(model.OpenedFrom, from)) seen++;
+                }
+                Check(seen == 0 && ReferenceEquals(model.OpenedFrom, from), $"a stamp never takes the model's file off it, not even for a moment ({seen})");
                 var copy = EngineRun.SeedCopy(edb, Path.Combine(folder, "Tower (CSI ProMax run).EDB"));
                 Check(copy is not null && File.ReadAllText(copy) == "edb" && File.Exists(edb), "the run works on a copy; the engineer's file stays");
             }

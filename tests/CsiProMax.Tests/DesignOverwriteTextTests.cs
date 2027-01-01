@@ -135,9 +135,9 @@ static class DesignOverwriteTextTests
             var now = ModelUnits.Convert(m, nmm);
             string Said(Dictionary<string, List<Dictionary<string, string>>>? tables) => string.Join(" ", tables!.SelectMany(t => t.Value).SelectMany(r => r).Select(f => $"{f.Key}={f.Value}"));
             var (frame, rows, lines) = (Said(now.LineAssigns[0].Tables), Said(now.DefinitionTables), string.Join(" ", now.Passthrough.SelectMany(r => r.Lines)));
-            Check(frame == "StudCapacity=80000 PlWidth=200 PlThick=12 PlateFy=355 DrivingForce=65 LLRF=0.8 za=150 zs=100 Iw=1000000000000 Ry=1.25 Ry=345", frame);
+            Check(frame == "StudCapacity=80000 PlWidth=200 PlThick=12 PlateFy=355 DrivingForce=65 LLRF=0.8 za=0.15 zs=0.1 Iw=1000000000000 Ry=1.25 Ry=345", frame);
             Check(rows == "Frame=1 Ns=500000 Ms3=120000000 NetAbs=30 Vv2=90000 Frame=1 HoleSpacing=600 Mn33LTB=12000000 CamAbsMax=152.4 MinBmSpan=7200 CoverTop=20 PTCGSTop=25 PhiTen=0.9", rows);
-            Check(lines.Contains("STUDSTRENGTH 80000  CPLATEWIDTH 200  P0 65  LLRF 0.8") && lines.Contains("za 150  RY 1.1"), lines);
+            Check(lines.Contains("STUDSTRENGTH 80000  CPLATEWIDTH 200  P0 65  LLRF 0.8") && lines.Contains("za 0.15  RY 1.1"), lines);
             var there = Said(ModelUnits.Convert(now, knm).LineAssigns[0].Tables);
             Check(there.Split(' ').Zip(Said(m.LineAssigns[0].Tables).Split(' ')).All(p => Same(p.First[(p.First.IndexOf('=') + 1)..], p.Second[(p.Second.IndexOf('=') + 1)..])), "not the same there and back: " + there);
             Check(Words(E2kWriter.Write(now, null, []).Split('\n'))["COMPOSITEDATA B1 Story1 STUDSTRENGTH"] == "80000", "the text has the old number");

@@ -426,6 +426,13 @@ public static class EngineRun
                 {
                     lock (Gate) Lines.Add($"{program.Name} opens this model with no steel code and may then give no result tables; its copy could not be given another code first: {ex.Message}");
                 }
+            // Never in silence: a model with a file of its own that goes in as text says why before the program starts, and in
+            // the Run Report, also of a run given up (an unchanged .EDB took 9 minutes that way, Ahmed's PC 2027-01-01).
+            if (meshed is null && copyName is not null && !asText && WhyAsText(_model!.Model, program, Said()) is { } whyText)
+            {
+                lock (Gate) Lines.Add(whyText);
+                mon.Notice(whyText);
+            }
             window = meshed is not null ? ScratchProgram.Start(program, ctx, meshed, asIs: true, name: copyName) : ScratchProgram.Start(program, ctx, file, asIs: !mustAnalyse, name: copyName);
             // A copy with its finished analysis is tried once more in a new window before it is given up: ETABS ended while a large
             // one was opening, and its analysis of 35 minutes was removed with it (large timed run, 2026-12-31).
@@ -1830,18 +1837,15 @@ public static class EngineRun
     /// </remarks>
     internal static string? MeshStamp(string textFile, OfflineEtabs model)
     {
-        var planes = model.Model.WorkPlanes;
         try
         {
-            model.Model.WorkPlanes = null;
             var text = string.Join("\n", File.ReadLines(textFile).Where(l => !l.StartsWith("$ File ", StringComparison.Ordinal)));
-            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model)
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text + "\n" + ModelFile.Stamp(model.Model, workPlanes: false)
                 // the copy of an earlier run, and its results, had the file's wrong design sections: never taken again
                 + model.Model.OpenedFrom?.Mended);
             return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
-        finally { model.Model.WorkPlanes = planes; }
     }
 
     /// <summary>The stamp as runs before 2026-11-29 wrote it (the model's JSON as it was in memory), to know their copies.</summary>
@@ -1954,6 +1958,19 @@ public static class EngineRun
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return null; }
     }
 
+    private static List<string> Said() { lock (Gate) return [.. Lines]; }
+
+    /// <summary>Why a model opened from its program's own file goes in as its text file instead; null for a model with no such file.</summary>
+    internal static string? WhyAsText(StructuralModel model, CsiProgram program, IReadOnlyList<string> said)
+    {
+        if (model.OpenedFrom is not { Path.Length: > 0 } from || !Path.GetExtension(from.Path).Equals(ScratchProgram.ModelExtension(program), StringComparison.OrdinalIgnoreCase)) return null;
+        var name = Path.GetFileName(from.Path);
+        var why = !File.Exists(from.Path) ? "the file is no longer there"
+            : Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2 ? "the file was written by something else since it was opened here"
+            : said.LastOrDefault(l => l.Contains("could not", StringComparison.Ordinal) && l.Contains(name, StringComparison.OrdinalIgnoreCase)) ?? "the run's copy of it could not be made";
+        return $"AS A TEXT FILE: {program.Name} gets the model as its text file and not {name} itself: {why.TrimEnd('.')}. The import takes longer, and the mesh is built again.";
+    }
+
     /// <summary>
     /// Writes the edited model into a copy of the engineer's own model file, with no program (ETABS .EDB only, in the
     /// format the writer knows): the copy is read back and must be the model, or nothing is kept. The path is null when
@@ -1992,13 +2009,21 @@ public static class EngineRun
     /// <summary>Copies the engineer's file to the run copy's name (the engineer's file is only read); null when it cannot.</summary>
     internal static string? SeedCopy(string source, string copy)
     {
-        try
+        // A virus scanner or a cloud folder can hold a file just written for a moment: tried again before the text file is taken.
+        for (var go = 0; ; go++)
         {
-            File.Copy(source, copy, overwrite: true);
-            File.SetAttributes(copy, FileAttributes.Normal);
-            return NoPanels(null, copy) ? copy : null;
+            string why;
+            try
+            {
+                File.Copy(source, copy, overwrite: true);
+                File.SetAttributes(copy, FileAttributes.Normal);
+                if (NoPanels(null, copy)) return copy;
+                why = "its slab panels could not be taken out";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { why = ex.Message; }
+            if (go == 3 || !File.Exists(source)) { lock (Gate) Lines.Add($"A copy of {Path.GetFileName(source)} could not be made for the run: {why}"); return null; }
+            Thread.Sleep(500);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     /// <summary>Takes the slab panels and support lines out of a run's copy of an .EDB or .FDB: their record is a guess

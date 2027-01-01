@@ -257,7 +257,7 @@ static class EdbOwnDefinitionTests
                         {
                             ("leans", true) => "0,3000 0,100 3000,3000 200,200", ("leans", false) => "1500,1500 250,250 3000,3000 200,200",
                             ("sloped top", true) => "0,4000 0,0 3000,1 200,0", ("sloped top", false) => "1500,2000 0,0 3000,4000 200,200",
-                            ("corner thicknesses", true) => "0,3000 0,0 3000,3000 400,300", ("corner thicknesses", false) => "1500,1500 0,0 3000,3000 350,350",
+                            ("corner thicknesses", true) => "0,3000 0,0 3000,3000 200,200", ("corner thicknesses", false) => "1500,1500 0,0 3000,3000 200,200",
                             (_, true) => "0,3000 0,0 3000,1 200,0", _ => "",
                         };
                         Check(wanted.Length == 0 || made == wanted, $"{how}, {(pier ? "pier" : "spandrel")}: {made}, not {wanted}");
@@ -279,8 +279,9 @@ static class EdbOwnDefinitionTests
                 e.SetWallOverwrites(true, name, pier, new Dictionary<string, string?> { ["LLRF"] = "0.8" });
                 var back = ProgramModel.Open(ProgramFile.Read(model.Write()));
                 var made = WallRecords(back, "WallSection");
-                Check(made.Count == 4 && Unlike(made[3], section) == "4", "the wall's own section but for its pier: " + Unlike(made[3], section));
-                Check(WallRecords(back, "WallOverwrite").Count == 4 && Math.Abs(WallRecords(back, "WallOverwrite")[3].Items![16].Double + 0.8) < 1e-12, "the value is on the new pier");
+                // The wall's former pier has no wall any more: ETABS lists no section and no overwrite of it (GA, W-corners, 2027-01-01).
+                Check(made.Count == 3 && Unlike(made[2], section) == "4", $"{made.Count} sections; the wall's own section but for its pier: " + Unlike(made[^1], section));
+                Check(WallRecords(back, "WallOverwrite").Count == 3 && Math.Abs(WallRecords(back, "WallOverwrite")[2].Items![16].Double + 0.8) < 1e-12, "the value is on the new pier");
                 Check(e.Unproven.Count > 0, "it is said to be not proven");
             });
         }

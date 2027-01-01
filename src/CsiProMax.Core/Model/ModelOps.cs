@@ -813,11 +813,13 @@ public static partial class ModelOps
     /// distance from the new I end (W16a/W16 of FINALSAVES2, 2026-12-17: B1@Story2's Dead point force at relative 0.25,
     /// absolute 1.5 m, read back at 0.25 / 1.5 after Reverse Frame Connectivity), and the line keeps it unchanged too.
     /// </summary>
-    public static Obj Reverse(StructuralModel m, Obj o, bool pointForcesStay = false)
+    /// <param name="local">SAP2000's "Keep Assigns in Same Local Orientation": only the two joints change places; everything on the frame keeps its
+    /// words, so it goes to the other end with them (REV2 of gaps-053, 2027-01-01).</param>
+    public static Obj Reverse(StructuralModel m, Obj o, bool pointForcesStay = false, bool local = false)
     {
         if (!o.Line) throw new ArgumentException($"{o} is a slab or wall; Reverse Frame Connectivity reverses frames.");
         var line = m.Line(o.Label)!;
-        if (Shares(m) && (line.StoriesBelowI != 0 || line.Kind == LineKind.Column)) return ReverseUpright(m, o);
+        if (Shares(m) && (line.StoriesBelowI != 0 || line.Kind == LineKind.Column)) return ReverseUpright(m, o, local);
         if (line.StoriesBelowI != 0 || line.Kind == LineKind.Column) throw new ArgumentException($"{o} is a {(line.Kind == LineKind.Column ? "column" : "frame from the story below")}; the Modeler keeps it running upward.");
         // A force of one size along the whole beam is the same from either end, also where its line gives it as a
         // trapezoid: ETABS 23.2 kept its record (X06 of FINALSAVES3, 2026-12-22: B1@Story2's Dead 12 to 12, 0 to 1).
@@ -834,8 +836,8 @@ public static partial class ModelOps
             throw new ArgumentException($"{o} has a load ({held}) that no save shows reversed: take it off first, or reverse it in the program.");
         var assign = m.LineAssigns.First(a => a.Label == o.Label && a.Story == o.Story);
         // ETABS's own hinge lines hold more than the plain hinge does: they go over whole.
-        var tails = Shares(m) ? HingesAt(m, o, d => 1 - d) : [];
-        var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => h with { At = 1 - h.At }).ToList();
+        var tails = Shares(m) ? HingesAt(m, o, d => local ? d : 1 - d) : [];
+        var hinges = PropertyDefs.HingesOf(m, o.Label, o.Story).Select(h => local ? h : h with { At = 1 - h.At }).ToList();
         var shared = m.LineAssigns.Count(a => a.Label == o.Label) > 1;
         var target = line;
         // In an ETABS model the same beam of several stories, reversed, keeps one label for them all (B19 to B26 of REV1, 2027-01-01).
@@ -852,8 +854,9 @@ public static partial class ModelOps
         }
         else (line.PointI, line.PointJ) = (line.PointJ, line.PointI);
         foreach (var c in (m.Curves ?? []).Where(c => c.Kind == "line" && c.Label == o.Label && c.Story == o.Story)) { c.Label = target.Label; EtabsObjects.Turn(c); }
-        TurnEnds(assign);
-        if (m.Target == ProgramOptions.Sap2000) foreach (var l in m.LineLoads.Where(l => l.Object == target.Label && l.Story == o.Story)) TurnPlace(l);
+        if (!local) TurnEnds(assign);
+        if (!local && m.Target == ProgramOptions.Sap2000) TurnAngle(assign);
+        if (!local && m.Target == ProgramOptions.Sap2000) foreach (var l in m.LineLoads.Where(l => l.Object == target.Label && l.Story == o.Story)) TurnPlace(l);
         PropertyDefs.SetHinges(m, target.Label, o.Story, tails.Count > 0 ? [] : hinges);
         PutHinges(m, new Obj(true, target.Label, o.Story), tails);
         return new Obj(true, target.Label, o.Story);
