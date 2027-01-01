@@ -429,7 +429,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public IReadOnlyList<CsiProMax.Assistant.Tools.SectionSize> FrameSizes() => Model.FrameSections
         .Where(s => s.Number("D") is > 0)
-        .Select(s => new CsiProMax.Assistant.Tools.SectionSize(s.Name, s.Shape, s.Number("D") ?? 0, s.Number("B") ?? 0, s.Number("TF") ?? 0, s.Number("TW") ?? 0, Gap: s.Number("DIS") ?? 0)).ToList();
+        .Select(s => new CsiProMax.Assistant.Tools.SectionSize(s.Name, s.Shape, s.Number("D") ?? 0, s.Number("B") ?? 0, s.Number("TF") ?? 0, s.Number("TW") ?? 0, Gap: s.Number("DIS") ?? s.Number("FILLETRADIUS") ?? 0)).ToList();
 
     public IReadOnlyList<(string Name, double Thickness)> AreaSizes() =>
         Model.ShellSections.Where(s => s.Thickness is > 0).Select(s => (s.Name, s.Thickness ?? 0)).ToList();
@@ -899,6 +899,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             foreach (var area in Model.Areas.Where(x => x.Kind == AreaKind.Floor))
                 if (saved.Areas.Find(x => x.Label == area.Label)?.Kind == AreaKind.Null && Model.AreaAssigns.Where(a => a.Label == area.Label).All(a => a.Section == "None"))
                     area.Kind = AreaKind.Null;
+        if (written && from.Mended is not null) Tools.EngineRun.DropBeforeMend(this);
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         // The joints of a design strip taken off stay in the file on their own; the Engine shows them, as it does once the file

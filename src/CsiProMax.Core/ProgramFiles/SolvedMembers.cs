@@ -457,6 +457,12 @@ public sealed class SolvedMembers
             var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
             if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
         }
+        // a link ends at a corner as a frame does: those that tie a released edge to its joints get ETABS's tie too (XR0WB to XR8WB and XS0WB to XS4WB of RX7L, ETABS 23.2, 2027-01-01)
+        foreach (var (at, _) in Of(TagLink))
+        {
+            var (_, q) = Str(b, at + 16);
+            if (I32(b, q + 85) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 89) - 1, I32(b, q + 93) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
+        }
         foreach (var (at, size) in Of(TagShell)) Shells.Add(ReadShell(b, at, size));
         var plane = Of(TagPlaneSection);
         foreach (var (at, size) in Of(TagPlane)) Planes.Add(ReadPlane(b, at, size, plane));
@@ -825,11 +831,14 @@ public sealed class SolvedMembers
     public void LeaveAway(bool safe = false, bool masses = false)
     {
         // nor the sections and elements that only SAP2000's own numbers have shown yet; an angle's coupled axes, a frame that changes along its length and a material unlike along its axes are ETABS's
-        // own numbers too (RX7L and RX7N, 23.2, 2027-01-01), a shell with a modifier of 0 is not, once it is warmed
+        // own numbers too (RX7L and RX7N, 23.2, 2027-01-01)
         bool Other(int material) => Materials[material] is var m && (m.Aslant || safe && m.Ways is not null);
         for (var k = 0; k < Frames.Count; k++) if (Frames[k].Frame is { Why: null } g && ((masses || safe) && g.Varies is not null || safe && Sections[g.Section].I23 != 0 || Other(Sections[g.Section].Material))) Frames[k] = (Frames[k].Index, g with { Why = $"section {Sections[g.Section].Name} {(g.Varies is null ? "couples its axes" : "is not a prismatic one")}" });
         for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Layers is not null || of.Membrane || Other(of.Material))) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} is not a single plate" };
-        for (var k = 0; k < Shells.Count; k++) if (Shells[k] is { Why: null } t && ShellSections[t.Section] is var of && (of.Modifiers.Contains(0) || of.Shear13 == 0 || of.Shear23 == 0)) Shells[k] = t with { Why = $"shell section {ShellSections[t.Section].Name} has a modifier of 0" };
+        // one warmed with nothing of f11 or of f22 alone: ETABS lists shears of it beside ours that come to nothing together (XM0SA to XM1WB of RX7L, 23.2, 2027-01-01)
+        for (var k = 0; k < Shells.Count; k++)
+            if (Shells[k] is { Why: null } t && ShellSections[t.Section] is { Layers: null } of && of.Modifiers[0] == 0 != (of.Modifiers[1] == 0) && t.Loads.Any(l => l.Kind == LoadKind.Temperature))
+                Shells[k] = t with { Why = "it is warmed and one of f11 and f22 has a modifier of 0" };
         for (var k = 0; k < Solids.Count; k++) if (Solids[k] is { Why: null } w && w.Joints.Distinct().Count() != 8) Solids[k] = w with { Why = "two of its corners are one joint" };
     }
 
@@ -1260,7 +1269,10 @@ public sealed class SolvedMembers
             else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 0 && by is not null && Each(F64(b, t + 20)) is var warm && (warm.Length == 1 || !layered)) list.Add(new(LoadKind.Temperature, pattern, false, 0, warm, []));
             // so much warmer a length along axis 3, which bends it both ways
             else if (tag == LoadTemperature && n == 28 && kind == 4 && dir == 3 && by is not null && !layered)
-                for (var k = 3; k < 5; k++) list.Add(new(LoadKind.Strained, pattern, false, k, Each(-F64(b, t + 20) * Materials[ShellSections[sec].Material].Alpha), []));
+            {
+                var made = Materials[ShellSections[sec].Material];
+                for (var k = 3; k < (made.AlphaS == 0 ? 5 : 6); k++) list.Add(new(LoadKind.Strained, pattern, false, k, Each(-F64(b, t + 20) * (k == 3 ? made.Alpha : k == 4 ? made.Alpha2 : made.AlphaS)), []));
+            }
             // strains given to it: 51 to 53 stretched and sheared, 54 to 56 bent and twisted; 57 and 58, sheared across it, give nothing
             else if (tag == LoadStrain && n == 28 && kind == 1 && dir is >= 51 and <= 58 && by is not null && !layered) { if (dir < 57) list.Add(new(LoadKind.Strained, pattern, false, dir - 51, Each(F64(b, t + 20)), [])); }
             else list.Add(Left());

@@ -1,3 +1,4 @@
+using CsiProMax.E2k;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using CsiProMax.Assistant.Etabs;
@@ -43,6 +44,38 @@ static class ViewColoursTests
             Check(ViewColours.DesignTypes(m).Sections[section] == "Concrete", "a concrete section");
             DesignChoices.Set(m, "procedure", m.LineAssigns[0].Label + "@" + m.LineAssigns[0].Story, "No Design");
             Check(ViewColours.DesignTypes(m).Frames.Values.Single() == "No Design", "the chosen procedure");
+            // A steel beam pinned at both ends along a filled deck is a composite one for ETABS, one with fixed ends across it is not (views-last 4, 2027-01-01).
+            var floor = E2kReader.Read("""
+                $ STORIES - IN SEQUENCE FROM TOP
+                  STORY "S1"  HEIGHT 3
+                  STORY "Base"  ELEV 0
+                $ MATERIAL PROPERTIES
+                  MATERIAL  "A992"    TYPE "Steel"
+                $ FRAME SECTIONS
+                  FRAMESECTION  "ST"  MATERIAL "A992"  SHAPE "Steel I/Wide Flange"  D 0.4 B 0.2 TF 0.015 TW 0.01
+                $ DECK PROPERTIES
+                  SHELLPROP  "DK"  PROPTYPE  "Deck"  DECKTYPE "Filled"  DECKSLABDEPTH 0.09
+                $ POINT COORDINATES
+                  POINT "1"  0 0
+                  POINT "2"  7 0
+                  POINT "3"  7 6
+                  POINT "4"  0 6
+                  POINT "5"  3.5 0
+                  POINT "6"  3.5 6
+                $ LINE CONNECTIVITIES
+                  LINE  "B1"  BEAM  "4"  "3"  0
+                  LINE  "B2"  BEAM  "5"  "6"  0
+                  LINE  "B3"  BEAM  "1"  "2"  0
+                $ AREA CONNECTIVITIES
+                  AREA "F1"  FLOOR  4  "1"  "2"  "3"  "4"  0  0  0  0
+                $ LINE ASSIGNS
+                  LINEASSIGN  "B1"  "S1"  SECTION "ST"  RELEASE "PINNED"
+                  LINEASSIGN  "B2"  "S1"  SECTION "ST"
+                  LINEASSIGN  "B3"  "S1"  SECTION "ST"  RELEASE "M3I"
+                $ AREA ASSIGNS
+                  AREAASSIGN  "F1"  "S1"  SECTION "DK"
+                """);
+            Check(string.Join(";", ViewColours.DesignTypes(floor).Frames) == "[B1@S1, Composite Beam Design]", "composite: " + string.Join(";", ViewColours.DesignTypes(floor).Frames));
         });
 
         yield return ("view colours: the page draws the printers' colours, and takes a definition's own before the Engine's list", () =>
@@ -127,7 +160,7 @@ static class ViewColoursTests
                 Taken("const rowsOfResult =", "function connDraw(") + Taken("let printing = null;", "function printed(") +
                 "console.log([tendonElong('T1'), tendonElong('T9'), JSON.stringify(stripStations('CSA1')), stripStations('no').length, JSON.stringify(connEnds().map(e => [e[0].name, e[1], e[2]])), printerMin(1).toFixed(2), printerMin(0.5).toFixed(2), screenMin()].join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Elongation J 42.5 mm;;[[0,1,7],[2,1,7]];0;[[\"B1\",true,true],[\"B3\",false,0.53],[\"B2\",true,false]];0.64;1.28;1", "shown from results: " + said);
-            foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "opt.tElong && tendonElong(t.name)", "look.fillShade && program !== \"etabs\" ? {n, c: cen", "MinPLineThick: gfx.PLineThick", "printed(onPage, () => etfRShot(p, 3))", "\"beforeprint\"" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: a toolbar let go near an edge docks there, elsewhere it floats, and the Properties panel's rows change what is selected", () =>
@@ -189,14 +222,14 @@ static class ViewColoursTests
             var js = "let program = 'sap2000', sizes = {}, frames = []; const mul = (a, k) => a.map(x => x * k);\n" + Taken("const shapeCache =", "function memberAxes(") + "const beam = {kind: 'beam'}, sh = {d: 4}; console.log(['i', 'c', 't', 'l', 'rect', 'round'].map(kind => JSON.stringify(platesOf({kind, d: 4, b: 2}))).concat(beamDrop(beam, sh), (program = 'etabs', beamDrop(beam, sh))).join(';'));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,0],[-2,0]]];[[[2,-1],[2,1]],[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];[[[2,-1],[2,1]],[[2,0],[-2,0]]];[[[-2,-1],[-2,1]],[[2,-1],[-2,-1]]];null;null;0;2", "the plates: " + said);
             // Its pipe has twelve sides and it and the tube are hollow; two angles or channels stand on either side of their gap (a model of the six shapes, SAP2000 26.3, 2026-12-31).
-            var shapes = "let program = 'sap2000', sizes = {P: ['Steel Pipe', 4, 0, 0, 0.5], T: ['Steel Tube', 4, 2, 0.2, 0.1], A: ['Steel Double Angle', 4, 6, 0.5, 0.5, 1], C: ['Steel Double Channel', 4, 6, 0.5, 0.5, 1], L: ['Steel Angle', 4, 2, 0.5, 0.25], R: ['Concrete Rectangular', 4, 2]}, frames = []; const mul = (a, k) => a.map(x => x * k);\n"
+            var shapes = "let program = 'sap2000', sizes = {P: ['Steel Pipe', 4, 0, 0, 0.5], T: ['Steel Tube', 4, 2, 0.2, 0.1], A: ['Steel Double Angle', 4, 6, 0.5, 0.5, 1], C: ['Steel Double Channel', 4, 6, 0.5, 0.5, 1], L: ['Steel Angle', 4, 2, 0.5, 0.25], R: ['Concrete Rectangular', 4, 2], O: ['Concrete Circle', 4, 4], W: ['Steel I/Wide Flange', 4, 2, 0.5, 0.25, 0.1], V: ['Steel I/Wide Flange', 4, 2, 0.5, 0.25]}, frames = []; const mul = (a, k) => a.map(x => x * k);\n"
                 + Taken("const shapeCache =", "function memberAxes(") + """
                 const area = t => Math.abs((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])) / 2;
-                const all = () => Object.keys(sizes).map(n => { const s = shapeOf(n), p = platesOf(s); return [n, s.kind, s.pts.length, s.next.filter((x, i) => x !== i + 1).length, s.tris.reduce((a, t) => a + area(t.map(k => s.pts[k])), 0).toFixed(3), s.long.length, p ? p.length : 0].join(' '); }).join(';');
+                const all = () => Object.keys(sizes).map(n => { const s = shapeOf(n), p = platesOf(s); return [n, s.kind, s.pts.length, s.next.filter((x, i) => x !== i + 1).length, s.tris.reduce((a, t) => a + area(t.map(k => s.pts[k])), 0).toFixed(3), s.long.length, p ? p.length : 0].concat(s.fillet ? 'fillet' : []).join(' '); }).join(';');
                 const sap = all(); console.log(sap); shapeCache.clear(); program = 'etabs'; console.log(all()); console.log(JSON.stringify(platesOf(shapeOf('A'))));
                 """;
-            if (SpectrumFormCurveTests.Node(shapes) is { } drawn) Check(drawn.Replace("\r", "").Trim() == "P pipe 24 2 5.250 0 12;T tube 8 2 1.520 8 4;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 6 2;R rect 4 1 8.000 4 0\n"
-                + "P round 20 1 12.361 0 0;T rect 4 1 8.000 4 0;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 4 2;R rect 4 1 8.000 4 0\n[[[2,0.5],[2,3]],[[2,0.5],[-2,0.5]],[[2,-0.5],[2,-3]],[[2,-0.5],[-2,-0.5]]]", "the shapes: " + drawn);
+            if (SpectrumFormCurveTests.Node(shapes) is { } drawn) Check(drawn.Replace("\r", "").Trim() == "P pipe 24 2 5.250 0 12;T tube 8 2 1.520 8 4;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 6 2;R rect 4 1 8.000 4 0;O round 12 1 12.000 0 0;W i 12 1 2.750 12 3 fillet;V i 12 1 2.750 12 3\n"
+                + "P round 20 1 12.361 0 0;T rect 4 1 8.000 4 0;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 4 2;R rect 4 1 8.000 4 0;O round 20 1 12.361 0 0;W i 12 1 2.750 4 3 fillet;V i 12 1 2.750 4 3\n[[[2,0.5],[2,3]],[[2,0.5],[-2,0.5]],[[2,-0.5],[2,-3]],[[2,-0.5],[-2,-0.5]]]", "the shapes: " + drawn);
             foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "drop = sh ? beamDrop(f, sh) : 0", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 

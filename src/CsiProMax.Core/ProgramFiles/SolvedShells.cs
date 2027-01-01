@@ -83,7 +83,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// What an element would stretch (11, 22, 12) and bend (11, 22, 12) by if nothing held it, along the axes it is worked out in: what it is warmed by and the strains given to it, where
     /// they are even over it. Those that change from corner to corner by a joint pattern are in <paramref name="uneven"/>, six for each corner. False when it has a load not known.
     /// </summary>
-    private static bool Free(SolvedMembers.Shell el, ReadOnlySpan<double> r, SolvedMembers.Material mat, double[] factors, Span<double> free, Span<double> uneven, out double degrees, out bool some)
+    private static bool Free(SolvedMembers.Shell el, ReadOnlySpan<double> r, in SolvedMembers.Material mat, double[] factors, Span<double> free, Span<double> uneven, out double degrees, out bool some)
     {
         var n = el.Joints.Length; degrees = 0; some = false;
         free.Clear(); uneven.Clear();
@@ -99,8 +99,8 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (t.Kind == SolvedMembers.LoadKind.Temperature)
             {
                 degrees += z * t.Values[0];
-                if (t.Values.Length == 1) { free[0] += z * mat.Alpha * t.Values[0]; free[1] += z * mat.Alpha2 * t.Values[0]; free[2] += z * mat.AlphaS * t.Values[0]; }
-                else { some = true; for (var k = 0; k < n; k++) { var e = z * t.Values[k]; uneven[6 * k] += e * mat.Alpha; uneven[6 * k + 1] += e * mat.Alpha2; uneven[6 * k + 2] += e * mat.AlphaS; } }
+                var on = t.Values.Length == 1 ? free : uneven; some |= t.Values.Length > 1;
+                for (var k = 0; k < t.Values.Length; k++) { var e = z * t.Values[k]; on[6 * k] += e * mat.Alpha; on[6 * k + 1] += e * mat.Alpha2; on[6 * k + 2] += e * mat.AlphaS; }
             }
             else if (t.Kind == SolvedMembers.LoadKind.Strained)
             {
@@ -660,6 +660,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             for (var a = 0; a < 3; a++) mean[a] += det * one[a];
             area += det;
         }
+
         // a strain nothing holds is listed whole, the warmth's in it (RS22's Z0a, Z1a and ZFa, SAP2000 26.3, 2027-01-01)
         if (bare) for (var k = 0; k < 6; k++) if (sec.Modifiers[k] == 0) free[k] = 0;
         double ef = mat.Flat, em = ef * sec.Thickness, eb = ef * sec.BendingThickness * sec.BendingThickness * sec.BendingThickness / 12;
@@ -699,7 +700,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         }
         else if (sec.Thick)
         {
-            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, free, shown)) return false;
+            if (!ThickPlate.Forces(n, xy, ub, sec, mat, thick, five, shown, free)) return false;
             for (var g = 0; g < n; g++) five.Slice(5 * g, 3).CopyTo(f.Slice(8 * g + 3, 3));
         }
         // shears from the slope of the moments

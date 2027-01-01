@@ -33,6 +33,15 @@ static class SapSectionsAgainTests
             Near("angle As3", angle["As3"], 0.0028440827618637777, 1e-6);
             Near("tube area", Made(Tube, 0.3, 0.2, 0.012, 0.012, 0.1)["Area"], 0.009528009367906586, 1e-9);
         });
+        yield return ("sap2000 section values: a trapezoid's torsion constant is SAP2000's own, upright, flat or almost a rectangle (SECVAL V07, SECVAL3 X5, 2027-01-01)", () =>
+        {
+            foreach (var (d, top, bottom, j) in new[] { (0.5, 0.3, 0.05, 0.0007571514556033723), (0.5, 0.1, 0.3, 0.0010208327243956537), (0.5, 0.3, 0.7, 0.008289478401480631), (0.5, 1.15, 0.3, 0.01475543026341673), (0.3, 0.5, 0.4, 0.0023674283115256846), (1.0, 0.7, 0.2, 0.02197230704191054), (1.12, 0.169, 0.9665, 0.04595281976630674), (0.5, 0.3, 2.07, 0.02662819713707595), (0.5, 0.3, 2.4, 0.03056505634429576), (0.5, 0.3, 2.8, 0.03520824788480141), (0.3, 0.3, 0.3001, 0.0011414361609760663), (0.3, 0.3, 0.3085, 0.001173429367099316), (0.5, 0.5, 0.5005, 0.008813248164918817) })
+                Near($"trapezoid {d} x {top} / {bottom} J", SdbSave.SapTrapezoidTorsion(d, top, bottom), j, 1e-9);
+            // All of a file of depth, top, bottom and J, where one is given.
+            if (Environment.GetEnvironmentVariable("CPM_TRAPEZOIDS") is not { Length: > 0 } file) return;
+            var off = File.ReadLines(file).Select(l => l.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray()).Where(v => SdbSave.SapTrapezoidUnproven(v[0], v[1], v[2]) is null && Math.Abs(SdbSave.SapTrapezoidTorsion(v[0], v[1], v[2]) / v[3] - 1) > 1e-7).ToList();
+            if (off.Count > 0) throw new Exception($"{off.Count} are not SAP2000's: " + string.Join("; ", off.Take(5).Select(v => string.Join(" x ", v))));
+        });
         yield return ("sap2000 section values: a tube drawn turned has SAP2000's own torsion constant within half a percent", () =>
         {
             var f = BindingFlags.NonPublic | BindingFlags.Static;

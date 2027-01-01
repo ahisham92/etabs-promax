@@ -193,6 +193,12 @@ public sealed class SolvedFrames
                 if (Let(1) || Let(5)) stiff[k] = offset;
                 if (Let(2) || Let(4)) stiff[2 + k] = offset;
             }
+        // one that does not bend at all is hinged at the faces of its ends too, as one let go there (PZ4B and PZ5B of RX7L, ETABS 23.2, 2027-01-01)
+        if (el.Varies is null && s.I23 == 0)
+        {
+            if (s.I33 == 0) (stiff[0], stiff[1]) = (el.OffsetI, el.OffsetJ);
+            if (s.I22 == 0) (stiff[2], stiff[3]) = (el.OffsetI, el.OffsetJ);
+        }
         double l2 = l - stiff[0] - stiff[1], l3 = l - stiff[2] - stiff[3];
         if (!(l2 > 0 && l3 > 0)) return false;
         double phi2 = 12 * mat.E * s.I33 / (mat.G * s.As2 * l2 * l2), phi3 = 12 * mat.E * s.I22 / (mat.G * s.As3 * l3 * l3);

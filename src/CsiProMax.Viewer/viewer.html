@@ -4009,7 +4009,8 @@ function shapeOf(sec) {
       const one = kind === "2l" ? [[-h, g], [-h, g + tw], [h - tf, g + tw], [h - tf, w], [h, w], [h, g]] : [[-h, g], [-h, w], [-h + tf, w], [-h + tf, g + tw], [h - tf, g + tw], [h - tf, w], [h, w], [h, g]];
       loops = [one, one.map(q => [q[0], -q[1]]).reverse()];
     }
-    else if (/circ|pipe|round/.test(name)) { pts = []; for (let i = 0; i < 20; i++) { const t = i * Math.PI * 2 / 20; pts.push([Math.cos(t) * h, Math.sin(t) * h]); } smooth = true; kind = "round"; }
+    // A round of SAP2000's has twelve sides, as its pipe has (pictured 2027-01-01).
+    else if (/circ|pipe|round/.test(name)) { const N = program === "sap2000" ? 12 : 20; pts = []; for (let i = 0; i < N; i++) { const t = i * Math.PI * 2 / N; pts.push([Math.cos(t) * h, Math.sin(t) * h]); } smooth = true; kind = "round"; }
     else if (/channel|^c\b|^mc|^c\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, -w + tw], [h - tf, -w + tw], [h - tf, w], [h, w], [h, -w]]; kind = "c"; }
     // Whole words: "tee" is in "Steel I/Wide Flange" and "angle" in "Rectangle" (every steel I section was drawn as a tee).
     else if (/\btee\b|^wt|^t\b/.test(name)) { pts = [[h, -w], [h, w], [h - tf, w], [h - tf, tw / 2], [-h, tw / 2], [-h, -tw / 2], [h - tf, -tw / 2], [h - tf, -w]]; kind = "t"; }
@@ -4019,7 +4020,7 @@ function shapeOf(sec) {
     if (frames.length > 9000 && kind !== "rect") { kind = "rect"; pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; loops = tris = null; }
     if (loops) { pts = loops.flat(); if (!tris) { let from = 0; tris = loops.flatMap(q => { const t = earclip(q).map(x => x.map(k => k + from)); from += q.length; return t; }); } }
     const next = pts.map((_, i) => i + 1); let first = 0; for (const q of loops || [pts]) { next[first + q.length - 1] = first; first += q.length; }
-    out = {pts, next, loops, smooth, d, b, kind, g, tris: tris || earclip(pts)};
+    out = {pts, next, loops, smooth, d, b, kind, g, fillet: kind === "i" && g > 0, tris: tris || earclip(pts)};
     let iu = 0, ju = 0; // the outline's four outermost corners carry the long edges
     // Its long edges: every corner of a tube or of a pair, and in SAP2000 of any steel shape (pictured 2026-12-31), none of a pipe.
     out.long = smooth || kind === "pipe" ? [] : loops || program === "sap2000" && frames.length <= 9000 ? pts.map((_, i) => i) : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
@@ -4098,7 +4099,7 @@ function buildGeometry() {
     }
     F.n = n;
   };
-  // SAP2000 draws an extruded I section's edges in the member's own colour and every other shape's black, Show Edges ticked or not (RS2U and its six shapes, 2027-01-01).
+  // SAP2000 draws an extruded I section's edges in the member's own colour and every other shape's black, Show Edges ticked or not (RS2U and its six shapes, 2027-01-01); an I with a fillet black too (views-last, 2027-01-01).
   const sapEdges = {own: new FL(1024), black: new FL(1024)}; let edgesIn = edges;
   const edge = (p, pi, q, qi, id) => { const edges = edgesIn; edges.need(10); const a = edges.a, n = edges.n; a[n] = p[0]; a[n + 1] = p[1]; a[n + 2] = p[2]; a[n + 3] = pi; a[n + 4] = id; a[n + 5] = q[0]; a[n + 6] = q[1]; a[n + 7] = q[2]; a[n + 8] = qi; a[n + 9] = id; edges.n = n + 10; };
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
@@ -4111,7 +4112,7 @@ function buildGeometry() {
     if (!extrude) continue;
     // A member whose section size the pack does not give is drawn as a line, even among extruded ones.
     const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, width(f), 0, bare); continue; }
-    if (program === "sap2000") edgesIn = sh.kind === "i" ? sapEdges.own : sapEdges.black;
+    if (program === "sap2000") edgesIn = sh.kind === "i" && !sh.fillet ? sapEdges.own : sapEdges.black;
     const ax = memberAxes(f), drop = beamDrop(f, sh);
     const at = (end, o) => { const q = end ? f.b : f.a; return [q[0] + ax.e2[0] * (o[0] - drop) + ax.e3[0] * o[1], q[1] + ax.e2[1] * (o[0] - drop) + ax.e3[1] * o[1], q[2] + ax.e2[2] * (o[0] - drop) + ax.e3[2] * o[1]]; };
     const piA = [f.ia, -1, -1, -1], piB = [f.ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
@@ -4139,7 +4140,7 @@ function buildGeometry() {
     for (const k of sh.long) edge(A[k], f.ia, B[k], f.ib, f.id);
   }
   edgesIn = edges;
-  // Shading within Element: "a shading effect is added to the fill" (ETABS's help): the light falls on each element as on a slightly rounded one.
+  // ETABS 23.2 draws flat slabs just the same with the box on (views-last 5, 2027-01-01). Shading within Element in the other two: "a shading effect is added to the fill" (ETABS's help): the light falls on each element as on a slightly rounded one.
   let round = null;
   const flatTri = tri, faceTri = (L, p, n, id, pi, pw) => { if (!round || Math.abs(dot(n, round.n)) < 0.9) return flatTri(L, p, n, id, pi, pw); const off = mul(sub(p, round.c), 0.6 / round.r); flatTri(L, p, unitv(add(n, off)), id, pi, pw); };
   const split = !!shellSplit(), slots = split ? shellCorners().at : null, slot0 = points.length + meshList.length;
@@ -4161,7 +4162,7 @@ function buildGeometry() {
     const a = a0.draw ? Object.assign(Object.create(a0), {pts: a0.draw, idx: a0.didx}) : a0;
     const cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / (a.pts.length || 1)), pts = opt.shrink ? a.pts.map(q => shrinkTo(q, cen)) : a.pts, n0 = newell(pts), n = a.kind === "wall" ? n0 : (n0[2] < 0 ? mul(n0, -1) : n0), m = pts.length;
     if (m < 3) continue;
-    round = look.fillShade ? {n, c: cen, r: Math.max(...pts.map(q => len(sub(q, cen)))) || 1} : null;
+    round = look.fillShade && program !== "etabs" ? {n, c: cen, r: Math.max(...pts.map(q => len(sub(q, cen)))) || 1} : null;
     // An opening is not filled: its outline crossed corner to corner, as ETABS draws one.
     if (a.kind === "opening") {
       for (let i = 0; i < m; i++) { const j = (i + 1) % m; edge(pts[i], a.idx[i] ?? -1, pts[j], a.idx[j] ?? -1, a.id); }
@@ -5072,6 +5073,8 @@ function asgEtabs(k, o, x, s) {
   switch (k) {
     case "fMods": case "aMods": return s.mod ? "PM*" : "";
     case "fReleases": return "";
+    // Drawn at their own places by asgEtabsMarks; a column's rebar ratio and a splice write nothing in a plan (views-last 1a to 1h, 2027-01-01).
+    case "fOffsets": case "fHinges": case "fSplice": case "fRebar": case "fNP": case "fSta": case "aThick": case "aRel": return "";
     case "fPF": return s.pf ? "FIX" : "";
     case "fTC": return x.TENSIONLIMIT || x.COMPLIMIT ? [x.TENSIONLIMIT, x.COMPLIMIT].filter(v => isNum(v)).map(v => (+v).toFixed(4)).join("  ") : "";
     case "fMat": case "aMat": return x.MATERIALOVERWRITE || x.MATOVERWRITE || "";
@@ -5080,6 +5083,35 @@ function asgEtabs(k, o, x, s) {
     case "aEdge": return o.kind === "wall" ? undefined : /^no$/i.test(x.EDGECONSTRAINT || "") ? "" : "EC";
     case "aMass": { const v = Object.entries(x).find(([w]) => /MASS/.test(w)), u = modelU(); return v && isNum(v[1]) && !/^(in|ft)$/i.test(u.length) ? String(+(+v[1] * (1000 / (uForce[u.force] || 1)) / Math.pow(lenM(u.length), 3)).toPrecision(5)) : undefined; }
   }
+}
+// The word of the output stations: the largest spacing in the small unit of length, or the least number in brackets.
+const asgStations = (x, show) => isNum(x.MAXSTASPC) ? String(+(+show(+x.MAXSTASPC)).toPrecision(6)) : isNum(x.MINNUMSTA) ? `(${+x.MINNUMSTA})` : "";
+// ETABS 23.2's marks that have a place of their own (views-last 1a to 1h, 2027-01-01), all black: a thick piece along each end length offset; the stations' word above
+// the middle of the member and along it; a dark dot and "B9H1(Auto M3)" at each hinge; a short stroke across a column at its splice; "At 1 point" in a slab with the
+// thickness beside the point; "Default" level above the middle of a nonprismatic member whose parameters nobody set; "At 1 edge" with M at the released edge. Only the release of bending was pictured: the other directions are written out.
+function asgEtabsMarks(o, s, g, to, T, room) {
+  const ink = T.dark ? "#ffffff" : "#000000", x = s.x || {}, w = s.w || {};
+  const word = (t, px, py, turn) => { if (!room) return; g.save(); g.translate(px, py); g.rotate(turn || 0); g.lineWidth = 3; g.strokeStyle = css(T.canvas); g.strokeText(t, 0, 0); g.fillStyle = ink; g.fillText(t, 0, 0); g.restore(); };
+  g.save(); g.strokeStyle = ink; g.textAlign = "center"; g.textBaseline = "middle";
+  if (o.type === "f") {
+    const L = len(sub(o.b, o.a)) || 1, at = t => to(add(o.a, mul(sub(o.b, o.a), t))), a = at(0), b = at(1);
+    const stroke = (p, q, wide) => { if (!p[3] || !q[3]) return; g.lineWidth = wide; g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke(); };
+    // Along the member, read from the left or from below; above it, or to its left.
+    let turn = a[3] && b[3] ? Math.atan2(b[1] - a[1], b[0] - a[0]) : 0; if (turn > Math.PI / 2 - 1e-6) turn -= Math.PI; if (turn <= -Math.PI / 2 - 1e-6) turn += Math.PI;
+    const beside = (q, t, up, along) => word(t, q[0] + Math.sin(turn) * up + Math.cos(turn) * along, q[1] - Math.cos(turn) * up + Math.sin(turn) * along, turn), seen = a[3] && b[3] && Math.hypot(b[0] - a[0], b[1] - a[1]) > 12;
+    if (opt.fOffsets && s.off) { if (s.off[0] > 0) stroke(a, at(Math.min(.5, s.off[0] / L)), 3); if (s.off[1] > 0) stroke(b, at(1 - Math.min(.5, s.off[1] / L)), 3); }
+    if (opt.fSta && seen) { const t = asgStations(x, displUnit().show); if (t) beside(at(.5), t, 7, 0); }
+    if (opt.fNP && seen) { const q = at(.5), t = w.fNP || (s.np ? "Default" : ""); if (t) word(t, q[0], q[1] - 7); }
+    if (opt.fHinges && s.hin) s.hin.forEach((t, i) => { const q = at(Math.max(0, Math.min(1, +t))); if (!q[3]) return; g.fillStyle = T.dark ? "#c0c0c0" : "#505050"; g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fill();
+      if (!seen) return; const n = (s.hinW || [])[i] || "", k = `${shortName(o.name)}H${i + 1}${n ? `(${/^(P|V|M|T)[-PVMT123]*$/.test(n) ? "Auto " + n : n})` : ""}`, m = at(.5), into = (m[0] - q[0]) * Math.cos(turn) + (m[1] - q[1]) * Math.sin(turn) < 0 ? -1 : 1; beside(q, k, +t > .5 ? -7 : 7, into * (g.measureText(k).width / 2 + 12)); });
+    if (opt.fSplice && w["~splice"] && seen) { const low = o.a[2] <= o.b[2], t = Math.min(1, +w["~splice"] / L), q = at(low ? t : 1 - t); if (q[3]) stroke([q[0] - 6, q[1] + 5, 0, 1], [q[0] + 6, q[1] - 5, 0, 1], 1.5); }
+  } else {
+    const c = to(mul(o.pts.reduce(add, [0, 0, 0]), 1 / o.pts.length)), parts = k => (w[k] || "").split(";").filter(Boolean).map(v => v.split(" ")), many = (n, t) => `At ${n} ${t}${n === 1 ? "" : "s"}`;
+    if (c[3] && opt.aThick && w["~thick"]) { const l = parts("~thick"); word(many(l.length, "point"), c[0], c[1]); for (const [n, v] of l) { const q = o.pts[n - 1] && to(o.pts[n - 1]); if (q && q[3]) word(String(+(+displUnit().show(+v)).toPrecision(6)), q[0] + Math.sign(c[0] - q[0]) * 20, q[1] + Math.sign(c[1] - q[1]) * 30); } }
+    if (c[3] && opt.aRel && w["~edges"]) { const l = parts("~edges"), said = {Bending: "M", InShear: "In plane shear", DirForce: "In plane direct", OutShear: "Out of plane shear", Twisting: "Twisting"}; word(many(l.length, "edge"), c[0], c[1]);
+      for (const [n, v] of l) { const p = o.pts[n - 1], r = o.pts[n % o.pts.length], q = p && to(mul(add(p, r), .5)); if (!q || !q[3]) continue; const far = Math.hypot(c[0] - q[0], c[1] - q[1]) || 1; word(v.split(",").map(k => said[k]).join(", "), q[0] + (c[0] - q[0]) / far * 8, q[1] + (c[1] - q[1]) / far * 8); } }
+  }
+  g.restore();
 }
 function asgText(item, o, s) {
   const [k, , what] = item, x = s.x || {}; if (program === "etabs") { const own = asgEtabs(k, o, x, s); if (own !== undefined) return own; }
@@ -5140,9 +5172,10 @@ function drawAssigns(p, g, to, T) {
       g.strokeStyle = "#16a34a"; g.lineWidth = 1.5;
       for (const [r, t] of program === "etabs" ? [[s.rel_i, 0.15], [s.rel_j, 0.85]] : [[s.rel_i, 0.08], [s.rel_j, 0.92]]) if (r && (program === "etabs" || /M2|M3|T/.test(r))) { const q = to(at(t)); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], program === "etabs" ? 4.5 : 3.5, 0, 7); if (program === "etabs") { g.fillStyle = T.dark ? "#e0e0e0" : "#202020"; g.fill(); } else g.stroke(); } }
     }
-    if (opt.fHinges && s.hin) { g.fillStyle = "#d946ef"; for (const t of s.hin) { const q = to(at(Math.max(0, Math.min(1, +t)))); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 7); g.fill(); } } }
+    if (program === "etabs") asgEtabsMarks(f, s, g, to, T, !many);
+    if (program !== "etabs" && opt.fHinges && s.hin) { g.fillStyle = "#d946ef"; for (const t of s.hin) { const q = to(at(Math.max(0, Math.min(1, +t)))); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 7); g.fill(); } } }
     const len = Math.hypot(...sub(f.b, f.a)) || 1;
-    if (opt.fOffsets && s.off) { g.strokeStyle = T.dark ? "#ffd83c" : "#b86a12"; g.lineWidth = 4; const [oi, oj] = s.off;
+    if (program !== "etabs" && opt.fOffsets && s.off) { g.strokeStyle = T.dark ? "#ffd83c" : "#b86a12"; g.lineWidth = 4; const [oi, oj] = s.off;
       if (oi > 0) { const a = to(f.a), b = to(at(Math.min(0.5, oi / len))); if (a[3] && b[3]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } }
       if (oj > 0) { const a = to(f.b), b = to(at(1 - Math.min(0.5, oj / len))); if (a[3] && b[3]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } } }
     texts(mid, fOn.map(it => asgText(it, f, s)).filter(Boolean));
@@ -5158,6 +5191,7 @@ function drawAssigns(p, g, to, T) {
     const s = assign.a[a.name] || {}, cen = mul(a.pts.reduce(add, [0, 0, 0]), 1 / a.pts.length);
     group(piers, s.pier, a.pts, a); group(spans, s.span, a.pts, a);
     if (opt.aAxes) arrows(cen, shellAxes(a, s.ang));
+    if (program === "etabs") asgEtabsMarks(a, s, g, to, T, !many);
     texts(cen, aOn.map(it => asgText(it, a, s)).filter(Boolean).concat(opt.dia && s.dia ? [s.dia] : []), css(T.ghost));
   }
   // Pier and spandrel labels (and their local axes) at the middle of their objects, as ETABS's Other Assignments.
@@ -5903,10 +5937,10 @@ function memberLoads(rows, f = "V2", m = "M3") {
   return {at, along}; // F down, M clockwise as the form draws them; w down
 }
 // The absolute deflection at each station, down positive: the mesh joints' own displacements (down(element) gives an element's two) and, between
-// them, the bending of the element, EI in the model's units. The shear's part is in the joints' displacements; within an element the programs
+// them, the bending of the element, EI in the model's units (rigid: the share of the end offsets that does not bend). The shear's part is in the joints' displacements; within an element the programs
 // leave it out (0.522 mm at 2.8 m of ETABS's pictured beam: 0.5223 without, 0.5226 with). The curvature runs straight from station to station:
 // SAP2000's pictured beam has 0.000387232 m, and 0.000392624 with the parabola between its stations. null without what it needs.
-function memberSag(rows, down, L, EI, f = "V2", m = "M3") {
+function memberSag(rows, down, L, EI, f = "V2", m = "M3", rigid = 0) {
   if (!(EI > 0) || !(L > 0)) return null;
   const els = []; for (const r of rows) { const e = els[els.length - 1]; if (e && e.name === r.el) e.rows.push(r); else els.push({name: r.el, rows: [r]}); }
   els.forEach(e => { e.x = e.rows[0].s - (isFinite(e.rows[0].es) ? e.rows[0].es : e.rows[0].s); });
@@ -5915,17 +5949,21 @@ function memberSag(rows, down, L, EI, f = "V2", m = "M3") {
     const e = els[k], X = k + 1 < els.length ? els[k + 1].x : L, R = e.rows, u = down(e.name, els.length), n = R.length; if (!u || !u.every(isFinite) || !(X > e.x) || n < 2 || R.some((r, i) => i && !(r.s > R[i - 1].s))) return null;
     // The forces run on to the element's own ends, inside the end offsets.
     const slope = (a, b) => (b[f] - a[f]) / (b.s - a.s), to = (r, w, x) => { const h = x - r.s; return {s: x, M: r[m] - r[f] * h - w * h * h / 2}; };
-    const all = [to(R[0], slope(R[0], R[1]), e.x), ...R.map(r => ({s: r.s, M: r[m]})), to(R[n - 1], slope(R[n - 2], R[n - 1]), X)], v = [0]; let th = 0;
+    const w0 = slope(R[0], R[1]), w1 = slope(R[n - 2], R[n - 1]), zi = !k && rigid > 0 ? R[0].s * rigid : 0, zj = k + 1 === els.length && rigid > 0 ? L - (L - R[n - 1].s) * rigid : L;
+    const all = [...(zi > 0 ? [{s: 0, M: 0}, {s: zi, M: 0}, to(R[0], w0, zi)] : [to(R[0], w0, e.x)]), ...R.map(r => ({s: r.s, M: r[m]})), ...(zj < L ? [to(R[n - 1], w1, zj), {s: zj, M: 0}, {s: L, M: 0}] : [to(R[n - 1], w1, X)])], v = [0], on = zi > 0 ? 3 : 1; let th = 0;
     for (let i = 1; i < all.length; i++) { const a = all[i - 1], b = all[i], h = b.s - a.s; v.push(v[i - 1] + th * h + (a.M / 3 + b.M / 6) * h * h / EI); th += (a.M + b.M) / 2 * h / EI; }
     if (!k) out.push({s: 0, v: u[0]}); end = u[1];
-    R.forEach((r, i) => { const t = (r.s - e.x) / (X - e.x); out.push({s: r.s, v: u[0] + (u[1] - u[0]) * t - (v[i + 1] - v[v.length - 1] * t)}); });
+    R.forEach((r, i) => { const t = (r.s - e.x) / (X - e.x); out.push({s: r.s, v: u[0] + (u[1] - u[0]) * t - (v[i + on] - v[v.length - 1] * t)}); });
   }
   out.push({s: L, v: end}); return out;
 }
 // The same from another line: the one between the member's ends, or its own least deflection.
-function sagFrom(line, how) {
-  const a = line[0], b = line[line.length - 1], least = Math.min(...line.map(q => q.v));
-  return how === "abs" ? line : line.map(q => ({s: q.s, v: q.v - (how === "min" ? least : a.v + (b.v - a.v) * (q.s - a.s) / (b.s - a.s))}));
+// The least is the place that moves least: SAP2000's pictured column has 0 at its foot and -0.000132 at its top, and keeps both; ETABS's beam that
+// moves up by 0.081 to 1.803 mm reads 1.722 (views-last 7c, 2027-01-01). The story's is that of all its joints, those inside the mesh too: with
+// the joints of objects alone the same beam would read 1.804, where ETABS says 1.803 (7b).
+function sagFrom(line, how, story) {
+  const a = line[0], b = line[line.length - 1], least = how === "story" ? story : line.reduce((p, q) => Math.abs(q.v) < Math.abs(p.v) ? q : p).v;
+  return how === "abs" ? line : line.map(q => ({s: q.s, v: q.v - (how === "min" || how === "story" ? least : a.v + (b.v - a.v) * (q.s - a.s) / (b.s - a.s))}));
 }
 // A value between two stations, on the straight line; at a station the mesh gives twice, the second one's.
 function onStations(rows, x, k) { let i = 0; while (i < rows.length - 2 && rows[i + 1].s <= x) i++; const a = rows[i], b = rows[Math.min(i + 1, rows.length - 1)], h = b.s - a.s; return h > 0 ? a[k] + (b[k] - a[k]) * Math.max(0, Math.min(1, (x - a.s) / h)) : b[k]; }
@@ -5937,7 +5975,8 @@ function frameDiagramForm(o) {
   // SAP2000's stress items, from its own table of them where the results hold it: four diagrams, each of the largest, the least or one point of the section.
   const stresses = sap && tablesLike(n => n === "elementstressesframes").length ? ["S11", "S12", "S13", "SMax", "SMin", "SVM"] : [], shown4 = ["Max", "Min", "0", "1"];
   const names = {P: "Axial Force P", V2: "Shear V2", V3: "Shear V3", T: "Torsion T", M2: "Moment M2", M3: "Moment M3"}, J = i => i >= 0 && points[i] ? names_[points[i][0]] || String(points[i][0]).split("@")[0] : "";
-  const len = o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0, level = o.a && o.b && Math.abs(o.a[2] - o.b[2]) < tol(), W = 440, H = sap ? 64 : 54, D = displUnit();
+  const len = o.a && o.b ? Math.hypot(...[0, 1, 2].map(i => o.a[i] - o.b[i])) : 0, level = o.a && o.b && Math.abs(o.a[2] - o.b[2]) < tol(), post = sap && o.a && o.b && Math.hypot(o.a[0] - o.b[0], o.a[1] - o.b[1]) < tol(), // a column's deflection is SAP2000's only
+    W = 440, H = sap ? 64 : 54, D = displUnit();
   // SAP2000's form reads out in any of its units; ETABS's in the model's.
   const inN = {n: 1, kn: 1000, kgf: 9.80665, tonf: 9806.65, lb: 4.4482216152605, kip: 4448.2216152605}, inM = {m: 1, mm: .001, cm: .01, in: .0254, ft: .3048}, u0 = {f: U.f, l: U.l}; let u = {...u0}, kF = 1, kL = 1;
   const unit = k => /^[MT]/.test(k) ? `${u.f}-${u.l}` : u.f, scale = k => /^[MT]/.test(k) ? kF * kL : kF, n_ = v => sap ? isFinite(v) ? String(+(+v).toPrecision(10)) : "" : f4(v), loc = s => n_(s * kL);
@@ -5953,7 +5992,7 @@ function frameDiagramForm(o) {
   const unitOf = n => { const p = n.split(",").map(t => t.trim()); return {f: p[0], l: p[1]}; }, unitNow = () => sapUnitNames.find(n => { const w = unitOf(n); return w.f.toLowerCase() === u.f.toLowerCase() && w.l === u.l; });
   const d = dialog(sap ? `Diagrams for Frame Object ${label} (${o.section || "None"})` : `Diagram for ${word} ${label}${story ? " at Story " + story : ""} (${o.section || "None"})`, `<style>.fdT{display:grid;gap:8px}.fdT input.grey{width:100%;min-width:0;box-sizing:border-box}.fdB{display:grid;grid-template-columns:minmax(0,1fr) ${sap ? 150 : 116}px;gap:8px;user-select:text}.fdB svg,.fdP{width:100%;height:${H}px;background:#fff;border:1px solid #ddd;border-top-color:#777;border-left-color:#777;box-sizing:border-box;color:#222}.fdP{display:flex;align-items:center;justify-content:center;padding:4px 10px;color:#888;font-style:italic;text-align:center}</style>${head}
     <fieldset id="fdEs"><legend>${sap ? "Equivalent Loads - Free Body Diagram&nbsp; (<span></span>)" : "Equivalent Loads"}</legend><div class="fdB" id="fdE"></div></fieldset><div id="fdG"></div><fieldset id="fdSs"><legend>${sap ? "Deflections" : "Deflection (Down +)"}</legend><div class="fdB" id="fdS"></div>
-      <div style="display:flex;justify-content:${sap ? "flex-start;gap:28px" : "space-between"};margin-top:4px">${ways.map(([k, w]) => `<label${k === "story" ? ` title="Not shown yet: which joints give the story's minimum is not proven"` : ""}><input type="radio" name="fdD" value="${k}" ${k === "story" ? "disabled" : ""} ${k === how ? "checked" : ""}> ${w}</label>`).join("")}</div></fieldset>
+      <div style="display:flex;justify-content:${sap ? "flex-start;gap:28px" : "space-between"};margin-top:4px">${ways.map(([k, w]) => `<label><input type="radio" name="fdD" value="${k}" ${k === how ? "checked" : ""}> ${w}</label>`).join("")}</div></fieldset>
     ${sap ? `<div style="display:flex;justify-content:space-between;margin-top:6px"><button type="button" id="fdU0">Reset to Initial Units</button><label style="white-space:nowrap">Units <select id="fdU" style="width:100px">${opts(sapUnitNames, unitNow() || "")}</select></label></div>` : ""}`,
     [["Done"]], {width: sap ? 640 : 590});
   const mode = () => q(d, "#fdP input"), key = () => sap ? q(d, "#fdC").value : kind === "modal" ? modesOf()[Math.max(0, (mode() ? +mode().value : 1) - 1)] : q(d, "#fdC").value, modesOf = () => cases.filter(c => c.includes(" · ") && base(c) === q(d, "#fdC").value);
@@ -5968,14 +6007,15 @@ function frameDiagramForm(o) {
     const c = key(), num0 = x => parseFloat(x) || 0, M_ = q(d, "#fdM"); got = stepRows(n => /(element|frame|beam|column|brace)forces/.test(n), o.name, c, (t, r) => { const e = col(t.fields, "Element", "FrameElem", "ElmName"), es = col(t.fields, "ElemStation", "ElmStation"), w = {s: num0(r[col(t.fields, "Station", "Loc", "ElemStation")]), el: e >= 0 ? String(r[e]) : "", es: es >= 0 ? parseFloat(r[es]) : NaN}; F.forEach(k => { const i = col(t.fields, k); w[k] = i >= 0 ? num0(r[i]) : 0; }); return w; });
     const by = (a, b) => a.s - b.s, all = got[1] ? [] : bySteps(got[0]); got.forEach(l => l && l.sort(by)); rows = got[0].length ? all.length > 1 ? all[0][1].sort(by) : got[0] : (forces.get(c) || new Map()).get(o.name) || [];
     if (!rows.length) { q(d, "#fdG").innerHTML = `<div class="fdP">The results have no forces for it now</div>`; return; } // the model changed while the form was open
-    if (level) laterAsk(laterLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements"), base(c), () => { if (d.isConnected && stiff) show(); });
-    M_.disabled = !got[1] && !(sap || kind === "modal"); M_.innerHTML = got[1] ? opts([["both", "Max and Min"], ["max", "Max"], ["min", "Min"]], env) : sap ? "<option>Single valued</option>" : kind === "modal" ? "<option>Mode Number</option>" : "";
+    if (level || post) laterAsk(laterLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements"), base(c), () => { if (d.isConnected && stiff) show(); });
+    M_.disabled = !got[1] && !(sap || kind === "modal"); M_.innerHTML = got[1] ? opts(sap ? [["both", "Max/Min Env"], ["max", "Max Env"], ["min", "Min Env"]] : [["both", "Max and Min"], ["max", "Max"], ["min", "Min"]], env) : sap ? "<option>Single valued</option>" : kind === "modal" ? "<option>Mode Number</option>" : "";
     // A history has a row a station for each step: one step is drawn at a time.
     if (all.length > 1) { const P_ = q(d, "#fdP"); P_.innerHTML = `<select style="width:100%">${opts(all.map((x, i) => [i, "Step " + x[0]]), 0)}</select>`; P_.firstChild.onchange = e => { rows = all[+e.target.value][1].sort(by); show(); }; } else if (q(d, "#fdP select")) q(d, "#fdP").innerHTML = "";
     show();
   };
-  const look = sap ? {pos: "#0000ff", neg: "#ff0000", w: ["#ff8000", "#ff8000"], axis: "#a0a0a0", thick: 2} : {pos: "#ffff30", neg: "#ff3030", w: ["#ff3030", "#ffff30"], axis: "#0a0", thick: 1};
+  const look = sap ? {pos: "#0000ff", neg: "#ff0000", w: ["#ff8000", "#ff8000"], axis: "#a0a0a0", thick: 2} : {pos: "#ffff30", neg: "#ff3030", w: ["#ff3030", "#ff3030"], axis: "#0a0", thick: 1};
   const show = () => {
+    if (!rows.length) return; // the forces are still to be read
     if (got[1]) { rows = env === "min" ? got[1] : got[0]; low = env === "both" ? got[1] : null; } else low = null;
     const scroll = q(d, "[name=fdL]:checked").value === "scroll", s0 = rows[0].s, s1 = rows[rows.length - 1].s, L = Math.max(s1, len) || 1, X = v => 46 + v / L * (W - 92), [f, m] = (sets[comp] || sets[0])[1], dir = [2, 3, 1][comp]; x = Math.max(s0, Math.min(s1, isFinite(x) ? x : s0));
     if (sap) { const e = (i, off, s) => `Jt:&nbsp; ${esc(J(i))}<br>${loc(off)} ${esc(u.l)}<br>(${loc(s)} ${esc(u.l)})`; q(d, "#fdI").innerHTML = e(o.ia, s0, s0); q(d, "#fdJ").innerHTML = e(o.ib, L - s1, s1); q(d, "[data-l]").textContent = u.l; q(d, "#fdEs legend span").textContent = `Concentrated Forces in ${u.f}, Concentrated ${comp === 2 ? "Torsions" : "Moments"} in ${u.f}-${u.l}`; }
@@ -5987,10 +6027,12 @@ function frameDiagramForm(o) {
     // One diagram: its line (and an envelope's second one) and its value.
     const diagram = (title, k, rows, low, said, unit_, by_) => {
       // Positive forces up and positive moments down, on the tension side; of an envelope's two lines what is above is green and what is below blue, as ETABS draws them.
+      // SAP2000's envelope keeps each line on its own side: its largest is green and never under 0, its least dark blue and never over it, "-0" where it would be.
+      const ownSide = sap && !!got[1] && by_ && comp < 3; if (ownSide) { const cut = (l, s) => l && l.map(r => ({...r, [k]: s * r[k] > 0 ? r[k] : s * 0})); rows = cut(rows, env === "min" ? -1 : 1); low = cut(low, -1); }
       const all = rows.concat(low || []), top = Math.max(1e-12, ...all.map(r => Math.abs(r[k]))), sgn = /^[MT]/.test(k) ? 1 : -1, Y = v => H / 2 + sgn * v / top * (H / 2 - 5), at1 = l => scroll ? {s: x, [k]: onStations(l, x, k)} : big(l, k), say = at1(rows), sayL = low && at1(low);
-      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${low ? sgn * (v0 + v1) < 0 ? "#55a075" : "#3333ff" : v0 + v1 < 0 ? look.neg : look.pos}" stroke="${sap ? "#fff" : "#333"}" stroke-width="${sap ? .4 : .7}"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const z = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, z, 0) + p(z, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
-      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join(""), val = r => n_(r[k] * by_);
-      return `<fieldset><legend>${title}</legend><div class="fdB">${pic(k, line(rows) + (low ? line(low) : "") + axis + mark(say.s))}<div>${sap ? said + text((sayL ? "Max = " : "") + val(say), say.s, unit_) + (sayL ? text("Min = " + val(sayL), sayL.s, unit_) : "") : text(val(say), say.s, unit_, sayL ? "Max = " : "") + (sayL ? text(val(sayL), sayL.s, unit_, "Min = ") : "")}</div></div></fieldset>`; };
+      const piece = (a, b) => { const p = (x0, v0, x1, v1) => `<path d="M${X(x0).toFixed(1)},${H / 2}L${X(x0).toFixed(1)},${Y(v0).toFixed(1)}L${X(x1).toFixed(1)},${Y(v1).toFixed(1)}L${X(x1).toFixed(1)},${H / 2}Z" fill="${ownSide ? v0 + v1 > 0 ? "#90ee90" : "#00008b" : low ? sgn * (v0 + v1) < 0 ? "#55a075" : "#3333ff" : v0 + v1 < 0 ? look.neg : look.pos}" stroke="${sap ? "#fff" : "#333"}" stroke-width="${sap ? .4 : .7}"/>`, va = a[k], vb = b[k]; if (b.s - a.s <= 0) return ""; if (va * vb < 0) { const z = a.s + (b.s - a.s) * va / (va - vb); return p(a.s, va, z, 0) + p(z, 0, b.s, vb); } return p(a.s, va, b.s, vb); };
+      const line = l => l.slice(1).map((r, i) => piece(l[i], r)).join(""), val = r => (ownSide && Object.is(r[k] * by_, -0) ? "-" : "") + n_(r[k] * by_);
+      return `<fieldset><legend>${title}</legend><div class="fdB">${pic(k, line(rows) + (low ? line(low) : "") + axis + mark(say.s))}<div>${sap ? said + text(val(say), say.s, unit_) + (sayL ? text(val(sayL), sayL.s, unit_) : "") : text(val(say), say.s, unit_, sayL ? "Max = " : "") + (sayL ? text(val(sayL), sayL.s, unit_, "Min = ") : "")}</div></div></fieldset>`; };
     if (comp > 2) {
       const w = stresses[comp - 3], got_ = stepRows(n => n === "elementstressesframes", o.name, key(), (t, r) => ({s: parseFloat(r[col(t.fields, "Station")]), pt: String(r[col(t.fields, "Point")]), v: parseFloat(r[col(t.fields, w)])})), all = env === "min" && got_[1] ? got_[1] : got_[0], pts = [...new Set(all.map(r => r.pt))], at_ = new Map(); for (const r of all) at_.has(r.s) ? at_.get(r.s).push(r.v) : at_.set(r.s, [r.v]);
       const line = k => (k === "Max" || k === "Min" ? [...at_].map(([s, l]) => ({s, v: Math[k.toLowerCase()](...l)})) : all.filter(r => r.pt === pts[+k])).slice().sort((a, b) => a.s - b.s);
@@ -5998,9 +6040,9 @@ function frameDiagramForm(o) {
       d.querySelectorAll("[data-st]").forEach(s => s.onchange = () => { shown4[+s.dataset.st] = s.value; show(); });
     } else q(d, "#fdG").innerHTML = sets[comp][1].map(k => diagram(sap ? {P: "Resultant Axial Force", T: "Resultant Torsion"}[k] || (/^V/.test(k) ? "Resultant Shear" : "Resultant Moment") : names[k], k, rows, low, `<b>${{P: "Axial", T: "Torsion"}[k] || names[k]}</b>`, unit(k), scale(k))).join("");
     // ETABS has no equivalent loads for a combination, and no deflection for an axial component, an envelope's two lines or a column.
-    const loads = !low && comp < 3 && (sap ? !got[1] : kind !== "combo"), sag = !low && comp < 2 && (sap || o.kind === "beam"); q(d, "#fdEs").hidden = !loads; q(d, "#fdSs").hidden = !sag;
+    const loads = !low && comp < 3 && (sap ? !got[1] : kind !== "combo"), sag = !low && comp < 2 && (sap ? !got[1] : o.kind === "beam"); q(d, "#fdEs").hidden = !loads; if (!sap) { const s_ = q(d, "[name=fdD][value=story]"); s_.disabled = comp === 1; if (comp === 1 && how === "story") { how = "ends"; q(d, "[name=fdD][value=ends]").checked = true; } } // ETABS has the story's minimum for the major direction only q(d, "#fdSs").hidden = !sag;
     if (loads && rows.length > 1) {
-      const l = memberLoads(rows, f, m), most = Math.max(0, ...l.along.map(p => Math.abs(p.w))), w = scroll ? (l.along.find(p => x < p.b) || l.along[l.along.length - 1]) : l.along.filter(p => Math.abs(p.w) >= most * .998 - 1e-9).pop();
+      const l = memberLoads(rows, f, m), most = Math.max(0, ...l.along.map(p => Math.abs(p.w))), w = scroll ? (l.along.find(p => x < p.b) || l.along[l.along.length - 1]) : l.along.filter(p => Math.abs(p.w) >= most * .998 - 1e-9)[sap ? "pop" : "shift"](); // ETABS: the first of equal ones (7a and 7e)
       const box = most > (comp ? 2e-3 : 1e-6) ? l.along.map(p => `<rect x="${X(p.a)}" width="${X(p.b) - X(p.a)}" y="${p.w >= 0 ? H / 2 - 22 * Math.abs(p.w) / most : H / 2}" height="${22 * Math.abs(p.w) / most}" fill="${p.w >= 0 ? look.w[0] : look.w[1]}" stroke="${sap ? "#fff" : "#333"}" stroke-width=".5"/>`).join("") : "";
       const arrow = (px, down) => { const [a, b] = down ? [H / 2 - 18, H / 2 - 1] : [H / 2 + 16, H / 2 - 16], t = down ? -4 : 4; return `<path d="M${px},${a}V${b}M${px - 2.5},${b + t}L${px},${b}L${px + 2.5},${b + t}" fill="none" stroke="#000" stroke-width="1.2"/>`; };
       const tip = (px, py, dx, dy) => `<path d="M${px + dx * 2},${py + dy * 2}L${px - dx * 3 + dy * 2.5},${py - dy * 3 + dx * 2.5}L${px - dx * 3 - dy * 2.5},${py - dy * 3 - dx * 2.5}Z" fill="#000"/>`;
@@ -6013,11 +6055,12 @@ function frameDiagramForm(o) {
       q(d, "#fdE").innerHTML = pic("E", box + axis + pts + mark(scroll ? x : w ? w.b : s0)) + `<div>${w ? text(sap ? n_(w.w * kF / kL) : (Math.round(w.w * 1000) / 1000 || 0).toFixed(3), scroll ? x : w.b, `${u.f}/${u.l}`, sap ? `Dist Load (${dir}-dir)` : "", minus) : ""}</div>`;
     } else if (loads) q(d, "#fdE").innerHTML = empty("Needs the forces at the stations");
     if (sag) {
-      const why = !level ? "Shown for level members only" : !stiff ? "Reading..." : stiff.why, line = !why && memberSag(rows, stiff.down(comp, got[1] && env === "min"), L, stiff.EI[comp], f, m);
+      const why = !level && !post ? `Shown for level members${sap ? " and columns" : ""} only` : !stiff ? "Reading..." : stiff.why, line = !why && memberSag(rows, stiff.down(comp, got[1] && env === "min"), L, stiff.EI[comp], f, m, stiff.rigid), floor = line && !sap && how === "story" ? stiff.down.story(got[1] && env === "min") : 0;
       if (!line) q(d, "#fdS").innerHTML = empty(why || "Needs the displacements of the joints inside the mesh");
-      else if (how === "min" && !sap && line.some(p => p.v < 0)) q(d, "#fdS").innerHTML = empty("Not shown yet where the beam also moves up");
+      else if (how === "min" && line.some(p => p.v < -1e-12) && line.some(p => p.v > 1e-12)) q(d, "#fdS").innerHTML = empty("Not shown yet where the member moves both ways");
+      else if (floor === null) q(d, "#fdS").innerHTML = empty("Needs the displacements of the story's joints");
       else {
-        const v = sagFrom(line, how), top = Math.max(1e-12, ...v.map(p => Math.abs(p.v))), Y = z => H / 2 + z / top * (H / 2 - 5), at_ = scroll ? {s: x, v: onStations(v, x, "v")} : v.reduce((a, b) => Math.abs(b.v) > Math.abs(a.v) ? b : a);
+        const v = sagFrom(line, how, floor), top = Math.max(1e-12, ...v.map(p => Math.abs(p.v))), Y = z => H / 2 + z / top * (H / 2 - 5), at_ = scroll ? {s: x, v: onStations(v, x, "v")} : v.reduce((a, b) => Math.abs(b.v) > Math.abs(a.v) ? b : a);
         q(d, "#fdS").innerHTML = pic("S", axis + `<path d="M${v.map(p => X(p.s).toFixed(1) + "," + Y(p.v).toFixed(1)).join("L")}" fill="none" stroke="${sap ? "#f00" : "#333"}"/>` + (sap ? "" : T("I End Jt: " + esc(J(o.ia)), 8, 11, "start") + T("J End Jt: " + esc(J(o.ib)), W - 8, 11, "end")) + mark(at_.s)) + `<div>${sap ? text(String(+(at_.v * kL).toPrecision(6)), at_.s, u.l, `Deflection (${dir}-dir)`, minus) : text(D.show(at_.v).toFixed(3), at_.s, D.label)}</div>`;
       }
     }
@@ -6027,17 +6070,19 @@ function frameDiagramForm(o) {
   const read = async () => {
     const mu = hmU(), pd = window.cpmLive ? ((await hmPost({tool: "property_definitions", args: {objects: [o.name]}}).catch(() => null)) || {}).result : null, own = pd && (pd.objects || [])[0], sc = pd && (pd.frame_sections || []).find(x => x.name === ((own || {}).section || o.section)), mat = sc && (pd.materials || []).find(x => x.name === sc.material);
     const p = sc && Object.keys(sc.dims || {}).length ? await hmRun("section_properties", {shape: sc.shape, dims: sc.dims}, true) : null, mod = (x, k) => +(((x || {}).modifiers || {})[k] ?? 1), EI = [["I33", "I3MOD"], ["I22", "I2MOD"]].map(([i, k]) => mat && p && p.ok ? +mat.values.E * p.result[i] * mod(sc, k) * mod(own, k) : 0);
-    names_ = (own || {}).joints || {}; stiff = {EI, why: own && Math.abs(own.angle || 0) > 1e-9 ? "Shown for members that are not turned only" : own && own.rigid_zone > 0 ? "Not shown yet for members with a rigid zone at the ends" : mu.f.toLowerCase() !== U.f.toLowerCase() || mu.l !== U.l.toLowerCase() ? "Shown when the results are in the model's own units" : EI[0] > 0 && EI[1] > 0 ? "" : window.cpmLive ? "Needs a section of one size, with its material" : "Shown when the model is open in the Engine", down: joints()}; if (d.isConnected) show();
+    names_ = (own || {}).joints || {}; stiff = {EI, rigid: +(own || {}).rigid_zone || 0, why: own && Math.abs(own.angle || 0) > 1e-9 ? "Shown for members that are not turned only" : mu.f.toLowerCase() !== U.f.toLowerCase() || mu.l !== U.l.toLowerCase() ? "Shown when the results are in the model's own units" : EI[0] > 0 && EI[1] > 0 ? "" : window.cpmLive ? "Needs a section of one size, with its material" : "Shown when the model is open in the Engine", down: joints()}; if (d.isConnected) show();
   };
   const joints = () => {
     const map = new Map(); for (const t of tablesLike(n => /^objectsandelements(frames|lines)$/.test(n))) { const e = col(t.fields, "ElmName", "ElemName", "FrameElem"), a = col(t.fields, "ElmJtI", "ElemJtI", "JointI"), b = col(t.fields, "ElmJtJ", "ElemJtJ", "JointJ"); if (e >= 0 && a >= 0 && b >= 0) for (const r of t.rows) map.set(String(r[e]), [String(r[a]), String(r[b])]); }
-    let of = "", all = null; const rowOf = (n, min) => { // the joints' rows of the case and step drawn, read once for each
-      const c = key(), st_ = (rows[0] || {}).step || "", k = c + "\u0001" + st_ + "\u0001" + min; if (k !== of) { of = k; all = new Map();
-        for (const t of tablesLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements")) { const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), cc = col(t.fields, "OutputCase", "Output Case"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"), z = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"]].map(a => col(t.fields, ...a)); if (u < 0 || cc < 0 || z.some(i => i < 0)) continue; const nm = jointNamer(t, u); for (const r of t.rows) if (String(r[cc]) === base(c) && caseKey(t, r, cc, st, sn) === c && (sn < 0 || !st_ || String(r[sn] ?? "") === st_) && (st < 0 || !got[1] || /min/i.test(r[st]) === !!min)) { const v = z.map(i => parseFloat(r[i])); for (const n_ of [String(r[u]), nm(r)]) if (!all.has(n_)) all.set(n_, v); } } }
+    let of = "", all = null, floorOf = new Map(); const rowOf = (n, min) => { // the joints' rows of the case and step drawn, read once for each
+      const c = key(), st_ = (rows[0] || {}).step || "", k = c + "\u0001" + st_ + "\u0001" + min; if (k !== of) { of = k; all = new Map(); floorOf = new Map();
+        for (const t of tablesLike(n => n === "jointdisplacementsincludinginternalmeshjoints" || n === "jointdisplacements")) { const u = col(t.fields, "UniqueName", "Unique Name", "Joint"), cc = col(t.fields, "OutputCase", "Output Case"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"), z = [["Ux", "UX", "U1"], ["Uy", "UY", "U2"], ["Uz", "UZ", "U3"]].map(a => col(t.fields, ...a)); if (u < 0 || cc < 0 || z.some(i => i < 0)) continue; const nm = jointNamer(t, u), fl = col(t.fields, "Story"); for (const r of t.rows) if (String(r[cc]) === base(c) && caseKey(t, r, cc, st, sn) === c && (sn < 0 || !st_ || String(r[sn] ?? "") === st_) && (st < 0 || !got[1] || /min/i.test(r[st]) === !!min)) { const v = z.map(i => parseFloat(r[i])); if (fl >= 0 && String(r[fl]) === story && !floorOf.has(String(r[u]))) floorOf.set(String(r[u]), v[2]); for (const n_ of [String(r[u]), nm(r)]) if (!all.has(n_)) all.set(n_, v); } } }
       return all.get(n); };
-    // Down for the major direction; for the minor one against the local axis 3, which is level: 1 along the member, 2 up.
+    // Against the local axis 2: down, or -X for a column. Down for the major direction; for the minor one against the local axis 3, which is level: 1 along the member, 2 up.
     const c = (o.b[0] - o.a[0]) / (len || 1), s = (o.b[1] - o.a[1]) / (len || 1);
-    return (minor, min) => (el, count) => { const ends = map.get(el) || (count === 1 && o.ia >= 0 && o.ib >= 0 ? [String(points[o.ia][0]), String(points[o.ib][0])] : null), v = ends && ends.map(n => rowOf(n, min)); return v && v.every(z => z && z.every(isFinite)) ? v.map(z => minor ? z[1] * c - z[0] * s : -z[2]) : null; };
+    // The displacement down of the joint of the story that moves least, mesh joints too; null without them.
+    const least = min => { rowOf("", min); let v = null; for (const [, z] of floorOf) if (isFinite(z) && (v === null || Math.abs(z) < Math.abs(v))) v = -z; return v; };
+    return Object.assign((minor, min) => (el, count) => { const ends = map.get(el) || (count === 1 && o.ia >= 0 && o.ib >= 0 ? [String(points[o.ia][0]), String(points[o.ib][0])] : null), v = ends && ends.map(n => rowOf(n, min)); return v && v.every(z => z && z.every(isFinite)) ? v.map(z => post ? minor ? o.b[2] > o.a[2] ? -z[1] : z[1] : -z[0] : minor ? z[1] * c - z[0] * s : -z[2]) : null; }, {story: least});
   };
   const goTo = v => { x = v; q(d, "[name=fdL][value=scroll]").checked = true; show(); };
   d.querySelectorAll("[name=fdN]").forEach(b => b.onchange = () => { kind = b.value; fill(); }); q(d, "#fdC").onchange = () => pick(); q(d, "#fdM").onchange = e => { env = e.target.value; show(); }; q(d, "#fdK").onchange = e => { comp = +e.target.value; show(); };
@@ -21174,8 +21219,11 @@ function etvLimits() {
   function paint() {
     // The plan as the pictures show it (ETABS 23.2, SAFE): the floors grey, and a blue square at the middle of each side of the
     // limits; a square dragged moves its side.
-    const g = blC.getContext("2d"), {X, Y} = blAt(); g.clearRect(0, 0, 160, 160); g.fillStyle = "rgba(192,192,200,.6)"; g.strokeStyle = "#60607a"; g.lineWidth = 1;
-    for (const a of areas) if (a.kind === "floor" || a.kind === "ramp") { g.beginPath(); a.pts.forEach((t, n) => n ? g.lineTo(X(t[0]), Y(t[1])) : g.moveTo(X(t[0]), Y(t[1]))); g.closePath(); g.fill(); g.stroke(); }
+    const g = blC.getContext("2d"), {X, Y} = blAt(); g.clearRect(0, 0, 160, 160); g.fillStyle = "#dedede"; g.strokeStyle = "#7377b4"; g.lineWidth = 1;
+    // One story of it with its beams too, the plan on the screen or the top one (views-last 3a, 2027-01-01); what the limits leave out stays drawn here.
+    const pl = panes[active], on = pl && pl.mode === "plan" ? pl.story : topStory(), here = o => safe || !on || o.story === on;
+    for (const a of areas) if ((a.kind === "floor" || a.kind === "ramp") && here(a)) { g.beginPath(); a.pts.forEach((t, n) => n ? g.lineTo(X(t[0]), Y(t[1])) : g.moveTo(X(t[0]), Y(t[1]))); g.closePath(); g.fill(); g.stroke(); }
+    for (const f of frames) if (f.kind === "beam" && here(f)) { g.beginPath(); g.moveTo(X(f.a[0]), Y(f.a[1])); g.lineTo(X(f.b[0]), Y(f.b[1])); g.stroke(); }
     g.fillStyle = "#0000ff"; for (const [x, y] of blHandles()) g.fillRect(x - 3, y - 3, 6, 6);
   }
   paint();
@@ -29481,8 +29529,8 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     if (nz && at2 < 2) { const b = grown(mc[0]), fm = fc + n("DeltaF"); return at2 ? on(t => rt(b(t)) * E) : on(t => b(t) * fm); }
     const g = t => t / (n("CompFactA") + n("CompFactB") * t), late = code === "AS 3600-2018";
     if (at2 === 0) return on(t => g(t) * fc, 0.001); if (at2 === 1) return on(t => rt(g(t)) * E, 0.001);
-    // NZS 3101's factor of the humidity was seen at 50% only
-    const k4 = nz ? (rh === 50 ? 0.68 : NaN) : {"Arid": 0.7, "Interior": 0.65, "Temperate Inland": 0.6, "Tropical/Near-coastal": 0.5}[v.Environment], a = d => P(d, 0.8) / (P(d, 0.8) + 0.15 * h);
+    // NZS 3101's factor of the humidity, from ETABS's own largest creep at five humidities (clicks-1645, 2027-01-01): each comes out a whole hundredth. Straight between them
+    const k4 = nz ? (rh >= 40 && rh <= 80 ? (i => [0.74, 0.68, 0.61, 0.5, 0.39, 0.39].slice(i, i + 2).reduce((p, q) => p + (q - p) * (rh / 10 - 4 - i)))(Math.floor(rh / 10 - 4)) : NaN) : {"Arid": 0.7, "Interior": 0.65, "Temperate Inland": 0.6, "Tropical/Near-coastal": 0.5}[v.Environment], a = d => P(d, 0.8) / (P(d, 0.8) + 0.15 * h);
     if (!(k4 > 0) || fc > 100) return null;
     if (at2 === 2) {
       const a2 = 1 + 1.12 * exp(-0.008 * h), a3 = 0.7 / (k4 * a2), k5 = fc <= 50 ? 1 : 2 - a3 - 0.02 * (1 - a3) * fc; if (nz && fc > 50) return null;
@@ -53122,7 +53170,8 @@ function snapNext() {
 }
 let snapPtr = null; // where the pointer is: {p, x, y}
 // Parallels and Intelligent Snaps in a plan. Parallels: from the last point, along the direction of a frame, edge or grid line near
-// the pointer. Intelligent Snaps: level with, or straight above or below, a joint, a grid point or the last point, with the guide drawn.
+// the pointer. Intelligent Snaps: level with, or straight above or below, a joint or a grid point, with the guide drawn; the last
+// point is not among them (ETABS 23.2 leaves the pointer where it is two dots off its level, and with Parallels brings it there; views-last 6a and 6b, 2027-01-01).
 function snapGuides(p, x, y, z, raw, last, pts, segs, lineTol, px) {
   const M = p.M, guide = (a, b) => [[a[0], a[1], z], [b[0], b[1], z]];
   if (snapOpt.par && last) {
@@ -53135,7 +53184,7 @@ function snapGuides(p, x, y, z, raw, last, pts, segs, lineTol, px) {
     if (best) return best;
   }
   if (snapOpt.smart) {
-    const seen = pts.concat(last ? [{q: last, what: "the last point"}] : []), best = [null, null];
+    const seen = pts, best = [null, null];
     for (const c of seen) {
       const s = M.to([c.q[0], c.q[1], z]), far = Math.hypot(s[0] - x, s[1] - y); if (far > 260 || far < 1) continue;
       for (const k of [0, 1]) { const q = k ? [raw[0], c.q[1]] : [c.q[0], raw[1]]; if (px(q) <= lineTol && (!best[k] || far < best[k].far)) best[k] = {c, far}; }
@@ -53163,16 +53212,11 @@ document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !window.cpmLive || (e.target.closest && e.target.closest("input, textarea, select, .dlg"))) return;
   if (snapNext()) { e.preventDefault(); e.stopPropagation(); }
 }, true);
-// Drawing Scale: the plan views zoomed so that a length on the screen is the drawing's at that scale (96 screen points to an inch).
+// The scale typed for Drawing Scale. ETABS 23.2 leaves its plans as they are when it is ticked (views-last 6c, 2027-01-01), so nothing is zoomed.
 function snapScaleOf(text) {
   const n = t => { const m = /^\s*(?:(\d+(?:\.\d+)?)(?:\s+|$))?(?:(\d+)\s*\/\s*(\d+))?\s*$/.exec(t); return m && (m[1] || m[3]) ? (+m[1] || 0) + (m[3] ? m[2] / m[3] : 0) : NaN; };
   const f = /^\s*([\d.\s\/]+)\s*"\s*=\s*([\d.]+)\s*(?:ft|')\s*$/.exec(text); if (f) return n(f[1]) / (f[2] * 12);
   const r = /^\s*1\s*:\s*([\d.]+)\s*$/.exec(text); return r ? 1 / r[1] : NaN;
-}
-function snapScaleViews() {
-  const k = snapOpt.scale && snapScaleOf(snapOpt.scaleV); if (!(k > 0)) return;
-  const want = 96 / 0.0254 * k / perM(); // screen points to a model unit
-  for (const p of panes) if (p.mode === "plan" && p.M) { const c = p.cam.target, a = p.M.to(c), b = p.M.to([c[0] + 1, c[1], c[2]]), now = Math.hypot(a[0] - b[0], a[1] - b[1]); if (now > 0) { p.cam.hh *= now / want; p.anim = null; p.sig = ""; } }
 }
 function snapAt(p, x, y) { return snapCycled(p, x, y, () => snapPlan(p, x, y)); }
 function snapPlan(p, x, y) {
@@ -53301,7 +53345,7 @@ function applySnap(d) {
   const fine = n("#snFine", 0), step = n("#snNudge", 0), selPx = n("#snSel", 1), snapPx = n("#snTol", 1);
   if (fine !== null) snapOpt.fineM = DL.back(fine) / perM(); if (step !== null) snapOpt.nudgeM = DL.back(step) / perM(); if (selPx !== null) snapOpt.selTol = Math.round(selPx); if (snapPx !== null) snapOpt.snapTol = Math.round(snapPx);
   try { localStorage.setItem(snapKey(), JSON.stringify(snapOpt)); } catch (e) {}
-  snapScaleViews(); $("hint").textContent = "Snap Options applied."; draw();
+  $("hint").textContent = "Snap Options applied."; draw();
 }
 // ---- Drawing constraints: ETABS's Drawing Control Type (its help: Drawing Constraints in ETABS) ----
 // In a plan, once a line has a point, X, Y, D, A, L or S locks part of the next point, as the Drawing Control Type in
@@ -54668,13 +54712,11 @@ function connDraw(p, g, to, T) {
     if (on === false || zPlan !== null && Math.abs(a[2] - zPlan) > tol() * 10 || p.mode === "elev" && p.line && !(onLine(a, p.line) && onLine(b, p.line))) continue;
     const u = to(a), v = to(b); if (!u[3] || !v[3]) continue;
     const l = Math.hypot(v[0] - u[0], v[1] - u[1]); if (l < 12) continue;
-    // A designed one is a disc in a ring, in the colour of its D/C ratio, at 0.15 of the beam from its end (ETABS 23.2, 2027-01-01: 0.26 cyan, 0.53 green, 20 red).
+    // One that is only assigned has no mark (ETABS 23.2, an RBS at one end, views-last 2a, 2027-01-01). A designed one is a disc in a ring, in the colour of its D/C ratio, at 0.15 of the beam from its end (ETABS 23.2, 2027-01-01: 0.26 cyan, 0.53 green, 20 red).
     if (typeof on === "number") {
       const c = to([0, 1, 2].map(k => a[k] + 0.15 * (b[k] - a[k]))), r = Math.min(9, l * 0.1); if (!c[3]) continue;
       g.save(); g.strokeStyle = g.fillStyle = ratioColour(on); g.lineWidth = 1.5; g.beginPath(); g.arc(c[0], c[1], r, 0, 7); g.stroke(); g.globalAlpha = .6; g.beginPath(); g.arc(c[0], c[1], r * .67, 0, 7); g.fill(); g.restore(); continue;
     }
-    const dx = (v[0] - u[0]) / l, dy = (v[1] - u[1]) / l, at = (s, t) => [u[0] + dx * s - dy * t, u[1] + dy * s + dx * t];
-    g.beginPath(); [at(4, -5), at(7, -5), at(7, 5), at(4, 5)].forEach((q, k) => k ? g.lineTo(...q) : g.moveTo(...q)); g.closePath(); g.fill(); g.stroke();
   }
   g.restore();
 }

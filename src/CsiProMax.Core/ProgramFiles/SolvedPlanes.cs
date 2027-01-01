@@ -90,10 +90,10 @@ public sealed class SolvedPlanes(SolvedMembers members)
                 for (var a = 0; a < 2; a++) { x[2 * c + a] += el.Axes[3 * a + k] * far; d[2 * c + a] += el.Axes[3 * a + k] * u[joint[c]][k]; }
             }
         var warm = Warm(el, factors);
+        var given = Given(el, factors);
         // one that cannot move out of its plane, of a material turned in it, is warmed in a way of SAP2000's own that is not known: its S33 does not go with its other stresses by
         // the material (RS24's PC, 26.3, 2027-01-01): left to it
         if (warm != 0 && el is { Strain: true, Law.Skewed: true }) return false;
-        var given = Given(el, factors);
         void Stress(ReadOnlySpan<double> e, Span<double> s, double warm = 0, (double A, double B, double G) given = default)
         {
             if (el.Law is { } law) { law.Flat([e[0] - given.A, e[1] - given.B, e[2] - given.G], warm, el.Strain, s); return; }
@@ -232,7 +232,10 @@ public sealed class SolvedPlanes(SolvedMembers members)
             var here = Slopes(x, Corner[q][0] * place, Corner[q][1] * place, slope, axes) * el.Thickness;
             g.Clear();
             for (var c = 0; c < 4; c++) for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] += slope[2 * c + j] * u[joint[c]][k];
-            for (var k = 0; k < 3; k++) for (var j = 0; j < 2; j++) g[2 * k + j] -= warm * (el.Law is null ? el.Axes[3 * j + k] : grown[2 * j] * el.Axes[k] + grown[2 * j + 1] * el.Axes[3 + k]) + (j == 0 ? given.A : given.B) * el.Axes[3 * j + k] + given.G / 2 * el.Axes[3 * (1 - j) + k];
+            for (var k = 0; k < 3; k++)
+                for (var j = 0; j < 2; j++)
+                    g[2 * k + j] -= warm * (el.Law is null ? el.Axes[3 * j + k] : grown[2 * j] * el.Axes[k] + grown[2 * j + 1] * el.Axes[3 + k])
+                        + (j == 0 ? given.A : given.B) * el.Axes[3 * j + k] + given.G / 2 * el.Axes[3 * (1 - j) + k];
             var s = points.Slice(4 * q, 4);
             SolvedSolids.Lean(slope, [s[0], s[3], s[3], s[1]], g, here, all, 2, 3, 0);
         }

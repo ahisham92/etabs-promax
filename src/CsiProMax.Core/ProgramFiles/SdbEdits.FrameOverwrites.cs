@@ -126,6 +126,56 @@ public sealed partial class SdbEdits
         BinaryPrimitives.WriteInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At), place);
     }
 
+    /// <summary>
+    /// What a save of ours left in a file when it deleted unused frame sections before 0.5.0: the places of the sections moved, and the
+    /// design sections of the frames' overwrites did not. SAP2000 26.3 opens such a file, says "Error cleaning Frame Section Arrays - Error
+    /// No.9" at the analysis and analyses its frames with other sections, or none (C4: 1,980 piles without a section, 2027-01-01).
+    /// </summary>
+    /// <param name="Moved">How many frames' design sections stood on another section than their own: the right one is the frame's own, as SAP2000 saves it.</param>
+    /// <param name="Lost">The frames whose design section the engineer chose, where the file names a place past the last section: it is the frame's own from now on.</param>
+    /// <param name="Doubt">The frames whose design section the engineer chose, which may be another by now: left as it is.</param>
+    public sealed record AstraySections(int Moved, IReadOnlyList<string> Lost, IReadOnlyList<string> Doubt)
+    {
+        /// <summary>In words, for the one who opens the file.</summary>
+        public string Said(string file, string program) =>
+            $"{file} was saved by CSI ProMax before 0.5.0 after a frame section was deleted or changed, and {Moved + Lost.Count:N0} frames' design sections were left on the wrong place. {program} can analyse such a file with wrong sections, "
+            + $"so results {program} gave of this file before can't be trusted. The Engine has put them right in the model: Save to put it in the file, then run it again."
+            + (Lost.Count > 0 ? $" The design section chosen for {Few(Lost)} can't be known any more, so {program} uses the member's own: choose it again." : "")
+            + (Doubt.Count > 0 ? $" Please check the design section chosen for {Few(Doubt)}: it may have been another one." : "");
+
+        static string Few(IReadOnlyList<string> names) => $"{(names.Count == 1 ? "frame" : "frames")} {string.Join(", ", names.Take(30))}{(names.Count > 30 ? $" and {names.Count - 30} more" : "")}";
+    }
+
+    /// <summary>The design sections astray in a SAP2000 file; null when there are none, as in every file SAP2000 saved itself.</summary>
+    public static AstraySections? DesignSectionsAstray(ProgramFile file)
+    {
+        if (!file.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase)) return null;
+        var model = ProgramModel.ReadOnly(file);
+        // only a file of the format the Engine writes can have them
+        return model.Version != ProvenVersion || model.SectionCount != 1 ? null : new SdbEdits(model, null, mend: false).MendDesignSections(look: true);
+    }
+
+    /// <summary>Puts the design sections that are astray on their frames' own (with <paramref name="look"/>, only says which are).</summary>
+    AstraySections? MendDesignSections(bool look = false)
+    {
+        var frames = root.Field("Frames")?.Items ?? [];
+        var count = root.Field("FrameSections")?.Items?.Count ?? 0;
+        int moved = 0;
+        List<string> lost = [], chosen = [];
+        var mends = new List<((long, Value, int) Of, int Place)>();
+        foreach (var o in OverwriteSections())
+        {
+            if (o.Frame < 1 || o.Frame > frames.Count || frames[(int)o.Frame - 1].Items is not { } frame || frame[FSection].Number is not (>= 0 and var own) || own > count) continue;
+            var of = OverwriteSection(o);
+            if (of > 0 && of != own) { moved++; mends.Add((o, (int)own)); }
+            else if (-of > count) { lost.Add(frame[FName].Text ?? ""); mends.Add((o, (int)own)); }
+            else if (of < 0) chosen.Add(frame[FName].Text ?? "");
+        }
+        if (mends.Count == 0) return null;
+        if (!look) foreach (var (o, place) in mends) OverwriteSection(o, place);
+        return new(moved, lost, chosen);
+    }
+
     const int BeforeSecond = 27, BeforeLists = 640, EmptyLists = 670;
 
     /// <summary>A block as the record keeps it: a steel one's first ends where the braces begin, its second starts after them.</summary>

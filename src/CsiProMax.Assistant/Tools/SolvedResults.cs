@@ -517,6 +517,7 @@ internal sealed partial class SolvedResults
         if (c.Kind is not (RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep) || c.Kind == RunCaseKind.LinearStatic && c.Steps != 1) return null;
         for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is null) return null;
         if (StartOf(c) is null) return null;
+        if (!_sap && Adrift(loadCase, c)) return null; // SAP2000's own numbers are ours there too (RS6, RS8 and RS10, 2027-01-01)
         // a load along a shell's own axes is in its displacements, but not in what is worked out for its joints' forces
         if (call == "AreaJointForceShell" && _pressedPatterns.Count > 0)
             for (var s = 0; s < c.Steps; s++) if (Factors(loadCase, c, s) is { } z && _pressedPatterns.Any(p => z[p] != 0)) return null;
@@ -727,6 +728,26 @@ internal sealed partial class SolvedResults
         if (odd.Count == 0) return read;
         var elm = read.Texts.FirstOrDefault(t => t.Name == "Elm").Values is { } own && own.Any(e => !string.IsNullOrEmpty(e)) ? own : named.Rows == read.Rows ? named.Texts.First(t => t.Name == "Elm").Values : null;
         return elm is null ? read : NumericResults.Pick(read, Enumerable.Range(0, read.Rows).Where(i => !odd.Contains(elm[i].Trim())).ToList());
+    }
+
+    private readonly Dictionary<string, bool> _adrift = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a part of the model that nothing holds has gone off in this load case: a joint is 100 times the model's size away or more. Forces are differences of
+    /// such movements, so no two ways of taking them give the same number, and the program's own are shown (XM1WB, XM3SB and XM34SB of RX7L, which ETABS 23.2 moved
+    /// 1E11 m and called unstable, 2027-01-01).
+    /// </summary>
+    private bool Adrift(string loadCase, RunCase c)
+    {
+        lock (_lock)
+        {
+            if (_adrift.TryGetValue(loadCase, out var had)) return had;
+            double least = double.MaxValue, most = double.MinValue;
+            foreach (var x in _m.Xyz) { least = Math.Min(least, x); most = Math.Max(most, x); }
+            var far = 100 * (most - least);
+            try { return _adrift[loadCase] = Enumerable.Range(0, c.Steps).Any(s => _y.GetDisplacements(c, s)?.Any(j => Math.Abs(j[0]) > far || Math.Abs(j[1]) > far || Math.Abs(j[2]) > far) == true); }
+            finally { _y.Dispose(); }
+        }
     }
 
     private readonly Dictionary<string, bool> _moves = new(StringComparer.Ordinal);

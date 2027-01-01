@@ -103,7 +103,7 @@ public static class ThickPlate
     }
 
     /// <summary>Six forces at each inner point, with the free turns at rest; <paramref name="s"/> is [point, part].</summary>
-    private static bool Rest(int n, ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s, ReadOnlySpan<double> bent, SolvedMembers.ShellSection? shown = null)
+    private static bool Rest(int n, ReadOnlySpan<double> b, ReadOnlySpan<double> w, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> s, SolvedMembers.ShellSection? shown = null, ReadOnlySpan<double> bent = default)
     {
         int points = PointsOf(n), free = FreeOf(n), size = points * Parts;
         Span<double> e = stackalloc double[Points * Parts], one = stackalloc double[Points * Parts], held = stackalloc double[Inner * Points * Parts], k = stackalloc double[Inner * Inner], f = stackalloc double[Inner];
@@ -141,10 +141,10 @@ public static class ThickPlate
     /// <param name="xy">The corners in the element's plane, whose axes are the element's own (its stiffness modifiers lie along them).</param>
     /// <param name="d">Each corner's movement across the plane and its two slopes.</param>
     /// <param name="shown">The section whose forces its strains are given as, when it is another.</param>
-    public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five, ReadOnlySpan<double> free = default, SolvedMembers.ShellSection? shown = null)
+    public static bool Forces(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> five, SolvedMembers.ShellSection? shown = null, ReadOnlySpan<double> free = default)
     {
         Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
-        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, free, shown)) return false;
+        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, shown, free)) return false;
         double v1 = 0, v2 = 0;
         for (var g = 0; g < n; g++) { v1 += s[g * Parts + 3] / n; v2 += s[g * Parts + 4] / n; }
         for (var g = 0; g < n; g++)
@@ -166,7 +166,7 @@ public static class ThickPlate
     public static bool Joints(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Way way, Span<double> rows, ReadOnlySpan<double> free = default)
     {
         Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts];
-        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, free)) return false;
+        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s, null, free)) return false;
         for (var i = 0; i < 3 * n; i++) rows[i] = Work(PointsOf(n), b, w, s, i);
         return true;
     }
