@@ -34,6 +34,23 @@ static class MomentBeamTests
             AssignTables.Set(old, new Dictionary<string, List<Dictionary<string, string>>> { [MomentBeam.Table] = [] });
             Check(old.Extra.Sum(l => l.Count) == 0 && old.Tables is null, "Standard leaves words or a row behind");
         });
+        yield return ("moment beam: an .e2k names as left out only what its words cannot say, one end alone and a SidePlate's kind", () =>
+        {
+            foreach (var (row, said) in new[]
+            {
+                (With("Type", "Reduced Beam Section", "ConnLoc", "Both Ends", "RBSOption", "Program Default"), ""),
+                (With("Type", "Reduced Beam Section", "ConnLoc", "Both Ends", "RBSOption", "User Factors", "x1", "0.6", "x2", "0.8", "x3", "0.21"), ""),
+                (With("Type", "Reduced Beam Section", "ConnLoc", "J-End Only", "RBSOption", "Program Default"), "ConnLoc J-End Only"),
+                (With("Type", "Sideplate", "ConnLoc", "Both Ends", "SidePlOpt", "MF (R=3)"), "SidePlOpt MF (R=3)"),
+            })
+            {
+                var m = new StructuralModel(); m.LineAssigns.Add(row);
+                var left = new List<string>(); var text = E2kWriter.Write(m, null, left);
+                var got = string.Join("; ", left.Where(l => l.Contains("Connection Type", StringComparison.Ordinal)));
+                Check(text.Contains("SPECMOMENTBEAM", StringComparison.Ordinal), "the words are not in the text");
+                Check(said.Length == 0 ? got.Length == 0 : got.EndsWith($"({said})", StringComparison.Ordinal), $"said: {got}");
+            }
+        });
         yield return ("moment beam: a file that has only the .e2k's words shows the type, and lengths follow the model's units", () =>
         {
             var a = new LineAssign { Label = "B1", Story = "Story1", Extra = [["SPECMOMENTBEAM", "\"RBS\"", "RBSTYPE", "\"USERLENGTHS\"", "RBSA", "120", "RBSB", "450", "RBSC", "40"]] };
