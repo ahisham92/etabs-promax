@@ -59,8 +59,8 @@ static class BelowStoryTests
             (m, o) = New(); var on = Beam(m, "Story2", 0, 1, 6, 1, 0, "B78");
             Equal("Story2 0 1 5.5 > 6 1 5.5", At(m, ModelOps.Move(m, [on], 0, 0, -0.5)), "a beam of the level moved down");
             m.Stories[1].Height = 0.8; Check(Refused(() => ModelOps.ReplicateStories(m, [o], ["Story1"])).Contains("under the bottom of Story1"), "too deep for the story");
-            // SAFE keeps its refusal: no save of its own shows it.
-            (m, o) = New(); m.Target = ProgramOptions.Safe; Check(Refused(() => ModelOps.Move(m, [o], 0, 1, 0)).Contains("below its story"), "SAFE");
+            // SAFE the same, taken to be as ETABS (Ahmed 2027-01-01: "for safe assume and we will check later"; docs/NOT-PROVEN.md).
+            (m, o) = New(); m.Target = ProgramOptions.Safe; Equal("Story2 0 1 5 > 6 1 5", At(m, ModelOps.Move(m, [o], 0, 1, 0)), "SAFE, moved in plan");
         });
         // ETABS 23.2's own C01b and C02b of refused-5 (Ahmed 2027-01-01): the area is drawn again under the next label, and the base joint's
         // support goes along with the wall's foot.
