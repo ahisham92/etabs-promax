@@ -801,7 +801,7 @@ static partial class SolvedResultsTests
             // The viewer's own functions, run when node is on the PATH (GitHub's runners have it).
             var js = "const src = " + System.Text.Json.JsonSerializer.Serialize(html[from..to]) + ";\n" + """
                 const replies=[];
-                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>/^[A-Z]$/.test(x)?x:x.toLowerCase();const isShellTable=()=>false;let seen=[];
+                const run=new Function('replies',`let P={manifest:{deferred:['F']},tables:{}};const window={cpmLive:1};const norm=x=>/^[A-Z]$/.test(x)?x:x.toLowerCase();const isShellTable=()=>false,etgShellCase='-';let seen=[];
                 const readDisplacements=()=>{},readForces=()=>{},readReactions=()=>{},readShells=()=>{},syncResults=()=>{},draw=()=>{},panes=[];let pointsDirty,colourDirty;const res={};
                 const enginePost=()=>new Promise(r=>replies.push(r));${src}
                 return {ask:laterAsk,reset:p=>{P=p;laterReset();},P:()=>P,later};`)(replies);

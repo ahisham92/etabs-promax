@@ -33,6 +33,7 @@ internal static class AutoSave
     private static int _copied = -1; // the model's revision in the copy
     private static int _turn; // goes up when nothing is unsaved any more: a copy taken before that is not wanted
     private static volatile bool _writing;
+    private static bool _offering;
     private static OfflineEtabs? _model;
 
     /// <summary>Starts the autosave on the window's thread (where the tools change the model).</summary>
@@ -143,6 +144,7 @@ internal static class AutoSave
     /// <summary>The same with the file written by another thread; the window waits only while the model is taken.</summary>
     internal static async Task SaveSoon(OfflineEtabs model)
     {
+        if (_offering) return; // the question is still open: the empty model behind it must not clear the copy it is about
         if (!model.Unsaved) { Clear(); return; }
         if (_writing || model.Revision == _copied || App.Dispatcher.IsRunning) return;
         var (json, path, revision, turn) = (ModelFile.ToJson(model.ForSave), model.Path, model.Revision, _turn);
@@ -225,9 +227,28 @@ internal static class AutoSave
         return list;
     }
 
+    /// <summary>A window that takes the place of one the engineer just let go for an update: the changes not saved come back by themselves,
+    /// still not saved, with no question (2027-01-01). False when there are none, or the copy cannot be opened (then <see cref="Offer"/> deals with it).</summary>
+    internal static bool TakeBack(OfflineEtabs model)
+    {
+        if (Copies() is not [var (file, source), ..]) return false;
+        try { model.Recover(ModelFile.Load(file), source); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            CsiProMax.Assistant.Program.NoteFrom("changes after an update", ex);
+            return false;
+        }
+    }
+
     /// <summary>At start: how the last window ended when it crashed (CrashNotes), and the copy of its unsaved changes, offered
     /// back (Yes opens it, No puts it with the earlier copies).</summary>
     internal static void Offer(OfflineEtabs model, CrashNotes.Ended? crash = null)
+    {
+        _offering = true;
+        try { OfferNow(model, crash); } finally { _offering = false; }
+    }
+
+    private static void OfferNow(OfflineEtabs model, CrashNotes.Ended? crash)
     {
         var why = crash is null ? "" : crash.Says + "\n\n";
         var more = crash is { File.Length: > 0 } ? "\n\nThe crash report is in " + crash.File : "";

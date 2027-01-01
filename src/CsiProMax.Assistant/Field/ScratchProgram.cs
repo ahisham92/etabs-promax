@@ -823,6 +823,13 @@ public sealed class ScratchProgram : IScratchWindow
     public IReadOnlyList<string> OpenWindows() =>
         ScratchDialogs.Of(ProcessId).Select(w => w.Title + ScratchDialogs.State(w.Window) + Said(w.Window)).ToList();
 
+    /// <summary>True when one of the program's windows waits for an answer: a message box, or a form that holds the others while no analysis runs. Its drawing bars and
+    /// main window alone are no question (the run said in red that ETABS "has written nothing" and listed Draw, Select and Snap, 2027-01-01).</summary>
+    public bool Asks() => Asks(ScratchDialogs.Of(ProcessId).Select(w => (Box: ScratchDialogs.IsDialog(w.Window), State: ScratchDialogs.State(w.Window))).ToList(), RunWindow() is not null);
+
+    internal static bool Asks(IReadOnlyList<(bool Box, string State)> open, bool analysing) =>
+        open.Any(w => w.Box) || !analysing && open.Any(w => w.State.Contains("cannot be clicked", StringComparison.Ordinal));
+
     private static string Said(IntPtr window)
     {
         try
