@@ -9,10 +9,10 @@
 # settings file kept beside it first). A program that is open does not hold this up: it reads its lists when it starts
 # and writes them only when it closes the normal way, so one that is left open for days, or is closed by force, would
 # keep CSI ProMax out of every window opened after it (Ahmed's PC, 2027-01-01). It never starts, closes or licenses a
-# program and never touches a model. ETABS 23 and SAP2000 26 keep a second list in <Program>v<number>.settings. An entry
-# of ours there that is hidden (2026-12-31), has no path, or only repeats the .ini (2027-01-01) went with a Tools menu
-# that left CSI ProMax out though the .ini named it: our entry is taken out of that list, so the program takes CSI ProMax
-# from the .ini afresh, as after a first install. Every other plug-in stays. ETABS 23.2 also stops reading its .ini at a
+# program and never touches a model. ETABS 23 and SAP2000 26 keep a second list in <Program>v<number>.settings. In ETABS
+# our entry is taken out of it, as one marked hidden there kept CSI ProMax out of the menu (2026-12-31), so ETABS takes it
+# from the .ini afresh. SAP2000 26 takes no file from the .ini, so there our entry is kept in that list, with its file,
+# and out of the .ini (2027-01-01). Every other plug-in stays. ETABS 23.2 also stops reading its .ini at a
 # recent model that is gone, and then leaves out every plug-in the user added: such a model is taken out of the list of
 # recent files (2027-01-01). What it does goes in %LOCALAPPDATA%\CsiProMax\keep-plugins.log.
 #
@@ -206,6 +206,91 @@ function Edit-Recent([string]$text) {
     $text
 }
 
+# One value of an entry of the .settings list, as text: the entry is XML inside XML inside XML.
+function Get-EntryValue([string]$entry, [string]$word) {
+    $raw = [regex]::Match($entry, "(?s)&amp;lt;$word&amp;gt;(.*?)&amp;lt;/$word&amp;gt;").Groups[1].Value
+    foreach ($i in 1..3) { $raw = $raw.Replace('&lt;', '<').Replace('&gt;', '>').Replace('&quot;', '"').Replace('&apos;', "'").Replace('&amp;', '&') }
+    $raw.Trim()
+}
+
+function ConvertTo-Xml([string]$text) { $text.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;') }
+
+# The version of a program file ("26.3"), or nothing when it cannot be read.
+function Get-Release([string]$program) {
+    try { $info = (Get-Item -LiteralPath $program -ErrorAction Stop).VersionInfo; "$($info.FileMajorPart).$($info.FileMinorPart)" } catch { '' }
+}
+
+# The .settings text with one entry of ours at the end of its list, shown and naming $path, written as SAP2000 26.3 writes
+# one. Its ClassVersion is the one this program gave our entry or another in the list. An empty list, as on a PC where CSI
+# ProMax is new, gets 2 when the program is SAP2000 26.3, the version seen to write 2 itself: with 1 it ends while
+# starting (2027-01-01). For any other version nothing is returned then; it writes one itself, without the file, when it
+# closes after a start with our line in the .ini, and the next look gives that one its file. The same rule as ToolsMenu.cs.
+function Edit-SettingsAdd([string]$text, $plugin, [string]$path) {
+    $version = $null
+    foreach ($m in [regex]::Matches([regex]::Match($text, '(?s)<PlugIn>.*?</PlugIn>').Value, '(?s)&lt;string&gt;(.*?)&lt;/string&gt;')) {
+        $entry = $m.Groups[1].Value
+        $named = Get-EntryValue $entry 'm_Path'
+        if ($named) { $ours = (Leaf $named) -ieq $plugin.Dll } else { $ours = (Get-EntryValue $entry 'm_name') -ieq $plugin.Name }
+        if ($ours -or $null -eq $version) { $version = Get-EntryValue $entry 'ClassVersion' }
+        if ($ours) { break }
+    }
+    if ($null -eq $version) {
+        $installed = [regex]::Match($text, '<DefaultFunctionPath>\s*(.*?)\s*</DefaultFunctionPath>').Groups[1].Value.Replace('&amp;', '&')
+        if ($installed -and (Get-Release ($installed.TrimEnd('\') + '\SAP2000.exe')) -eq '26.3') { $version = '2' }
+    }
+    if ($version -notmatch '^\d+$') { return $null }
+    $info = 'CSI ProMax: an AI assistant beside SAP2000. Ask about the model, read results and design from SAP2000, and add or change joints, frames, areas, supports and loads. It runs on Claude Code on your own Claude plan.'
+    $without = Edit-SettingsList $text $plugin
+    if ($without) { $text = $without }
+    $list = [regex]::Match($text, '(?s)<PlugIn>.*?</PlugIn>')
+    if (-not $list.Success) { return $null }
+    $inner = '<?xml version="1.0" encoding="utf-8"?><PlugIn><ClassID>S_PlugIn</ClassID><ClassVersion>' + $version + '</ClassVersion><m_name>' + $plugin.Name + '</m_name><m_Path>' + (ConvertTo-Xml $path) + '</m_Path><m_Text>' + $menuText + '</m_Text><m_found>true</m_found><m_Info>' + $info + '</m_Info><m_Hide>false</m_Hide></PlugIn>'
+    $entry = '  ' + (ConvertTo-Xml ('<string>' + [char]0xFEFF + (ConvertTo-Xml $inner) + '</string>')) + "`r`n"
+    $held = [regex]::Replace($list.Value, '(&lt;ArrayOfString[^&]*?)\s*/&gt;', "`$1&gt;`r`n&lt;/ArrayOfString&gt;")
+    $at = $held.LastIndexOf('&lt;/ArrayOfString&gt;', [StringComparison]::Ordinal)
+    if ($at -lt 0) { return $null }
+    $text.Substring(0, $list.Index) + $held.Substring(0, $at) + $entry + $held.Substring($at) + $text.Substring($list.Index + $list.Length)
+}
+
+# A program that goes by the list in its .settings file: 'already', 'added', 'shown' (put right) or 'open' (must wait).
+# SAP2000 26.3 takes only the name from a line of ours in its .ini, not the file, and then cannot open CSI ProMax
+# (2027-01-01): from 26 on our entry, with its file, is kept there and out of the .ini. In an older SAP2000 whose own list
+# shows CSI ProMax with its file it is left so; otherwise nothing is returned and the .ini names it, as in ETABS and SAFE.
+function Set-ByItsList($item, [string]$path) {
+    if ($item.Plugin.Program -ne 'SAP2000') { return $null }
+    foreach ($file in @(Get-ChildItem -LiteralPath (Split-Path -Parent $item.Ini) -File -Filter "$($item.Plugin.Program)*.settings" -ErrorAction SilentlyContinue | Sort-Object Name)) {
+        $read = Read-Settings $file.FullName
+        $list = [regex]::Match($read.Text, '(?s)<PlugIn>.*?</PlugIn>')
+        if (-not $list.Success) { continue }
+        $ours = @(); $shown = $false
+        foreach ($m in [regex]::Matches($list.Value, '(?s)&lt;string&gt;(.*?)&lt;/string&gt;')) {
+            $named = Get-EntryValue $m.Groups[1].Value 'm_Path'
+            if ($named) { if ((Leaf $named) -ine $item.Plugin.Dll) { continue } }
+            elseif ((Get-EntryValue $m.Groups[1].Value 'm_name') -ine $item.Plugin.Name) { continue }
+            $ours += $named
+            $shown = ($named -ieq $path) -and ((Get-EntryValue $m.Groups[1].Value 'm_Hide') -ine 'true')
+        }
+        if ($ours.Count -ne 1) { $shown = $false }
+        if (-not $shown -and ($item.Number -lt 26)) { return $null }
+        $edited = $null
+        if (-not $shown) {
+            if ($read.Plain) { return $null }   # no encoding mark: our entry cannot be written safely
+            $edited = Edit-SettingsAdd $read.Text $item.Plugin $path
+            if (-not $edited) { return $null }
+        }
+        $iniRead = Read-Settings $item.Ini
+        $removed = Edit-Remove $iniRead.Text
+        if (-not $edited -and -not $removed.Text) { return 'already' }
+        if ($edited -and (Test-Busy $item $file.FullName)) { return 'open' }
+        if ($removed.Text -and (Test-Busy $item $item.Ini)) { return 'open' }
+        if ($edited) { Write-Settings $file.FullName $read $edited }
+        if ($removed.Text) { Write-Settings $item.Ini $iniRead $removed.Text }
+        if ($edited -and $ours.Count -eq 0) { return 'added' }
+        return 'shown'
+    }
+    $null
+}
+
 # One program's .settings files with our entry taken out: 'shown' when one was changed, 'open' when it must wait,
 # nothing when there was nothing to do. -Removing: for an uninstall, which waits until the program is closed.
 function Clear-SettingsList($item, [switch]$Removing) {
@@ -277,7 +362,13 @@ function Invoke-Look {
         $status = 'unknown'
         try {
             $read = Read-Settings $item.Ini
-            if ($read.Plain -and $path -match '[^\x20-\x7E]') { $status = 'unknown' }
+            $listed = Set-ByItsList $item $path
+            if ($listed) {
+                $status = $listed
+                if ($status -eq 'added') { Note "$($item.Label): CSI ProMax was missing from the Tools menu and is added back, in the list in its .settings file, which is the one this program goes by." }
+                if ($status -eq 'shown') { Note "$($item.Label): its plug-in lists named CSI ProMax without its file, hidden or twice; it is named once now, in the .settings file, for the next start." }
+            }
+            elseif ($read.Plain -and $path -match '[^\x20-\x7E]') { $status = 'unknown' }
             else {
                 $edit = Edit-Add $read.Text $item.Plugin.Name $path
                 $status = $edit.Status
@@ -295,15 +386,15 @@ function Invoke-Look {
                     if ($shown) { $status = $shown }
                     if ($shown -eq 'shown') { Note "$($item.Label): the program's second list, in its .settings file, named CSI ProMax as well, which can keep it out of the Tools menu; that entry is taken out, and the program takes CSI ProMax from $($item.Ini) at its next start." }
                 }
-                $read = Read-Settings $item.Ini
-                $recent = Edit-Recent $read.Text
-                if ($recent -and $status -ne 'open' -and $status -ne 'unknown') {
-                    if ($status -ne 'added' -and $status -ne 'moved' -and (Test-Busy $item $item.Ini)) { if ($status -eq 'already') { $status = 'open' } }
-                    else {
-                        Write-Settings $item.Ini $read $recent
-                        if ($status -eq 'already') { $status = 'shown' }
-                        Note "$($item.Label): its list of recent models named a file that is gone, which can keep CSI ProMax out of the Tools menu; that file is taken out of the list: $(@([regex]::Matches($read.Text, '(?im)^[ \t]*InputFilePath\d+[ \t]*=[ \t]*([^\r\n]+?)[ \t]*(?=\r?$)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { Test-Gone $_ }) -join '; ')"
-                    }
+            }
+            $read = Read-Settings $item.Ini
+            $recent = Edit-Recent $read.Text
+            if ($recent -and $status -ne 'open' -and $status -ne 'unknown') {
+                if ($status -ne 'added' -and $status -ne 'moved' -and $status -ne 'shown' -and (Test-Busy $item $item.Ini)) { if ($status -eq 'already') { $status = 'open' } }
+                else {
+                    Write-Settings $item.Ini $read $recent
+                    if ($status -eq 'already') { $status = 'shown' }
+                    Note "$($item.Label): its list of recent models named a file that is gone, which can keep CSI ProMax out of the Tools menu; that file is taken out of the list: $(@([regex]::Matches($read.Text, '(?im)^[ \t]*InputFilePath\d+[ \t]*=[ \t]*([^\r\n]+?)[ \t]*(?=\r?$)') | ForEach-Object { $_.Groups[1].Value } | Where-Object { Test-Gone $_ }) -join '; ')"
                 }
             }
         } catch { $status = 'unknown' }

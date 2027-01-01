@@ -54,6 +54,11 @@ Program 'ETABS 20' 'EtabsApiStub' 'ETABSv1.dll' (Listed 'CsiProMaxPlugin' $etabs
 Program 'ETABS 23' 'EtabsApiStub' 'ETABSv1.dll' (Listed 'CsiProMaxPlugin' $etabs)
 Program 'SAFE 21' 'SafeApiStub' 'SAFEv1.dll' (Listed 'CsiProMaxSafePlugin' (Join-Path $install 'CsiProMaxSafePlugin.dll'))
 Program 'SAP2000 24' 'SapApiStub' 'SAP2000v1.dll' (Listed 'CsiProMaxSapPlugin' (Join-Path $install 'CsiProMaxSapPlugin.dll'))
+# As SAP2000 26.3 keeps it (2027-01-01): nothing in the .ini, the entry with its file in the second list.
+Program 'SAP2000 26' 'SapApiStub' 'SAP2000v1.dll' "[PlugIn]`r`n NumberPlugIns=0`r`n`r`n[Graphics]`r`n"
+$inner = '<?xml version="1.0" encoding="utf-8"?><PlugIn><ClassVersion>2</ClassVersion><m_name>CsiProMaxSapPlugin</m_name><m_Path>' + (Join-Path $install 'CsiProMaxSapPlugin.dll') + '</m_Path><m_Text>CSI ProMax</m_Text><m_Hide>false</m_Hide></PlugIn>'
+$once = '<ArrayOfString><string>' + [Security.SecurityElement]::Escape($inner) + '</string></ArrayOfString>'
+[IO.File]::WriteAllText((Join-Path (Join-Path $settings 'SAP2000 26') 'SAP2000v26.settings'), ('<Settings><PlugIn>' + [Security.SecurityElement]::Escape($once) + '</PlugIn></Settings>'))
 # What goes wrong on a tester's PC.
 Program 'ETABS 19' 'EtabsApiStub' 'ETABSv1.dll' (Listed 'CsiProMaxPlugin' (Join-Path $root (Join-Path 'OneDrive - Some Company' (Join-Path 'Documents' (Join-Path 'CSI ProMax' 'CsiProMaxPlugin.dll')))))
 Program 'ETABS 21' 'EtabsApiStub' 'ETABSv1.dll' "[PlugIn]`r`n NumberPlugIns=0`r`n`r`n[Graphics]`r`n"
@@ -78,11 +83,11 @@ try {
     foreach ($program in $answer.Programs) { $by[$program.Program] = $program }
     if ($env:CPM_CHECK_DUMP -eq '1') { Write-Host $answer.Text }
 
-    Check ($answer.Programs.Count -eq 8) "the eight ETABS, SAFE and SAP2000 found are looked at, and nothing else ($($answer.Programs.Count))"
+    Check ($answer.Programs.Count -eq 9) "the nine ETABS, SAFE and SAP2000 found are looked at, and nothing else ($($answer.Programs.Count))"
     Check ($answer.Text -match 'Too old for CSI ProMax[^\r\n]*ETABS 17') 'a program older than CSI ProMax works with is named as too old'
 
     # The plug-ins as built can be created by the kind of .NET each program runs on.
-    foreach ($label in 'ETABS 20', 'ETABS 23', 'SAFE 21', 'SAP2000 24') {
+    foreach ($label in 'ETABS 20', 'ETABS 23', 'SAFE 21', 'SAP2000 24', 'SAP2000 26') {
         Check ($by[$label].Loads -eq $true -and $by[$label].Reasons.Count -eq 0) "$label can create the plug-in ($($by[$label].Runtime)): $($by[$label].Reasons -join ' | ')"
     }
     Check ($by['ETABS 20'].Runtime -eq '.NET Framework' -and $by['ETABS 23'].Runtime -eq '.NET') 'ETABS 20 runs on the .NET Framework and ETABS 23 on the newer .NET'
