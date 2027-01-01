@@ -93,10 +93,10 @@ internal sealed partial class SolvedResults
     /// <summary>The frames of a nonlinear case at a step, with what their kept axial forces grew by since P-delta began.</summary>
     private FrameWork FramesOf(Nonlinear n, (double[] I, double[] J)[] kept, double[] factors)
     {
-        if (!n.Geometric) return new SolvedFrames(_m).Work;
+        if (!n.Geometric) return new SolvedFrames(_m) { Nonlinear = true }.Work;
         var axial = SolvedFrames.Pulls(_m, kept, factors);
         if (n.From is { } before) for (var k = 0; k < axial.Length; k++) axial[k] -= before.Axial[k];
-        return new SolvedFrames(_m, axial).Work;
+        return new SolvedFrames(_m, axial) { Nonlinear = true }.Work;
     }
 
     /// <summary>

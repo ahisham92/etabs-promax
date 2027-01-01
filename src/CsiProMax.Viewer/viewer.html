@@ -5064,8 +5064,25 @@ function uidOf(name) {
   if (uidAsked !== assign) { uidAsked = assign; const mine = assign; etsInfo().then(m => { if (mine !== assign) return; uidMap = m; panes.forEach(p => { p.sig = ""; }); draw(); }).catch(() => {}); return ""; }
   return etsUnique(uidMap, uidMap.has(name) ? name : etsLabel(name) + "@" + etsJointStory(name));
 }
+// ETABS 23.2's own words for an assignment, as its plan of a model with one of each shows them (LABELS, clicks-1645/10 and 11, 2027-01-01): PM* for
+// property modifiers, FIX for partial fixity, the limits of tension then compression with 4 decimals, a cardinal point's number, a mesh option's name, EC
+// for auto edge constraints (which ETABS's slabs have unless told otherwise), a slab's mass in kg. End releases are two black dots and no words. undefined: not pictured.
+const asgEtabsIns = x => { const v = Object.entries(x).filter(([w, t]) => /OFFSET[XYZ123]/.test(w) && +t), n = ["I", "J"].filter(e => v.some(([w]) => w.endsWith(e))).length || 2, c = new Set(v.map(([w]) => w.replace(/[IJ]$/, ""))).size; return [x.CARDINALPT || x.CARDINALPOINT || "", v.length ? `${n} Offsets <${c}>` : ""].filter(Boolean).join("  "); };
+function asgEtabs(k, o, x, s) {
+  switch (k) {
+    case "fMods": case "aMods": return s.mod ? "PM*" : "";
+    case "fReleases": return "";
+    case "fPF": return s.pf ? "FIX" : "";
+    case "fTC": return x.TENSIONLIMIT || x.COMPLIMIT ? [x.TENSIONLIMIT, x.COMPLIMIT].filter(v => isNum(v)).map(v => (+v).toFixed(4)).join("  ") : "";
+    case "fMat": case "aMat": return x.MATERIALOVERWRITE || x.MATOVERWRITE || "";
+    case "fIns": return asgEtabsIns(x);
+    case "aMesh": return /^DEFAULT$/i.test(x.OBJMESHTYPE || "DEFAULT") ? "Default" : /BEAMS/i.test(JSON.stringify(x)) ? "Cookie Cut" : undefined;
+    case "aEdge": return o.kind === "wall" ? undefined : /^no$/i.test(x.EDGECONSTRAINT || "") ? "" : "EC";
+    case "aMass": { const v = Object.entries(x).find(([w]) => /MASS/.test(w)), u = modelU(); return v && isNum(v[1]) && !/^(in|ft)$/i.test(u.length) ? String(+(+v[1] * (1000 / (uForce[u.force] || 1)) / Math.pow(lenM(u.length), 3)).toPrecision(5)) : undefined; }
+  }
+}
 function asgText(item, o, s) {
-  const [k, , what] = item, x = s.x || {};
+  const [k, , what] = item, x = s.x || {}; if (program === "etabs") { const own = asgEtabs(k, o, x, s); if (own !== undefined) return own; }
   if (what instanceof RegExp) return [Object.entries(x).filter(([w]) => what.test(w)).map(([w, v]) => w + "=" + v).join(" "), s.w && s.w[k]].filter(Boolean).join(" ");
   switch (what) {
     case "label": return !o.type && jointOwn.get(String(o.name)) || shortName(o.name);
@@ -5121,7 +5138,7 @@ function drawAssigns(p, g, to, T) {
     if (opt.fAxes) arrows(mid, axesOf(f, s.ang));
     if (opt.fReleases && (s.rel_i || s.rel_j)) {
       g.strokeStyle = "#16a34a"; g.lineWidth = 1.5;
-      for (const [r, t] of [[s.rel_i, 0.08], [s.rel_j, 0.92]]) if (r && /M2|M3|T/.test(r)) { const q = to(at(t)); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 7); g.stroke(); } }
+      for (const [r, t] of program === "etabs" ? [[s.rel_i, 0.15], [s.rel_j, 0.85]] : [[s.rel_i, 0.08], [s.rel_j, 0.92]]) if (r && (program === "etabs" || /M2|M3|T/.test(r))) { const q = to(at(t)); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], program === "etabs" ? 4.5 : 3.5, 0, 7); if (program === "etabs") { g.fillStyle = T.dark ? "#e0e0e0" : "#202020"; g.fill(); } else g.stroke(); } }
     }
     if (opt.fHinges && s.hin) { g.fillStyle = "#d946ef"; for (const t of s.hin) { const q = to(at(Math.max(0, Math.min(1, +t)))); if (q[3]) { g.beginPath(); g.arc(q[0], q[1], 3.5, 0, 7); g.fill(); } } }
     const len = Math.hypot(...sub(f.b, f.a)) || 1;
@@ -29385,6 +29402,7 @@ const matTimeForm = (() => {
 // for the codes and items whose numbers were set against ETABS's own; anything else gives null. fc and E in MPa, h (notional size) in mm.
 // 4000Psi in ETABS 23.2 at 10,000 days, h 300 mm, loaded at 7 days: CEB-FIP 90 f'cm 45.08, E 27979.38, creep 3.06413, shrinkage
 // 0.000511; ACI 209R-92 f'cm 29.97, E 25910.49, creep 1.475267, shrinkage 0.000409 (0.000205 at 35 days; 0.000829 at h 1 mm).
+// Of six more codes the same day: P6 of clicks-1645, in the test "extras: the time-dependent curves".
 // CEB-FIP MC90 2.1.6.1, 2.1.6.3, 2.1.6.4.3 and 2.1.6.4.4; ACI 209R-92 2.2.1, 2.4 and 2.5 to 2.6.
 const matTimeItems = ["Mean Strength, f'cm", "Stiffness, E", "Creep Coefficient", "Shrinkage Strain"];
 function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
@@ -29418,6 +29436,61 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     if (item !== matTimeItems[2] || v.CuringType === "Steam" || t0 !== 7 || rh < 40 || !(h > 0)) return null;
     const k = 2.35 * (1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
     return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);
+  }
+  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete's were not seen.
+  const x = rh / 100, s = n("ShrinkStart") || 0, at2 = matTimeItems.indexOf(item), cem = v.CementType, exp = Math.exp, rt = Math.sqrt;
+  if (v.LtwtGrade || at2 > 1 && !(h > 0)) return null;
+  // the age at loading as the cement makes it (EN 1992-1-1 B.9, fib MC2010 5.1-73), and the strength that grows with time of both
+  const aged = k => Math.max(0.5, t0 * P(9 / (2 + P(t0, 1.2)) + 1, k)), grown = k => t => t > 0 ? exp(k * (1 - rt(28 / t))) : 0;
+  const mc = {"32.5N": [0.38, -1, 800, 3, 0.013], "32.5R": [0.25, 0, 700, 4, 0.012], "42.5N": [0.25, 0, 700, 4, 0.012]}[cem] || [0.2, 1, 600, 6, 0.012];
+  if (code === "Eurocode 2-2004") { // EN 1992-1-1 3.1.2, 3.1.3, 3.1.4 and annex B
+    const c = {"Class R": [0.2, 1, 6, 0.11], "Class N": [0.25, 0, 4, 0.12], "Class S": [0.38, -1, 3, 0.13]}[cem], fm = fc + 8; if (!c) return null;
+    const b = grown(c[0]), a = k => fm > 35 ? P(35 / fm, k) : 1;
+    if (at2 === 0) return on(t => b(t) * fm); if (at2 === 1) return on(t => P(b(t), 0.3) * E, 0.001);
+    if (at2 === 2) {
+      const k = (1 + (1 - x) / (0.1 * Math.cbrt(h)) * a(0.7)) * a(0.2) * 16.8 / rt(fm) / (0.1 + P(aged(c[1]), 0.2)), bh = Math.min(1500 * a(0.5), 1.5 * (1 + P(0.012 * rh, 18)) * h + 250 * a(0.5));
+      return on(t => t > t0 ? k * P((t - t0) / (bh + t - t0), 0.3) : 0);
+    }
+    const kh = h <= 100 ? 1 : h < 200 ? 1 - 0.0015 * (h - 100) : h < 300 ? 0.85 - 0.001 * (h - 200) : h < 500 ? 0.75 - 0.00025 * (h - 300) : 0.7;
+    const dry = 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
+    return on(t => t > s ? dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t))) : 0);
+  }
+  if (code === "CEB-FIP 2010") { // fib Model Code 2010, 5.1.9.1, 5.1.9.3 and 5.1.9.4
+    const fm = fc + 8, b = grown(mc[0]), a = rt(35 / fm);
+    if (at2 === 0) return on(t => b(t) * fm); if (at2 === 1) return on(t => rt(b(t)) * E);
+    if (at2 === 2) {
+      const ta = aged(mc[1]), own = 1.8 / P(fm, 0.7), dry = 412 / P(fm, 1.4) * (1 - x) / Math.cbrt(0.1 * h / 100) / (0.1 + P(ta, 0.2)), g = 1 / (2.3 + 3.5 / rt(ta)), bh = Math.min(1500 * a, 1.5 * h + 250 * a);
+      return on(t => t > t0 ? own * Math.log(P(30 / ta + 0.035, 2) * (t - t0) + 1) + dry * P((t - t0) / (bh + t - t0), g) : 0);
+    }
+    if (rh >= 99 * Math.min(1, P(35 / fm, 0.1))) return null;
+    const own = mc[2] * P(0.1 * fm / (6 + 0.1 * fm), 2.5) * 1e-6, dry = (220 + 110 * mc[3]) * exp(-mc[4] * fm) * 1e-6 * 1.55 * (1 - x * x * x);
+    return on(t => t > s ? dry * rt((t - s) / (0.035 * h * h + t - s)) + own * (1 - exp(-0.2 * rt(t))) : 0);
+  }
+  if (code === "GL2000") { // Gardner and Lockman 2001 (ACI 209.2R-08, A.4); the stiffness is the material's own, grown as the code's formula grows
+    const c = {"Type I": [0.335, 1], "Type II": [0.4, 0.75], "Type III": [0.13, 1.15], "User Defined": [n("StrDevParam"), n("Correction")]}[cem], fm = 1.1 * fc + 5, vs = h / 2; if (!c) return null;
+    const b = grown(c[0] / 2);
+    if (at2 === 0) return on(t => b(t) * b(t) * fm); if (at2 === 1) return on(t => E * (3500 + 4300 * b(t) * rt(fm)) / (3500 + 4300 * rt(fm)));
+    if (at2 === 2) {
+      const wet = s < t0 ? rt(1 - rt((t0 - s) / (t0 - s + 0.12 * vs * vs))) : 1;
+      return on(t => { const d = t - t0; return d > 0 ? wet * (2 * P(d, 0.3) / (P(d, 0.3) + 14) + rt(7 / t0) * rt(d / (d + 7)) + 2.5 * (1 - 1.086 * x * x) * rt(d / (d + 0.12 * vs * vs))) : 0; });
+    }
+    return on(t => t > s ? 900 * c[1] * rt(30 / fm) * 1e-6 * (1 - 1.18 * P(x, 4)) * rt((t - s) / (t - s + 0.12 * vs * vs)) : 0);
+  }
+  const nz = code === "NZS 3101-2006";
+  if (nz || code === "AS 3600-2009" || code === "AS 3600-2018") { // AS 3600 3.1.7 and 3.1.8; NZS 3101 goes by them, with MC2010's strength
+    if (nz && at2 < 2) { const b = grown(mc[0]), fm = fc + n("DeltaF"); return at2 ? on(t => rt(b(t)) * E) : on(t => b(t) * fm); }
+    const g = t => t / (n("CompFactA") + n("CompFactB") * t), late = code === "AS 3600-2018";
+    if (at2 === 0) return on(t => g(t) * fc, 0.001); if (at2 === 1) return on(t => rt(g(t)) * E, 0.001);
+    // NZS 3101's factor of the humidity was seen at 50% only
+    const k4 = nz ? (rh === 50 ? 0.68 : NaN) : {"Arid": 0.7, "Interior": 0.65, "Temperate Inland": 0.6, "Tropical/Near-coastal": 0.5}[v.Environment], a = d => P(d, 0.8) / (P(d, 0.8) + 0.15 * h);
+    if (!(k4 > 0) || fc > 100) return null;
+    if (at2 === 2) {
+      const a2 = 1 + 1.12 * exp(-0.008 * h), a3 = 0.7 / (k4 * a2), k5 = fc <= 50 ? 1 : 2 - a3 - 0.02 * (1 - a3) * fc; if (nz && fc > 50) return null;
+      const k = n("CreepCoeff") * a2 * 2.7 / (1 + Math.log10(t0)) * k4 * k5 * (nz ? n("AggTypeFact") : 1);
+      return on(t => t > t0 ? k * a(t - t0) : 0);
+    }
+    const dry = n("DryShrink") * (nz ? 1 : late ? 0.9 - 0.005 * fc : 1 - 0.008 * fc) * k4 * (0.8 + 1.2 * exp(-0.005 * h)), own = (late ? 0.07 * fc - 0.5 : 0.06 * fc - 1) * 50e-6, q = late ? 0.07 : 0.1;
+    return on(t => t > 0 ? dry * a(t) + own * (1 - exp(-q * t)) : 0);
   }
   return null;
 }
