@@ -9,26 +9,43 @@ namespace CsiProMax.Assistant.Tools;
 /// The table "Section Cut Forces - Analysis" from the program's result files, for the cuts by a group (Ahmed 2026-12-31: every result of a large
 /// model in seconds). A cut's forces are the sum of what the group's members put on the group's joints, in the building's axes, with the moments
 /// about the middle of all the group's joints or the place the user gave (ETABS 23.2's and SAP2000 26.3's own runs with cuts through columns,
-/// 2026-12-31). A cut is left to the program when it is turned, is by a drawn area, has an area cut by the mesh, or holds a link, solid, cable or tendon:
-/// none of those has been held against the program's own values yet.
+/// 2026-12-31). Since 2027-01-01 also a cut that is turned, by drawn areas, and through walls cut by the mesh (RS8 of SAP2000 26.3 and RS9B of ETABS 23.2;
+/// Ahmed: "How 0 left and yet you are telling me still read in sap"): a drawn area counts each element it cuts all the way through, and of it the joints on the
+/// side its third axis points to, or the others; a joint on the area itself is not on that side. A cut is left to the program when it goes through a link, a
+/// solid or a plane area, or passes so near to an element's edge that the two could see it differently.
 /// </summary>
 internal static class EarlyCuts
 {
     internal const string Name = "Section Cut Forces - Analysis";
 
-    internal sealed record Def(string Name, string Group, (double X, double Y, double Z)? At);
+    internal sealed record Def(string Name, string Group, (double X, double Y, double Z)? At)
+    {
+        /// <summary>The turns of its axes about Z, then its own second, then its own first, in degrees.</summary>
+        public double[] Turn { get; init; } = [0, 0, 0];
+        /// <summary>The drawn areas, four corners each; null for a cut by its group alone.</summary>
+        public double[][][]? Quads { get; init; }
+        /// <summary>A drawn area's forces are of the joints on its negative side.</summary>
+        public bool Negative { get; init; }
+    }
 
     /// <summary>The cuts that can be made, and how many of the model's cannot.</summary>
     internal static (List<Def> Cuts, int Left) Defs(StructuralModel m)
     {
         static double N(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
         var cuts = new List<Def>(); var left = 0;
-        foreach (var t in m.Passthrough.Where(r => r.Heading == "SECTION CUTS").SelectMany(r => r.Lines).Select(E2kText.Tokenize).Where(t => t.Count > 3 && t[0] == "SECTIONCUT" && t[2] == "DEFINEDBY"))
+        var all = m.Passthrough.Where(r => r.Heading == "SECTION CUTS").SelectMany(r => r.Lines).Select(E2kText.Tokenize).Where(t => t.Count > 3 && t[0] == "SECTIONCUT").ToList();
+        foreach (var t in all.Where(t => t[2] == "DEFINEDBY"))
         {
             string? V(string key) => t.IndexOf(key) is >= 2 and var i && i + 1 < t.Count ? E2kText.Unquote(t[i + 1]) : null;
             if (V("CUTFOR") is not "Analysis") continue; // the design cuts have a table of their own
-            if (V("DEFINEDBY") != "Group" || V("GROUP") is not { } g || N(V("ROTABOUTZ")) != 0 || N(V("ROTABOUTYY")) != 0 || N(V("ROTABOUTXXX")) != 0) { left++; continue; }
-            cuts.Add(new(E2kText.Unquote(t[1]), g, V("X") is null ? null : (N(V("X")), N(V("Y")), N(V("Z")))));
+            double[][][]? quads = null;
+            if (V("DEFINEDBY") == "Quads")
+            {
+                double Of(List<string> w, string key) => w.IndexOf(key) is > 0 and var i && i + 1 < w.Count && double.TryParse(w[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : double.NaN;
+                quads = [.. all.Where(w => w[1] == t[1] && w[2] == "QUADPOINT").Select(w => new[] { Of(w, "QUADX"), Of(w, "QUADY"), Of(w, "QUADZ") }).Chunk(4)];
+            }
+            if (V("GROUP") is not { } g || V("DEFINEDBY") is not ("Group" or "Quads") || quads is not null && !Whole(quads)) { left++; continue; }
+            cuts.Add(new(E2kText.Unquote(t[1]), g, V("X") is null ? null : (N(V("X")), N(V("Y")), N(V("Z")))) { Turn = [N(V("ROTABOUTZ")), N(V("ROTABOUTYY")), N(V("ROTABOUTXXX"))], Quads = quads, Negative = V("CUTSIDE")?.StartsWith("Neg", StringComparison.Ordinal) == true });
         }
         // a SAP2000 model's: its group is on the line, the rest in the table // SAP2000 itself
         var groups = StructureExtras.Cuts(m).GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.First().Group, StringComparer.Ordinal);
@@ -37,11 +54,15 @@ internal static class EarlyCuts
             string? V(string key) => r.GetValueOrDefault(key);
             if (V("ResultType") != "Analysis") continue;
             if (V("Name") is not { } name || cuts.Any(c => c.Name == name)) continue;
-            // anything it says beyond a plain cut by a group (a drawn area, axes of its own) is left to the program
-            string[] plain = ["Name", "ResultType", "ResultLoc", "LocX", "LocY", "LocZ", "RotAboutZ", "RotAboutY", "RotAboutX"];
-            if (r.Keys.Except(plain).Any(k => V(k) is { Length: > 0 }) || groups.GetValueOrDefault(name) is not { Length: > 0 } g || N(V("RotAboutZ")) != 0 || N(V("RotAboutY")) != 0 || N(V("RotAboutX")) != 0) { left++; continue; }
-            cuts.Add(new(name, g, V("ResultLoc") is "Default" or null ? null : (N(V("LocX")), N(V("LocY")), N(V("LocZ")))));
+            // anything it says beyond these (axes of its own) is left to the program
+            string[] plain = ["Name", "ResultType", "ResultLoc", "LocX", "LocY", "LocZ", "RotAboutZ", "RotAboutY", "RotAboutX", "DefinedBy", "Quads", "ElemSide"];
+            bool Said(string k) => V(k) is { Length: > 0 } v && !(k == "AdvanceAxes" && v == "No");
+            var drawn = V("DefinedBy") is { } by && by.StartsWith("Quad", StringComparison.Ordinal);
+            double[][][]? quads = drawn ? [.. (V("Quads") ?? "").Split('|').Select(q => q.Split(';').Select(p => p.Split(',').Select(x => double.TryParse(x, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray()).ToArray())] : null;
+            if (r.Keys.Except(plain).Any(Said) || groups.GetValueOrDefault(name) is not { Length: > 0 } g || V("DefinedBy") is { Length: > 0 } and not "Group" && !drawn || quads is not null && !Whole(quads)) { left++; continue; }
+            cuts.Add(new(name, g, V("ResultLoc") is "Default" or null ? null : (N(V("LocX")), N(V("LocY")), N(V("LocZ")))) { Turn = [N(V("RotAboutZ")), N(V("RotAboutY")), N(V("RotAboutX"))], Quads = quads, Negative = V("ElemSide")?.StartsWith("Neg", StringComparison.Ordinal) == true });
         }
+        static bool Whole(double[][][] quads) => quads.Length > 0 && quads.All(q => q.Length == 4 && q.All(p => p.Length == 3 && p.All(double.IsFinite)));
         return (cuts, left);
     }
 
@@ -91,7 +112,9 @@ internal static class EarlyCuts
         var made = new List<(Def Def, double[] Middle, List<(bool Shell, int Element, int Corner, double[] Arm)> At)>();
         foreach (var d in defs)
         {
-            if (!groups.TryGetValue(d.Group, out var members)) continue;
+            var everything = d.Group.Equals("All", StringComparison.OrdinalIgnoreCase);
+            if (!groups.TryGetValue(d.Group, out var members)) { if (d.Quads is null || !everything) continue; members = []; }
+            if (d.Quads is not null) { if (Drawn(d, everything ? null : members) is { } cut) made.Add(cut); continue; }
             var joints = new List<int>(); var known = true;
             foreach (var (type, label, story) in members.Where(x => x.Type == "POINT"))
             {
@@ -126,16 +149,130 @@ internal static class EarlyCuts
                     var corners = area.Corners.Select(c => Own(c.X, c.Y, c.Z)).ToList();
                     if (corners.Any(c => c is null)) { known = false; break; }
                     var set = corners.Select(c => c!.Value).ToHashSet();
-                    if (!set.Overlaps(here)) continue;
-                    if (shellsOf[corners[0]!.Value].Where(k => set.SetEquals(solved.Members.Shells[k].Joints)).Take(2).ToList() is not { Count: 1 } whole) { known = false; break; }
-                    var js = solved.Members.Shells[whole[0]].Joints;
-                    for (var c = 0; c < js.Length; c++) if (here.Contains(js[c])) sum.Add((true, Place(shellAt, shells, whole[0]), c, Arm(js[c])));
+                    if (!set.Overlaps(here) && !joints.Exists(j => OnArea(area, P(j)))) continue;
+                    if (ShellsIn(area) is not { Count: > 0 } pieces) { known = false; break; }
+                    foreach (var k in pieces)
+                    {
+                        var js = solved.Members.Shells[k].Joints;
+                        for (var c = 0; c < js.Length; c++) if (here.Contains(js[c])) sum.Add((true, Place(shellAt, shells, k), c, Arm(js[c])));
+                    }
                 }
                 else { known = false; break; }
             }
             if (known && sum.Count > 0) made.Add((d, middle, sum));
         }
         if (made.Count == 0) return null;
+
+        bool OnArea(PhysicalArea area, double[] p) => Enumerable.Range(0, 3).All(a => p[a] >= area.Corners.Min(c => a == 0 ? c.X : a == 1 ? c.Y : c.Z) - near && p[a] <= area.Corners.Max(c => a == 0 ? c.X : a == 1 ? c.Y : c.Z) + near);
+
+        // the pieces the program cut an area into: those whose joints all lie on it. Null when they do not cover it
+        List<int>? ShellsIn(PhysicalArea area)
+        {
+            var own = area.Corners.Select(x => Own(x.X, x.Y, x.Z)).ToList();
+            if (!own.Contains(null) && shellsOf[own[0]!.Value].Where(k => own.ToHashSet().SetEquals(solved.Members.Shells[k].Joints.Select(j => (int?)j))).Take(2).ToList() is { Count: 1 } one) return one;
+            double[][] c = [.. area.Corners.Select(x => new[] { x.X, x.Y, x.Z })];
+            var normal = new double[3];
+            for (var k = 0; k < c.Length; k++) { var n = Cross(Less(c[k], c[0]), Less(c[(k + 1) % c.Length], c[0])); for (var a = 0; a < 3; a++) normal[a] += n[a]; }
+            var size = Math.Sqrt(Dot(normal, normal));
+            if (!(size > 0)) return null;
+            for (var a = 0; a < 3; a++) normal[a] /= size;
+            bool On(double[] p) => Math.Abs(Dot(Less(p, c[0]), normal)) <= near && Inside(p, c, normal) is not false;
+            double[] low = [.. Enumerable.Range(0, 3).Select(a => c.Min(x => x[a]) - near)], high = [.. Enumerable.Range(0, 3).Select(a => c.Max(x => x[a]) + near)];
+            var found = new List<int>(); var covered = 0.0;
+            for (var k = 0; k < solved.Members.Shells.Count; k++)
+            {
+                var first = solved.Members.Shells[k].Joints is { Length: > 0 } of ? 3 * of[0] : -1;
+                if (first < 0 || Enumerable.Range(0, 3).Any(a => xyz[first + a] * unit < low[a] || xyz[first + a] * unit > high[a])) continue;
+                double[][] q = [.. solved.Members.Shells[k].Joints.Select(P)];
+                if (q.Length == 0 || !q.All(On) || !On([.. Enumerable.Range(0, 3).Select(a => q.Average(p => p[a]))])) continue;
+                found.Add(k);
+                for (var i = 1; i + 1 < q.Length; i++) { var n = Cross(Less(q[i], q[0]), Less(q[i + 1], q[0])); covered += Math.Abs(Dot(n, normal)); }
+            }
+            return Math.Abs(covered - size) <= 1e-3 * size ? found : null;
+        }
+
+        // a cut by drawn areas; null when it is left to the program
+        (Def, double[], List<(bool, int, int, double[])>)? Drawn(Def d, IReadOnlyList<(string Type, string Label, string Story)>? only)
+        {
+            HashSet<int>? framed = null, shelled = null;
+            if (only is not null)
+            {
+                framed = []; shelled = [];
+                foreach (var (type, label, story) in only)
+                    if (type == "POINT") continue;
+                    else if (type == "LINE" && lines.TryGetValue((label, story), out var f))
+                    {
+                        double[] a = [f.I.X, f.I.Y, f.I.Z], b = [f.J.X, f.J.Y, f.J.Z];
+                        var length = Dist(a, b);
+                        bool On(int joint) => P(joint) is var p && Math.Abs(Dist(p, a) + Dist(p, b) - length) <= near;
+                        framed.UnionWith(Enumerable.Range(0, solved.Members.Frames.Count).Where(k => On(solved.Members.Frames[k].Frame.I) && On(solved.Members.Frames[k].Frame.J)));
+                    }
+                    else if (type == "AREA" && areas.TryGetValue((label, story), out var area) && ShellsIn(area) is { } pieces) shelled.UnionWith(pieces);
+                    else return null;
+            }
+            var used = new List<(bool Shell, int Element, int Corner, int Joint)>();
+            foreach (var q in d.Quads!)
+            {
+                var normal = Cross(Less(q[1], q[0]), Less(q[2], q[0]));
+                var size = Math.Sqrt(Dot(normal, normal));
+                if (!(size > 0)) return null;
+                for (var a = 0; a < 3; a++) normal[a] /= size;
+                if (Math.Abs(Dot(Less(q[3], q[0]), normal)) > near) return null; // not flat
+                double Off(int joint) => Dot(Less(P(joint), q[0]), normal);
+                // all the way through: every edge that goes from one side to the other does so inside the area. Null when that is too near to say
+                bool? Cuts(IReadOnlyList<int> joints, bool ring)
+                {
+                    var side = joints.Select(Off).ToArray();
+                    if (!side.Any(x => x > near) || side.All(x => x > near)) return false;
+                    bool? all = true;
+                    for (var i = 0; i < (ring ? joints.Count : joints.Count - 1); i++)
+                    {
+                        int k = (i + 1) % joints.Count; double a = side[i], b = side[k];
+                        if (a > near == b > near) continue;
+                        double[] from = P(joints[i]), to = P(joints[k]);
+                        var t = a > near ? b >= -near ? 1 : a / (a - b) : a >= -near ? 0 : a / (a - b);
+                        var hit = Inside([.. from.Zip(to, (x, y) => x + (y - x) * t)], q, normal);
+                        if (hit is null) all = null; else if (hit is false) return false;
+                    }
+                    return all;
+                }
+                for (var k = 0; k < solved.Members.Frames.Count; k++)
+                {
+                    if (framed is not null && !framed.Contains(k)) continue;
+                    var e = solved.Members.Frames[k].Frame;
+                    if (Cuts([e.I, e.J], false) is not { } cut) return null;
+                    if (!cut) continue;
+                    if (Off(e.I) > near != d.Negative) used.Add((false, k, 0, e.I));
+                    if (Off(e.J) > near != d.Negative) used.Add((false, k, 1, e.J));
+                }
+                for (var k = 0; k < solved.Members.Shells.Count; k++)
+                {
+                    if (shelled is not null && !shelled.Contains(k)) continue;
+                    var js = solved.Members.Shells[k].Joints;
+                    if (js.Length == 0 || Cuts(js, true) is not { } cut) return null;
+                    if (cut) for (var c = 0; c < js.Length; c++) if (Off(js[c]) > near != d.Negative) used.Add((true, k, c, js[c]));
+                }
+                // what is not worked out here must not be cut
+                if (solved.Members.Solids.Any(s => Cuts(s.Joints, true) is not false) || solved.Members.Planes.Any(p => Cuts(p.Joints, true) is not false) || (solved.Links ?? []).Any(l => l.I >= 0 && Cuts([l.I, l.J], false) is not false)) return null;
+            }
+            if (used.Count == 0) return null;
+            var joints = used.Select(x => x.Joint).Distinct().Select(P).ToList();
+            double[] middle = d.At is { } at ? [at.X, at.Y, at.Z] : [joints.Average(p => p[0]), joints.Average(p => p[1]), joints.Average(p => p[2])];
+            return (d, middle, [.. used.Select(x => (x.Shell, x.Shell ? Place(shellAt, shells, x.Element) : Place(frameAt, frames, x.Element), x.Corner, Less(P(x.Joint), middle)))]);
+        }
+
+        // whether a point of an area's plane is inside it: null on its edge, as near as that is known
+        bool? Inside(double[] p, double[][] q, double[] normal)
+        {
+            var turns = 0.0;
+            for (var k = 0; k < q.Length; k++)
+            {
+                double[] a = Less(q[k], p), b = Less(q[(k + 1) % q.Length], p);
+                if (Away(p, q[k], q[(k + 1) % q.Length]) <= near) return null;
+                turns += Math.Atan2(Dot(Cross(a, b), normal), Dot(a, b));
+            }
+            return Math.Abs(turns) > Math.PI;
+        }
 
         var etabs = program.Key == CsiProgram.Etabs.Key; // ETABS itself
         var rows = made.Select(_ => new List<string[]>()).ToList();
@@ -150,7 +287,7 @@ internal static class EarlyCuts
                 for (var i = 0; i < made.Count; i++) rows[i].Add([made[i].Def.Name, name, "LinRespSpec", "Max", "", .. sums[i].Select(Shown), .. made[i].Middle.Select(Shown)]);
                 continue;
             }
-            if (etabs && solved.HistoryOf(name) is { } history && solved.HasEndForcesOfModes(name)) // SAP2000 puts the members' own masses in, which are not in the files
+            if (solved.HistoryOf(name) is { } history && solved.HasEndForcesOfModes(name))
             {
                 double[][]? high = null, low = null;
                 var listed = each is not null && etabs && StepRows.Few(history.Steps, made.Count);
@@ -203,11 +340,35 @@ internal static class EarlyCuts
                 v[0] += fx; v[1] += fy; v[2] += fz;
                 v[3] += f[6 * corner + 3] + arm[1] * fz - arm[2] * fy; v[4] += f[6 * corner + 4] + arm[2] * fx - arm[0] * fz; v[5] += f[6 * corner + 5] + arm[0] * fy - arm[1] * fx;
             }
-            return v;
+            return made[i].Def.Turn is [0, 0, 0] ? v : Turned(v, made[i].Def.Turn);
         }
         var all = rows.Where((_, i) => whole2[i]).SelectMany(r => r).ToList();
         if (each is not null && all.Where(r => r[3] == StepRows.Type).ToList() is { Count: > 0 } some) { each[Name] = some; all = all.Where(r => r[3] != StepRows.Type).ToList(); }
         return all.Count == 0 ? null : new(["SectionCut", "OutputCase", "CaseType", "StepType", etabs ? "StepNumber" : "StepNum", "F1", "F2", "F3", "M1", "M2", "M3", .. etabs ? new[] { "X", "Y", "Z" } : ["GlobalX", "GlobalY", "GlobalZ"]], all);
+    }
+
+    /// <summary>
+    /// Forces and moments in a cut's own axes: turned about Z, then about the second axis as it then is, then about the first (SAP2000's own direction
+    /// cosines of SGT, SQ6 and SQ7 in RS8 at 30, 20 and 10 degrees, and ETABS's forces of SGT and SQ6 in RS9B).
+    /// </summary>
+    internal static double[] Turned(double[] v, double[] turn)
+    {
+        var (sa, ca) = Math.SinCos(turn[0] * Math.PI / 180); var (sb, cb) = Math.SinCos(turn[1] * Math.PI / 180); var (sc, cc) = Math.SinCos(turn[2] * Math.PI / 180);
+        double[] one = [cb * ca, cb * sa, -sb], two = [ca * sb * sc - sa * cc, sa * sb * sc + ca * cc, cb * sc], three = Cross(one, two);
+        return [Dot(one, v), Dot(two, v), Dot(three, v), Dot(one, v[3..]), Dot(two, v[3..]), Dot(three, v[3..])];
+    }
+
+    private static double[] Less(double[] a, double[] b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    private static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    private static double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+    /// <summary>How far a point is from the line between two others.</summary>
+    private static double Away(double[] p, double[] a, double[] b)
+    {
+        double[] along = Less(b, a), at = Less(p, a);
+        var size = Dot(along, along);
+        var t = size > 0 ? Math.Clamp(Dot(along, at) / size, 0, 1) : 0;
+        return Dist(p, [a[0] + t * along[0], a[1] + t * along[1], a[2] + t * along[2]]);
     }
 
     private static double Dist(double[] a, double[] b) => Math.Sqrt(a.Zip(b, (p, q) => (p - q) * (p - q)).Sum());

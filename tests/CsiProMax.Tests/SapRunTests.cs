@@ -79,7 +79,7 @@ static class SapRunTests
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
-        foreach (var t in More()) yield return t;
+        foreach (var t in More().Concat(Cuts())) yield return t;
     }
 
     static IEnumerable<(string, Action)> More()
@@ -97,7 +97,43 @@ static class SapRunTests
         }));
     }
 
-    static void Each(Action<string, string, OfflineEtabs, SolvedResults> use)
+    static IEnumerable<(string, Action)> Cuts()
+    {
+        yield return ("sap2000's own runs: section cuts, turned and by drawn areas, every force in every load case is SAP2000's own (RS8, 2027-01-01)", () => Each((run, folder, model, solved) =>
+        {
+            var (made, same, odd) = CutsAgainst(Path.Combine(folder, "../tables"), model, CsiProgram.Sap2000, solved);
+            Console.WriteLine($"      {run}: {string.Join(" ", made)}: {same:N0} values, {odd.Count} differ; left to the program: {EarlyCuts.Defs(model.Model).Left}");
+            Check(odd.Count == 0 && (run != "RS8" || made.Count >= 17), $"{run}: {odd.Count} differ{Few(odd)}");
+        }, r => File.Exists(Path.Combine(r, "tables", EarlyCuts.Name + ".txt"))));
+    }
+
+    /// <summary>The section cuts made from a run's files against the program's own table of it, a case of many steps by its largest and smallest.</summary>
+    internal static (List<string> Cuts, int Same, List<string> Odd) CutsAgainst(string tables, OfflineEtabs model, CsiProgram program, SolvedResults solved)
+    {
+        var mine = EarlyCuts.Make(solved, model, program, SolvedResults.CasesOf(model.Model), new HashSet<string>()) ?? throw new Exception("no cut was made");
+        var (f, rows) = Table(tables, EarlyCuts.Name);
+        int type = Array.IndexOf(f, "StepType"), first = Array.IndexOf(f, "F1"), to = first + 9;
+        rows = [.. rows.Select(r => r.Length < to ? [.. r, .. Enumerable.Repeat("", to - r.Length)] : r)];
+        var theirs = new Dictionary<string, double[]>();
+        foreach (var g in rows.GroupBy(r => $"{r[0]}|{r[1]}|{(r[type] is "Step" or "Time" or "Step By Step" ? "steps" : r[type] == "Mode" ? "Mode" + Num(r[type + 1]) : r[type])}"))
+        {
+            var v = g.Select(r => r[first..to].Select(Num).ToArray()).ToList();
+            if (!g.Key.EndsWith("steps", StringComparison.Ordinal)) { theirs[g.Key] = v[0]; continue; }
+            var key = g.Key[..^5];
+            theirs[key + "Max"] = [.. Enumerable.Range(0, 9).Select(k => v.Max(x => x[k]))]; theirs[key + "Min"] = [.. Enumerable.Range(0, 9).Select(k => v.Min(x => x[k]))];
+        }
+        var odd = new List<string>(); var same = 0;
+        foreach (var r in mine.Rows)
+        {
+            var key = $"{r[0]}|{r[1]}|{(r[3] == "Mode" ? "Mode" + Num(r[4]) : r[3])}";
+            if (!theirs.TryGetValue(key, out var v)) { if (r[3] != "Mode") odd.Add("only ours: " + key); continue; }
+            var most = v[..6].Max(Math.Abs);
+            for (var k = 0; k < 9; k++) if (Math.Abs(Num(r[5 + k]) - v[k]) <= 1.01e-4 + 2e-6 * most) same++; else odd.Add($"{key} {"F1 F2 F3 M1 M2 M3 X Y Z".Split(' ')[k]}: {r[5 + k]}, the program gave {v[k]:G8}");
+        }
+        return ([.. mine.Rows.Select(r => r[0]).Distinct()], same, odd);
+    }
+
+    static void Each(Action<string, string, OfflineEtabs, SolvedResults> use, Func<string, bool>? when = null)
     {
         var here = Path.Combine(Path.GetTempPath(), "cpm-sap-runs-" + Guid.NewGuid().ToString("N")[..8]);
         try
@@ -105,7 +141,7 @@ static class SapRunTests
             Directory.CreateDirectory(here);
             var root = Environment.GetEnvironmentVariable("CPM_SAP_RUNS");
             if (root is not { Length: > 0 }) System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-sap-rest.zip"), Path.Combine(root = Path.Combine(here, "runs"), "RS8"));
-            foreach (var folder in Directory.GetDirectories(root).Order(StringComparer.Ordinal))
+            foreach (var folder in Directory.GetDirectories(root).Order(StringComparer.Ordinal).Where(f => when?.Invoke(f) != false))
             {
                 var file = Directory.GetFiles(folder, "*.sdb").Single();
                 var model = new OfflineEtabs(SdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file))));
