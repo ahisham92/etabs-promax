@@ -39501,6 +39501,28 @@ function etsCutSums(els, a, b, h, kindOf, at, deg, normal) {
   return {Left: turn(sums.Left), Right: turn(sums.Right), count, along};
 }
 // The shell contour's values along a cut on a plan, as ETABS's form draws them (picture 1-SDL of RS1P, 2026-12-31): [share of the line, value].
+// The twelve forces of a cut for a case or combination that has a largest and a smallest value: each load case's own forces at the cut first (every
+// step of a case of several), then put together as the combination does, so the twelve are the cut's largest and smallest and not a sum of each
+// element's. {Left: [[largest, smallest] x 6], Right, count, along}, {ask, key} for what is still to be read, or {why}. combos: name to {type, parts:
+// [[name, factor]]}. Written from how ETABS combines a defined section cut (Ahmed 2027-01-01: write it, prove it once the PC is open); what ETABS's
+// own form shows for such a combination is NOT PROVEN yet (REF6, part 3; docs/NOT-PROVEN.md).
+function etsCutRange(key, sumsOf, combos, steps, on = []) {
+  const join = (list, f) => { const o = {count: Math.max(0, ...list.map(x => x.count)), along: list.some(x => x.along)}; for (const s of ["Left", "Right"]) o[s] = [0, 1, 2, 3, 4, 5].map(i => f(list.map(x => x[s][i]))); return o; };
+  const wide = v => [Math.max(...v.map(x => x[0])), Math.min(...v.map(x => x[1]))], total = v => [v.reduce((a, x) => a + x[0], 0), v.reduce((a, x) => a + x[1], 0)], most = x => Math.max(Math.abs(x[0]), Math.abs(x[1])), bad = l => l.find(x => x.why) || l.find(x => x.ask);
+  const c = combos.get(key);
+  if (!c) {
+    const all = [...steps].filter(k => k.startsWith(key + " \u00B7 Step ")), got = (all.length ? all : [key]).map(k => { const e = etsCutElements(k); return e.ask ? {ask: e.ask, key: k} : e.why ? e : sumsOf(e.els); }), no = bad(got);
+    return no || join(got.map(x => ({...x, Left: x.Left.map(v => [v, v]), Right: x.Right.map(v => [v, v])})), wide);
+  }
+  if (on.includes(key)) return {why: `The combination ${key} holds itself.`}; if (!c.parts.length) return {why: `The combination ${key} holds no load case.`};
+  const got = c.parts.map(([n, f]) => { const r = etsCutRange(n, sumsOf, combos, steps, [...on, key]); return r.why || r.ask ? r : join([r], ([v]) => f < 0 ? [f * v[1], f * v[0]] : [f * v[0], f * v[1]]); }), no = bad(got); if (no) return no;
+  const t = String(c.type || "Linear Add").replace(/\s/g, "").toLowerCase();
+  if (t === "envelope") return join(got, wide); if (/^(linearadd|add|linear)$/.test(t)) return join(got, total);
+  if (t === "rangeadd") return join(got, v => [v.reduce((a, x) => a + Math.max(0, x[0]), 0), v.reduce((a, x) => a + Math.min(0, x[1]), 0)]);
+  if (/^absolute/.test(t)) return join(got, v => { const a = v.reduce((s, x) => s + most(x), 0); return [a, -a]; });
+  if (t === "srss") return join(got, v => { const a = Math.hypot(...v.map(most)); return [a, -a]; });
+  return {why: `The combination ${key} is of a kind (${c.type}) whose cut is not put together here.`};
+}
 // The elements are the run's own mesh, or the floor itself where it has none.
 function etsCutLine(p, e, parts = 160) {
   if (res.mode !== "shell" || !contour || !contour.at) return [];
@@ -39557,12 +39579,16 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
     g.restore(); g.strokeStyle = "#c00"; g.beginPath(); g.moveTo(12, c.height / 2); g.lineTo(c.width - 12, c.height / 2); g.stroke();
   };
   // The twelve forces of the load case shown. They are worked out when the form opens and with Refresh; with Auto Refresh Results after each change.
+  // The model's combinations, for a case with a largest and a smallest value.
+  const defs = (await hmDefs().catch(() => null)) || {}, combos = new Map((defs.combinations || []).map(c => [c.name, {type: c.type, parts: (c.cases || []).map(x => [x.case ?? x.name, +(x.factor ?? x.sf ?? 1)])}]));
+  const etsCutSteps = () => [...new Set([...caseSteps, ...later.modes])];
   const key = res.case, clear = () => d.querySelectorAll("[data-sum]").forEach(x => x.value = "");
   const kindAt = new Map([...frames, ...areas].map(o => [String(o.name), o])), counts = x => { const o = x.link ? {kind: "link"} : kindAt.get(x.o); return !!o && etsCutKinds.some(k => kinds().includes(k[0]) && k[1](o)); };
   const forces = () => {
-    clear(); const w = bad(); if (w) return formError(d, w); const got = etsCutElements(key);
-    if (got.ask) { if (!laterAsk(got.ask, key, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
-    if (got.why) return formError(d, got.why); const [p, e] = line(), r = etsCutSums(got.els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn(), n);
+    clear(); const w = bad(); if (w) return formError(d, w); const [p, e] = line(), sumsOf = els => etsCutSums(els, p, e, h, counts, [0, 1, 2].map(i => +q(d, "#scR" + i).value), turn(), n);
+    const {base, part} = envOf(key), two = part !== "Max" || envHas(res.mode, base) || etsCutSteps().some(k => k.startsWith(base + " \u00B7 Step ")), one = two ? null : etsCutElements(key), ranged = two || one.why && combos.has(base), got = ranged ? etsCutRange(base, sumsOf, combos, etsCutSteps()) : one;
+    if (got.ask) { const k = got.key || key; if (!laterAsk(got.ask, k, () => { if (d.isConnected) forces(); }) && !later.asking.size) formError(d, "The element joint forces could not be read."); return; }
+    if (got.why) return formError(d, got.why); const pick = v => part === "Min" ? v[1] : part === "Absolute Max" ? (Math.abs(v[1]) > Math.abs(v[0]) ? v[1] : v[0]) : v[0], r = ranged ? {...got, Left: got.Left.map(pick), Right: got.Right.map(pick)} : sumsOf(got.els);
     // ETABS's side for elements that only touch the line has not been seen: say so and show nothing.
     if (r.along) return formError(d, "The line runs along the edges of shell elements. Move it a little to one side, so that it cuts through them.");
     formError(d, ""); d.querySelectorAll("[data-sum]").forEach(x => { const [side, i] = x.dataset.sum.split("|"), v = r[side][i]; x.value = String(+(Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)); });
