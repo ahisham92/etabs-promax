@@ -5,6 +5,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push to a pull request ends the run of the older one, so its machines are free for the new one. Runs on main all end.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   # The core tests over eight machines at once: every eighth test from the first, from the second, and so on
   # (CPM_SHARD, tests/CsiProMax.Tests/Program.cs), so together they are all of them. On one machine they took 33 minutes
