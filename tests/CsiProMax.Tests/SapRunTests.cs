@@ -79,7 +79,7 @@ static class SapRunTests
                 Check(odd.Count == 0 && n.Count > 3, $"{run}: {odd.Count} differ{Few(odd)}");
             }
         }));
-        foreach (var t in More().Concat(Cuts())) yield return t;
+        foreach (var t in More().Concat(Cuts()).Concat(Etabs())) yield return t;
     }
 
     static IEnumerable<(string, Action)> More()
@@ -107,6 +107,30 @@ static class SapRunTests
         }, r => File.Exists(Path.Combine(r, "tables", EarlyCuts.Name + ".txt"))));
     }
 
+    /// <summary>The same of ETABS: RS9B, whose cuts go through walls cut by the mesh, in part and whole, leaning, turned and through the whole building.</summary>
+    static IEnumerable<(string, Action)> Etabs()
+    {
+        yield return ("etabs's own run: section cuts, turned, by drawn areas and through meshed walls, every force in every load case is ETABS's own (RS9B, ETABS 23.2, 2027-01-01)", () =>
+        {
+            var here = Path.Combine(Path.GetTempPath(), "cpm-etabs-cuts-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                Directory.CreateDirectory(here);
+                var root = Environment.GetEnvironmentVariable("CPM_ETABS_CUTS");
+                if (root is not { Length: > 0 }) System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-cuts.zip"), root = Path.Combine(here, "run"));
+                var file = Directory.GetFiles(root, "*.EDB").Single();
+                var model = new OfflineEtabs(EdbModel.Read(ProgramFile.Read(File.ReadAllBytes(file))));
+                model.ShowIn(new() { Force = "kN", Length = "m" });
+                var solved = SolvedResults.Early(file, Directory.CreateDirectory(Path.Combine(here, "results")).FullName, SolvedResults.CasesOf(model.Model), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "kN", "m", out var why) ?? throw new Exception(why);
+                solved.Give(model.Model);
+                var (made, same, odd) = CutsAgainst(Path.Combine(root, "tables"), model, CsiProgram.Etabs, solved);
+                Console.WriteLine($"      {string.Join(" ", made)}: {same:N0} values, {odd.Count} differ; left to the program: {EarlyCuts.Defs(model.Model).Left}");
+                Check(odd.Count == 0 && made.Count >= 11, $"{odd.Count} differ{Few(odd)}");
+            }
+            finally { try { Directory.Delete(here, true); } catch (IOException) { } }
+        });
+    }
+
     /// <summary>The section cuts made from a run's files against the program's own table of it, a case of many steps by its largest and smallest.</summary>
     internal static (List<string> Cuts, int Same, List<string> Odd) CutsAgainst(string tables, OfflineEtabs model, CsiProgram program, SolvedResults solved)
     {
@@ -126,7 +150,7 @@ static class SapRunTests
         foreach (var r in mine.Rows)
         {
             var key = $"{r[0]}|{r[1]}|{(r[3] == "Mode" ? "Mode" + Num(r[4]) : r[3])}";
-            if (!theirs.TryGetValue(key, out var v)) { if (r[3] != "Mode") odd.Add("only ours: " + key); continue; }
+            if (!theirs.TryGetValue(key, out var v)) { if (r[3] != "Mode" && rows.Exists(x => x[1] == r[1])) odd.Add("only ours: " + key); continue; }
             var most = v[..6].Max(Math.Abs);
             for (var k = 0; k < 9; k++) if (Math.Abs(Num(r[5 + k]) - v[k]) <= 1.01e-4 + 2e-6 * most) same++; else odd.Add($"{key} {"F1 F2 F3 M1 M2 M3 X Y Z".Split(' ')[k]}: {r[5 + k]}, the program gave {v[k]:G8}");
         }

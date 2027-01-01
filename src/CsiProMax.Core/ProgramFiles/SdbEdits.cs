@@ -4192,6 +4192,16 @@ public sealed partial class SdbEdits
         return tail;
     }
 
+    /// <summary>Whether a cut's tail holds the axes its angles give: SAP2000's own last digit of three turns together is not always ours (SGT, SQ6 and SQ7 of RS8, 2027-01-01).</summary>
+    internal static bool AreCutAxes(ReadOnlySpan<byte> tail, SdbCut cut)
+    {
+        var want = CutAxes(cut);
+        var head = want.Length - 72;
+        if (tail.Length != want.Length || !tail[..head].SequenceEqual(want.AsSpan(0, head))) return false;
+        for (var k = head; k < want.Length; k += 8) if (!(Math.Abs(BitConverter.ToDouble(tail[k..]) - BitConverter.ToDouble(want, k)) < 1e-12)) return false;
+        return true;
+    }
+
     /// <summary>Deletes a section cut, as SAP2000 26.3 does it (P15g: CPM-SC13 out of P15f): its record goes and the list
     /// is counted again; nothing else names a cut.</summary>
     public void DeleteSectionCut(string name)
