@@ -106,7 +106,7 @@ internal sealed partial class SolvedResults
     {
         _y = y; _m = m; _folder = folder; _sap = IsSap(y.BasePath + ".LOG"); _safe201 = Wrote(y.BasePath + ".LOG", "SAFE", " 20.1."); _cases = [.. cases]; _loads = loads; _force = force; _length = length;
         if (_sap) m.LetHinges();
-        else m.LeaveAway(); // members whose ends are away from their joints were held against SAP2000's own numbers only (RS16, 2027-01-01)
+        else m.LeaveAway(); // what only SAP2000's own numbers have shown (RS17, 2027-01-01)
         _hinged = _sap && m.Frames.Any(f => f.Frame.Hinged);
         for (var k = 0; k < m.Frames.Count; k++)
         {
@@ -492,6 +492,9 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
+        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history shows the warmth of a pattern it does not have, and
+        // a nonlinear case that of layers which warmth stretches differently in another way (RS18 and RS19, 26.3, 2027-01-01)
+        if (call is "AreaStressShell" or "AreaStrainShell" && _y.Case(loadCase)?.Code is 502 or 505 or 506 or 509 && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
         if (_y.Case(loadCase) is { HasResults: true, Code: 502 or 509 }) return HasEverySteps(call, loadCase) ? Kept : null;
         // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
         if (_hinged && !IsJoint(call) && !IsShell(call) && (Parts(loadCase)?.Modal ?? HistoryOf(loadCase)?.Modal ?? _y.Case(loadCase)) is not { Kind: RunCaseKind.LinearStatic or RunCaseKind.LinearMultiStep or RunCaseKind.Modal, From: "" }) return null;
@@ -657,7 +660,18 @@ internal sealed partial class SolvedResults
     }
 
     /// <summary>Why a shell is not worked out for a call. A layered one's forces, stresses and strains at its two faces are SAP2000's own (RS17 and RS18, 26.3, 2027-01-01).</summary>
-    private static string? WhyOf(string call, SolvedMembers.Shell s) => s.Why;
+    private string? WhyOf(string call, SolvedMembers.Shell s) => s.Why
+        // a layer that goes along its material's curve, or is idle: SAP2000 Plus and Basic take it as a straight one in every case, nonlinear ones too (RS19, 2027-01-01);
+        // what a higher licence makes of it in a nonlinear case was not seen
+        ?? (Curves && _m.HasCurved(s) ? "layers along a curve or idle, in a nonlinear case of a licence above Plus" : null);
+
+    /// <summary>Whether a layered shell of the model is warmed, and one whose layers warmth stretches differently.</summary>
+    private (bool Any, bool Uneven) WarmedLayers => _warmed ??= _m.Shells.Select(_m.WarmLayers).Aggregate((false, false), (a, b) => (a.Item1 || b.Warmed, a.Item2 || b.Uneven));
+    private (bool, bool)? _warmed;
+
+    /// <summary>Whether a layer can follow its material's curve in this run: one of its cases is nonlinear, and the licence that ran it, which its log names, is above Plus.</summary>
+    private bool Curves => _curves ??= _cases.Any(c => _y.Case(c) is { Code: 502 or 509 }) && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Plus ") && !Wrote(_y.BasePath + ".LOG", "SAP2000", " Basic ");
+    private bool? _curves;
 
     /// <summary>What most of those elements have that is not worked out here, in words.</summary>
     internal string OddWhy(string call) =>

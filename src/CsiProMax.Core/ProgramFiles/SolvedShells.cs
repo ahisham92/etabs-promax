@@ -212,7 +212,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             if (z == 0) continue;
             if (t.Kind == SolvedMembers.LoadKind.Unknown) return false;
             if (t.Kind == SolvedMembers.LoadKind.Temperature) hot += z * t.Values[0];
-            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear ? 1 : el.Weight) : 1);
+            else face[t.Axis] += z * t.Values[0] * (t.Kind == SolvedMembers.LoadKind.SelfWeight ? sec.WeightPerArea * (Nonlinear && sec.Layers is not null ? 1 : el.Weight) : 1);
         }
         var degrees = hot;
         hot *= mat.Alpha;
@@ -356,16 +356,17 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             SolvedMembers.OnJoint(pulls, to);
             for (var a = 3; a < 6; a++) rows[6 * k + a] += pulls[a];
         }
-        if (ties && n == 4 && Tied(Math.Abs(r[8])) != false) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
+        if (ties && n == 4 && Tied(Math.Abs(r[8]))) Ties(el, u, r, xy, mat.E * sec.Thickness * sec.Modifiers[1], rows);
         if (el.Away is { } away) for (var k = 0; k < n; k++) SolvedMembers.OnJoint(rows.Slice(6 * k, 6), away.AsSpan(3 * k, 3));
         return true;
     }
 
     /// <summary>
-    /// Whether ETABS takes an element for a wall, and ties it, by how far its normal is from upright (1 for a level slab). The limit is 20 degrees: a slab that slopes 20.1
-    /// is one and a slab of 19.9 is not, whichever property each has (ETABS 23.2's own 56 ramps and walls, 2026-12-31); null between those two.
+    /// Whether ETABS takes an element for a wall, and ties it, by how far its normal is from upright (1 for a level slab): one that slopes 20 degrees or
+    /// more, whichever property it has (ETABS 23.2's own 56 ramps and walls, 2026-12-31; then slopes of 19.95, 20 and 20.05 degrees of a slab and of a wall: the
+    /// first two it did not tie, the others it did, RX1, 2027-01-01).
     /// </summary>
-    public static bool? Tied(double upright) => upright <= 0.9391 ? true : upright >= 0.9402 ? false : null;
+    public static bool Tied(double upright) => upright <= 0.93969262078590838 + 1e-9; // the cosine of 20 degrees
 
     /// <summary>
     /// The tie ETABS adds to a wall element at a corner a frame ends at (one of the ties it makes itself along the edges of

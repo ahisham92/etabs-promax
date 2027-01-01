@@ -237,7 +237,12 @@ public sealed class SolvedFrames
                         a = oi; b = 1 - oj;
                     }
                     var q = load.Values[0] * s.WeightPerLength * z;
-                    if (el.Varies is { } grows) { var by = el.Modifiers?[7] ?? 1; (pieces ??= []).Add(new(0, 1, grows.I.WeightPerLength * by, grows.J.WeightPerLength * by, r[load.Axis] * load.Values[0] * z, r[3 + load.Axis] * load.Values[0] * z, r[6 + load.Axis] * load.Values[0] * z, 0)); break; }
+                    if (el.Varies is { } grows)
+                    {
+                        var by = el.Modifiers?[7] ?? 1;
+                        foreach (var (start, stop, at0, at1) in grows.Weights()) (pieces ??= []).Add(new(start, stop, at0 * by, at1 * by, r[load.Axis] * load.Values[0] * z, r[3 + load.Axis] * load.Values[0] * z, r[6 + load.Axis] * load.Values[0] * z, 0));
+                        break;
+                    }
                     (pieces ??= []).Add(new(a, b, 1, 1, r[load.Axis] * q, r[3 + load.Axis] * q, r[6 + load.Axis] * q, 0));
                     break;
                 default:
@@ -400,7 +405,7 @@ public sealed class SolvedFrames
         {
             if (el.Why is not null || index >= made.Length || el.Loads.Length == 0) continue;
             // one whose area changes along it stretches more where it is thin: a force counts there for more (RS17, 2027-01-01)
-            double at0 = el.Varies?.I.A ?? 1, at1 = el.Varies?.J.A ?? 1;
+            double at0 = el.Varies?.I.A ?? 1, at1 = el.Varies is { Kink: 0 } grown ? grown.J.A : at0;
             double Share(double x) => at0 == at1 ? x : Math.Log(1 + (at1 / at0 - 1) * x) / Math.Log(at1 / at0);
             var l = Axes(m, el, r);
             void Spread(in Piece c, double size, ref double pull)
@@ -421,7 +426,10 @@ public sealed class SolvedFrames
                         var c = new Piece(load.At[k], load.At[k + 1], load.Values[k], load.Values[k + 1], 1, 0, 0, 0);
                         Spread(c, along, ref made[index]);
                     }
-                else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Varies is { } grows) Spread(new Piece(0, 1, grows.I.WeightPerLength, grows.J.WeightPerLength, 1, 0, 0, 0), r[load.Axis] * z * load.Values[0] * (el.Modifiers?[7] ?? 1), ref made[index]);
+                else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Varies is { } grows)
+                {
+                    foreach (var (start, stop, w0, w1) in grows.Weights()) Spread(new Piece(start, stop, w0, w1, 1, 0, 0, 0), r[load.Axis] * z * load.Values[0] * (el.Modifiers?[7] ?? 1), ref made[index]);
+                }
                 else if (load.Kind == SolvedMembers.LoadKind.SelfWeight && el.Beam && el.OffsetI != el.OffsetJ)
                 {
                     // over its clear length only

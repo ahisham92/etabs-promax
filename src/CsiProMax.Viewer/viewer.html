@@ -9060,7 +9060,7 @@ function rwnN2(c0, o) {
   const c = c0.map(([d, v]) => [d / o.gamma, v / o.gamma]);
   const demand = (t, fy) => { const se = o.se(t), det = se * Math.pow(t / (2 * Math.PI), 2), q = se * o.m / fy; let dt = det;
     if (t < o.tc && q > 1) dt = Math.max(det, det / q * (1 + (q - 1) * o.tc / t)); if (!o.italian) dt = Math.min(dt, 3 * det); return {se, det, q, dt}; };
-  let fy, dy, dm, past = false;
+  let fy, dy, dm, past = false, found = true;
   if (o.italian) {
     // The elastic line through 0.6 Fbu*, equal areas up to the displacement where the strength has dropped by 15% at most.
     const top = Math.max(...c.map(p => p[1])), at = c.findIndex(p => p[1] === top); dm = c[c.length - 1][0];
@@ -9070,12 +9070,14 @@ function rwnN2(c0, o) {
     // B.3: Fy* the strength at the plastic mechanism, taken at the largest shear; dy* = 2 (dm* - Em*/Fy*). B.5 allows the iteration.
     const top = Math.max(...c.map(p => p[1])); dm = c.find(p => p[1] === top)[0];
     // A target past the mechanism: ETABS 23.2 goes on along a flat line at the largest shear and keeps the energy up to there (RS1P at 5 g, 8.05 m on a
-    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31).
-    const peak = dm, set = () => { past = o.iterate && dm > peak * (1 + 1e-9); const at = Math.min(dm, peak); fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
-    if (o.iterate) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0) || t > 1e4 * peak) break; dm = t; set(); }
+    // frame pushed 0.29 m, the same to 0.01 mm; 2026-12-31). Between the largest shear and the last step it goes by the curve itself, and where the steps of the
+    // iteration come round again without an end it says that no target was found (RS1P, 3.5 g, Type 2, ground B, 2027-01-01).
+    const peak = dm, end = c[c.length - 1][0], set = () => { past = o.iterate && dm > end * (1 + 1e-9); const at = past ? peak : dm; fy = rwnAt(c, at); dy = 2 * (dm - rwnArea(c, at) / fy); }; set();
+    if (o.iterate) { found = false; for (let i = 0; i < 49 && !found; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (!(t > 0) || t > 1e4 * peak) break; if (Math.abs(t - dm) < 1e-6 * dm) found = true; dm = t; set(); }
+      if (found) for (let i = 0; i < 300; i++) { const t = demand(2 * Math.PI * Math.sqrt(o.m * dy / fy), fy).dt; if (Math.abs(t - dm) < 1e-9 * dm || !(t > 0)) break; dm = t; set(); } }
   }
   const t = o.t || 2 * Math.PI * Math.sqrt(o.m * dy / fy), r = demand(t, fy), d = r.dt * o.gamma;
-  return {fy, dy, dm, t, past, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
+  return {fy, dy, dm, t, past, found, ...r, d, v: d <= c0[c0.length - 1][0] ? rwnAt(c0, d) : null, star: c};
 }
 // The EC 8 spectrum as the program's pushover window has it: straight between points, six steps from TC to TD and six from TD to 10 s (from its picture and
 // target at 5 g, RS1P, 2026-12-31: six steps after TD give its target to 0.01 mm; those before TD are read from the drawn line).
@@ -10127,12 +10129,12 @@ function rwPushSolve(S, D, funcs) {
     if (!(tc > 0)) { out.none = "Give the period Tc where the constant acceleration of the spectrum ends."; return out; }
     // The one-degree system in accelerations: mass 1, its curve the capacity in spectral coordinates.
     out.cap = cap.map(([, a], i) => [c[i][0] / pf1, a]); // its movements by the first step's Gamma, as ETABS 23.2 plots them
-    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
+    const r = rwnN2(out.cap.map(([d, a]) => [d, a * g]), {m: 1, gamma: 1, se: T => sa(T) * g, tc, italian: S.type === "NTC", iterate: true, t: S.type === "NTC" ? out.ti : 0}), gamma = r.past ? 1 : pf1, d = r.dt * gamma, found = r.found && isFinite(d) && (r.past || d <= c[c.length - 1][0]); out.r = {...r, d: found ? d : null};
     // Past the last step there is no displaced shape: the program takes Gamma as 1 and gives no shear.
-    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the curve's largest shear"]); }
+    if (r.past && found) { out.past = true; out.said.push(["Note", "The target lies past the last step of the curve"]); }
     if (found) out.point = {x: r.dt, y: r.past ? r.fy / g : rwnAt([[0, 0], [r.dy, r.fy / g], [Math.max(r.dm, r.dy), r.fy / g]], r.dt), d, v: r.past ? null : rwnAt(c, d)};
-    out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
-    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, isFinite(d) ? rwSay(d) : ""], ...(r.past ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, Math.min(r.dm, out.cap.find(p => p[1] === Math.max(...out.cap.map(p => p[1])))[0])))]]), [`dy* (${U.l})`, rwSay(r.dy)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
+    if (r.found) out.line = [[0, 0], [r.dy, r.fy / g], [r.dm, r.fy / g]]; else out.said.push(["Note", "No target displacement was found: the iteration does not come to an end"]); out.tc = tc; out.tstar = r.t; const top = Math.max(...cap.map(p => p[1]));
+    out.res = ["Target Displacement Results", [[`Displacement, dt (${U.l})`, r.found && isFinite(d) ? rwSay(d) : ""], ...(r.past || !r.found ? [] : [[`Shear at dt (${U.f})`, found ? rwSay(rwnAt(c, d)) : "past the last step"]])], "Calculated Parameters", [...(S.type === "NTC" ? [["Fbu*, g", rwSay(top)]] : [["Target Displ Found", found ? "Yes" : "No"]]), ["Fy*, g", rwSay(r.fy / g)], ...(S.type === "NTC" ? [] : [[`Em* (${U.l})`, rwSay(rwnArea(out.cap, r.past ? out.cap.find(p => p[1] === top)[0] : r.dm))]]), [`dy* (${U.l})`, rwSay(r.found ? r.dy : 0)], ["T* (sec)", rwSay(r.t)], ["Se(T*), g", rwSay(r.se / g)], [`det* (${U.l})`, rwSay(r.det)], ["Tc (sec)", rwSay(tc)], [`dt* (${U.l})`, rwSay(r.dt)], ["Gamma", rwSay(gamma)]]];
   }
   return out;
 }
@@ -11317,7 +11319,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     hole ? null : infoModifiers(now, L.pd.shell_modifiers),
     hole ? null : pr("Local Axis 2 Angle", infoAngle(now.angle || one("Local Axes").Angle), null, {key: "angle", type: "num"}, {unit: "deg"}),
     pr("Cardinal Point", cp[0].toUpperCase() + cp.slice(1).toLowerCase(), null, infoPick("cp", ["Top", "Middle", "Bottom"])),
-    pr("Joint Offsets", offs.length ? "Yes" : "None", o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
+    pr("Joint Offsets", offs.length ? "Yes" : "None", etabs && !offs.length ? [] : o.pts.map((_, i) => { const r = offs.find(x => +x.PointNumber === i + 1) || {}; return pr("Joint " + (i + 1), [1, 2, 3].map(k => infoNum(DS.show(+r["Offset" + k] || 0))).join("; ") + " " + DS.label, null, null, infoRo); }), null, {form: "aInsertion"}),
     etabs ? pr("Transform Stiffness for Offsets", infoYes(tr) ? "Yes" : "No", null, infoYesNo("tr")) : null,
     etabs ? pr("Thickness Overwrites", thick.length ? "Yes" : "None", [pr("Thickness Type", thick.length ? "User Thickness Overwrites" : "From Section Property", null, null, infoRo),
       thick.length ? pr("Joints", String(thick.length), o.pts.map((_, i) => { const r = thick.find(x => +x.PointNumber === i + 1), n = String(cornerNames[i] || "").replace(/@.*$/, ""); return pr("Joint " + (i + 1) + (n ? ": " + n : ""), infoNum(DS.show(r ? +r.Thickness : 0)) + " " + DS.label, null, null, infoRo); }), null, {form: "aThickness"}) : null].filter(Boolean), null, {form: "aThickness"})
@@ -11327,7 +11329,7 @@ function infoShellRows(o, L, now, cornerNames = []) {
     wall && etabs && !hole ? pr("Pier", now.pier || "None", null, labels("pier")) : null, wall && etabs && !hole ? pr("Spandrel", now.spandrel || "None", null, labels("spandrel")) : null,
     hole ? null : pr(wall ? "Wall Meshing Options" : "Floor Meshing Options", meshName, meshKids, null, {form: wall ? "aWallMesh" : "aFloorMesh"}),
     hole ? null : pr("Create Auto Edge Constraints", con === undefined || infoYes(con) ? "Yes" : "No", null, infoYesNo("edgec")),
-    pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
+    pr("Edge Releases", edge.some(r => freed(r).length) ? "Yes" : "None", etabs && !edge.some(r => freed(r).length) ? [] : o.pts.map((_, i) => { const f = freed(edge.find(x => +x.EdgeNumber === i + 1) || {}); return pr("Edge " + (i + 1), f.length ? f.map(k => ({InShear: "In-plane Shear", DirForce: "In-plane Direct", OutShear: "Out-of-plane Shear", Bending: "Bending", Twisting: "Twisting"})[k]).join(", ") : "None", null, null, infoRo); }), null, {form: "aEdgeReleases"}),
     hole ? null : pr("Material Overwrite", one("Material Overwrites").Material || "None", null, infoPick("material", ["None"].concat(mats))),
     infoGroups(now.groups || []),
     wall && etabs && !hole ? pr("Hinge Reinforcement", Object.keys(steel).length ? "User" : "Current design", null, null, {form: "aWallHingeRebar"}) : null,
@@ -14641,25 +14643,73 @@ async function etgSlabOverwrites(names, table) {
 }
 // A strip is drawn over the slab and not picked in the view, so with more than one the form asks which first.
 // What a design form needs first, said in a box as the program says it.
-// The programs' own calculator (picture CSI-Calculator, 2026-12-31): Shift+Enter in a number's box opens it with the box's value; OK
-// puts the result in the box. What its View and Edit menus hold is in no picture (docs/NOT-PROVEN.md).
-let csiCalcRad = false;
+// The programs' own calculator (pictures P4-*, ETABS 23.2, 2027-01-01): Shift+Enter in a number's box opens it with the box's value; OK
+// puts the result in the box. Its menus, groups, lists and the Basic Math functions are as pictured; the functions of the other types, their
+// words and what the unit list does are in no picture (docs/NOT-PROVEN.md).
+let csiCalcRad = false; const csiCalcMem = ["", ""], csiCalcShown = {f: false, n: false, m: false};
+const csiCalcTypes = {
+  "Basic Math": [["ABS( )", "Returns the absolute value of a number.", "ABS(-3.4) = 3.4"], ["EVEN( )", "Rounds a number away from zero to the next even whole number.", "EVEN(3.4) = 4"], ["EXP( )", "Returns e raised to a power.", "EXP(1) = 2.71828"], ["FACT( )", "Returns the factorial of a whole number.", "FACT(4) = 24"],
+    ["LOG10( )", "Returns the base 10 logarithm of a number.", "LOG10(100) = 2"], ["LN( )", "Returns the natural logarithm of a number.", "LN(2.71828) = 1"], ["M1( )", "Returns the value in Memory 1.", "M1()"], ["M2( )", "Returns the value in Memory 2.", "M2()"], ["MOD( )", "Returns the remainder of a division.", "MOD(7,3) = 1"],
+    ["ODD( )", "Rounds a number away from zero to the next odd whole number.", "ODD(3.4) = 5"], ["PI()", "Returns pi.", "PI() = 3.14159"], ["RNDDN( )", "Rounds a number toward zero to a number of decimals.", "RNDDN(3.47,1) = 3.4"], ["RNDUP( )", "Rounds a number away from zero to a number of decimals.", "RNDUP(3.41,1) = 3.5"], ["SQR( )", "Returns the square root of a number.", "SQR(9) = 3"], ["TRUNC( )", "Leaves out the decimals of a number.", "TRUNC(3.9) = 3"]],
+  "Trigonometry": ["SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN"].map(n => [n + "( )", `Returns the ${n[0] === "A" ? "inverse " : ""}${{SIN: "sine", COS: "cosine", TAN: "tangent"}[n.replace(/^A/, "")]} of ${n[0] === "A" ? "a number, as an angle" : "an angle"}.`, {SIN: "SIN(30) = 0.5", COS: "COS(60) = 0.5", TAN: "TAN(45) = 1", ASIN: "ASIN(0.5) = 30", ACOS: "ACOS(0.5) = 60", ATAN: "ATAN(1) = 45"}[n] + " in degrees"]),
+  "Length Conversions": [["INTOMM( )", "Turns inches into millimetres.", "INTOMM(1) = 25.4"], ["MMTOIN( )", "Turns millimetres into inches.", "MMTOIN(25.4) = 1"], ["FTTOM( )", "Turns feet into metres.", "FTTOM(1) = 0.3048"], ["MTOFT( )", "Turns metres into feet.", "MTOFT(0.3048) = 1"]],
+  "Force Conversions": [["KIPTOKN( )", "Turns kips into kilonewtons.", "KIPTOKN(1) = 4.44822"], ["KNTOKIP( )", "Turns kilonewtons into kips.", "KNTOKIP(4.44822) = 1"], ["LBTON( )", "Turns pounds into newtons.", "LBTON(1) = 4.44822"], ["NTOLB( )", "Turns newtons into pounds.", "NTOLB(4.44822) = 1"]],
+  "Temp Conversions": [["FTOC( )", "Turns degrees Fahrenheit into Celsius.", "FTOC(212) = 100"], ["CTOF( )", "Turns degrees Celsius into Fahrenheit.", "CTOF(100) = 212"]],
+  "Angle Conversions": [["DEGTORAD( )", "Turns degrees into radians.", "DEGTORAD(180) = 3.14159"], ["RADTODEG( )", "Turns radians into degrees.", "RADTODEG(3.14159265) = 180"]],
+  "Hyperbolic Trigonometry": [["SINH( )", "Returns the hyperbolic sine of a number.", "SINH(1) = 1.1752"], ["COSH( )", "Returns the hyperbolic cosine of a number.", "COSH(0) = 1"], ["TANH( )", "Returns the hyperbolic tangent of a number.", "TANH(1) = 0.76159"]],
+};
 function csiCalcValue(text) {
-  const t = String(text).trim().toLowerCase(), words = {sin: 1, cos: 1, tan: 1, asin: 1, acos: 1, atan: 1, sqrt: 1, abs: 1, exp: 1, ln: 1, log: 1, pi: 1};
-  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (t.match(/[a-z]+/g) || []).some(w => !words[w] && w !== "e") || /\de\D*$|[a-z]\s+[a-z]/.test(t.replace(/\de[-+]?\d/g, "1"))) return NaN;
-  const k = csiCalcRad ? 1 : Math.PI / 180, F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sqrt: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, pi: Math.PI};
-  try { const v = Function(...Object.keys(F), `"use strict"; return (${t.replace(/\^/g, "**")});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
+  const t = String(text).trim().toLowerCase(), k = csiCalcRad ? 1 : Math.PI / 180, away = (x, odd) => { const a = Math.abs(x); let n = Math.ceil(a - 1e-12); if (n % 2 !== odd) n++; return x < 0 ? -n : n; }, mem = i => { const v = csiCalcMem[i].trim(); return v === "" ? 0 : Number(v); };
+  const to = (x, n, f) => { const p = 10 ** (n || 0), v = f(+(Math.abs(x) * p).toPrecision(14)) / p; return x < 0 ? -v : v; }, lb = 4.4482216152605, pi = () => Math.PI;
+  const F = {sin: x => Math.sin(x * k), cos: x => Math.cos(x * k), tan: x => Math.tan(x * k), asin: x => Math.asin(x) / k, acos: x => Math.acos(x) / k, atan: x => Math.atan(x) / k, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh, sqrt: Math.sqrt, sqr: Math.sqrt, abs: Math.abs, exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10,
+    even: x => away(x, 0), odd: x => away(x, 1), fact: x => { if (!(Number.isInteger(x) && x >= 0 && x <= 170)) return NaN; let v = 1; for (let i = 2; i <= x; i++) v *= i; return v; }, m1: () => mem(0), m2: () => mem(1), mod: (a, b) => a - b * Math.floor(a / b), rnddn: (x, n) => to(x, n, Math.floor), rndup: (x, n) => to(x, n, Math.ceil), trunc: Math.trunc, pi,
+    intomm: x => x * 25.4, mmtoin: x => x / 25.4, fttom: x => x * 0.3048, mtoft: x => x / 0.3048, kiptokn: x => x * lb, kntokip: x => x / lb, lbton: x => x * lb, ntolb: x => x / lb, ftoc: x => (x - 32) / 1.8, ctof: x => x * 1.8 + 32, degtorad: x => x * Math.PI / 180, radtodeg: x => x * 180 / Math.PI};
+  const words = t.replace(/\b(log10|m1|m2)\b/g, "ln").replace(/\d\.?e[-+]?\d+/g, "1");
+  if (!t || !/^[-+*/^().,\d\sa-z]*$/.test(t) || (words.match(/[a-z]+/g) || []).some(w => !Object.hasOwn(F, w)) || /[a-z]\s+[a-z]/.test(words)) return NaN;
+  // "2+3" to a power is written with ^; pi alone is pi().
+  const js = t.replace(/\bpi\b(?!\s*\()/g, "pi()").replace(/\^/g, "**");
+  try { const v = Function(...Object.keys(F), `"use strict"; return (${js});`)(...Object.values(F)); return typeof v === "number" && Number.isFinite(v) ? v : NaN; } catch { return NaN; }
+}
+// The result as the Result Format group says it.
+function csiCalcText(v, format, decimals, thousands) {
+  if (!Number.isFinite(v)) return ""; const n = Number(decimals), group = t => thousands ? t.replace(/^(-?\d+)/, x => x.replace(/\B(?=(\d{3})+$)/g, ",")) : t;
+  if (/^Number/.test(format)) return group(v.toFixed(n)); if (/^Percentage/.test(format)) return group((v * 100).toFixed(n)) + "%";
+  if (/^Scientific/.test(format)) return v.toExponential(n).toUpperCase().replace(/E([-+])(\d)$/, "E$10$2"); return group(String(+v.toPrecision(12)));
 }
 function csiCalculator(box) {
   const near = box.nextElementSibling && box.nextElementSibling.classList.contains("un") ? box.nextElementSibling.textContent.trim() : "", tr = box.closest("tr"), named = tr ? /,\s*([^,]{1,8})$/.exec((tr.querySelector("td.l") || tr.cells[0] || {}).textContent || "") : null;
-  const unit = near || (named ? named[1].trim() : "");
+  const unit = near || (named ? named[1].trim() : ""), mine = typeof boxUnits !== "undefined" && Object.hasOwn(boxUnits, unit.toLowerCase()) ? boxUnits[unit.toLowerCase()] : null, kind = mine ? mine.f ? "Force" : "Length" : "", units = kind === "Force" ? ["lb", "kip", "N", "kN", "kgf", "tonf"] : kind ? ["in", "ft", "mm", "cm", "m"] : [];
+  if (kind && !units.includes(unit)) units.push(unit);
+  const memory = n => `<button type="button" data-ms="${n}" style="min-width:0">Memory${n ? " 2" : "1"}</button><input data-mv="${n}" value="${esc(csiCalcMem[n])}"><button type="button" data-mr="${n}" style="min-width:0">Recall ${n + 1}</button>`;
   const d = dialog("CSI Calculator", `<div style="display:flex;gap:18px;margin:-4px 0 8px">${["View", "Edit", "Angles", "Close"].map(x => `<span data-cm="${x}" style="cursor:default">${x}</span>`).join("")}</div>
-    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off"><span>Result</span><input id="ccR" readonly></div></fieldset>`,
-    [["OK", x => { const v = csiCalcValue(q(x, "#ccF").value); if (!Number.isFinite(v)) { formError(x, "The formula gives no number."); return false; } box.value = String(+v.toPrecision(12)); ["input", "change"].forEach(e => box.dispatchEvent(new Event(e, {bubbles: true}))); }], ["Cancel"]], {width: 500});
-  const show = () => { q(d, "#ccL").textContent = `Calculate Formula   (${unit ? `Textbox Units: ${unit};   ` : ""}Angles Used in Trig Functions: ${csiCalcRad ? "Radians" : "Degrees"})`; const v = csiCalcValue(q(d, "#ccF").value); q(d, "#ccR").value = Number.isFinite(v) && q(d, "#ccF").value.trim() !== box.value.trim() ? String(+v.toPrecision(12)) : ""; };
-  q(d, "#ccF").oninput = show; q(d, "#ccF").select(); show();
-  d.querySelectorAll("[data-cm]").forEach(b => b.onclick = () => { const m = b.dataset.cm; if (m === "Close") d.close(); else if (m === "Angles") { csiCalcRad = !csiCalcRad; show(); } else hmSay(`What the calculator's ${m} menu holds is not known here yet.`); });
-  return d;
+    <fieldset><legend id="ccL"></legend><div style="display:grid;grid-template-columns:60px 1fr 46px 78px;gap:16px 8px;align-items:center;padding:8px 4px"><span>Formula</span><input id="ccF" value="${esc(box.value)}" autocomplete="off" ${units.length ? "" : 'style="grid-column:2/5"'}>${units.length ? `<span>${kind}</span><select id="ccU">${opts(units, unit)}</select>` : ""}<span>Result</span><input id="ccR" value="${esc(box.value)}" readonly><button type="button" id="ccC" style="grid-column:3/5">Calculate</button></div></fieldset>
+    <fieldset data-cg="f"><legend>Result Format</legend><div style="display:grid;grid-template-columns:190px 90px 1fr;gap:4px 40px;align-items:center;padding:4px"><span>Format</span><span>Decimal</span><span></span><select id="ccT">${opts(["General", "Number  (e.g., 7.43)", "Percentage  (e.g., 6.89%)", "Scientific  (e.g., 4.32E+03)"])}</select><select id="ccD">${opts(Array.from({length: 11}, (_, i) => String(i)), "2")}</select><label><input type="checkbox" id="ccS"> Show 1000's separator</label></div></fieldset>
+    <fieldset data-cg="n"><legend>Insert Function in Formula</legend><div style="display:grid;grid-template-columns:60px 150px 1fr 80px;gap:12px 8px;align-items:center;padding:4px"><span>Type</span><select id="ccY">${opts(Object.keys(csiCalcTypes))}</select><div id="ccW" style="grid-row:1/3;grid-column:3;height:52px;overflow:auto;white-space:pre-line;font-size:11px"></div><button type="button" id="ccI" style="grid-row:1/3;grid-column:4;min-width:0">Insert</button><span>Function</span><select id="ccN"></select></div></fieldset>
+    <fieldset data-cg="m"><legend>Memory</legend><div style="display:grid;grid-template-columns:80px 1fr 100px;gap:10px 14px;align-items:center;padding:4px">${memory(0)}${memory(1)}</div></fieldset>`,
+    [["OK", x => { const v = value(); if (!Number.isFinite(v)) { formError(x, "The formula gives no number."); return false; } box.value = String(+v.toPrecision(12)); ["input", "change"].forEach(e => box.dispatchEvent(new Event(e, {bubbles: true}))); }], ["Cancel"]], {width: 590});
+  const F = q(d, "#ccF"), R = q(d, "#ccR"), U = q(d, "#ccU");
+  // The formula is in the unit the list shows, the result in the box's own.
+  const value = () => { const v = csiCalcValue(F.value), f = U && mine ? boxUnits[U.value.toLowerCase()] : null; return f ? v * (f.v / mine.v) : v; };
+  const title = () => { q(d, "#ccL").textContent = `Calculate Formula   (${unit ? `Textbox Units: ${unit};   ` : ""}Angles Used in Trig Functions: ${csiCalcRad ? "Radians" : "Degrees"})`; };
+  const show = () => { R.value = csiCalcText(value(), q(d, "#ccT").value, q(d, "#ccD").value, q(d, "#ccS").checked); };
+  const calculate = () => { if (Number.isFinite(value())) show(); else formError(d, "The formula gives no number."); };
+  const groups = () => d.querySelectorAll("[data-cg]").forEach(g => g.style.display = csiCalcShown[g.dataset.cg] ? "" : "none");
+  const words = () => { const f = csiCalcTypes[q(d, "#ccY").value].find(x => x[0] === q(d, "#ccN").value); q(d, "#ccW").textContent = f ? `${f[1]}\nExample:  ${f[2]}` : ""; };
+  const list = () => { q(d, "#ccN").innerHTML = opts(csiCalcTypes[q(d, "#ccY").value].map(x => x[0])); words(); };
+  const put = (i, v) => { csiCalcMem[i] = v; d.querySelector(`[data-mv="${i}"]`).value = v; }, insert = t => { const a = F.selectionStart ?? F.value.length, b = F.selectionEnd ?? a; F.setRangeText(t, a, b, "end"); const at = a + t.indexOf("(") + 1; F.focus(); if (/\( \)/.test(t)) F.setSelectionRange(at, at + 1); };
+  const clear = {"Clear Formula": () => { F.value = ""; }, "Clear Result": () => { R.value = ""; }, "Clear Memory": () => { put(0, ""); put(1, ""); }}, copy = () => { R.select(); if (navigator.clipboard) navigator.clipboard.writeText(R.value).catch(() => document.execCommand("copy")); else document.execCommand("copy"); };
+  const turn = k => { csiCalcShown[k] = !csiCalcShown[k]; groups(); }, all = on => { Object.keys(csiCalcShown).forEach(k => csiCalcShown[k] = on); groups(); };
+  const menus = {View: () => [["Format", () => turn("f"), csiCalcShown.f], ["Functions", () => turn("n"), csiCalcShown.n], ["Memory", () => turn("m"), csiCalcShown.m], null, ["Show All", () => all(true)], ["Hide All", () => all(false)], null, ["Always On Top", () => {}, true]],
+    Edit: () => [...Object.entries(clear), ["Clear All", () => Object.values(clear).forEach(f => f())], null, ["Copy Result   Ctrl+R", copy]], Angles: () => [["Degrees", () => { csiCalcRad = false; title(); }, !csiCalcRad], ["Radians", () => { csiCalcRad = true; title(); }, csiCalcRad]]};
+  const shut = () => d.querySelectorAll(".ccMenu").forEach(m => m.remove());
+  d.querySelectorAll("[data-cm]").forEach(b => b.onclick = e => { e.stopPropagation(); const was = b.querySelector(".ccMenu"); shut(); const name = b.dataset.cm; if (name === "Close") { d.close(); return; } if (was) return;
+    const m = document.createElement("div"); m.className = "ccMenu"; m.style.cssText = "position:absolute;z-index:5;margin-top:2px;padding:3px 0;background:var(--panel,Canvas);border:1px solid currentColor;box-shadow:2px 2px 5px #0004;white-space:pre";
+    for (const it of menus[name]()) { const row = document.createElement("div"); if (!it) row.style.cssText = "border-top:1px solid #8886;margin:3px 0"; else { row.textContent = (it[2] ? "\u2713 " : "   ") + it[0]; row.dataset.ci = it[0]; row.style.cssText = "padding:3px 18px 3px 8px"; row.onclick = ev => { ev.stopPropagation(); shut(); it[1](); }; } m.appendChild(row); }
+    b.appendChild(m); });
+  d.addEventListener("click", shut); d.addEventListener("keydown", e => { if (e.ctrlKey && /^r$/i.test(e.key)) { e.preventDefault(); copy(); } });
+  q(d, "#ccC").onclick = calculate; ["#ccT", "#ccD", "#ccS"].forEach(k => q(d, k).onchange = show); q(d, "#ccY").onchange = list; q(d, "#ccN").onchange = words; q(d, "#ccI").onclick = () => insert(q(d, "#ccN").value);
+  d.querySelectorAll("[data-mv]").forEach(i => i.onchange = () => { csiCalcMem[i.dataset.mv] = i.value; }); d.querySelectorAll("[data-ms]").forEach(b => b.onclick = () => put(+b.dataset.ms, String(R.value).replace(/,|%$/g, ""))); d.querySelectorAll("[data-mr]").forEach(b => b.onclick = () => insert(csiCalcMem[b.dataset.mr]));
+  title(); list(); groups(); F.select(); return d;
 }
 document.addEventListener("keydown", e => {
   const b = e.target; if (e.key !== "Enter" || !e.shiftKey || !b || b.tagName !== "INPUT" || !/^(text|number|)$/.test(b.type) || b.readOnly || b.disabled || !b.closest(".dlg") || !b.closest(".etgG") || b.id === "ccF" || (b.value.trim() !== "" && !Number.isFinite(Number(b.value)))) return;
@@ -48731,19 +48781,33 @@ async function sapDxfIn(path) {
       const turn = {"Z": (a, b, c) => [a, b, c], "X": (a, b, c) => [-c, b, a], "Y": (a, b, c) => [a, -c, b], "-Z": (a, b, c) => [a, -b, -c], "-X": (a, b, c) => [c, b, -a], "-Y": (a, b, c) => [a, c, -b]}[o.up];
       // Joints nearer than the tolerance are one.
       const seen = [], P = (a, b, c) => { const v = turn(a * k, b * k, c * k), had = seen.find(s => Math.hypot(s[0] - v[0], s[1] - v[1], s[2] - v[2]) <= near); if (had) return had; seen.push(v); return v; };
-      const frames = [], frame_layers = [], add = (l, a, b) => { const [i, e] = [P(...a), P(...b)]; if (i !== e) { frames.push([...i, ...e]); frame_layers.push(l); } };
-      const fl = ticked("sxF"); for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
-      for (const p of bent) if (fl.includes(p.layer)) for (let i = 1; i < p.pts.length + (p.closed ? 1 : 0); i++) { const a = p.pts[i - 1], b = p.pts[i % p.pts.length]; add(p.layer, [a[0], a[1], a[2] ?? p.z], [b[0], b[1], b[2] ?? p.z]); }
-      for (const c of arcs) if (fl.includes(c.layer)) { const n = Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9)), at = i => [c.x + c.r * Math.cos(c.from + c.sweep * i / n), c.y + c.r * Math.sin(c.from + c.sweep * i / n), c.z]; for (let i = 0; i < n; i++) add(c.layer, at(i), at(i + 1)); }
-      const links = [], link_layers = []; for (const l of lines) if (ticked("sxL").includes(l.layer)) { links.push([...P(l.x1, l.y1, l.z1), ...P(l.x2, l.y2, l.z2)]); link_layers.push(l.layer); }
-      const areas = [], area_layers = []; for (const p of shells) if (ticked("sxS").includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
-      if (ticked("sxJ").length) { formError(x, "The Engine does not take special joints from a drawing yet: untick Special Joints, and draw them with Draw > Draw Special Joint."); return false; }
-      if (!frames.length && !areas.length && !links.length) { formError(x, "Tick the layers to import."); return false; }
+      // What came in from D7.dxf with every layer ticked (SAP2000 26.3, 2027-01-01): faces, polylines and meshes first, then lines, then arcs; a side two
+      // of them share, or a line drawn twice, is one frame, from its lower, left or nearer end. SAP2000 leaves out the last side of an open polyline and
+      // gives a face of four corners its diagonal in place of two sides: here each side drawn is a frame (docs/NOT-PROVEN.md).
+      const fl = ticked("sxF"), frames = [], frame_layers = [], curves = [], had = new Set();
+      const add = (l, a, b) => { let [i, e] = [P(...a), P(...b)]; if (i === e) return false; if ((i[2] - e[2] || i[0] - e[0] || i[1] - e[1]) > 0) [i, e] = [e, i]; const key = seen.indexOf(i) + "," + seen.indexOf(e); if (had.has(key)) return false; had.add(key); frames.push([...i, ...e]); frame_layers.push(l); return true; };
+      const cells = g => { const at = []; for (let r = 0; r + 1 < g.m; r++) for (let c = 0; c + 1 < g.n; c++) { const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([y, x]) => P(...g.pts[y * g.n + x])), own = q.filter((v, n) => q.indexOf(v) === n); if (own.length === 4) at.push(own); } return at; };
+      for (const p of [...bent.map(x => ({p: x})), ...meshes.map(x => ({g: x}))]) {
+        if (p.p && fl.includes(p.p.layer)) for (let i = 1; i < p.p.pts.length + (p.p.closed ? 1 : 0); i++) { const a = p.p.pts[i - 1], b = p.p.pts[i % p.p.pts.length]; add(p.p.layer, [a[0], a[1], a[2] ?? p.p.z], [b[0], b[1], b[2] ?? p.p.z]); }
+        if (p.g && fl.includes(p.g.layer)) for (let r = 0; r + 1 < p.g.m; r++) for (let c = 0; c + 1 < p.g.n; c++) { const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([y, x]) => p.g.pts[y * p.g.n + x]); if (new Set(q.map(v => P(...v))).size === 4) q.forEach((v, n) => add(p.g.layer, v, q[(n + 1) % 4])); }
+      }
+      for (const l of lines) if (fl.includes(l.layer)) add(l.layer, [l.x1, l.y1, l.z1], [l.x2, l.y2, l.z2]);
+      for (const c of arcs) if (fl.includes(c.layer)) { const at = t => [c.x + c.r * Math.cos(c.from + c.sweep * t), c.y + c.r * Math.sin(c.from + c.sweep * t), c.z]; if (add(c.layer, at(0), at(1))) curves.push([frames.length - 1, ...turn(...at(0.5).map(v => v * k)), Math.max(1, Math.ceil(c.r * c.sweep / o.arc - 1e-9))]); }
+      const links = [], link_layers = [], ends = new Set(), tie = (l, v) => { const key = v.join(); if (ends.has(key)) return; ends.add(key); links.push(v); link_layers.push(l); };
+      const ll = ticked("sxL"); for (const c of dots) if (ll.includes(c.layer)) tie(c.layer, [...P(c.x, c.y, c.z)]);
+      for (const l of lines) if (ll.includes(l.layer)) { let [i, e] = [P(l.x1, l.y1, l.z1), P(l.x2, l.y2, l.z2)]; if (i === e) continue; if ((i[2] - e[2] || i[0] - e[0] || i[1] - e[1]) > 0) [i, e] = [e, i]; tie(l.layer, [...i, ...e]); }
+      const sl = ticked("sxS"), areas = [], area_layers = []; for (const p of shells) if (sl.includes(p.layer)) { areas.push(p.pts.map(c => P(c[0], c[1], c[2] ?? p.z))); area_layers.push(p.layer); }
+      for (const g of meshes) if (sl.includes(g.layer)) for (const c of cells(g)) { areas.push(c); area_layers.push(g.layer); }
+      // A solid is a mesh of 6 by 3 points, as SAP2000 writes one: its corners by their place in it.
+      const solids = [], solid_layers = [], ol = ticked("sxO"); let odd = 0;
+      for (const g of meshes) if (ol.includes(g.layer)) { const c = g.m === 6 && g.n === 3 ? [4, 1, 7, 10, 3, 0, 6, 9].map(n => P(...g.pts[n])) : []; if (new Set(c).size === 8) { solids.push(c); solid_layers.push(g.layer); } else odd++; }
+      const jl = ticked("sxJ"), joints = [], joint_layers = []; for (const c of dots) if (jl.includes(c.layer)) { joints.push(P(c.x, c.y, c.z)); joint_layers.push(c.layer); }
+      if (!frames.length && !areas.length && !links.length && !solids.length && !joints.length) { formError(x, odd ? "The meshes ticked under Solids are not solids: SAP2000 writes one as a mesh of 6 by 3 points with eight corners." : "Tick the layers to import."); return false; }
       const fs = (defs.frame_sections || []).map(s => s.name || s), ss = (defs.shell_sections || []).map(s => s.name || s);
       if (frames.length && !fs.length || areas.length && !ss.length) { formError(x, `The model has no ${frames.length && !fs.length ? "frame" : "area"} section yet: define one first.`); return false; }
-      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers});
+      const args = {kind: "3d", frames, areas, frame_layers, area_layers}; if (links.length) Object.assign(args, {links, link_layers}); if (curves.length) args.curves = curves; if (solids.length) Object.assign(args, {solids, solid_layers}); if (joints.length) Object.assign(args, {joints, joint_layers});
       if (fs.length) args.beam = args.column = args.brace = fs[0]; if (ss.length) args.floor = args.wall = ss[0];
-      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? ` and ${links.length} links` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.`)) : formError(x, r.error));
+      hmRun("add_dxf_model", args).then(r => r.ok ? (x.close(), hmSay(`Imported ${frames.length} frames, ${areas.length} areas${links.length ? `, ${links.length} links` : ""}${solids.length ? `, ${solids.length} solids` : ""}${joints.length ? `, ${joints.length} joints` : ""} from ${path.split(/[\\/]/).pop()}${fs.length || ss.length ? `, with ${[frames.length && fs[0], areas.length && ss[0]].filter(Boolean).join(" and ")}` : ""}. Each layer is a group.${odd ? ` ${odd} mesh${odd > 1 ? "es" : ""} under Solids with other than 6 by 3 points left out.` : ""}`)) : formError(x, r.error));
       return false; }, true], ["Cancel"]], {width: 560});
     d.querySelectorAll(".sxB").forEach(bx => { const paint = () => bx.querySelectorAll("label").forEach(l => { const on = l.classList.contains("on"); Object.assign(l.querySelector("span").style, {background: on ? "#0078d7" : "", color: on ? "#fff" : ""}); }); paint(); bx.onclick = e => { const l = e.target.closest("label"); if (!l) return; bx.querySelectorAll("label.on").forEach(y => y.classList.remove("on")); l.classList.add("on"); paint(); }; });
     return d;
@@ -49489,8 +49553,8 @@ function etDxfParse(text) {
     if (ent && ent.type === "LINE") { if (c === 8) { ent[8] = v; layers.add(v); } else if ([10, 20, 30, 11, 21, 31].includes(c)) ent[c] = +v; continue; }
     if (face) { if (c === 8) { face.layer = v; layers.add(v); } else if (c >= 10 && c <= 33) face[c] = +v; continue; }
     if (poly && poly.old) { const at = poly.corner;
-      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 30 && !at) poly.z = +v;
-      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 8 ? +v : poly.z; continue; }
+      if (c === 8 && !at) { poly.layer = v; layers.add(v); } else if (c === 70 && !at) { poly.flag = +v; poly.closed = (+v & 1) === 1; } else if (c === 71 && !at) poly.m = +v; else if (c === 72 && !at) poly.n = +v; else if (c === 30 && !at) poly.z = +v;
+      else if (at && (c === 10 || c === 20)) at[c / 10 - 1] = +v; else if (at && c === 30) at[2] = poly.flag & 24 ? +v : poly.z; continue; }
     if (poly) { if (c === 8) { poly.layer = v; layers.add(v); } else if (c === 38) poly.z = +v; else if (c === 70) poly.closed = (+v & 1) === 1; else if (c === 10) poly.pts.push([+v, 0]); else if (c === 20 && poly.pts.length) poly.pts[poly.pts.length - 1][1] = +v; } }
   flush();
   return {lines, polys, marks, arcs, meshes, others: count, blockLayers, layers: [...layers].sort((a, b) => a.localeCompare(b, "en", {numeric: true}))};

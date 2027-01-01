@@ -14,9 +14,10 @@ internal static class SolvedLayers
 {
     /// <summary>
     /// A layer: its material's place, thickness, how far its middle lies from the element's along axis 3, whether it does all (0), only stretches (1) or only
-    /// bends (2), at how many points across it the stress is worked out, and how far its own axis 1 is turned from the element's, in degrees.
+    /// bends (2), at how many points across it the stress is worked out, and how far its own axis 1 is turned from the element's, in degrees,
+    /// and whether each of its stresses goes straight with its strain (one that is curved or idle still does in a linear case: RS19, SAP2000 26.3, 2027-01-01).
     /// </summary>
-    internal readonly record struct Layer(int Material, double Thickness, double At, int Kind = 0, int Points = 2, double Angle = 0);
+    internal readonly record struct Layer(int Material, double Thickness, double At, int Kind = 0, int Points = 2, double Angle = 0, bool Straight = true);
 
     /// <summary>The stiffness of a layer's material in its plane (three by three), turned to the element's axes, what a degree makes of it, and its shear stiffness across.</summary>
     internal static double Plane(SolvedMembers.Material mat, double angle, Span<double> c, Span<double> hot)
@@ -28,10 +29,11 @@ internal static class SolvedLayers
             hot[0] = hot[1] = h; hot[2] = 0;
             return mat.G;
         }
-        // bars push along axis 1 or 2 alone, with no shear in the plane or across it; ones at 30 degrees along axis 1, by 1 over the fourth power of the cosine
-        // (fitted to SAP2000 26.3's own forces on RS18's two walls with bars at 0, 30 and 90, and equal to the last digit, 2027-01-01)
+        // bars push along axis 1 or 2 alone, with no shear in the plane or across it; ones at an angle along axis 1 too, near 90 as well,
+        // by 1 over the fourth power of the cosine
+        // (SAP2000 26.3's own forces on walls with bars at -30, 0, 10, 30, 44, 45, 46, 60, 90, 120 and 180, RS18 and RS19, to the last digit, 2027-01-01)
         c.Clear(); hot.Clear();
-        var two = angle == 90; var cos = two ? 1 : Math.Cos(angle * Math.PI / 180);
+        var (sin, cos) = Math.SinCos(angle * Math.PI / 180); var two = Math.Abs(cos) < 1e-9; if (two) cos = sin;
         c[two ? 4 : 0] = mat.E / (cos * cos * cos * cos);
         hot[two ? 1 : 0] = c[two ? 4 : 0] * mat.Alpha * cos * cos;
         return 0;
@@ -45,9 +47,6 @@ internal static class SolvedLayers
         foreach (var l in layers) if (l.Kind == 2) { Plane(m.Materials[l.Material], l.Angle, c, hot); sum += (c[0] + c[4] + c[8]) * l.Thickness; }
         return sum;
     }
-
-    /// <summary>The angles bars have been seen at in SAP2000's own numbers.</summary>
-    internal static bool Seen(double angle) => angle is 0 or 30 or 90;
 
     private const double G2 = 0.5773502691896258, Turning = 4e-5, Shearing = 512;
     /// <summary>The bending's forces are listed as if the points they are worked out at lay further out, as a plain thick shell's do.</summary>
