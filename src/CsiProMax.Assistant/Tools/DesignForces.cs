@@ -42,7 +42,9 @@ internal static class DesignForces
         if (link.Program.Key != CsiProgram.Etabs.Key || content["manifest"] is not JsonObject manifest || manifest["left_out_for_time"] is not JsonArray cut || content["tables"] is not JsonObject tables) return said;
         var names = cut.Select(n => n?.ToString() ?? "").Where(ResultsCheck.IsFrameDesignForces).Distinct(StringComparer.Ordinal).ToList();
         if (names.Count == 0 || !calls.Contains(Call) || NumericResults.Index(folder) is not { } index) return said;
-        var kinds = link.Frames().GroupBy(f => f.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Kind, StringComparer.Ordinal);
+        // The program's own word for each frame: a column that leans is a column in its tables, and a brace by its shape alone.
+        var kinds = RowsOf(tables["Frame Assignments - Summary"] as JsonObject, "UniqueName", "Type").GroupBy(r => r[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First()[1], StringComparer.Ordinal);
+        foreach (var f in link.Frames()) kinds.TryAdd(f.Name, f.Kind);
         var made = new JsonObject();
         foreach (var name in names) made[ResultTools.Norm(name)] = new JsonArray();
         foreach (var d in Designs)
@@ -329,7 +331,7 @@ internal static class DesignForces
                 if (sets.Unsure || sets.HasLive && of.Any(d => d.Crack.Contains(c))) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
                 served.Add(c);
             }
-            catch (Combos.NotBuilt ex) { notes.Add($"{name} for {c} is not given: {ex.Message}."); }
+            catch (Exception ex) when (ex is Combos.NotBuilt or IOException) { notes.Add($"{name} for {c} is not given: {ex.Message}."); }
         }
         if (none.Count > 0)
         {
