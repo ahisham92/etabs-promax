@@ -863,6 +863,15 @@ public static partial class SdbSave
                     if (S(r, option) != "User Vector" && Same(r, old, option) && new[] { "X", "Y", "Z" }.Any(x => !Same(r, old, vector + x))) r[option] = "User Vector";
 
         // The distance along the frame typed on a load placed by relative distances: the relative distance that gives it.
+        var framesNow = new Lazy<Dictionary<string, Dictionary<string, string>>>(() => Now("CONNECTIVITY - FRAME").GroupBy(r => S(r, "Frame"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal));
+        var jointsNow = new Lazy<Dictionary<string, Dictionary<string, string>>>(() => Now("JOINT COORDINATES").GroupBy(r => S(r, "Joint"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal));
+        double? LengthOf(string frame)
+        {
+            if (!framesNow.Value.TryGetValue(frame, out var f)) return null;
+            double[]? At(string end) => jointsNow.Value.TryGetValue(S(f, end), out var j) && S(j, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(j, "CoordType").StartsWith("Cart", StringComparison.OrdinalIgnoreCase)
+                && new[] { "XorR", "Y", "Z" }.All(k => S(j, k).Length > 0) ? [D(j, "XorR"), D(j, "Y"), D(j, "Z")] : null;
+            return At("JointI") is { } i && At("JointJ") is { } k && Math.Sqrt(i.Zip(k).Sum(x => (x.First - x.Second) * (x.First - x.Second))) is > 0 and var length ? length : null;
+        }
         foreach (var table in new[] { "FRAME LOADS - DISTRIBUTED", "FRAME LOADS - POINT" })
         {
             static string Load(Dictionary<string, string> r) => S(r, "Frame") + "\n" + S(r, "LoadPat");
@@ -873,9 +882,11 @@ public static partial class SdbSave
                     if (!S(r, "DistType").StartsWith("Rel", StringComparison.OrdinalIgnoreCase)) continue;
                     var ends = old.Keys.Where(k => k.StartsWith("AbsDist", StringComparison.OrdinalIgnoreCase)).Select(k => (Abs: k, Rel: "Rel" + k[3..])).ToList();
                     if (ends.Find(e => D(old, e.Rel) > 0 && D(old, e.Abs) > 0) is not { Abs: { } a, Rel: { } b }) continue;
-                    var length = D(old, a) / D(old, b);
+                    // A frame whose end moved has its new length there: a beam aligned to another joint had the end of its load past its own
+                    // end, and the save was refused (the 0.5.2 test on s5.sdb, 2027-01-01).
+                    var length = LengthOf(S(r, "Frame")) ?? D(old, a) / D(old, b);
                     foreach (var (abs, rel) in ends)
-                        if (S(r, abs).Length > 0 && !Same(r, old, abs) && Same(r, old, rel)) r[rel] = N(D(r, abs) / length);
+                        if (S(r, abs).Length > 0 && !Same(r, old, abs) && Same(r, old, rel) && Math.Abs(D(r, abs) / length - D(r, rel)) > 1e-6) r[rel] = N(D(r, abs) / length);
                 }
         }
 
@@ -1774,6 +1785,9 @@ public static partial class SdbSave
             if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
             // So are a frame's insertion point and end offsets, by the rules above.
             if (table.ToUpperInvariant() is "FRAME INSERTION POINT ASSIGNMENTS" or "FRAME OFFSET ALONG LENGTH ASSIGNMENTS") fields = null;
+            // A temperature load's value is in a column of its type: on a model whose every one is a plain temperature, a gradient lost its value
+            // here and the save was refused (the 0.5.2 test on s5.sdb, 2027-01-01).
+            if (table.ToUpperInvariant() is "FRAME LOADS - TEMPERATURE" or "AREA LOADS - TEMPERATURE") fields = null;
             // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
             // a file with no tension limit on any tendon has no Tension column (TQ2D).
             // An automatic hinge too: one with a typed ratio on a model whose other hinge has none was refused, its ratio dropped here (NPQ8 A1, 2026-12-31).
