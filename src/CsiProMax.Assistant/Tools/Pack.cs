@@ -610,7 +610,8 @@ public static class Pack
             if (tables.ContainsKey(t.Name)) continue;
             var kind = PackTables.Kind(t) ?? "result";
             if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
-            if (kind == "result" && PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
+            if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
+            if (TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
             // one a large model's run makes itself once the other tables are in (DiaphragmTable, 2026-12-31)
             if (kind == "result" && Made?.Invoke(t.Name) == true) { cutForTime.Enqueue(t.Name); continue; }
             // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
@@ -662,7 +663,8 @@ public static class Pack
         TableData ReadOne(ICsiLink by, TableName t)
         {
             // Past the results budget a result table is not started (an empty table is left out of the pack).
-            if (PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
+            if (PastBudget()) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
+            if (TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); return new TableData([], []); }
             var (cases, combos) = forTable(t);
             return TooBig(by, t, known, cases, combos, new JsonObject(), timing) ? ByCase(by, t, cases, combos, timing, notes, tables) : timing.Read(by, t, cases, combos);
         }
