@@ -116,31 +116,29 @@ static class SafeAssignGapTests
                 }
 
                 // Version 0.4.125 kept it beside the file: such a file is read, and the next save puts the option into SAFE's own.
-                Shell(slab, "Slab Rib Locations", """{"X":"12","Y":"24"}""");
-                link.SaveIntoOpenedFile();
-                var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(SafeKept.FileFor(work)))!;
-                old["Rows"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse($$"""{"Table":"{{AssignTables.FrameInMesh}}","Name":"{{Beam(0)}}","Row":{"MeshOption":"Do Not Include in Mesh"},"Part":false}"""));
-                File.WriteAllText(SafeKept.FileFor(work), old.ToJsonString());
+                // The same for a slab's rib locations, beside the file until 0.5.2.
+                File.WriteAllText(SafeKept.FileFor(work), $$"""[{"Table":"{{AssignTables.FrameInMesh}}","Name":"{{Beam(0)}}","Row":{"MeshOption":"Do Not Include in Mesh"},"Part":false},{"Table":"{{SafeKept.RibTable}}","Name":"{{slab}}","Row":{"X":"12","Y":"24"},"Part":false}]""");
                 var opened = ProgramModelOpen.ReadItself(work)!;
-                Check(string.Join(" ", opened.Notes).Contains("floor meshing option of 1 frame", StringComparison.Ordinal), string.Join(" ", opened.Notes));
+                Check(string.Join(" ", opened.Notes).Contains("floor meshing option of 1 frame and the rib locations of 1 slab", StringComparison.Ordinal), string.Join(" ", opened.Notes));
                 link = new(opened.Model);
                 Save("the option kept beside the file", "floor mesh");
-                Check(MeshOf(Beam(0)) == false && !File.ReadAllText(SafeKept.FileFor(work)).Contains("Floor Meshing", StringComparison.Ordinal), "the option is still beside the file");
+                Check(MeshOf(Beam(0)) == false && Area(AreaKind.Floor).Tables?.GetValueOrDefault(SafeKept.RibTable) is [var moved] && moved["Y"] == "24" && !File.Exists(SafeKept.FileFor(work)), "the option or the ribs are still beside the file");
                 InMesh(Beam(0), "Program Determined");
                 Shell(slab, "Slab Rib Locations", "");
                 link.SaveIntoOpenedFile();
 
-                // What has no known place: beside the file, back when it is opened, in the .f2k, and gone when it is taken off.
+                // Rib locations: in the file itself (gap 55), back when it is opened, in the .f2k, and gone when they are taken off.
                 Shell(slab, "Slab Rib Locations", """{"X":"12","Y":"24"}""");
                 var beside = link.SaveIntoOpenedFile() ?? "";
-                Check(beside.Contains($"{slab}'s rib locations", StringComparison.Ordinal) && beside.Contains("not proven", StringComparison.Ordinal), beside);
+                Check(beside.Contains("rib location", StringComparison.Ordinal) && beside.Contains("not proven", StringComparison.OrdinalIgnoreCase) && !File.Exists(SafeKept.FileFor(work)), beside);
                 link = Open();
                 Check(Area(AreaKind.Floor).Tables?.GetValueOrDefault(SafeKept.RibTable) is [var rib] && rib["X"] == "12" && rib["Y"] == "24", "the rib locations are not back");
                 var f2k = CsiProMax.F2k.F2kWriter.Write(link.Model).Text;
                 Check(f2k.Contains("AREA ASSIGNMENTS - SLAB RIB LOCATIONS", StringComparison.Ordinal), "they are not in the .f2k");
                 Do("assign_shell_data", $$"""{"objects":["{{slab}}"],"tables":{"{{SafeKept.RibTable}}":[]} }""");
                 link.SaveIntoOpenedFile();
-                Check(!File.Exists(SafeKept.FileFor(work)), "the file beside it stays with nothing in it");
+                link = Open();
+                Check(!File.Exists(SafeKept.FileFor(work)) && Area(AreaKind.Floor).Tables?.ContainsKey(SafeKept.RibTable) != true, "the ribs are still there");
 
                 // What SAFE has not is said at once, not at the save.
                 Check(Fails("assign_object_loads", $$"""{"kind":"frame_strain","pattern":"{{link.Model.LoadPatterns[0].Name}}","objects":["{{Beam(0)}}"],"values":{"strain":0.001} }""").Contains("no strain loads", StringComparison.Ordinal), "a strain load is taken");

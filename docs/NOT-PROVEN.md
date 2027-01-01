@@ -75,7 +75,7 @@ from his 17 text files of it, which the Engine opens and writes back.
 | SAFE: a column whose top is moved in plan with its support, loads and groups | SAFE 20.1's own save of a column's top moved (safe20-edits4/12): it is a brace under the next brace label | Edit > Reshape of a column's top in a model with groups, saved |
 | A frame's floor meshing option in SAFE (ETABS's is proven, 2026-12-31; SAFE 20.1 and 22.7: all of it, 2026-12-24) | ETABS 23.2's 22 steel examples: the byte that is 1 on exactly the frames whose own .e2k says FLOORMESH "Yes", 0 on every other frame of every save. The byte after it is 1 on all of them, and SAFE's table says Include in Mesh of RC-PN's frames, which have 0 and 1, so it is the choice itself. The .e2k word for a frame left out, FLOORMESH "No", is in no file either | Assign > Frame > Frame Floor Meshing Option on one beam: left out, saved; then Program Determined, saved |
 
-Still not written into the program's own file: slab rib locations of SAFE (they stay beside the .FDB, go into the .f2k and are named at the save; ETABS's are in the .EDB since 2026-12-31, as ETABS saved them in R1 to R5); and bars along the sides of a tee, an L, a box,
+Still not written into the program's own file: bars along the sides of a tee, an L, a box,
 a cross and a sector, which ETABS itself drops as it reads its own .e2k (SDBAR): the Engine says so, and to draw them as bar shapes, which it keeps. A turned polygon, a turned line of bars and the Caltrans shapes are no gap (2026-12-31): ETABS 23.2's own Polygon form has no turn and its file and tables hold the corners alone, its LineBar form's Rotation moves the two ends, which are all it keeps, and its Draw menu has no Caltrans shape. The Engine is the same, and writes corners and ends on any slope; ETABS's own save of such a section is still to come (ER, step R4).
 
 Proven since (2026-12-31, NPZ12, ETABS 23.2's own saves step by step, each written by the Engine onto the one before and read the same): soil profiles, isolated column
@@ -606,7 +606,7 @@ SAFE help (docs.csiamerica.com, Slab Property Data, Quick Tendon Layout, Structu
 | Line Spring Property Data | Vertical is local 2 and Rotational is about local 1, both written into the .FDB | Which local axis SAFE calls Vertical |
 | Frame and Shell Load Assignment - Temperature | A different top and bottom is their average with the gradient (top - bottom) / depth; Add to Existing sums into one load | The gradient's sign and record; one record or two after Add to Existing |
 
-What the .FDB has no known record for (floor cracking in SAFE 22.7's file, a concrete L's design flange) stays with the Engine: in the .f2k, and in a file beside the .FDB
+What the .FDB has no known record for (a hyperstatic case's three points, Chinese 2010's MinNegRRatio and MinPosRRatio, the Load Case Data above) stays with the Engine: in the .f2k, and in a file beside the .FDB
 (`<name>.FDB.not-proven.json`, Core `SafeKept`), which opens with it again while the .FDB
 is the one the Engine saved; changed since, the values are copied to `<name>.FDB.not-proven.aside.json` and the open says so. Every save names these items and says to set
 them in SAFE before relying on them. The .f2k tables of line springs and temperatures use the field names of SAFE's area
@@ -874,6 +874,8 @@ shows them:
 | The words of SAFE's File menu, Edit > Add/Edit Tendons, Assign > Tendon and Tendon Loads, and the submenus of Design > Concrete Slab Design | The forms' own titles and ETABS's menus | A picture of each menu open |
 | A strip's user covers, and a slab's finite element based overwrites (covers, reduction factor, ignore PT) | ETABS's records and table fields | A save with one of each |
 | A tendon section's notes, colour and new name | The other sections' records | A save with one changed |
+| A slab's rib location in the .FDB (in the file itself since 2027-01-02, gap 55) | The two numbers where ETABS 23.2 keeps them (its saves R1 to R5): SAFE's area record has the same 57 bytes there, all 0 in every file seen | A ribbed slab with a rib location of 1.25 and 2.5, in SAFE 22.7 and 20.1, saved |
+| A floor cracking analysis written into SAFE 22.7's .FDB (since 2027-01-02, gap 55) | Two of SAFE 22.7's own rafts have short and long term cases in the same record, with the form's defaults: SAFE 20.1's order with one more whole number after the kind, which is left as it is | One long term case with every value changed, saved |
 | A hyperstatic case on Statically Determinant Restraints, and its user points | The Springs case; the points are beside the .FDB | A save with each Restraint Type |
 | A concrete L or tee, a channel, a Ritz case drawn new | ETABS's records | A save with one of each |
 | "Increase Flexural Rebar For Enhanced Concrete Shear Capacity?" is Yes in a new model | The picture of ACI 318-19 | A new model's preferences |

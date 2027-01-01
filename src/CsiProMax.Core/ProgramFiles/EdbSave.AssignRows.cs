@@ -205,8 +205,7 @@ public static partial class EdbSave
         foreach (var a in now.AreaAssigns)
         {
             var old = wasAreas.GetValueOrDefault((a.Label, a.Story));
-            // SAFE's rib locations stay beside its file (SafeKept).
-            var changed = EdbModel.AreaRecordTables.Where(t => !(t == EdbModel.AreaRibTable && now.Target == ProgramOptions.Safe) && !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
+            var changed = EdbModel.AreaRecordTables.Where(t => !EdbModel.SameMeaning(M(old, t), M(a, t))).ToList();
             if (changed.Count == 0) continue;
             var label = $"area {a.Label} at {a.Story}";
             string U() => names.Areas.GetValueOrDefault((a.Label, a.Story)) ?? made.Areas.GetValueOrDefault((a.Label, a.Story)) ?? throw new NotSupportedException($"{label}: the area was not made in this save");
@@ -344,7 +343,7 @@ public static partial class EdbSave
         }
         Check(target.LineAssigns, back.LineAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((LineAssign)a).Label, a.Story), "frame",
             [EdbModel.FrameMassTable, AssignTables.PartialFixity, AssignTables.Insertion, EdbModel.FrameMeshTable, EdbModel.FrameLimitsTable, EdbModel.FrameMaterialTable, EdbModel.FrameCrackingTable, EdbModel.OpenWindTable, AssignTables.EndOffsets, MomentBeam.Table]);
-        Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", [.. EdbModel.AreaRecordTables.Where(t => !(t == EdbModel.AreaRibTable && target.Target == ProgramOptions.Safe))]);
+        Check(target.AreaAssigns, back.AreaAssigns.GroupBy(a => (a.Label, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((AreaAssign)a).Label, a.Story), "area", EdbModel.AreaRecordTables);
         Check(target.PointAssigns, back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => (Assign)g.First()), a => (((PointAssign)a).Point, a.Story), "joint", [EdbModel.JointMassTable]);
         var theirSizes = back.PointAssigns.GroupBy(a => (a.Point, a.Story)).ToDictionary(g => g.Key, g => g.First());
         var (forcesBack, forcesOurs) = (EdbModel.ForcePatterns(back), EdbModel.ForcePatterns(target));
