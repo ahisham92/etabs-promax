@@ -232,7 +232,8 @@ internal static class EarlyMembers
             return cuts;
         }
 
-        // Beams with a spandrel label, cut at their two ends. Beams with a length off at an end have not been seen in ETABS yet.
+        // Beams and panels with a spandrel label, cut at the two ends. A beam with lengths off at its ends is cut at its joints, not at the faces, and several
+        // beams or panels in a row with one label are cut once, at the first one's left end and the last one's right (ES1, ETABS 23.2, 2027-01-01).
         List<Cut> Spandrels()
         {
             var labels = model.WallLabels().Where(l => l.Spandrel.Length > 0).ToList();
@@ -241,19 +242,16 @@ internal static class EarlyMembers
             var areas = labels.Where(l => l.Type == "a").Select(l => l.Spandrel).ToHashSet(StringComparer.Ordinal);
             var frames = solved.Members.Frames;
             var cuts = new List<Cut>();
-            // a level panel of its own in a story: cut at its two upright edges, about the middle of each
+            // the level panels of a story, in one line: cut at the two outer upright edges, about the middle of each
             var piecesOf = labels.Where(l => l.Type == "a").ToDictionary(l => l.Name, l => l.Spandrel, StringComparer.Ordinal);
             foreach (var group in walls.Where(w => piecesOf.ContainsKey(w.Name)).GroupBy(w => (w.Story, Label: piecesOf[w.Name])))
             {
-                if (group.Count() != 1 || names.ContainsValue(group.Key.Label)) continue; // several panels together have not been seen in ETABS
-                var w = group.First();
-                if (!w.Whole || w.Elements.Count == 0 || w.Corners.Count != 4) continue;
-                var (a, b) = (w.A, w.B);
-                double dx = b.X - a.X, dy = b.Y - a.Y;
-                if (dx < -1e-9 * w.Long || Math.Abs(dx) <= 1e-9 * w.Long && dy < 0) (a, b, dx, dy) = (b, a, -dx, -dy);
-                var axes = new[] { new[] { dx / w.Long, dy / w.Long, 0 }, [0, 0, 1.0], [dy / w.Long, -dx / w.Long, 0] };
+                // beams and panels together have not been seen in ETABS
+                if (names.ContainsValue(group.Key.Label) || group.Any(w => !w.Whole || w.Elements.Count == 0 || w.Corners.Count != 4)) continue;
+                if (InRow(group.Select(w => (w.A, w.B)).ToList(), touching: false, near) is not { } row) continue;
+                var axes = new[] { new[] { row.Ex, row.Ey, 0 }, [0, 0, 1.0], [row.Ey, -row.Ex, 0] };
                 var pair = new List<Cut>();
-                foreach (var (where, end, sign) in new[] { ("Left", a, -1), ("Right", b, 1) })
+                foreach (var (where, end, sign, w) in new[] { ("Left", row.Left, -1, group.ElementAt(row.First)), ("Right", row.Right, 1, group.ElementAt(row.Last)) })
                 {
                     var side = w.Corners.Where(c => Math.Abs(c.X - end.X) <= near && Math.Abs(c.Y - end.Y) <= near).ToList();
                     if (side.Count != 2) break;
@@ -263,19 +261,15 @@ internal static class EarlyMembers
             }
             foreach (var group in model.Frames().Where(f => names.ContainsKey(f.Name)).GroupBy(f => (f.Story, Label: names[f.Name])).OrderBy(g => levels.ToList().FindIndex(l => l.Name == g.Key.Story)).ThenBy(g => g.Key.Label, StringComparer.Ordinal))
             {
-                if (group.Count() != 1 || areas.Contains(group.Key.Label)) continue;
-                var f = group.First();
-                var (a, b) = ((X: f.X1, Y: f.Y1, Z: f.Z1), (X: f.X2, Y: f.Y2, Z: f.Z2));
-                double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
-                if (length <= near || Math.Abs(a.Z - b.Z) > near) continue;
-                if (dx < -1e-9 * length || Math.Abs(dx) <= 1e-9 * length && dy < 0) (a, b, dx, dy) = (b, a, -dx, -dy);
-                double ex = dx / length, ey = dy / length;
-                bool On(int j) => Math.Abs(Z(j) - a.Z) <= near && (X(j) - a.X) * ex + (Y(j) - a.Y) * ey is var t && t >= -near && t <= length + near && Math.Abs((X(j) - a.X) * ey - (Y(j) - a.Y) * ex) <= near;
+                if (areas.Contains(group.Key.Label) || group.Any(f => Math.Abs(f.Z1 - f.Z2) > near || Math.Abs(f.Z1 - group.First().Z1) > near)) continue;
+                if (InRow(group.Select(f => ((f.X1, f.Y1), (f.X2, f.Y2))).ToList(), touching: true, near) is not { } row) continue;
+                var z = group.First().Z1;
+                double ex = row.Ex, ey = row.Ey, length = (row.Right.X - row.Left.X) * ex + (row.Right.Y - row.Left.Y) * ey;
+                bool On(int j) => Math.Abs(Z(j) - z) <= near && (X(j) - row.Left.X) * ex + (Y(j) - row.Left.Y) * ey is var t && t >= -near && t <= length + near && Math.Abs((X(j) - row.Left.X) * ey - (Y(j) - row.Left.Y) * ex) <= near;
                 var mine = Enumerable.Range(0, frames.Count).Where(k => On(frames[k].Frame.I) && On(frames[k].Frame.J)).ToList();
-                if (mine.Count == 0 || mine.Any(k => frames[k].Frame.OffsetI != 0 || frames[k].Frame.OffsetJ != 0)) continue;
                 var axes = new[] { new[] { ex, ey, 0 }, [0, 0, 1.0], [ey, -ex, 0] };
                 var pair = new List<Cut>();
-                foreach (var (where, end, sign) in new[] { ("Left", a, -1), ("Right", b, 1) })
+                foreach (var (where, end, sign) in new[] { ("Left", row.Left, -1), ("Right", row.Right, 1) })
                 {
                     var at = new List<(int, int, double, double, double, double, double[]?)>();
                     foreach (var k in mine) foreach (var (j, corner) in new[] { (frames[k].Frame.I, 0), (frames[k].Frame.J, 1) })
@@ -299,7 +293,8 @@ internal static class EarlyMembers
                 if (edge.Count < 2) continue;
                 var (a, b) = Ends(edge);
                 double x = (a.X + b.X) / 2, y = (a.Y + b.Y) / 2;
-                cuts.Add(new([w.Story, w.Label, names[w.Elements[0]].Trim()], "", [Shown(x), Shown(y), Shown(z)], Joints(w.Elements, z, x, y), v => v));
+                // the wall's own corners only: what a panel's joint on the wall's side puts into the wall's end is in the pier's force, not here (RS3, ES1)
+                cuts.Add(new([w.Story, w.Label, names[w.Elements[0]].Trim()], "", [Shown(x), Shown(y), Shown(z)], Joints(w.Elements, z, x, y).Where(p => p.Item7 is null && p.Item1 != NotKnown).ToList(), v => v));
             }
             return [.. cuts.OrderBy(c => c.Who[2].Length).ThenBy(c => c.Who[2], StringComparer.Ordinal)];
         }
@@ -411,6 +406,22 @@ internal static class EarlyMembers
                 }
             return at;
         }
+    }
+
+    /// <summary>Members of one spandrel in plan: where the row starts and ends from left to right, and which of them stand there. Null when they are not in
+    /// one line, lie over each other, or (beams) leave a gap.</summary>
+    internal static ((double X, double Y) Left, (double X, double Y) Right, double Ex, double Ey, int First, int Last)? InRow(IReadOnlyList<((double X, double Y) A, (double X, double Y) B)> of, bool touching, double near)
+    {
+        var (a, b) = of[0];
+        double dx = b.X - a.X, dy = b.Y - a.Y, length = Math.Sqrt(dx * dx + dy * dy);
+        if (length <= near) return null;
+        if (dx < -1e-9 * length || Math.Abs(dx) <= 1e-9 * length && dy < 0) (dx, dy) = (-dx, -dy);
+        double ex = dx / length, ey = dy / length;
+        double Along((double X, double Y) p) => (p.X - a.X) * ex + (p.Y - a.Y) * ey;
+        if (of.Any(m => new[] { m.A, m.B }.Any(p => Math.Abs((p.X - a.X) * ey - (p.Y - a.Y) * ex) > near))) return null;
+        var row = of.Select((m, i) => Along(m.A) <= Along(m.B) ? (Left: m.A, Right: m.B, At: i) : (Left: m.B, Right: m.A, At: i)).OrderBy(m => Along(m.Left)).ToList();
+        for (var i = 1; i < row.Count; i++) if (Along(row[i].Left) - Along(row[i - 1].Right) is var gap && (gap < -near || touching && gap > near)) return null;
+        return (row[0].Left, row[^1].Right, ex, ey, row[0].At, row[^1].At);
     }
 
     /// <summary>The six sums of a cut: forces, and moments about its middle. Null when one of its elements is not worked out.</summary>

@@ -349,6 +349,18 @@ static partial class SolvedResultsTests
             }
         });
 
+        yield return ("results before the program answers: several beams or panels of one spandrel are cut at the two ends of their row (2027-01-01)", () =>
+        {
+            // ES1, ETABS 23.2: two beams of 5 and 7 m with one label are listed at 130 and 142, two panels with a wall between them at 131 and 136
+            var beams = EarlyMembers.InRow([((142, 40), (135, 40)), ((130, 40), (135, 40))], touching: true, 1e-3);
+            Check(beams is { Left: (130, 40), Right: (142, 40), First: 1, Last: 0, Ex: 1, Ey: 0 }, "two beams: " + beams);
+            Check(EarlyMembers.InRow([((131, 72), (133, 72)), ((134, 72), (136, 72))], touching: false, 1e-3) is { Left: (131, 72), Right: (136, 72), First: 0, Last: 1 }, "two panels with a wall between them");
+            Check(EarlyMembers.InRow([((0, 6), (0, 0))], touching: true, 1e-3) is { Left: (0, 0), Right: (0, 6), Ey: 1 }, "one beam along Y, drawn backwards");
+            Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((6, 0), (9, 0))], touching: true, 1e-3) is null, "beams with a gap are left to ETABS");
+            Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((5, 0), (5, 4))], touching: true, 1e-3) is null, "and so are beams round a corner");
+            Check(EarlyMembers.InRow([((0, 0), (5, 0)), ((4, 0), (9, 0))], touching: false, 1e-3) is null, "and members over each other");
+        });
+
         yield return ("results before the program answers: pier, spandrel, wall and story forces are the program's own tables' in every run we have both of (CPM_CUTS)", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_CUTS") is not { Length: > 0 } root) return;
