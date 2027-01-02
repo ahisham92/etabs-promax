@@ -36933,7 +36933,7 @@ const etaLinkHysFields = {Pivot: [["PivotAlpha1", "α 1", "", 10], ["PivotBeta1"
 const etaLinkDefault = v => typeof v === "function" ? String(+(+v(hmU())).toPrecision(6)) : v === "1in" ? String(sapConv(1, {f: "kip", l: "in"}, hmU(), 0, 1, 0)) : String(v);
 
 async function etaLinks() {
-  const [pd, dd] = [(await hmRun("property_definitions", {}, true)).result, (await hmRun("definition_data", {}, true)).result || {tables: {}}]; if (!pd) return;
+  const [pd, dd] = [(await hmRun("property_definitions", {}, true)).result, (await hmRun("definition_data", {file_links: true}, true)).result || {tables: {}}]; if (!pd) return;
   const T = t => (dd.tables[t] || {}).rows || [];
   const names = [...new Set([...pd.links.map(l => l.name), ...etaLinkTypes.flatMap(t => T(etaLinkTable(t)).map(r => r.Name))])].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base"}));
   const again = () => { document.querySelectorAll(".dlg").forEach(x => x.close && x.close()); etaLinks(); };

@@ -49,7 +49,7 @@ public static class DefineTools
             Ask.Changes, SetForm, a => a.Text("table") is { Length: > 0 } t ? t : $"{a.Text("design")} design code {a.Text("code")}"),
         new("definition_data",
             "Reads the Define items above: rebar sizes, each concrete section's rebar, the definition tables with their fields, and the rows the model has.",
-            """{"type":"object","properties":{}}""",
+            """{"type":"object","properties":{"file_links":{"type":"boolean","description":"Also the rows of the link properties as the opened model file holds them"}}}""",
             Ask.Never, Read),
     ];
 
@@ -285,6 +285,14 @@ public static class DefineTools
                 // ETABS's panel zones are the model's own lines, so the form lists the ones of the file as well as those it made.
                 ["rows"] = new JsonArray((m.Target == ProgramOptions.Etabs && name is PanelZoneDefs.Table or PanelZoneDefs.NonlinearTable ? PanelZoneDefs.Rows(m, name) : m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
+        // The Link Properties form also shows what only the file holds of a link (FileLinkRows); a file that can't be read leaves it as the model has it.
+        if (a.Flag("file_links") && m.Target != ProgramOptions.Sap2000 && e is OfflineEtabs { FilePath: { Length: > 0 } path } && path.EndsWith("DB", StringComparison.OrdinalIgnoreCase))
+        {
+            var held = new Dictionary<string, List<Dictionary<string, string>>>();
+            try { held = CsiProMax.ProgramFiles.EdbSave.FileLinkRows(path, m); } catch (Exception x) when (x is not OutOfMemoryException) { }
+            foreach (var (t, list) in held)
+                if (tables[t] is JsonObject to) foreach (var r in list) to["rows"]!.AsArray().Add((JsonNode)Obj(r));
+        }
         // The hinges ETABS made for walls, as its file has them (Show Generated Props), and the walls it has made none for yet.
         if (GeneratedHinges.Current(m) is { Count: > 0 } made)
             tables[GeneratedHinge.Table] = new JsonObject
