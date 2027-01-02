@@ -70,6 +70,16 @@ public static class ModelerCheck
           return title === "Save Picture As" ? {ok: "the picture is taken by the Engine's window, then Save Picture As"} : {fail: "the save box is " + title};
         } finally { window.fetch = real; }
       };
+      // An item that first asks "Save current changes?" (New, Open, Import) is answered No: unanswered it would wait for ever (2027-01-02).
+      const go = async a => {
+        let done = false; const p = Promise.resolve(act(a)).finally(() => { done = true; });
+        for (let i = 0; i < 20 && !done; i++) {
+          await wait(50);
+          const ask = [...document.querySelectorAll(".dlg.etfAsk")].pop(), no = ask && [...ask.querySelectorAll("button")].find(b => b.textContent.trim() === "No");
+          if (no) { no.click(); break; }
+        }
+        return p;
+      };
       const formOk = label => { const forms = document.querySelectorAll(".dlg"), f = forms[forms.length - 1]; const b = f && [...f.querySelectorAll(".df button")].find(x => x.textContent === label); if (!b) throw new Error("the form has no " + label + " button"); b.click(); };
       const formErr = () => { const e = document.querySelector(".dlg .ferr:not([hidden])"); return e ? e.textContent : ""; };
       // The Engine's results on the model: a small pack of the open model with one result table, read as a dropped file
@@ -92,59 +102,59 @@ public static class ModelerCheck
         // 2026-12-04); the Engine says so instead of opening a form.
         // SAP2000's Edit items whose forms are not pictured yet (Edit menu.jpg, 2026-12-17): no form, said by name.
         ...Object.fromEntries((typeof sapEditNotYet === "object" ? Object.keys(sapEditNotYet) : []).map(k => ["m:sapE:" + k, async it => {
-          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const before = dialogsOpen(); await go(it.act); await wait(400);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && said.includes(it.label) && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         }])),
         // SAP2000's Display items with no picture yet (2026-12-22): no form, said by name.
         ...Object.fromEntries(["sdl:e-cable", "sdl:e-tendon", "sdl:e-link", "sdl:l-cable", "sdl:l-tendon", "sdl:l-link"].map(k => [k, async it => {
-          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const before = dialogsOpen(); await go(it.act); await wait(400);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && /not pictured yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         }])),
         // Edit Format File opens Windows' own Open box for a .fmt file.
-        "sox:editfmt": async it => { await act(it.act); await wait(300); const said = document.getElementById("hint").textContent; return /\.fmt/.test(said) ? {ok: "Windows' Open box"} : {fail: said}; },
+        "sox:editfmt": async it => { await go(it.act); await wait(300); const said = document.getElementById("hint").textContent; return /\.fmt/.test(said) ? {ok: "Windows' Open box"} : {fail: said}; },
         "m:sapDevel": async () => {
-          const before = dialogsOpen(); await act("m:sapDevel"); await wait(500);
+          const before = dialogsOpen(); await go("m:sapDevel"); await wait(500);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && /defines no developed elevation/.test(said) ? {ok: "no form, as in SAP2000: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         },
         "eng:clear": async () => {
           if (!engine.res) { const bad = await engineIn(); if (bad) return {fail: bad}; }
           if (offNow("eng:clear")) return {fail: "greyed out, although results are on the model"};
-          await act("eng:clear"); await wait(400);
+          await go("eng:clear"); await wait(400);
           return engine.res || P.tables["Joint Displacements"] ? {fail: "the results are still on the model"} : {ok: "the results were cleared; the model is unlocked"};
         },
         // The Analyze and Draw toggles and forms of the program's own menus: run here without starting the program or
         // changing the model.
         // The Edit items that change the model at once: done, then undone, so the check's model stays as it was.
         ...Object.fromEntries(["m:ete:cut", "m:ete:join", "m:ete:reverse", "m:ete:relabel", "m:ete:splitEdges", "m:ete:mergeShells", "m:ete:userMesh", "m:ete:gridAtJoints"].map(k => [k, async it => {
-          const was = hm.state && hm.state.rev; await act(it.act); await wait(900);
+          const was = hm.state && hm.state.rev; await go(it.act); await wait(900);
           const changed = hm.state && hm.state.rev !== was, said = document.getElementById("hint").textContent;
           if (changed) { await hmRun("undo", null, true); await wait(400); }
           closeDialogs();
           return {ok: (changed ? "changed the model, then undone: " : "") + said.slice(0, 160)};
         }])),
         "m:etn:alive": async it => {
-          await act(it.act); const on = ticked(it.act); await act(it.act); const off = !ticked(it.act);
+          await go(it.act); const on = ticked(it.act); await go(it.act); const off = !ticked(it.act);
           return on && off ? {ok: "Model Alive ticks on and off (no change made meanwhile, so no run)"} : {fail: "Model Alive does not tick on and off"};
         },
         "m:etn:snapOnly": async it => {
-          await act(it.act); const on = ticked(it.act); await act(it.act); const off = !ticked(it.act);
+          await go(it.act); const on = ticked(it.act); await go(it.act); const off = !ticked(it.act);
           return on && off ? {ok: "Draw Using Snap Only ticks on and off"} : {fail: "Draw Using Snap Only does not tick on and off"};
         },
         "m:etn:lock": async it => {
           if (engine.res) engineClear();
-          await act(it.act); await wait(200);
+          await go(it.act); await wait(200);
           const refused = await hmRun("define_load_pattern", {name: "CPM-CHKLOCK", type: "Other", self_weight: 0}, true);
           const box = [...document.querySelectorAll(".dlg .dt b")].some(b => b.textContent === progLabel(program));
-          closeDialogs(); await act(it.act); await wait(200);
+          closeDialogs(); await go(it.act); await wait(200);
           if (refused.ok) { await hmRun("undo"); return {fail: "a locked model took a new load pattern"}; }
           if (!box) return {fail: "a change to the locked model showed no box of the program's"};
           return hm.userLock ? {fail: "Unlock Model did not unlock it"} : {ok: "Lock Model refuses a change with the program's box; Unlock Model lets changes in again"};
         },
         "m:etn:merge": async it => {
-          await act(it.act); await wait(300);
+          await go(it.act); await wait(300);
           const box = document.querySelector(".dlg #emF"); closeDialogs();
           if (!box) return {fail: "Merge Analysis Results opened no form with a file box"};
           const bad = await engineIn(); if (bad) return {fail: bad};
@@ -160,7 +170,7 @@ public static class ModelerCheck
           // The Run Options form opens with the analysis, the program's designs and all or selected; it is closed
           // without Run Now: the run itself is the field test's Engine run steps, as it starts the CSI program.
           const before = dialogsOpen();
-          await act(it ? it.act : "eng:run"); await wait(900);
+          await go(it ? it.act : "eng:run"); await wait(900);
           const d = [...document.querySelectorAll(".dlg")].pop();
           if (dialogsOpen() <= before || !d || d.querySelectorAll("input[name=rM]").length !== 3) return {fail: "the Run Options form did not open with Analyze only, Analyze and Design and Design only: " + document.getElementById("hint").textContent};
           // Analyze only leaves the design types closed; a design choice opens them (Ahmed 2026-11-27).
@@ -190,7 +200,7 @@ public static class ModelerCheck
         // SAP2000's File items the Engine has no form or writer for yet (File menu.jpg 2026-12-16, its Import and Export
         // submenus 2026-12-17): no form, said by name.
         ...Object.fromEntries((typeof sapFileNotYet === "object" ? Object.keys(sapFileNotYet) : []).map(k => ["m:sapf:" + k, async it => {
-          const before = dialogsOpen(); await act(it.act); await wait(400);
+          const before = dialogsOpen(); await go(it.act); await wait(400);
           const said = document.getElementById("hint").textContent;
           return dialogsOpen() === before && said.includes(it.label) && /has no form or writer for it yet/.test(said) ? {ok: "no form yet, said by name: " + said.slice(0, 120)} : {fail: "a form opened, or the Engine did not say why there is none: " + said};
         }])),
@@ -213,7 +223,7 @@ public static class ModelerCheck
           const real = window.print; let asked = 0;
           window.print = () => { asked++; };
           try {
-            await act("m:etf:print"); await wait(400);
+            await go("m:etf:print"); await wait(400);
             const d = [...document.querySelectorAll(".dlg")].pop();
             if (!d || !d.querySelector("#pgView .etfPg")) return {fail: "Print Graphics opened no page"};
             const tips = ["#pgPrint", "#pgSetup", "#pgPage", "#pgImg"].map(x => (d.querySelector(x) || {}).title).join(", ");
@@ -231,7 +241,7 @@ public static class ModelerCheck
           if (!saved.ok) return {fail: "the check could not save a model to open: " + saved.error};
           const file = /\.cpm[esf]?$/i.test(saved.result.modeler_file || "") ? saved.result.modeler_file : saved.result.e2k || saved.result.file;
           const count = frames.length;
-          await act("m:open"); await wait(600);
+          await go("m:open"); await wait(600);
           const box = document.querySelector(".dlg #oP");
           if (!box) return {fail: "the Open form did not open"};
           box.value = file; formOk("Open"); await wait(1500);
@@ -254,7 +264,7 @@ public static class ModelerCheck
           if (!r.ok) return {fail: "the check could not read back its workbook " + name};
           const file = new File([await r.blob()], name, {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
           const count = frames.length;
-          await act("m:etf:i:xlsx"); await wait(600);
+          await go("m:etf:i:xlsx"); await wait(600);
           const form = [...document.querySelectorAll(".dlg")].pop();
           if (!form || !form.querySelector("#itNew") || form.querySelector(".dt b").textContent !== "Import Tabular Database") return {fail: "the Import Tabular Database form did not open"};
           if (!form.querySelector("#itNew").checked || !form.querySelector("#itAdv").disabled) { closeDialogs(); return {fail: "New Model is not picked with Advanced Options... greyed, as pictured"}; }
@@ -281,7 +291,7 @@ public static class ModelerCheck
           const r = await fetch("check-file?name=" + encodeURIComponent(name), {cache: "no-store"});
           if (!r.ok) return {fail: "the check could not read back its workbook " + name};
           const file = new File([await r.blob()], name, {type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
-          await act("m:xlsxIn"); await wait(600);
+          await go("m:xlsxIn"); await wait(600);
           const input = document.querySelector(".dlg #iF");
           if (!input) return {fail: "the Import form did not open"};
           const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
@@ -333,7 +343,7 @@ public static class ModelerCheck
       async function formShot(target, a) {
         if (target && program !== target) { await hmRun("set_model_program", {program: target}, true); for (let i = 0; i < 30 && program !== target; i++) { if (window.cpmPull) await window.cpmPull(); await wait(200); } }
         try { sel.clear(); const b = frames.findIndex(f => f.kind === "beam"); if (b >= 0) sel.add(b + 1); if (areas.length) sel.add(frames.length + 1); selChanged(); } catch (e) { }
-        await act(a); await wait(1200);
+        await go(a); await wait(1200);
       }
       async function run() {
         await wait(1500);
@@ -350,7 +360,7 @@ public static class ModelerCheck
           return shown === CHAT ? {ok: shown ? "shown" : "hidden"} : {fail: shown ? "the chat tab shows with the AI off" : "the chat tab is missing with the AI on"};
         });
         await step("Define > Frame Sections: a section is added through the form", async () => {
-          await act("m:frameSections"); await wait(500);
+          await go("m:frameSections"); await wait(500);
           const addNew = [...document.querySelectorAll('.dlg button[data-a]')].find(b => b.textContent === "Add New Property...");
           if (!addNew) return {fail: "the Frame Properties form has no Add New Property button"};
           addNew.click(); await wait(1000);
@@ -366,7 +376,7 @@ public static class ModelerCheck
           return (defs.frame_sections || []).some(s => s.name === "CPM-CHK450") ? {ok: "CPM-CHK450 is in the model"} : {fail: "the section did not reach the model: " + (hm.lastError || document.getElementById("hint").textContent)};
         });
         await step("Define > Material Properties: a concrete with its design, nonlinear, damping, time dependent and notes forms filled, and undo takes it out", async () => {
-          await act("m:materials"); await wait(500);
+          await go("m:materials"); await wait(500);
           const addNew = document.querySelector('.dlg button[data-a="0"]');
           if (!addNew) return {fail: "the Define Materials form has no Add button"};
           addNew.click(); await wait(1000);
@@ -408,7 +418,7 @@ public static class ModelerCheck
           const b = frames.findIndex(f => f.kind === "beam");
           if (b < 0) return {fail: "the model has no beam"};
           sel.clear(); sel.add(b + 1); selChanged();
-          await act("m:ad:releases"); await wait(900);
+          await go("m:ad:releases"); await wait(900);
           const i = document.querySelector('.dlg [data-i="M3"]'), j = document.querySelector('.dlg [data-j="M3"]');
           if (!i || !j) return {fail: "the releases form did not open"};
           i.checked = true; j.checked = true;
@@ -426,7 +436,7 @@ public static class ModelerCheck
           const b = frames.findIndex(f => f.kind === "beam");
           if (b < 0) return {fail: "the model has no beam"};
           sel.clear(); sel.add(b + 1); selChanged();
-          await act("m:ad:hinges"); await wait(900);
+          await go("m:ad:hinges"); await wait(900);
           const ends = document.querySelector(".dlg #hEnds");
           if (!ends) return {fail: "the hinges form did not open"};
           ends.click(); await wait(150);
@@ -445,7 +455,7 @@ public static class ModelerCheck
           if (!made.ok) return {fail: "the spring was not defined: " + made.error};
           const b = frames.findIndex(f => f.kind === "beam");
           sel.clear(); sel.add(b + 1); selChanged();
-          await act("m:ad:joint"); await wait(900);
+          await go("m:ad:joint"); await wait(900);
           const pick = document.querySelector(".dlg #xS");
           if (!pick) { closeDialogs(); return {fail: "the joint springs form did not open: " + (hm.lastError || "")}; }
           pick.value = "CPM-CHKPS";
@@ -462,7 +472,7 @@ public static class ModelerCheck
         await step("Assign > Assign Objects to Group: a selected beam goes into a new group, and undo takes it out", async () => {
           const b = frames.findIndex(f => f.kind === "beam");
           sel.clear(); sel.add(b + 1); selChanged();
-          await act("m:sa:group"); await wait(900);
+          await go("m:sa:group"); await wait(900);
           const box = document.querySelector(".dlg #zNew");
           if (!box) { closeDialogs(); return {fail: "the group form did not open"}; }
           box.value = "CPM-CHKG";
@@ -489,7 +499,7 @@ public static class ModelerCheck
           await drawClick(p, s[0], s[1], false); await wait(1500);
           if (frames.length !== before + 1) return {fail: `the click made ${frames.length - before} frames, not 1: ` + document.getElementById("hint").textContent};
           act("t:select");
-          await act("m:undo"); await wait(1500);
+          await go("m:undo"); await wait(1500);
           return frames.length === before ? {ok: "drawn, then undone"} : {fail: `after Undo there are ${frames.length} frames, not ${before}`};
         });
         await step("Draw > Draw Braces and Draw Joints: a brace by two clicks and a joint by one, and Edit > Undo takes each back", async () => {
@@ -504,7 +514,7 @@ public static class ModelerCheck
           await drawClick(p, a[0], a[1], false); await drawClick(p, b[0], b[1], false); await wait(1500);
           const made = frames.length - before, kind = made === 1 ? frames[frames.length - 1].kind : "";
           if (made !== 1) return {fail: `the two clicks made ${made} frames, not 1: ` + document.getElementById("hint").textContent + " " + (hm.lastError || "")};
-          await act("m:undo"); await wait(1200);
+          await go("m:undo"); await wait(1200);
           if (frames.length !== before) return {fail: "Undo did not take the brace back"};
           act("d:joint"); await wait(200);
           const jp = p.M.to([1.5, 1.25, z]), joints = points.length;
@@ -512,7 +522,7 @@ public static class ModelerCheck
           const had = points.some(x => Math.abs(x[1] - 1.5) < 1e-6 && Math.abs(x[2] - 1.25) < 1e-6 && Math.abs(x[3] - z) < 1e-6);
           act("t:select");
           if (!had) return {fail: `no joint at (1.5, 1.25) on ${p.story} after the click (${joints} points before, ${points.length} after): ` + (hm.lastError || "")};
-          await act("m:undo"); await wait(1200);
+          await go("m:undo"); await wait(1200);
           return {ok: `a ${kind} drawn and undone; a joint placed and undone`};
         });
         // The program's other objects (Ahmed 2026-12-04: the Engine models everything the program does): each drawn by its clicks
@@ -532,7 +542,7 @@ public static class ModelerCheck
           let lk = frames.filter(f => f.other === "link"); if (lk.length !== 1) return {fail: `two clicks made ${lk.length} links: ` + hint()}; undo++;
           sel.clear(); sel.add(lk[0].id); selChanged(); act("t:select");
           if (offNow("m:ete:revLinks")) return {fail: "Reverse Link Connectivity is greyed with a link selected"};
-          await act("m:ete:revLinks"); await wait(900); undo++;
+          await go("m:ete:revLinks"); await wait(900); undo++;
           lk = frames.filter(f => f.other === "link"); if (lk.length !== 1 || Math.abs(lk[0].a[0] - 6) > 1e-6) return {fail: "Reverse Link Connectivity left end I at " + (lk[0] && lk[0].a)};
           sel.clear(); sel.add(lk[0].id); selChanged();
           etaLinkAxes(); await wait(300); document.querySelector(".dlg #laA").value = "30"; formOk("OK"); await wait(1200); undo++;
@@ -554,14 +564,14 @@ public static class ModelerCheck
           act("t:select");
           const b = frames.findIndex(f => f.kind === "beam" && !f.other); if (b < 0) return {fail: "the model has no beam"};
           sel.clear(); sel.add(b + 1); selChanged(); const bn = frames[b].name;
-          await act("m:ete:frameType"); await wait(1200);
+          await go("m:ete:frameType"); await wait(1200);
           const t = document.querySelector(".dlg #ctT"); if (!t) return {fail: "Modify/Show Frame Type... opened no form"};
           t.value = "Circular Curve"; t.dispatchEvent(new Event("change")); await wait(200); formOk("OK"); await wait(1500);
           const fb = frames.find(f => f.name === bn); if (!fb || !fb.curve || !(m().curves || []).some(c => c[0] === bn && c[3] === "Circular Curve")) return {fail: "Modify/Show Frame Type left " + bn + " straight: " + (formErr() || hint())}; undo++;
           // A wall of the stack curved (Modify/Show Wall Curve Type, Spline) and a floor's edge (Slab Edge Type, Multilinear).
           const wl = areas.find(a => a.kind === "wall" && a.story === p.story); if (!wl) return {fail: "the wall stack left no wall on " + p.story};
           sel.clear(); sel.add(wl.id); selChanged(); const wn = wl.name;
-          await act("m:ete:wallCurve"); await wait(1200);
+          await go("m:ete:wallCurve"); await wait(1200);
           let ct = document.querySelector(".dlg #ctT"); if (!ct) return {fail: "Modify/Show Wall Curve Type... opened no form: " + hint()};
           ct.value = "Spline Curve"; ct.dispatchEvent(new Event("change")); await wait(200); formOk("OK"); await wait(1500);
           if (!(m().curves || []).some(c => c[0] === wn && c[3] === "Spline Curve") || !(areas.find(a => a.name === wn) || {}).wstrip) return {fail: "Modify/Show Wall Curve Type left " + wn + " straight: " + (formErr() || hint())}; undo++;
@@ -569,29 +579,29 @@ public static class ModelerCheck
           const two = areas.filter(a => a.kind === "floor" && a.story === p.story && a.name !== qa.name);
           if (two.length >= 2) {
             sel.clear(); two.slice(0, 2).forEach(a => sel.add(a.id)); selChanged();
-            await act("m:ete:userMesh"); await wait(1500);
+            await go("m:ete:userMesh"); await wait(1500);
             if ((m().user_mesh || []).length !== 1) return {fail: "Merge Shells to Create User Mesh made " + JSON.stringify((m().user_mesh || []).map(u => u[0])) + ": " + hint()}; undo++;
             opt.umesh = true; draw(); await wait(300); opt.umesh = false;
             const um = areas.find(a => a.name === m().user_mesh[0][0]); sel.clear(); if (um) sel.add(um.id); selChanged();
-            await act("m:ete:explode"); await wait(1500);
+            await go("m:ete:explode"); await wait(1500);
             if ((m().user_mesh || []).length) return {fail: "Explode User Mesh to Shells left the user mesh: " + hint()}; undo++;
           }
           const fl = areas.find(a => a.kind === "floor" && a.name !== qa.name && a.story === p.story && a.pts.length === 4); if (!fl) return {fail: "no floor on " + p.story};
           sel.clear(); sel.add(fl.id); selChanged(); const fn = fl.name;
-          await act("m:ete:edgeType"); await wait(1200);
+          await go("m:ete:edgeType"); await wait(1200);
           ct = document.querySelector(".dlg #ctT"); if (!ct) return {fail: "Modify/Show Slab Edge Type... opened no form"};
           ct.value = "Multilinear Curve"; ct.dispatchEvent(new Event("change")); await wait(200);
           const ip = document.querySelector('.dlg [data-y="0"]'); if (!ip) return {fail: "the Multilinear Curve table has no internal point"};
           ip.value = String(+ip.value + 0.5); formOk("OK"); await wait(1500);
           if (!(m().curves || []).some(c => c[0] === fn && c[1] === "area" && c[3] === "Multilinear Curve") || !(areas.find(a => a.name === fn) || {}).draw) return {fail: "Modify/Show Slab Edge Type left " + fn + " straight: " + (formErr() || hint())}; undo++;
           sel.clear(); selChanged();
-          const clad = areas.length; await act("m:edx:clad"); await wait(400); formOk("OK"); await wait(1800);
+          const clad = areas.length; await go("m:edx:clad"); await wait(400); formOk("OK"); await wait(1800);
           if (!(areas.length > clad)) return {fail: "Auto Draw Cladding drew no panel: " + hint()}; undo++;
           sel.clear(); lk = frames.filter(f => f.other === "link"); sel.add(lk[0].id); selChanged();
-          await act("m:delete"); await wait(1200); undo++;
+          await go("m:delete"); await wait(1200); undo++;
           if (frames.some(f => f.other === "link")) return {fail: "Delete left the link: " + hint()};
           sel.clear(); selChanged();
-          for (let i = 0; i < undo; i++) { await act("m:undo"); await wait(700); }
+          for (let i = 0; i < undo; i++) { await go("m:undo"); await wait(700); }
           const left = [frames.some(f => f.other === "link") && "a link", (m().dim_lines || []).length && "a dimension line", (m().ref_points || []).length && "a reference point", (m().curves || []).length && "a curve", (m().dev_elevations || []).length && "a developed elevation", areas.length !== areasBefore && `${areas.length - areasBefore} areas`, frames.length !== framesBefore && `${frames.length - framesBefore} frames`].filter(Boolean);
           return left.length ? {fail: `after ${undo} Undo steps the model still has ` + left.join(", ")} : {ok: `${undo} changes made on the page and undone`};
         });
@@ -602,13 +612,13 @@ public static class ModelerCheck
           const run = async (item, fill, expect, what) => {
             sel.clear(); sel.add(b + 1); selChanged();
             const before = frames.length;
-            await act(item); await wait(700);
+            await go(item); await wait(700);
             if (!fill()) return `the ${what} form did not open`;
             okOf().click(); await wait(1500);
             const got = frames.length - before;
             closeDialogs(); await wait(150);
             if (got !== expect) return `${what} made ${got} more frames, not ${expect}: ` + (hm.lastError || "");
-            await act("m:undo"); await wait(1200);
+            await go("m:undo"); await wait(1200);
             return frames.length === before ? "" : `Undo did not take ${what} back`;
           };
           const far = Math.max(...points.map(x => x[2])) + 50;
@@ -622,7 +632,7 @@ public static class ModelerCheck
           return {ok: "replicated twice, moved and divided in three, each undone"};
         });
         await step("Define > Reinforcing Bar Sizes and the definition table forms open and reach the model; the menus show only the model's program's items", async () => {
-          await act("m:rebarSizes"); await wait(900);
+          await go("m:rebarSizes"); await wait(900);
           const n = document.querySelector(".dlg #rbN"), grid = document.querySelector(".dlg #rbG tbody");
           if (!n && !grid) return {fail: "the Reinforcing Bar Sizes form did not open"};
           if (n) { n.value = "CPMB"; document.querySelector(".dlg #rbA").value = 0.0001; document.querySelector(".dlg #rbD").value = 0.0113; document.querySelector(".dlg #rbAdd").click(); }
@@ -638,8 +648,8 @@ public static class ModelerCheck
           const dd = (await hmRun("definition_data", {}, true)).result || {rebar_sizes: []};
           closeDialogs(); await wait(150);
           if (!dd.rebar_sizes.some(b => b.name === "CPMB")) return {fail: "the bar CPMB did not reach the model: " + (hm.lastError || "")};
-          await act("m:undo"); await wait(1200);
-          await act("m:dt:Generalized Displacement Definitions"); await wait(900);
+          await go("m:undo"); await wait(1200);
+          await go("m:dt:Generalized Displacement Definitions"); await wait(900);
           // Etabs 23.2 lists the definitions first (Generalized Displacements); Add New Gen Displ... opens the data form.
           const addNew = [...document.querySelectorAll(".dlg button")].find(b => b.textContent.trim() === "Add New Gen Displ...");
           if (addNew) { addNew.click(); await wait(300); }
@@ -657,7 +667,7 @@ public static class ModelerCheck
           return {ok: "a bar size added and undone; the Generalized Displacements form opened; each program's menus checked"};
         });
         await step("Analyze > Check Model for Instabilities: the checker behind the window answers, and lists nothing wrong in the sound model", async () => {
-          await act("inst"); await wait(2500);
+          await go("inst"); await wait(2500);
           if (!inst.answer) return {fail: "no answer came: " + (document.querySelector("#instHead") || {}).textContent};
           if (!inst.answer.ok) return {fail: "the check failed: " + inst.answer.error};
           if (inst.answer.errors) return {fail: "the sound scratch model has errors: " + inst.answer.findings.slice(0, 3).map(f => f.message).join(" | ")};
@@ -668,14 +678,14 @@ public static class ModelerCheck
         });
         await step("Analyze: a finding selects its objects and rings its places", async () => {
           inst.answer = {ok: true, errors: 1, warnings: 0, findings: [{level: "error", check: "floating", message: "test", fix: "test", objects: [{kind: "frame", name: frames[0].name}], at: [frames[0].a]}], notes: []};
-          await act("inst"); await wait(300);
+          await go("inst"); await wait(300);
           inst.answer = {ok: true, errors: 1, warnings: 0, findings: [{level: "error", check: "floating", message: "test", fix: "test", objects: [{kind: "frame", name: frames[0].name}], at: [frames[0].a]}], notes: []};
           instList(); instGo(0); await wait(300);
           return sel.has(frames[0].id) && inst.cur === 0 ? {ok: "selected and ringed"} : {fail: "the finding's frame was not selected"};
         });
         await step("Define > Load Patterns (the 23.2 program's own form): a seismic pattern takes ASCE 7-16 from Auto Lateral Load, Modify Lateral Load opens its form, and the code's table rows are kept", async () => {
           if (program !== "etabs") return {ok: "the form of the etabs target; " + program + " shows its own (checked by its own steps)"};
-          await act("m:patterns"); await wait(800);
+          await go("m:patterns"); await wait(800);
           const d = [...document.querySelectorAll(".dlg")].pop(), set = (s, v) => { const x = d.querySelector(s); x.value = v; x.dispatchEvent(new Event(x.tagName === "SELECT" ? "change" : "input", {bubbles: true})); };
           if (!d.querySelector("#pA")) return {fail: "the Define Load Patterns form has no Auto Lateral Load box"};
           set("#pN", "CPM-CHKEQ"); set("#pT", "Seismic"); await wait(100); set("#pA", "ASCE 7-16");
@@ -694,7 +704,7 @@ public static class ModelerCheck
           return del.ok ? {ok: `'${title}' kept ${Object.keys(mine[0]).length} fields, then the pattern was deleted`} : {fail: "the pattern could not be deleted again: " + del.error};
         });
         await step("Edit > Model Text: a combination written in the program's own text goes into the model, and undo takes it out", async () => {
-          await act("m:text"); await wait(900);
+          await go("m:text"); await wait(900);
           const sec = document.querySelector(".dlg #tS"), box = document.querySelector(".dlg #tX");
           if (!sec || !box) return {fail: "the Model Text form did not open"};
           document.querySelector(".dlg #tNew").value = "LOAD COMBINATIONS"; document.querySelector(".dlg #tNew").dispatchEvent(new Event("change", {bubbles: true})); await wait(900);
@@ -854,7 +864,7 @@ public static class ModelerCheck
           await hmDefs(); if (etTowers()) return {fail: "the model has towers already"};
           const was = stories.map(s => s.name).join(), count = frames.length + areas.length, before = items();
           if (before) return {fail: "shown with the option off: " + before};
-          await act("eto:towers"); for (let i = 0; i < 40 && !etTowers(); i++) await wait(100);
+          await go("eto:towers"); for (let i = 0; i < 40 && !etTowers(); i++) await wait(100);
           if (!etTowers() || !/Edit Towers.*Assign Objects to Tower.*Set Tower Visibility.*Towers\.\.\./.test(items())) return {fail: "with the option on: " + items()};
           const list = etTowerForm(); list.querySelector("#twA").click(); await wait(50); press(last(), "OK");
           for (let i = 0; i < 60 && !last().querySelector("#sgTN"); i++) await wait(100);
@@ -971,7 +981,7 @@ public static class ModelerCheck
             ["m:etq:wall", "Concrete Wall Stack: Detailing Rules", [["#etqSpan", "Spandrel Rebar Rules"]]]];
           const said = [];
           for (const [a, name, subs] of forms) {
-            await act(a); await wait(500);
+            await go(a); await wait(500);
             if (title() !== name) return {fail: `${a} opened "${title()}", not "${name}"`};
             const main = top();
             for (const [b, t, inner] of subs) {
@@ -985,12 +995,12 @@ public static class ModelerCheck
             main.close(); await wait(100);
           }
           // Wall: Pier Rebar Rules opens once Satisfy Required As using Rules is chosen, as in the program.
-          await act("m:etq:wall"); await wait(500);
+          await go("m:etq:wall"); await wait(500);
           let main = top(); main.querySelector('[data-p="main.pier"][value="rules"]').click(); await wait(100);
           main.querySelector("#etqPier").click(); await wait(250);
           if (title() !== "Pier Rebar Rules") return {fail: "Pier Rebar Rules did not open: " + title()};
           top().close(); formOk("OK"); await wait(900);
-          await act("m:etq:wall"); await wait(500); main = top();
+          await go("m:etq:wall"); await wait(500); main = top();
           if (!main.querySelector('[data-p="main.pier"][value="rules"]').checked) return {fail: "the wall rule chosen and OK was not kept"};
           main.querySelector("#etqDef").click(); await wait(100); formOk("OK"); await wait(900);
           const j = await hmRun("detailing_rules", {}, true);
@@ -1056,7 +1066,7 @@ public static class ModelerCheck
           const wantTop = ["Select", "Deselect", "Invert Selection", "Get Previous Selection", "Clear Selection"], want1 = ["Pointer/Window", "Poly", "Intersecting Poly", "Intersecting Line", "Coordinate Specification", "Object Type...", "Properties", "Labels", "Groups...", "Stories...", "All"];
           if (JSON.stringify(top) !== JSON.stringify(wantTop) || JSON.stringify(s1) !== JSON.stringify(want1)) return {fail: "Select: " + top.join(" | ") + "; Select >: " + s1.join(" | ")};
           sel.clear(); selJ.clear(); selChanged();
-          await act("m:ets:type"); await wait(600);
+          await go("m:ets:type"); await wait(600);
           const d = [...document.querySelectorAll(".dlg")].pop(), l = d && d.querySelector("#esL");
           if (!l) return {fail: "Object Type... opened no Select by Object Type form"};
           [...l.options].forEach(o => { o.selected = o.value === "Beams"; });
@@ -1073,8 +1083,8 @@ public static class ModelerCheck
           const p = panes[active]; if (!p) return {fail: "no view window"};
           const W = p.cv.clientWidth || p.cv.width, H = p.cv.clientHeight || p.cv.height, box = [[1, 1], [W - 1, 1], [W - 1, H - 1], [1, H - 1]];
           sel.clear(); selJ.clear(); selChanged();
-          await act("t:spoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const got = sel.size + selJ.size;
-          await act("t:dpoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const left = sel.size + selJ.size;
+          await go("t:spoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const got = sel.size + selJ.size;
+          await go("t:dpoly"); p.spoly = box.map(v => v.slice()); etsPolyEnd(p); const left = sel.size + selJ.size;
           act("t:select");
           if (!got) return {fail: "Poly round the whole window selected nothing"};
           return left === 0 ? {ok: `Poly selected ${got} objects and joints; Deselect > Poly took them all off`} : {fail: `Deselect > Poly left ${left} selected`};
@@ -1088,11 +1098,11 @@ public static class ModelerCheck
           const all = frames.concat(areas); if (!all.length) return {fail: "the model has no objects"};
           const xs = all.flatMap(o => (o.type === "f" ? [o.a, o.b] : o.pts).map(q => q[0])), x0 = Math.min(...xs), x1 = Math.max(...xs);
           if (!(x1 - x0 > 0)) return {fail: "the model has no width in X"};
-          await act("m:etv:limits"); await wait(500);
+          await go("m:etv:limits"); await wait(500);
           let d = [...document.querySelectorAll(".dlg")].pop(); if (!d || !d.querySelector("#blX1")) return {fail: "Set Building View Limits... opened no form"};
           d.querySelector("#blX1").value = String(L(x0 + (x1 - x0) / 2)); [...d.querySelectorAll(".df button")].find(b => b.textContent === "OK").click(); await wait(400);
           const kept = all.filter(o => etvInLimits(o)).length;
-          await act("m:etv:limits"); await wait(400); d = [...document.querySelectorAll(".dlg")].pop();
+          await go("m:etv:limits"); await wait(400); d = [...document.querySelectorAll(".dlg")].pop();
           d.querySelector("#blI").checked = true; [...d.querySelectorAll(".df button")].find(b => b.textContent === "OK").click(); await wait(300);
           const back = all.filter(o => etvInLimits(o)).length; etv.limits = null; closeDialogs(); draw();
           if (!(kept < all.length && kept >= 0) || back !== all.length) return {fail: `limits kept ${kept} of ${all.length}; Ignore Limits showed ${back}`};
@@ -1104,7 +1114,7 @@ public static class ModelerCheck
           const m = programMenus(), words = (m.Options || []).filter(Boolean).map(x => x[0]);
           const want = ["Display Units...", "Database", "Tolerances...", "Arrange Windows...", "Graphics Preferences...", "Architectural Plan Options...", "Graphics Colors", "Graphics Mode", "Allow Multiple Towers", "Show Start Page at Startup", "Show Value at Cursor for Assign/Design", "Show Frame Information in Local Plane", "Show Bounding Plane", "Architectural Dimensioning", "Moment Diagrams on Tension Side", "Animation Sound", "Auto Save Model...", "Save User Default Settings", "Reset User Default Settings", "Customize Toolbars", "Reset Default Toolbars", "Show Crosshairs", "Show Model Explorer"];
           if (JSON.stringify(words) !== JSON.stringify(want)) return {fail: "Options: " + words.join(" | ")};
-          await act("m:eto:tolerances"); await wait(700);
+          await go("m:eto:tolerances"); await wait(700);
           const box = document.querySelector('.dlg [data-f="MaxInclVertCol"]'); if (!box) return {fail: "Tolerances... opened no Set Tolerances form"};
           box.value = "2"; formOk("OK"); await wait(1200);
           const j = await hmPost({tool: "program_forms", args: {table: "Preferences - Tolerance"}});
@@ -1142,14 +1152,14 @@ public static class ModelerCheck
             if (it.act === "m:etf:video" && offNow(it.act)) {
               const bad = await engineIn(); if (bad) return {fail: bad};
               if (offNow(it.act)) return {fail: "greyed out, although results are on the model"};
-              const before = dialogsOpen(); await act(it.act); await wait(500);
+              const before = dialogsOpen(); await go(it.act); await wait(500);
               const opened = dialogsOpen() > before; closeDialogs(); engineClear(); await wait(400);
               return opened ? {ok: "greyed out until there are displacements; then its form opened and closed"} : {fail: "its form did not open: " + document.getElementById("hint").textContent};
             }
             if (offNow(it.act) && it.act !== "eng:clear") return {fail: "greyed out, although the check selected a beam and a floor for it first"};
             if (OTHER_WAY[it.act]) return await OTHER_WAY[it.act](it);
             const before = dialogsOpen();
-            await act(it.act); await wait(700);
+            await go(it.act); await wait(700);
             if (it.label.endsWith("...")) {
               if (dialogsOpen() <= before && it.act.startsWith("m:safeTendon:") && /has no tendon/.test(document.getElementById("hint").textContent)) return {ok: "asks for a tendon first, as the model has none"};
               if (dialogsOpen() <= before) return {fail: "its form did not open: " + document.getElementById("hint").textContent};
