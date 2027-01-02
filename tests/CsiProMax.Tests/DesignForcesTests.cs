@@ -168,8 +168,75 @@ static class DesignForcesTests
         return rows;
     }
 
+    /// <summary>
+    /// Four of the 145 design combinations of our small model W78t (ETABS 23.2): live load that is reduced, a wind of 12 steps, a second wind and a spectrum. The file has the
+    /// forces of their load cases and ETABS's own rows of both tables (fault F105, 2027-01-02).
+    /// </summary>
+    static void Walls()
+    {
+        var model = new StructuralModel(); var defs = new Dictionary<string, Combos.Def>(StringComparer.Ordinal); var tables = new JsonObject(); JsonArray? rows = null;
+        foreach (var p in File.ReadLines(Path.Combine(Path.GetDirectoryName(Small)!, "wall-design-forces.tsv")).Select(l => l.Split('\t')))
+            switch (p[0])
+            {
+                case "C": defs[p[1]] = new(p[1], p[2], [.. p[3..].Select(x => x.Split('*')).Select(x => (x[0], false, D(x[1])))]); break;
+                case "L":
+                    if (p[2].Length > 0) model.LoadPatterns.Add(new LoadPattern { Name = p[1], Type = p[2] });
+                    model.LoadCases.Add(new LoadCase { Name = p[1], Lines = [["TYPE", $"\"{p[3]}\""], p[2].Length > 0 ? ["LOADPAT", $"\"{p[1]}\"", "SF", "1"] : ["ACCEL", "\"U1\"", "FUNC", "\"F\"", "SF", "1"]] });
+                    break;
+                case "T": tables[p[1]] = new JsonObject { ["fields"] = new JsonArray([.. p[2..].Select(f => (JsonNode)f)]), ["rows"] = rows = [] }; break;
+                default: rows!.Add((JsonNode)new JsonArray([.. p[1..].Select(f => (JsonNode)f)])); break;
+            }
+        string[] names = ["Design Forces - Piers", "Design Forces - Spandrels"];
+        var theirs = names.ToDictionary(n => n, n => tables[n]!.AsObject()["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList());
+        var fields = names.ToDictionary(n => n, n => tables[n]!["fields"]!.ToJsonString());
+        foreach (var n in names) tables.Remove(n);
+        var content = new JsonObject { ["manifest"] = new JsonObject { ["left_out_for_time"] = new JsonArray([.. names.Select(n => (JsonNode)n)]) }, ["tables"] = tables };
+        var folder = Path.Combine(Path.GetTempPath(), "cpm-wall-forces-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray("Dead"), ["calls"] = new JsonArray("FrameForce") }.ToJsonString());
+            var said = DesignForces.Make(new Link(new OfflineEtabs(), []), content, folder, new HashSet<string>(), model, defs);
+            Check(content["manifest"]!["left_out_for_time"] is null && content["manifest"]!["deferred"]!.AsArray().Count == 2, string.Join(" / ", said));
+            foreach (var n in names)
+            {
+                var notes = new List<string>();
+                var t = NumericResults.Tables(folder, "S", [n], [.. defs.Keys], notes, [], defs)![n]!;
+                Check(t["fields"]!.ToJsonString() == fields[n] && notes.Count == 0, $"{n}: {t["fields"]!.ToJsonString()} {string.Join(" / ", notes)}");
+                var left = theirs[n].ToDictionary(r => string.Join(" ", r.Take(4)));
+                foreach (var r in t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()))
+                {
+                    Check(left.Remove(string.Join(" ", r.Take(4)), out var own), $"{n}: {string.Join(" ", r)} is no row of ETABS's");
+                    // the load cases' forces have two decimals in the table they come from
+                    var most = own![4..].Max(v => Math.Abs(D(v)));
+                    for (var i = 4; i < 10; i++) Check(Math.Abs(D(r[i]) - D(own[i])) <= 0.06 + 2e-7 * most, $"{n}: {string.Join(" ", r)} not {string.Join(" ", own)}");
+                }
+                Check(left.Count == 0, $"{n}: {left.Count} rows missing");
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("design forces of piers and spandrels are added up from the pier and spandrel forces as ETABS lists them (fault F105, 2027-01-02)", Walls);
+        yield return ("tables worked out in a Run: only a proof is read of the program, and one other value there brings its whole table (fault F105, 2027-01-02)", () =>
+        {
+            string[] fields = ["OutputCase", "CaseType", "StepType", "StepNumber", "FX"];
+            var cases = Enumerable.Range(1, 12).Select(i => $"P{i}").ToList(); var combos = Enumerable.Range(1, 12).Select(i => $"U{i}").ToList();
+            var defs = combos.Select((c, i) => new Combos.Def(c, "linear", [($"P{i + 1}", false, 2)])).ToDictionary(d => d.Name);
+            List<string[]> All(double more) => [.. cases.Select((c, i) => new[] { c, "LinStatic", "", "", (i + more).ToString(Inv) }), .. combos.Select((c, i) => new[] { c, "Combination", "", "", (2 * (i + more)).ToString(Inv) })];
+            var mine = new TableData(fields, [.. All(1).Where(r => r[0] is not "P3")]);
+            foreach (var wrong in new[] { false, true })
+            {
+                var asked = new List<string>();
+                var w = new WorkedTables(_ => mine, CsiProgram.Etabs, defs);
+                var t = w.Take("Base Reactions", cases, combos, (c, k) => { asked.AddRange(c.Concat(k)); return new(["OutputCase", "CaseType", "FX"], [.. All(wrong ? 1.5 : 1).Where(r => asked.Contains(r[0])).Select(r => new[] { r[0], r[1], r[4] })]); });
+                Check(asked.Contains("P3") && asked.Count is > 2 and < 6, "what was not made and a proof of each kind: " + string.Join(" ", asked));
+                if (wrong) Check(t is null && w.Proven.Count == 0 && w.Said["Base Reactions"].Contains("read in full", StringComparison.Ordinal), "a value that differs: the whole table is read");
+                else Check(t!.Rows.Select(r => r[0] + " " + r[^1]).SequenceEqual(All(1).Select(r => r[0] + " " + r[4])) && w.Proven.Single() == "Base Reactions", "the program's rows in its order: " + string.Join("; ", t!.Rows.Select(r => string.Join(" ", r))));
+            }
+        });
         yield return ("design forces of beams, columns and braces are made from the frame forces as ETABS lists them: steps, live load by turns, spectra, envelopes", () => With(Small, (s, folder, cases) =>
         {
             var content = Content(s);

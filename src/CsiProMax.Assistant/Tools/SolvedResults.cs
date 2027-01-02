@@ -299,7 +299,7 @@ internal sealed partial class SolvedResults
                 calls[c] = new JsonObject
                 {
                     ["classes"] = new JsonObject(s.Select(x => KeyValuePair.Create(x.Key, (JsonNode?)x.Value))),
-                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1), ["shown"] = _shown.Contains(c),
+                    ["rest"] = new JsonArray(_rest.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["settled"] = new JsonArray(_settled.GetValueOrDefault(c, []).Select(e => (JsonNode)e).ToArray()), ["by_object"] = _byObject.Contains(c), ["differ"] = _differ.GetValueOrDefault(c), ["times"] = _times.GetValueOrDefault(c, 1), ["shown"] = _shown.Contains(c),
                 };
             var o = new JsonObject { ["version"] = Version, ["model"] = Path.GetFileName(_edb), ["force"] = _force, ["length"] = _length, ["cases"] = cases, ["calls"] = calls, ["ties"] = _way.Ties, ["thick"] = (int)_way.Thick, ["early"] = _early };
             // -1 for an end that is fixed: JSON has no word for endless
@@ -352,6 +352,7 @@ internal sealed partial class SolvedResults
                 {
                     made._calls[call] = (v!["classes"] as JsonObject ?? []).ToDictionary(x => x.Key, x => x.Value!.GetValue<string>(), StringComparer.Ordinal);
                     if (v["rest"] is JsonArray { Count: > 0 } rest) made._rest[call] = rest.Select(x => x!.GetValue<string>()).ToList();
+                    if (v["settled"] is JsonArray { Count: > 0 } settled) { made._settled[call] = settled.Select(x => x!.GetValue<string>()).ToList(); if (v["rest"] is not JsonArray { Count: > 0 }) made._rest.Remove(call); }
                     if (v["times"]?.GetValue<double>() is { } times && times != 1) made._times[call] = times;
                     if (v["differ"]?.GetValue<string>() is { } said) made._differ[call] = said;
                     if (v["shown"]?.GetValue<bool>() == true) made._shown.Add(call);
@@ -546,20 +547,28 @@ internal sealed partial class SolvedResults
     /// <summary>Rows of one mode from which a call's modes are set against the program for a few elements, and how many of them.</summary>
     internal static int SampleFrom { get; set; } = 5_000;
     private const int SampleSize = 60;
+    /// <summary>Rows of one load case from which the last check takes a wider sample (size of <see cref="Sample"/>) instead of every element.</summary>
+    internal static int WideFrom { get; set; } = 200_000;
 
     /// <summary>
     /// The elements a large model's modes are set against the program for, spread evenly over all of them; empty for a
     /// model small enough to ask for every one. The elements read from the program for the load cases are left out.
     /// </summary>
-    internal List<string> Sample(string call)
+    internal List<string> Sample(string call, int size = 0)
     {
         var elm = LayoutOf(call).Elm;
         if (IsJoint(call) ? !LargeJoints : elm.Length < SampleFrom) return [];
         List<string> rest;
         lock (_lock) rest = _rest.GetValueOrDefault(call, []);
-        var all = elm.Distinct(StringComparer.Ordinal).Except(rest).Except(Odd(call)).ToList();
+        List<string> settled;
+        lock (_lock) settled = _settled.GetValueOrDefault(call, []);
+        var all = elm.Distinct(StringComparer.Ordinal).Except(rest).Except(settled).Except(Odd(call)).ToList();
+        if (size > 0) return elm.Length < WideFrom || all.Count < 2 * size ? [] : Enumerable.Range(0, size).Select(i => all[(int)(((long)i * all.Count + all.Count / 2) / size)]).ToList();
         return all.Count <= SampleSize ? all : Enumerable.Range(0, SampleSize).Select(i => all[(int)((long)i * all.Count / SampleSize)]).ToList();
     }
+
+    /// <summary>Whether a frame call has so many rows that a few elements are enough to prove it on: ETABS takes 4 s for each load case of the large building's 21,096 joint forces.</summary>
+    internal bool Large(string call) => LayoutOf(call).Elm.Length >= 20_000;
 
     /// <summary>The most rows a call's modes are given in: a large model's shells have half a million rows a mode.</summary>
     internal static int MostModeRows { get; set; } = 4_000_000;
@@ -615,6 +624,9 @@ internal sealed partial class SolvedResults
         if (OddLeft(call, loadCase) is { } left) said.Add(left);
         return said.Count > 0 ? string.Join("; ", said) : null;
     }
+
+    /// <summary>ETABS's three tables of the mesh, made from the analysis model read here (<see cref="MeshTables"/>); null with why when they can't be.</summary>
+    internal Dictionary<string, TableData>? Mesh(IReadOnlyList<(string, double)> levels, TableData? areas, TableData? frames, TableData? joints, string? unit, out string? why) => MeshTables.Of(_m, _length, unit, levels, areas, frames, joints, out why);
 
     /// <summary>The calls served, those of a class at least.</summary>
     internal IReadOnlyList<string> Calls { get { lock (_lock) return _calls.Where(c => c.Value.Values.Any(v => v is Waiting or Proven)).Select(c => c.Key).ToList(); } }
@@ -1697,6 +1709,47 @@ internal sealed partial class SolvedResults
 
     /// <summary>The elements of a call that differ, to be read from the program for every load case worked out.</summary>
     internal IReadOnlyList<string> Rest(string call) { lock (_lock) return [.. _rest.GetValueOrDefault(call, [])]; }
+
+    /// <summary>How far a very flat element's values may be from the program's, of the largest beside them, to be shown as worked out.</summary>
+    internal const double Close = 1e-5;
+    private readonly Dictionary<string, List<string>> _settled = new(StringComparer.Ordinal);
+
+    /// <summary>Very flat elements found to be the program's own closely enough: they are as the others from now on.</summary>
+    internal void Settle(string call, IReadOnlyList<string> elements)
+    {
+        lock (_lock)
+        {
+            _settled[call] = [.. _settled.GetValueOrDefault(call, []).Union(elements)];
+            if (_rest.GetValueOrDefault(call, []).Except(elements).ToList() is { Count: > 0 } left) _rest[call] = left; else _rest.Remove(call);
+        }
+    }
+
+    /// <summary>The worked out rows of some elements.</summary>
+    internal Dictionary<string, NumericResults.Read> Of(string call, string loadCase, IReadOnlyList<string> elements)
+    {
+        var all = Rows(call, loadCase, _byObject.Contains(call), withRest: false);
+        var elm = all.Texts.First(t => t.Name == "Elm").Values;
+        var wanted = elements.ToHashSet(StringComparer.Ordinal);
+        return Enumerable.Range(0, all.Rows).Where(i => wanted.Contains(elm[i])).GroupBy(i => elm[i]).ToDictionary(g => g.Key, g => NumericResults.Pick(all, g.ToList()), StringComparer.Ordinal);
+    }
+
+    /// <summary>Whether two reads of one element have the same rows and values to <see cref="Close"/> of the largest of their kind (forces, moments, stresses). The directions
+    /// of principal values are left out: where two are nearly one, they turn with the last digit.</summary>
+    internal static bool Near(NumericResults.Read api, NumericResults.Read mine, double times)
+    {
+        if (api.Rows != mine.Rows || api.Rows == 0) return false;
+        foreach (var kind in mine.Numbers.Where(n => !n.Name.Contains("Angle", StringComparison.Ordinal) && !n.Name.Contains("Step", StringComparison.Ordinal)).GroupBy(n => n.Name[0]))
+        {
+            var (most, off) = (0.0, 0.0);
+            foreach (var (name, values) in kind)
+            {
+                if (api.Numbers.FirstOrDefault(n => n.Name == name).Values is not { } theirs) return false;
+                for (var i = 0; i < api.Rows; i++) { var v = theirs[i] / times; if (!double.IsFinite(values[i])) return false; most = Math.Max(most, Math.Abs(v)); off = Math.Max(off, Math.Abs(v - values[i])); }
+            }
+            if (off > Close * most + 1e-9) return false;
+        }
+        return true;
+    }
 
     /// <summary>Whether the elements that differ were read from the program already (or that was given up, and is said).</summary>
     internal bool HasRest(string call)

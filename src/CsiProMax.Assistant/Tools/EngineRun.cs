@@ -1023,6 +1023,14 @@ public static class EngineRun
             if (need > 0 && !CheckLoss) Pack.ResultsBudget = Pack.LargeMostTime;
             var ownTables = need > 0 && !CheckLoss && numeric is not null && copyName is not null && DiaphragmTable.Can(window.Link, SolvedResults.Of(NumericResults.Folder(folder, copyName)));
             if (ownTables) Pack.Made = DiaphragmTable.Is;
+            if (window.Link is ComEtabs slow) slow.BusyLimit = TimeSpan.FromMinutes(15); // what a large model's program is still working out is waited for (F105)
+            WorkedTables? proofs = null;
+            if (need > 0 && !CheckLoss && numeric is not null && copyName is not null && program.Key == CsiProgram.Etabs.Key)
+            {
+                Pack.Meshed = SolvedResults.Of(NumericResults.Folder(folder, copyName));
+                Pack.Worked = proofs = new WorkedTables(_made.Made, program, ranCombos);
+                Pack.WallForces = true;
+            }
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, zip: false, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
             catch (Exception ex) when (back is not null && !_cancel && ex is (EtabsException or InvalidOperationException))
@@ -1030,7 +1038,7 @@ public static class EngineRun
                 built = back!.Zip.Length > 0 ? back : back with { Zip = Pack.ZipOf(back.Content) };
                 lock (Gate) { Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}"); _short.Add("Only the first results were read: " + ex.Message); }
             }
-            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.Made = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
+            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.Made = null; Pack.Meshed = null; Pack.Worked = null; Pack.WallForces = false; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EtabsException or InvalidOperationException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
@@ -1125,7 +1133,7 @@ public static class EngineRun
                 if (numeric is not null && copyName is not null && !_cancel)
                     try
                     {
-                        var said = DesignForces.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, _model!.Model, ranCombos);
+                        var said = DesignForces.Make(window.Link, built.Content, NumericResults.Folder(folder, copyName), numericCalls, _model!.Model, ranCombos, _made.Made);
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The forces of the designs could not be made from the frame forces: " + ex.Message); }
@@ -1240,8 +1248,9 @@ public static class EngineRun
                     : $"{later.Count} joint and member result tables ({string.Join(", ", later.Take(4).Select(n => n?.ToString()))}{(later.Count > 4 ? ", ..." : "")}) are read when you show them, a load case at a time, from the analysed copy: {program.Name} is closed now and its licence freed.");
             // Every value made from the files against the program's own, now that both are here.
             // This comparison is our own check: trouble in it is said and never ends the Run, whose results are all here (the PC's check, 2027-01-01).
+            if (proofs is not null) foreach (var line in proofs.Said.Values.ToList()) { lock (Gate) Lines.Add(line + "."); Trace(folder, line); }
             if (built.Content["tables"] is JsonObject owned)
-                try { foreach (var line in _made.Against(owned, program)) { lock (Gate) Lines.Add(line + "."); Trace(folder, line); } }
+                try { foreach (var line in _made.Against(owned, program, proofs?.Proven)) { lock (Gate) Lines.Add(line + "."); Trace(folder, line); } }
                 catch (Exception ex) { var line = $"The tables made from the files were not compared with {program.Name}'s own ({ex.Message})"; lock (Gate) Lines.Add(line + "."); Trace(folder, line); }
             var design = RunLog.DesignTrouble(built.Content["tables"] as JsonObject);
             mon.End("results", design.Count > 0 ? "warning" : "done", $"{built.Tables.Count} tables" + (design.Count > 0 ? "; the design has members to look at" : ""));
