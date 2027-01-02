@@ -158,15 +158,15 @@ static class StepResultsTests
 
         // A case of several steps: each step is of one moment, so it adds up; the largest and smallest of them do not, nor do a spectrum's (2027-01-01).
         yield return ("section cut: one step of a case adds up, its largest and smallest do not", () => Same("""
-            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, program = "sap2000", laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
             let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set(), at: new Map()};
             """ + "\n" + Columns(html) + Cut(html, "function caseKey(", "// The Engine names its objects") + Cut(html, "function etsCutElements(", "// ETABS's Integrated Forces") + """
             const F = "UniqueName|FrameElm|Joint|OutputCase|CaseType|StepType|StepNumber|F1|F2|F3|M1|M2|M3".split("|");
             const t = {name: "Element Joint Forces - Frame", fields: F, rows: ["9|9|1|EQ|LinStatic|Step By Step|1|1|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|1|-1|0|0|0|0|0", "9|9|1|EQ|LinStatic|Step By Step|2|7|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|2|-7|0|0|0|0|0",
-              "9|9|1|EQ|LinStatic|Max||9|0|0|0|0|0", "9|9|1|SPX|LinRespSpec|Max||3|0|0|0|0|0", "9|9|1|Dead|LinStatic|||5|0|0|0|0|0"].map(r => r.split("|"))};
+              "9|9|1|EQ|LinStatic|Max||9|0|0|0|0|0", "9|9|1|SPX|LinRespSpec|Max||3|0|0|0|0|0", "9|9|1|Dead|LinStatic|||5|0|0|0|0|0", "9|9|1|DL|LinStatic|Single Value|0|6|0|0|0|0|0"].map(r => r.split("|"))};
             const P = {tables: {[t.name]: t}}, tablesLike = () => [t], show = k => { const r = etsCutElements(k); return r.why ? "no" : r.els.map(e => e.f.map(f => f[0]).join("/")).join(); };
-            console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "EQ", "SPX"].map(show).join());
-            """, "7/-7,1/-1,5,no,no"));
+            console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "DL", "EQ", "SPX"].map(show).join());
+            """, "7/-7,1/-1,5,6,no,no"));
 
         // SAP2000's Load Functions and the output location inside a shell (its forms of RS4 and RS2N, 2027-01-01): numbers worked by hand.
         yield return ("plot functions: SAP2000's load functions and a place inside a shell", () => Same("""
@@ -375,6 +375,19 @@ static class StepResultsTests
             """ + Cut(html, "function etrDrawReactions(", "// Display > Force/Stress Diagrams > Frame/Pier") + """
             const to = q => [q[0] * 100, -q[2] * 100, 0, true]; etrDrawReactions({mode: "3d"}, g, to, {}); res.etrR.type = "wall"; etrDrawReactions({mode: "3d"}, g, to, {}); console.log(out.join(" "));
             """, "0,60,0,0 -90 30.00 300,-60,300,0 -90 -3.00 500,-40,500,-100 -90 7.00"));
+
+        // ETABS 23.2's pictures of RS1P (displays-0102, 2027-01-02): a typed range of -1 to 1 writes -1 to 1 on the scale's inner edges; a pier is one line up its wall, with its axis 2 along it;
+        // and an element's arrows are the two principal values of the mean of its corners.
+        yield return ("views: ETABS's typed contour range, its pier diagrams and its shell arrows are as its own pictures", () => Same(
+            """
+            const program = "etabs", stories = [], res = {fInc: {piers: true}, case: "Dead", comp: "MMax"}, sub = (a, b) => a.map((x, i) => x - b[i]), add = (a, b) => a.map((x, i) => x + b[i]), mul = (a, k) => a.map(x => x * k), len = a => Math.hypot(...a), unitv = a => mul(a, 1 / len(a)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+            const wall = {id: 3, type: "a", name: "W1", pts: [[24, 0, 0], [20, 0, 0], [20, 0, 3.5], [24, 0, 3.5]]}, areas = [wall], rowPlacer = () => r => ({key: r[0], objs: [wall]}), caseKey = (t, r, c) => r[c], envOf = k => ({base: k, part: ""}), envRows = t => t, geoGen = 1, runName = (k, n) => n, meshPts = new Map(), assign = {a: {}}, shellAxes = () => [[1, 0, 0], [0, 1, 0]];
+            const etrWallForceTables = () => [{fields: ["Pier", "OutputCase", "Location", "M3"], rows: [["P1", "Dead", "Top", "-5.5"], ["P1", "Dead", "Bottom", "2419.46"]]}], pointXyz = new Map([["1", [0, 0, 0]], ["2", [2, 0, 0]], ["3", [2, 1, 0]], ["4", [0, 1, 0]]]), f = ["UniqueName", "Element", "Joint", "OutputCase", "M11", "M22", "M12", "MMax", "MMin", "MAngle"];
+            const P = {tables: {s: {fields: f, rows: [["W1", "E", "1", "Dead", 4, 0, 0, 4, 0, 0], ["W1", "E", "2", "Dead", 2, 0, 2, 0, 0, 0], ["W1", "E", "3", "Dead", 2, 0, 0, 2, 0, 0], ["W1", "E", "4", "Dead", 4, 0, 2, 0, 0, 0]].map(r => r.map(String))}}}, shellFields = [{name: "MMax", f: "MMax", t: "s"}];
+            """ + Line(html, "const norm = s =>") + Columns(html) + Cut(html, "const rangeSteps = ", "\n// The numbers of a scale as the programs write them") + "\n" + Cut(html, "function etrWallLines(", "function etrDrawWallForces(") + Cut(html, "function shellArrowFields(", "function shellDrawArrows(") + """
+            const [a, b] = contourEnds(-1, 1, 15, true), st = (b - a) / 15, w = etrWallLines({mode: "3d", vis: {3: true}}, "M3", "Dead")[0], g = shellArrows().list;
+            console.log([(a + st).toFixed(2), (a + 2 * st).toFixed(2), (b - st).toFixed(2)].join(" "), "|", w.a.join(), w.b.join(), w.wallAx.e2.join(), w.wallRows.map(r => r.s + ":" + r.M3).join(), "|", g.map(x => x.v.toFixed(3) + "@" + x.at.join() + " " + x.side).join(" "));
+            """, "-1.00 -0.85 1.00 | 22,0,0 22,0,3.5 1,0,0 0:2419.46,3.5:-5.5 | 3.303@1,0.5,0 1 -0.303@1,0.5,0 1"));
 
         yield return ("plot functions: the Display menus open them when the results hold steps", () =>
         {

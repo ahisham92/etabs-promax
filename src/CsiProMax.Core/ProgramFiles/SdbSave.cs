@@ -695,7 +695,7 @@ public static partial class SdbSave
         var (keptBack, placedBack) = SapPlaces.Split(SapKept.TakeOut(read), read);
         var recordsBack = SapRecords.Split(keptBack, read).Content;
         if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
-        var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
+        var differ = Differences(Once(Plain(WithoutAuto(Copy(read), coded))), Once(NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true))), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
         // were refused as different where an area of five corners brings a save here (Model-B, 2026-12-23).
@@ -1380,6 +1380,10 @@ public static partial class SdbSave
         return c;
     }
 
+    /// <summary>Whether a table's Area is an area object. A rebar size, a cable or a frame section has an Area too, which is a size: two bar
+    /// sizes of 1 and 4 square inches went with the deleted areas 1 and 4 (2027-01-02).</summary>
+    public static bool OfAreas(string table) => table.Contains("AREA", StringComparison.OrdinalIgnoreCase) || table.Contains("SHELL", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
@@ -1662,7 +1666,8 @@ public static partial class SdbSave
             if (key == "Frame")
                 foreach (var (other, otherKey) in new[] { ("CONNECTIVITY - CABLE", "Cable"), ("CONNECTIVITY - TENDON", "Tendon") })
                     alive.UnionWith((engine.GetValueOrDefault(other) ?? []).Select(r => S(r, otherKey)));
-            foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)
+                && (key == "Frame" || OfAreas(t))).ToList())
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
         }
@@ -1809,7 +1814,7 @@ public static partial class SdbSave
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
-            o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
+            o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value)) && (kv.Key != "Area" || OfAreas(table))))
                 .Select(r => fields is null ? r : r.Where(kv => (fields.Contains(kv.Key) && !(used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is "" or "0" or "No" or "NO")) || SectionSize(table, r, kv.Key) || ColdFormedSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
@@ -1939,7 +1944,7 @@ public static partial class SdbSave
         // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
         // A solid property is keyed by its own name before its material: a new one of a material the file has gets
         // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and Model-B, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
-        string[] keys = ["SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
+        string[] keys = ["RebarID", "SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -2217,6 +2222,17 @@ public static partial class SdbSave
         _ => null,
     };
 
+    /// <summary>A joint at X, Y and Z of GLOBAL says its place a second time in some rows only, as in a model with joints by radius and angle (2027-01-02).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> Once(Dictionary<string, List<Dictionary<string, string>>> t)
+    {
+        if (!t.TryGetValue("JOINT COORDINATES", out var rows) || !rows.Exists(r => r.ContainsKey("GlobalX"))) return t;
+        return new(t, StringComparer.OrdinalIgnoreCase)
+        {
+            ["JOINT COORDINATES"] = [.. rows.Select(r => !r.ContainsKey("GlobalX") || !S2k.SapJointSystem.IsGlobal(r) || S(r, "XorR").Length == 0 ? r
+                : r.Where(kv => kv.Key is not ("GlobalX" or "GlobalY" or "GlobalZ")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase))]
+        };
+    }
+
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
         const string combos = "COMBINATION DEFINITIONS";
@@ -2236,6 +2252,8 @@ public static partial class SdbSave
             // saves D01-D03 show: pile model, 2026-12-06).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
+            // ALL holds every object by itself: a file of 20.1 lists some of them in it, which says nothing (2027-01-02).
+            if (table.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)) { gone = [.. gone.Where(r => S(r, "GroupName") != "ALL")]; added = [.. added.Where(r => S(r, "GroupName") != "ALL")]; }
             foreach (var r in gone) if (!Own(r) && !Plain(table, r) && !Untouched(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
             foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
         }
@@ -3544,7 +3562,8 @@ public static partial class SdbSave
             foreach (var r in gone)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
-                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel")))) continue;
+                // By its own kind: joint 14 stayed in its group because a frame 14 was new (2027-01-02).
+                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel"))) || S(r, "ObjectType") is "Cable" or "Tendon" && owned.Contains(("Frame", S(r, "ObjectLabel")))) continue;
                 // An object taken out of a group that stays (P15g: frame 214 out of CPM-SCG; SdbEdits.RemoveFromGroup).
                 var (group, type, label) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
                 if (type is "Joint" or "Frame" or "Area" or "Cable" or "Tendon" or "Solid" or "Link" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))

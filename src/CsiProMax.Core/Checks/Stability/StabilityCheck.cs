@@ -659,12 +659,18 @@ public static class StabilityCheck
             for (var d = 0; d < 6; d++) active[d] &= dof[d];
         if (!active.All(x => x) && !a.PlateOnly)
             c.Notes.Add($"Only {string.Join(" ", Enumerable.Range(0, 6).Where(d => active[d]).Select(d => DofNames[d]))} are solved for (the model's active degrees of freedom); the others are not checked.");
+        // The joints nothing but SAP2000's Plane elements meets.
+        var plane = new bool[n];
+        foreach (var (joints, _, p) in c.Plates) if (p.Plane) foreach (var k in joints) plane[k] = true;
+        foreach (var (joints, _, p) in c.Plates) if (!p.Plane) foreach (var k in joints) plane[k] = false;
+        foreach (var (i, j, _) in c.Pieces) plane[i] = plane[j] = false;
+        foreach (var (i, j, _) in c.Ties) { plane[i] = false; if (j >= 0) plane[j] = false; }
         StiffnessProbe.Result r;
         var holdUnstiffened = a.Program != "sap2000";
-        try { r = StiffnessProbe.Run(xyz, fixedDof, spring, bars, floors, active, o.MostEquations, holdUnstiffened: holdUnstiffened); }
+        try { r = StiffnessProbe.Run(xyz, fixedDof, spring, bars, floors, active, o.MostEquations, holdUnstiffened: holdUnstiffened, plane: plane); }
         catch (OutOfMemoryException) { c.Notes.Add("The stiffness check needed more memory than the PC had; the other checks ran."); return (0, false); }
         if (!r.Ran) { c.Notes.Add($"The stiffness check was left out: {r.Why}. The other checks ran."); return (r.Equations, false); }
-        if (r.Held > 0) c.Notes.Add($"{r.Held} joint direction(s) have no stiffness from any member (the corners of membrane floors up and down, say); {(a.Program == "safe" ? "SAFE" : "ETABS")} leaves them out of the analysis, so they are not reported.");
+        if (r.Held > 0) c.Notes.Add($"{r.Held} joint direction(s) have no stiffness from any member ({(a.Program == "sap2000" ? "Plane elements across their plane" : "the corners of membrane floors up and down")}, say); {(a.Program == "safe" ? "SAFE" : a.Program == "sap2000" ? "SAP2000" : "ETABS")} leaves them out of the analysis, so they are not reported.");
         if (r.IllConditioned) c.Notes.Add("The stiffness is badly conditioned in places (some pivots lost 7 or more digits): look for very stiff members next to very soft ones.");
         ReportFree(c, r, floors);
         return (r.Equations, true);

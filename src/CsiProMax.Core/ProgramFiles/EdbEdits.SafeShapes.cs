@@ -28,8 +28,8 @@ public sealed partial class EdbEdits
     /// <summary>A Concrete Tee or L with its form's values, in the file's units.</summary>
     public sealed record FlangedShape(string Shape, double D, double B, double Tf, double Tw, double Tip, bool IgnoreFlange, bool Mirror2, bool Mirror3);
 
-    // The field and the byte in it of each Mirror tick, about axis 2 and axis 3: SAFE 20.1's record, and ETABS 23.2's and SAFE 22.7's.
-    static ((int At, int Byte) Two, (int At, int Byte) Three)? MirrorPlaces(Value section) => section.Format switch { 14 => ((78, 5), (78, 6)), 19 => ((83, 0), (83, 1)), _ => null };
+    // The field and the byte in it of each Mirror tick, about axis 2 and axis 3: SAFE 20.1's record, ETABS 23.2's and SAFE 22.7's, and ETABS 20.0 to 22.0's own (2027-01-02).
+    static ((int At, int Byte) Two, (int At, int Byte) Three)? MirrorPlaces(Value section) => section.Format switch { 14 or 15 => ((78, 5), (78, 6)), 16 or 17 => ((84, 0), (84, 1)), 18 or 19 => ((83, 0), (83, 1)), _ => null };
 
     /// <summary>The Mirror ticks of a section, about its axis 2 and its axis 3.</summary>
     internal static (bool Two, bool Three) MirrorsOf(Value section)
@@ -57,7 +57,7 @@ public sealed partial class EdbEdits
     ];
 
     /// <summary>A field's place in a record of either format, from its place in ETABS 23.2's.</summary>
-    public static int SectionAt(Value section, int place) => section.Format == 14 && place >= 17 ? place + 1 : place;
+    public static int SectionAt(Value section, int place) => section.Format is >= 14 and <= 17 && place >= 17 ? place + 1 : place;
 
     /// <summary>The outline of a tee, clockwise from the top left as ETABS 23.2 draws its steel one; the web may be thinner or thicker at its tip.</summary>
     public static (double X, double Y)[] TeeOutline(double d, double b, double tf, double tw, double tip)

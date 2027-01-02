@@ -301,7 +301,7 @@ static class ViewColoursTests
                 console.log(bad.join("; ") || "equal");
                 """;
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "equal", "sizes: " + said);
-            foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "res.mode === \"contour\" || etrOn() && res.mode === \"deformed\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged(), meshCut()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: a SAP2000 member held at both ends sags between three stations by w L^4 / 384 EI", () =>

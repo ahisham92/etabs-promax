@@ -28,7 +28,12 @@ public static class SectionDesigner
         {
             if (Lines(from, s.Name) is not { Count: > 0 } lines) continue;
             var name = section?.Invoke(s.Name) ?? s.Name;
-            if (made.FrameSections.Find(x => x.Name == name)?.Shape != "SD Section" || Has(made, name)) continue;
+            if (made.FrameSections.Find(x => x.Name == name) is not { } own || Has(made, name)) continue;
+            // A SAP2000 text gives a drawn section back as General with its values (S2kReader): it is the drawn one again. Left General, every save after
+            // a changed label said that the section's shapes are not written (full test, 2027-01-02).
+            if (own.Shape == "General" && s.Shape == "SD Section")
+                own.Lines = [["MATERIAL", E2kText.Quote(own.Material), "SHAPE", E2kText.Quote("SD Section")], .. own.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))];
+            if (own.Shape != "SD Section") continue;
             if (material is not null)
                 foreach (var l in lines)
                     for (var i = 0; i + 1 < l.Count; i++) if (l[i] is "MATERIAL" or "REBARMATERIAL") l[i + 1] = E2kText.Quote(material(E2kText.Unquote(l[i + 1])));
