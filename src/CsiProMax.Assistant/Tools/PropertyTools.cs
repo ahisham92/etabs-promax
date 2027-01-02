@@ -1407,9 +1407,9 @@ public static class PropertyTools
                 o["words"] = own is null ? new JsonObject() : WordsOf(own);
                 if (own is not null && kind != EdbObjectIds.Kind.Joint)
                 {
-                    // What the program itself worked out for the frame's design, for its overwrites form (from the .EDB last read).
-                    if (own is LineAssign line && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
-                        o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, line, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
+                    // What the program itself worked out for the object's design, for its overwrites form (from the .EDB last read).
+                    if (own is LineAssign or AreaAssign && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
+                        o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, (own as LineAssign)?.Section ?? (own as AreaAssign)?.Section, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
                     string? chosen = m.Target == ProgramOptions.Etabs && own is LineAssign its ? DesignChoices.ProcedureOf(its) : null;
                     // Its automatic end offsets (shares of its length) and the rebar ratio of its design, as ETABS keeps them in that .EDB. // ETABS itself
                     if (m.Target == ProgramOptions.Etabs && id?.Guid is { Length: > 0 } of && EdbModel.WorkedOut(of, (own as LineAssign)?.Section ?? (own as AreaAssign)?.Section) is var (endI, endJ, rebar, procedure, size))
