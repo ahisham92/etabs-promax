@@ -38,6 +38,14 @@ static class SapFormsRoundC
             Check(!page[at..page.IndexOf("const sapAutoT = ", at, StringComparison.Ordinal)].Contains("keep()", StringComparison.Ordinal), "the boxes are taken for the picked hinge at OK");
         });
 
+        yield return ("SAP2000: the file's own joints are found where they stand when the window shows other units than the file's (2027-01-02)", () =>
+        {
+            var m = CsiProMax.S2k.S2kReader.Read(SapFilesWindowsTests.Small).Model;
+            var metres = CsiProMax.Model.ModelUnits.LengthM(m.Units.Length)!.Value;
+            var (own, shown) = (SapOtherObjects.Joints(m), SapOtherObjects.Joints(CsiProMax.Model.ModelUnits.Convert(m, new CsiProMax.Model.Units { Force = "N", Length = "mm", Temperature = "C" })));
+            Check(own.Count > 0 && own.Any(j => j.Value.Any(v => v != 0)) && own.All(j => j.Value.Zip(shown[j.Key]).All(x => Math.Abs(x.First * metres * 1000 - x.Second) < 1e-6)), "the joints in millimetres");
+        });
+
         yield return ("SAP2000 forms C: a hinge assigned in the Engine goes on the file's own frame, by its name", () =>
         {
             var m = CsiProMax.S2k.S2kReader.Read(SapFilesWindowsTests.Small).Model;
