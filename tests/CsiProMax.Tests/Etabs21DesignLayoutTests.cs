@@ -18,7 +18,7 @@ static class Etabs21DesignLayoutTests
 
     public static IEnumerable<(string, Action)> All()
     {
-        yield return ("ETABS 21.2 layouts: a wall pier's acceptance has no number at the end in 21.2, and keeps it in 21.0 and from 22.4 on", () =>
+        yield return ("ETABS 21.2 layouts: a wall pier's acceptance has no number at the end in 20.3 and 21.2, and keeps it in 21.0 and from 22.4 on", () =>
         {
             var layouts = RecordLayouts.Shipped("ETABS");
             // The type, the two shears, the units, both lists left out, the axial tick and four numbers: 45 bytes; the older and newer files add an int.
@@ -26,7 +26,9 @@ static class Etabs21DesignLayoutTests
             var v21 = Record("S_WallPierAcceptance", 1, body);
             var other = Record("S_WallPierAcceptance", 1, [.. body, .. new byte[4]]);
             Check(layouts.ReadRecord(v21, 2120) is not null, "21.2 reads its record whole");
-            foreach (var version in new[] { 2001, 2103, 2240, 2305 }) Check(layouts.ReadRecord(other, version) is not null, $"{version} reads the number at the end");
+            // 20.01 was taken to have the number without a file that showed it; the 20.3 models on Ahmed's PC have none (F4, 2027-01-02).
+            Check(layouts.ReadRecord(v21, 2001) is not null, "20.3 reads its record whole");
+            foreach (var version in new[] { 2103, 2240, 2305 }) Check(layouts.ReadRecord(other, version) is not null, $"{version} reads the number at the end");
             var refused = false;
             try { layouts.ReadRecord(other, 2120); } catch (InvalidDataException) { refused = true; }
             Check(refused, "the longer record is not taken as 21.2's");
