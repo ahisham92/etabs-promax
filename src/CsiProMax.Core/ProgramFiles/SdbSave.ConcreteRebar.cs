@@ -83,7 +83,8 @@ public static partial class SdbSave
                         var (size, field, start) = key == "LONGBARAREA" ? (Bar("BarSizeLong"), "BarSizeL", 0.0003142) : (Bar("BarSizeConf"), "BarSizeC", 7.85E-05);
                         if ((size ?? SizeOf(v)) is { } bar) row[field] = bar;
                         // The area every new section of the Engine starts with is no bar the engineer chose: SAP2000's own start stays.
-                        else if (!made || v != E2k.E2kText.Number(target.FromMetres(1) * target.FromMetres(1) * start)) row["Engine " + key] = v;
+                        // Near enough: in inches the same area comes out a last figure apart, and the column was then left as the one it was copied from (2027-01-02).
+                        else if (!made || !(Math.Abs(Number(v) / (target.FromMetres(1) * target.FromMetres(1) * start) - 1) < 1e-6)) row["Engine " + key] = v;
                         break;
                     case "PATTERN" or "TRANSREINF" or "NUMCONFINEBARS3" or "NUMCONFINEBARS2": break; // Arrange
                     default: row["Engine " + key] = v; break; // no SAP2000 field: named by the comparison
