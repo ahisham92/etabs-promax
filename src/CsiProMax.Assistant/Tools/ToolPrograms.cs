@@ -65,7 +65,7 @@ public static class ToolPrograms
         ["save_model_settings"] = new([Sap], "Save Model Settings"),
         ["read_table_formats"] = new([Sap], "SAP2000's table formats files (.fmt)"),
         ["save_table_formats"] = new([Sap], "SAP2000's table formats files (.fmt)"),
-        ["modify_undeformed_geometry"] = new([Sap], "Analyze > Modify Undeformed Geometry in this form"),
+        ["modify_undeformed_geometry"] = new([Sap, Etabs], "Analyze > Modify Undeformed Geometry"),
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
         // ETABS's own Draw items (etabs_objects): SAFE and SAP2000 have none (EngineCases/safe.txt, 2026-12-17). Curved objects

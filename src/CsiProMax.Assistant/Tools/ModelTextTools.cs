@@ -254,6 +254,7 @@ public static class ModelTextTools
         to.Carried ??= from.Carried;
         to.Source ??= from.Source;
         to.WorkPlanes ??= from.WorkPlanes;
+        to.Undeformed ??= from.Undeformed;
         to.OpenedFrom ??= from.OpenedFrom;
     }
 

@@ -83,6 +83,7 @@ public static class EtabsAssignText
                 case "Floor Cracking": if (Yes(Take("Consider"))) Put(made, "CONSIDERFLOORCRACKING", "\"Yes\"", null); break;
                 case "Floor Auto Mesh Options" when row.GetValueOrDefault("MeshOption") == "Rigid Diaphragm and Mass Only": Take("MeshOption"); Set(made, "OBJMESHTYPE", "\"DIAPHRAGMONLY\""); break;
                 case "Edge Releases": taken.UnionWith(row.Keys); break;
+                case "Wall Hinge Reinforcement" when row.GetValueOrDefault("WallDesignType") != "Spandrel": taken.UnionWith(row.Keys); break; // WallHingeBars.Text
             }
             Left(left, table, row, taken, "area " + a.Label, a.Story);
         }

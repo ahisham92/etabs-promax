@@ -15,6 +15,17 @@ Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ET
 | ETABS takes half a step at a point in the middle where its search fails (one point in C7, C9 and C10, two in C10); the Engine takes the whole step, a point of the same curve | The same tables | Nothing asked |
 | A steel shape other than the I in the concrete, and the strand or the parabola as a material's curve: the form says it is not compared. A channel, tee, angle, tube, pipe or arc is taken as its plates, each as the I's are, and the concrete inside a tube or pipe counts (2027-01-01, from knowledge). (Proven 2027-01-01, C7, C9, C10: a steel I in the concrete, a user curve, Park's rebar; a section without bars has no curve, C8) | The rules of the steel I | One table with a steel tube or channel |
 
+## ETABS: Modify Undeformed Geometry and a wall hinge's own bars
+
+Joints, columns and beams are as ETABS 23.2 saves them (forms-054 MG0 to MG3), and a wall's bars as in WH0 to WH4, 2027-01-02.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| Modify Undeformed Geometry with floors, walls, links or curved beams: their edges, axes, lengths and areas at the new joints | Those records' own rules; the saves seen have straight frames alone | The form's OK on a model with a wall, a floor and a link, saved |
+| Where a joint gets a plan point of its own (0.1 mm) and a column counts as sloping (1 mm); ETABS did neither at 0.045 mm and 0.6 mm, both at 0.37 mm and 1.5 mm. Largest displacement along X, Y or Z alone; original geometry put back after a mode shape | The saves on either side; the form's order | The same form with those values |
+| A wall hinge's specified bars: the spacing in the end zones and the number in the middle that the form works out (within 0.3 % of ETABS's) | WH2 | Another wall of other sizes |
+| A wall hinge's bars laid out as a spandrel are not written: the save names them | | The wall with a spandrel's layout, saved |
+
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
 Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
