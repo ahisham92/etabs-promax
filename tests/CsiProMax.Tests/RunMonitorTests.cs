@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Checks.Stability;
+using CsiProMax.Model;
 
 /// <summary>
 /// CSI ProMax Engine's Run Monitor and Run Report (Ahmed 2026-11-27: a live view of the run, like ETABS's Analysis
@@ -569,6 +570,62 @@ static class RunMonitorTests
             Check(page.Contains("const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;") && page.Contains("on('[data-act=\"eng:clear\"]', modelLocked());")
                 && page.Contains("engine.running = true;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
         });
+        // The PC's test of 2027-01-02: a copy of the open model, with a run of its own, lost its results when it was opened.
+        yield return ("run results: opening another file never removes a result file, also when it is a copy of the open one and a slow look at the first is still going; a change removes its own only", () =>
+        {
+            foreach (var target in new[] { "etabs", "sap2000", "safe" })
+            {
+                var folder = Path.Combine(Path.GetTempPath(), "cpm-run-copies-" + Guid.NewGuid().ToString("N")[..6]);
+                Directory.CreateDirectory(folder);
+                try
+                {
+                    StructuralModel Made(string title) { var m = Templates.ConcreteFrame(title, [6, 6], [5, 5], 3, 3.2, 2, 3); m.Target = target; return m; }
+                    string At(string name) => Path.Combine(folder, name + ".e2k");
+                    void Pack_(string name, StructuralModel m)
+                    {
+                        var made = new System.Text.Json.Nodes.JsonObject
+                        {
+                            ["manifest"] = new System.Text.Json.Nodes.JsonObject { ["model_stamp"] = CsiProMax.Model.ModelFile.Stamp(m), ["of"] = name }, ["model"] = new System.Text.Json.Nodes.JsonObject(),
+                            ["comments"] = new System.Text.Json.Nodes.JsonArray(), ["tables"] = new System.Text.Json.Nodes.JsonObject(),
+                        };
+                        File.WriteAllBytes(Path.Combine(folder, name + ".cpmx"), Pack.ZipOf(made)); File.WriteAllText(Path.Combine(folder, name + " viewer.html"), "page");
+                    }
+                    bool Has(string name) => File.Exists(Path.Combine(folder, name + ".cpmx")) && File.Exists(Path.Combine(folder, name + " viewer.html"));
+                    Pack_("A", Made("Tower")); Pack_("B", Made("Tower")); Pack_("C", Made("Other"));
+                    var o = new OfflineEtabs();
+                    string? Shown() => EngineRun.Saved(o, () => CsiProMax.Model.ModelFile.Stamp(o.Model))["pack_file"]?.ToString() is { } f ? Path.GetFileNameWithoutExtension(f) : null;
+                    // one after the other
+                    o.Replace(Made("Tower"), At("A")); Check(Shown() == "A", target + ": A opens with its results");
+                    o.Replace(Made("Tower"), At("B"));
+                    var said = EngineRun.Changed(o);
+                    Check(!said["kept"]!.GetValue<bool>() && said["opened"]!.GetValue<bool>(), target + ": A's results are not left on its copy: " + said.ToJsonString());
+                    Check(EngineRun.Changed(o)["opened"]!.GetValue<bool>(), target + ": the page, asking after the window did, is told the same");
+                    Check(Shown() == "B" && EngineRun.Changed(o)["kept"]!.GetValue<bool>(), target + ": B's own are shown");
+                    // looks at the model still going while the next file is opened, as the window and its page ask at once
+                    for (var i = 0; i < 40; i++)
+                    {
+                        var name = i % 3 == 0 ? "C" : i % 2 == 0 ? "A" : "B";
+                        var looks = Enumerable.Range(0, 3).Select(_ => Task.Run(() => EngineRun.Changed(o))).ToArray();
+                        o.Replace(Made(name == "C" ? "Other" : "Tower"), At(name));
+                        looks = [.. looks, Task.Run(() => EngineRun.Changed(o))];
+                        var shown = Shown();
+                        Task.WaitAll(looks);
+                        Check(Has("A") && Has("B") && Has("C"), $"{target}: opening {name} ({i}) removed {(Has("A") ? Has("B") ? "C" : "B" : "A")}");
+                        Check((shown ?? Shown()) == name, $"{target}: {name} ({i}) shows its own results, not {shown}");
+                    }
+                    // opened again after a change outside: nothing is removed either
+                    o.Replace(Made("Tower"), At("A")); Check(Shown() == "A", "A again");
+                    o.Replace(Made("Changed outside"), At("A")); EngineRun.Changed(o);
+                    Check(Has("A") && Shown() is null, target + ": a file changed elsewhere keeps its result file and is shown without it");
+                    // a change removes the results of the model that changed, and of no other
+                    o.Replace(Made("Tower"), At("B")); Check(Shown() == "B", "B again");
+                    o.Edit(m => m.Stories[^1].Height += 1);
+                    Check(EngineRun.Changed(o)["removed"]!.ToString().EndsWith("B.cpmx") && !Has("B") && Has("A") && Has("C"), target + ": only B's go");
+                    EngineRun.Unlock(o);
+                }
+                finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+            }
+        });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-kept-" + Guid.NewGuid().ToString("N")[..6]);
@@ -601,13 +658,13 @@ static class RunMonitorTests
             Check(run.Contains("var analysedCopy = meshed is not null && stamp is not null && AnalysedStampOf(folder, copyName!) == stamp;")
                 && run.Contains("if (copyName is not null && !analysedCopy) foreach (var line in ClearCopy("), "an analysed copy keeps its result files");
             Check(run.Contains("if (analysedCopy && mustAnalyse && Locked(window.Link))"), "read again only while the program still has it locked");
-            Check(run.Contains("ForgetAnalysed(RunFolder(model), ScratchProgram.RunCopyName(RunName(model)))"), "Unlock Model analyses afresh next time");
+            Check(run.Contains("try { ForgetAnalysed(folder, copyName); }"), "Unlock Model analyses afresh next time");
             Check(run.Contains("if (now is not null && now == was)"), "a save of the model that ran keeps its results");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (!engine.res) { engineAskSaved(pack); return pack; }") && page.Contains("enginePost({saved: true})"), "the page asks for the kept results when the model has none on it");
             // The Engine's menus were grey after a large Run: the model's own manifest stood in place of the run's list (PC, 2027-01-01, faults 15 and 16).
             Check(page.Contains("deferred: (engine.res.manifest || {}).deferred"), "the results read when they are shown are named on the model too");
-            Check(page.Contains("enginePost({changed: true}).then(j => {") && page.Contains("if (!(j && j.kept)) return gone();"), "the page keeps them when the model is still the one that ran");
+            Check(page.Contains("enginePost({changed: true}).then(j => {") && page.Contains("if (!(j && j.kept)) return gone(!!(j && j.opened));"), "the page keeps them when the model is still the one that ran");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host/ModelView.cs")).Contains("EngineRun.Saved(model,"), "the window answers it");
         });
         yield return ("run copy: SAP2000's edited model goes in whole, never by changed tables into the earlier run's file (SAP2000 24 lost every result, issue #802, 2026-12-23)", () =>

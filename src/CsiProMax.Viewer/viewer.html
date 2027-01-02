@@ -1771,13 +1771,13 @@ function engineWith(pack, keep) {
   if (keep && engine.res && engine.base && engine.base !== pack && !engine.unitsOnly) {
     // The live model moved on (a hand edit or the chat): its results no longer belong to it. Saved (File > Save), it is
     // still the model that ran, and its results stay (Ahmed 2026-11-28: the model stays locked with them).
-    const res = engine.res, gone = () => {
+    const res = engine.res, gone = opened => {
       if (engine.res !== res) return;
       engine.res = null; load(engine.base || P, true); buildTree();
-      if (typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
+      if (opened !== true && typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
     };
     enginePost({changed: true}).then(j => {
-      if (!(j && j.kept)) return gone();
+      if (!(j && j.kept)) return gone(!!(j && j.opened));
       // Kept through a change the analysis does not read (AnalysisInput.cs). A design made with other settings than the model has now goes.
       if (!j.design_changed || engine.res !== res) return;
       const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));

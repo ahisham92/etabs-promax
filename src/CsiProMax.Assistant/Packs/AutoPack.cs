@@ -316,7 +316,22 @@ public static class AutoPack
     internal static void Seen(string window, string packFile, bool locked) => Windows[window] = (packFile, locked, DateTime.UtcNow);
 
     /// <summary>A window that closed no longer counts.</summary>
-    public static void Forget(string window) => Windows.TryRemove(window, out _);
+    public static void Forget(string window) { Windows.TryRemove(window, out _); HadResults.TryRemove(window, out _); }
+
+    // The pack of the model a window has open and was seen with results on.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> HadResults = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a model without results lost them: this window had it open with them, or its file was saved after the pack was made. One only opened (the
+    /// program's own result files are not beside it, or it is still reading them) keeps its pack: opening a file never removes results (2027-01-02).
+    /// </summary>
+    private static bool LostThem(string window, string modelFile, string pack)
+    {
+        if (HadResults.TryGetValue(window, out var had) && string.Equals(had, pack, StringComparison.OrdinalIgnoreCase)) return true;
+        HadResults.TryRemove(window, out _);
+        try { return File.GetLastWriteTimeUtc(modelFile) > File.GetLastWriteTimeUtc(pack); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     /// <summary>Another window (looked at in the last few minutes) shows the same model with its results.</summary>
     internal static bool LockedElsewhere(string window, string packFile) =>
@@ -339,10 +354,11 @@ public static class AutoPack
         // shows this model with its results. The comments stay beside the model.
         if (!now.Locked)
         {
-            var gone = !LockedElsewhere(window, pack) && Remove(now.File);
+            var gone = LostThem(window, now.File, pack) && !LockedElsewhere(window, pack) && Remove(now.File);
             before = now;
             return gone ? $"{link.Program.Name}: {Path.GetFileName(now.File)} has no results now (unlocked) - its pack was taken away; the reviewer's comments are kept in {Path.GetFileName(CommentsFile(now.File))} and come back with the next run." : null;
         }
+        HadResults[window] = pack;
         string? why;
         Written written;
         lock (LockFor(pack))

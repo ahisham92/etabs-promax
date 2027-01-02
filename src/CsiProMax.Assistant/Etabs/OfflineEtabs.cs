@@ -31,6 +31,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// <summary>Goes up with every change, so a view of the model knows when to draw again.</summary>
     public int Revision { get; private set; }
 
+    /// <summary>Goes up when another file or a new model takes this one's place: the results held are then of a file that is no longer open (EngineRun.Changed).</summary>
+    public int Opens { get; private set; }
+
     public bool Unsaved { get; private set; }
 
     /// <summary>Where models go when no folder is given. Tests point it at a folder of their own.</summary>
@@ -41,7 +44,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     {
         // What this model still had to say (shown in other units, a change of the chat) comes before the step to the other one.
         if (_history is not null && !_replaced && (_shown || _seen != Revision)) NoteStep("Other change", false);
-        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
+        Opens++; Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
     }
 
     // ---- undo and redo: small steps beside a kept copy of the model (ModelHistory; Ahmed 2026-12-31) ----
