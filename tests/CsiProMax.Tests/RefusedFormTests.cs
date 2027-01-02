@@ -305,15 +305,22 @@ static class RefusedFormTests
                 Alike(s, At("MG2.EDB"), "mode shape");
                 var back = Opened(Made(s, "b.EDB", new { how = "reinstate" }));
                 Check(back.Undeformed is { Kind: 0, Joints.Count: 0 } && back.Points.Count == 4 && back.Lines.Count == 8 && back.LineAssigns.Count == 16, $"back from the mode: {back.Points.Count} points, {back.Lines.Count} lines");
-                // A wall: its edges go along with its joints, and come back (a curve's fields 8 and 9 become 0, as on ETABS's frames).
-                static List<string> Walls(string file) => [.. ProgramModel.Open(file).Section(4).All("Shell").SelectMany(w => new[] { 20, 21, 22, 23, 24, 25, 26 }.Select(k => Dump(w.Items![k])).Concat(w.Items![7].Items!.SelectMany(c => c.Items!.Take(8)).Select(Dump)))];
+                // A floor, a wall and a link (UG1, a mode shape's largest 12 along X): every joint, frame, edge, axis and size as ETABS's; and a wall comes back.
+                static List<string> Walls(string file) => [.. ProgramModel.Open(file).Section(4).All("Link").Select(l => "link " + string.Join(",", l.Items!.Where(v => v.Name != "Guid" && v.Text is not { Length: 36 }).Select(Dump))), .. ProgramModel.Open(file).Section(4).All("Shell").SelectMany(w => new[] { 20, 21, 22, 23, 24, 25, 26 }.Select(k => Dump(w.Items![k])).Concat(w.Items![7].Items!.Select(Dump)))];
                 var wall = Path.Combine(AppContext.BaseDirectory, "samples", "wall-hinge-bars", "WH0.EDB");
                 var plain = Opened(wall);
+                var shaken = Opened(At("UG1.EDB"));
+                Check(shaken.Undeformed is { Kind: 2, Largest: 12, Direction: 1, Joints.Count: 8 }, "UG1 is not read as asked");
+                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X", displacements = Moves(shaken, 0.01) });
+                Alike(ug, At("UG1.EDB"), "mode shape with a floor, a wall and a link");
+                var other = Walls(ug).Zip(Walls(At("UG1.EDB"))).Where(w => !Near(w.First, w.Second)).ToList();
+                Check(other.Count == 0 && Walls(ug).Count == Walls(At("UG1.EDB")).Count, "floor, wall or link: " + string.Join("; ", other.Take(3)));
+                static bool Near(string a, string b) => a == b || double.TryParse(a, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-12 * Math.Abs(x);
                 object[] up = [.. plain.Areas[0].PointNames.Distinct().Select(p => (object)new object[] { p + "@" + plain.AreaAssigns[0].Story, 3.0, 4.0, 0.0 })];
                 var tilted = Made(wall, "w.EDB", new { how = "target", @case = plain.LoadCases.First(c => !AnalysisDefs.CaseType(c).StartsWith("Modal")).Name, scale = -1.0, displacements = up });
                 var upright = Made(tilted, "v.EDB", new { how = "reinstate" });
                 Check(Opened(tilted).Undeformed!.Joints.Count == 2 && !Walls(tilted).SequenceEqual(Walls(wall)), "the wall did not move");
-                var off = Walls(wall).Zip(Walls(upright)).Where(w => w.First != w.Second).ToList();
+                var off = Walls(wall).Zip(Walls(upright)).Where(w => !Near(w.First, w.Second)).ToList();
                 Check(off.Count == 0, "the wall is not back: " + string.Join("; ", off.Take(2)));
                 var once = new OfflineEtabs(); once.Replace(Opened(At("MG0.EDB")), At("MG0.EDB"));
                 HandModel.Handle(once, JsonSerializer.SerializeToElement(new { tool = "modify_undeformed_geometry", args = new { how = "mode", @case = "Modal", mode = 2, max_displacement = 12.0, displacements = Moves(mode, 0.01) } }));
