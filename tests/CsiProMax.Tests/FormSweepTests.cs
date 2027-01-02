@@ -38,26 +38,27 @@ static class FormSweepTests
       const change = () => {
         const d = top(); if (!d) return "";
         const n = [...d.querySelectorAll("input")].filter(e => seen(e) && /^(text|number|)$/.test(e.getAttribute("type") || "") && e.value.trim() !== "" && !isNaN(+e.value.replace(/,/g, ""))), e = n.find(x => +x.value) || n[0];
-        if (e) { const was = e.value, v = +was.replace(/,/g, ""); e.focus(); e.value = String(v ? +(v * 1.1).toPrecision(4) : 1); fire(e); e.blur(); return was + " to " + e.value; }
+        if (e) { const was = e.value, v = +was.replace(/,/g, ""); e.focus(); e.value = String(Number.isInteger(v) && v < 100 ? v + 1 : +(v * 1.1).toPrecision(4)); fire(e); e.blur(); return was + " to " + e.value; }
         const c = [...d.querySelectorAll("input[type=checkbox]")].find(seen); if (c) { c.click(); return "a tick"; }
         const r = [...d.querySelectorAll("input[type=radio]")].find(x => seen(x) && !x.checked); if (r) { r.click(); return "a choice"; }
         const s = [...d.querySelectorAll("select")].find(x => seen(x) && x.options.length > 1); if (s) { s.selectedIndex = (s.selectedIndex + 1) % s.options.length; fire(s); return "a list"; }
         return "";
       };
-      const pick = () => { sel.clear(); selJ.clear(); const f = frames.findIndex(o => o.kind === "beam"), a = areas.findIndex(o => o.kind === "floor"); if (frames.length) sel.add(Math.max(f, 0) + 1); if (areas.length) sel.add(Math.max(a, 0) + frames.length + 1); const j = [...pointXyz.keys()][0]; if (j !== undefined) selJ.add(j); selChanged(); };
+      // A beam, a floor and a joint; a column or a wall for a form that is about those.
+      const pick = name => { sel.clear(); selJ.clear(); const f = frames.findIndex(o => o.kind === (/Column|Brace/.test(name) ? "column" : "beam")), a = areas.findIndex(o => o.kind === (/Wall|Pier|Spandrel/.test(name) ? "wall" : "floor")); if (frames.length) sel.add(Math.max(f, 0) + 1); if (areas.length) sel.add(Math.max(a, 0) + frames.length + 1); const j = [...pointXyz.keys()][0]; if (j !== undefined) selJ.add(j); selChanged(); };
       const ok = async () => { for (let k = 0; k < 4 && top(); k++) { const was = top(), b = press(/^(OK|Done|Yes)$/); await wait(450); if (!b || top() === was) break; } };
       const sweep = async () => {
         await wait(2500);
         const all = [], walk = (l, p) => { for (const i of l || []) { if (!i) continue; const n = p + " > " + String(i[0]).replace(/<[^>]*>/g, ""); if (Array.isArray(i[1])) walk(i[1], n); else if (/\.\.\.$/.test(n)) all.push([n, i[1]]); } }, M = menus();
         for (const m of ["Edit", "Define", "Draw", "Assign", "Analyze", "Design", "Options"]) walk(M[m], m);
-        const mine = all.filter(([n], k) => (ONLY ? n.includes(ONLY) : k % EVERY === FROM));
+        const mine = all.filter(([n], k) => (ONLY ? n.includes(ONLY) : [...n].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 99991, 7) % EVERY === FROM));
         for (const [name, a] of mine) {
           document.documentElement.dataset.step = (items.length + 1) + " " + name;
           if (SKIP.includes(name)) { items.push({name, ok: true, detail: "known to hang", skipped: true}); continue; }
           errs.length = sent.length = 0; let did = "", fail = "";
           try {
-            pick(); Promise.resolve(act(a)).catch(e => errs.push(String(e && e.message || e))); await wait(600);
-            if (top()) { const t = title(); if (press(/^Modify(\/Show)?\b.*/)) await wait(450); did = change(); if (press(/^Modify( Load)?$/)) await wait(200); await ok(); if (!edits().length && top()) did += ", not taken: " + (top().querySelector(".err") || $("hint")).textContent.slice(0, 120); }
+            pick(name); Promise.resolve(act(a)).catch(e => errs.push(String(e && e.message || e))); await wait(600);
+            if (top()) { const t = title(); if (press(/^Modify(\/Show)?\b.*/)) await wait(450); did = change(); if (!did && press(/^Add\b/)) { await wait(450); did = change(); } if (press(/^Modify( Load( Pattern)?)?$/)) await wait(200); await ok(); if (!edits().length && top()) did += ", not taken: " + (top().querySelector(".err") || $("hint")).textContent.slice(0, 120); }
             const quiet = async () => { for (let k = 0, n = 0; k < 200 && n < 4; k++) { await wait(50); n = busy ? 0 : n + 1; } }; await quiet();
             close();
             if (edits().length) { const r = await (await fetch("sweep-save", {method: "POST", body: name, headers: {"Content-Type": "application/json", "X-CPM-View": "1"}})).json(); if (r.said || !r.saved) fail = r.said || "the save did not answer: " + JSON.stringify(r); if (window.cpmPull) await window.cpmPull(); }
@@ -102,7 +103,7 @@ static class FormSweepTests
         var copy = ModelFile.FromJson(ModelFile.ToJson(model));
         try
         {
-            if (program == "sap2000") { var s = SdbSave.Save(file, copy, to); return s.Refused.Count > 0 || !s.Written ? string.Join("; ", s.Refused.DefaultIfEmpty("nothing was written")) : null; }
+            if (program == "sap2000") { var s = SdbSave.Save(file, copy, to); if (s.Refused.Count > 0) return string.Join("; ", s.Refused); return s.Written || ModelFile.ToJson(ProgramModelOpen.ReadItself(file)!.Model) == ModelFile.ToJson(model) ? null : "the model changed and nothing was written"; }
             var r = EdbSave.Save(file, copy, to);
             if (r.Refused.Count > 0) return string.Join("; ", r.Refused);
             if (!r.Written || EngineCases.Reopened(to, model) is not { } apart) return null;
@@ -111,7 +112,11 @@ static class FormSweepTests
             // of the file: a new line it has not got, or an old one it still has. The file keeps a number in seven digits (1.1699999959E-05 is 0.0000117).
             static string Seven(string line) => string.Join(" ", line.Split(' ').Select(w => double.TryParse(w, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v.ToString("G6", System.Globalization.CultureInfo.InvariantCulture) : w));
             var changed = EdbSave.Differences(ProgramModelOpen.ReadItself(file)!.Model, model).Select(Seven).ToHashSet();
-            var left = EdbSave.Differences(ProgramModelOpen.ReadItself(to)!.Model, model).Select(Seven).Where(changed.Contains).ToList();
+            var left = EdbSave.Differences(ProgramModelOpen.ReadItself(to)!.Model, model).Select(Seven).ToList();
+            // A line the file says more of is there; a line that is now the same on both sides too.
+            var file2 = left.Where(l => l.StartsWith("only in the file: ", StringComparison.Ordinal)).Select(l => l[18..]).ToList();
+            var engine = left.Where(l => l.StartsWith("only in the Engine: ", StringComparison.Ordinal)).Select(l => l[20..]).ToList();
+            left = [.. left.Where(changed.Contains).Where(l => l[12] == 'f' ? !engine.Exists(e => l[18..].StartsWith(e, StringComparison.Ordinal)) : !file2.Exists(f => f.StartsWith(l[20..], StringComparison.Ordinal)))];
             left.RemoveAll(l => l.Contains(": POINTASSIGN ", StringComparison.Ordinal) && l.EndsWith(" USERJOINT \"Yes\"", StringComparison.Ordinal));
             return left.Count == 0 ? null : string.Join(" | ", left);
         }
@@ -167,7 +172,7 @@ static class FormSweepTests
     public static IEnumerable<(string, Action)> All()
     {
         if (ViewerCheck.FindBrowser() is null) yield break;
-        const int parts = 3;
+        const int parts = 6;
         foreach (var program in new[] { "etabs", "sap2000", "safe" })
             for (var k = 0; k < parts; k++)
             {
