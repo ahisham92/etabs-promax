@@ -35,9 +35,15 @@ public sealed partial class EdbEdits
         // An auto select list's material is its sizes', which go on the copy with them.
         if (frame && field.Number > 0 && wasType != MaterialTypeAt((int)field.Number))
             foreach (var auto in list.Where(s => s.Field("Shape")?.Number == AutoSelectShape && s.Items![FrameSectionMaterial].Number == field.Number)) auto.Items![FrameSectionMaterial].Number = number;
-        if (frame && wasType != type) throw Refused($"section {section}, whose material is not a {(type == SteelType ? "steel" : "concrete")}");
         if (!frame && type != ConcreteType && wasType != type) NotProvenInEtabs($"material {material} on {section}, which is not a concrete");
         field.Number = number;
+        // A section given a steel for a concrete, or the other way: its form offers every material, and its frames are designed as the
+        // new one from now on, as when the material itself is made another type (SetMaterialType, ETABS 23.2).
+        if (frame && wasType != type)
+        {
+            NotProvenInEtabs($"material {material} on {section}, which was a {(type == SteelType ? "concrete" : "steel")} section");
+            GiveSectionAgain(section);
+        }
         // SAFE 20.1 also names the material on the section's outline (field 0 of its polygon: 5 for CPM-C40 on CPM-B1,
         // Ehab 2026-12-06).
         if (frame && IsSafe20)

@@ -30,11 +30,11 @@ public sealed partial class SdbEdits
         if (v is null)
         {
             if (classes.Items.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a vehicle class {name}.");
-            v = Model.Layouts.ReadRecord(GeneralVehicleSeed, Model.Version);
+            v = Model.Layouts.ReadRecord(GeneralVehicleSeed, ProvenVersion);
             SetText(v.Field("Name")!, name);
             vehicles.Items.Add(v);
             Count(vehicles);
-            var c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+            var c = Model.Layouts.ReadRecord(VehicleClassSeed, ProvenVersion);
             SetText(c.Field("Name")!, name);
             c.Field("Vehicles")!.Items![0].Field("Vehicle")!.Number = vehicles.Items.Count;
             classes.Items.Add(c);
@@ -43,7 +43,7 @@ public sealed partial class SdbEdits
         // One of SAP2000's own becomes a general vehicle, as its Convert To General Vehicle does (P2).
         else if (v.Field("Type")?.Text != "GEN") { MakeGeneral(v); ownWidths = true; }
         var list = v.Field("Axles")!;
-        var seed = Model.Layouts.ReadRecord(GeneralVehicleSeed, Model.Version).Field("Axles")!.Items![0];
+        var seed = Model.Layouts.ReadRecord(GeneralVehicleSeed, ProvenVersion).Field("Axles")!.Items![0];
         list.Items = loads.Select(l =>
         {
             var x = Clone(seed);

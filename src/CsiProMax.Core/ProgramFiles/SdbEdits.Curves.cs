@@ -67,7 +67,7 @@ public sealed partial class SdbEdits
         var arc = SapCurve.Points(type, [i[JX].Double, i[JY].Double, i[JZ].Double], [x, y, z], [j[JX].Double, j[JY].Double, j[JZ].Double], segments, radius);
 
         // The point records are a copy of the one SAP2000 wrote in a tendon's curve points (T01: TYPoint@1, three doubles).
-        var seed = Model.Layouts.ReadRecord(TendonSeed, Model.Version).Field("CurvePoints")?.Items?.FirstOrDefault() ?? throw NoTemplate("a curve point");
+        var seed = Model.Layouts.ReadRecord(TendonSeed, ProvenVersion).Field("CurvePoints")?.Items?.FirstOrDefault() ?? throw NoTemplate("a curve point");
         curvePoints.Items = arc.Select(p => { var c = Fresh(seed); SetDouble(c.Items![0], p[0]); SetDouble(c.Items[1], p[1]); SetDouble(c.Items[2], p[2]); return c; }).ToList();
         f[FCurveCount].Number = arc.Count;
         // Once SAP2000 has saved a curved frame again, field 45 has the length of each segment.

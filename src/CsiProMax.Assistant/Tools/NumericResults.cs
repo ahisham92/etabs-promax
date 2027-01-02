@@ -504,7 +504,6 @@ internal static class NumericResults
                         TraceLine($"{c} ({kind}, {cases[at]}) worked out against {main.Program.Name} for {asked.Count} elements: {off ?? "the same"}");
                         said.Add(off is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row for {asked.Count} elements spread over the model."
                             : $"{c} for {cases[at]} is not {main.Program.Name}'s and is not shown: what was worked out differs ({off}).");
-                        if (off is null && OtherModes(main, c, at) is { } few) said.Add(few);
                         continue;
                     }
                     if (why is null && !InFolder(folder, c, at) && !Read(main, c, [at], out why, out _)) silent = why;
@@ -514,8 +513,12 @@ internal static class NumericResults
                     said.Add(differs is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{c} for {cases[at]} is {main.Program.Name}'s: what was worked out is not the same ({differs}).");
                     // the worked out rows have every mode, the program's the first one: those are shown when they are the same
                     if (differs is null) WhenFree(() => File.Delete(CaseFile(folder, c, at)));
-                    if (differs is null && OtherModes(main, c, at) is { } others) said.Add(others);
                 }
+            // The elements that are not worked out, for every modal load case: a second one had none of them, as only the first is set against the program
+            // (the PC's full test of 0.5.3, 2027-01-02, fault F8: RS22's case MU, 1,416 rows of SAP2000's 1,488).
+            foreach (var c in Solved.Calls.OrderBy(c => Array.IndexOf(Order, c)).ToList())
+                for (var at = 0; at < cases.Count && silent is null; at++)
+                    if (Solved.MemberModes(c, cases[at]) && OtherModes(main, c, at) is { } others) said.Add(others);
             // A call read from the program whole has the first mode only, and every later mode was picked empty (an ETABS 21.2 example with a
             // deck and a steel beam, 2026-12-31: 40 rows of 480). Those are read again with every mode.
             foreach (var c in _calls.OrderBy(c => Array.IndexOf(Order, c)).ToList())

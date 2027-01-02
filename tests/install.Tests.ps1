@@ -113,15 +113,31 @@ $aiFile = Join-Path $root 'state' 'ai.txt'
 $output = (& $script -Zip $zip2 -Folder $folder -SettingsRoot $settings -NoRuntime -NoPlugins -AiFile $aiFile *>&1 | Out-String)
 Check (-not (Test-Path -LiteralPath $aiFile) -and $output -match 'The AI chat is on') 'a first install has the AI chat on, and writes no choice'
 $output = (& $script -Zip $zip2 -Folder $folder -SettingsRoot $settings -NoRuntime -NoPlugins -AiFile $aiFile -NoAI *>&1 | Out-String)
-Check ((Get-Content -Raw -LiteralPath $aiFile) -eq 'off' -and $output -match 'The AI chat is off') '-NoAI: the choice "off" is kept for every version to read'
-Check ($output -match 'Without the AI chat' -and $output -notmatch 'Claude Code on your own Claude plan') '-NoAI: the next steps say nothing of Claude Code'
+Check ((Get-Content -Raw -LiteralPath $aiFile) -eq 'off' -and $output -match 'CSI ProMax Engine alone') '-NoAI: the choice "off" is kept for every version to read'
+Check ($output -match 'Start "CSI ProMax Engine"' -and $output -notmatch 'Claude Code on your own Claude plan' -and $output -notmatch 'Add/Show Plugins') '-NoAI: the next steps start from the Engine, and say nothing of Claude Code or the Tools menus'
 Check ((Get-Content -Raw -LiteralPath $plugin) -eq 'second CsiProMaxPlugin.dll' -and $output -notmatch 'not installed') '-NoAI: the same package is installed'
 $output = (& $script -Zip $zip2 -Folder $folder -SettingsRoot $settings -NoRuntime -NoPlugins -AiFile $aiFile *>&1 | Out-String)
-Check ((Get-Content -Raw -LiteralPath $aiFile) -eq 'off' -and $output -match 'The AI chat is off') 'a plain run again keeps the choice (an update does not turn the chat back on)'
+Check ((Get-Content -Raw -LiteralPath $aiFile) -eq 'off' -and $output -match 'CSI ProMax Engine alone') 'a plain run again keeps the choice (an update does not turn the chat back on)'
 $output = (& $script -Zip $zip2 -Folder $folder -SettingsRoot $settings -NoRuntime -NoPlugins -AiFile $aiFile -WithAI *>&1 | Out-String)
 Check ((Get-Content -Raw -LiteralPath $aiFile) -eq 'on' -and $output -match 'The AI chat is on') '-WithAI turns the chat on again'
 $output = (& $script -Zip $zip2 -Folder $folder -SettingsRoot $settings -NoRuntime -NoPlugins -AiFile $aiFile -WithAI -NoAI *>&1 | Out-String)
 Check ($output -match 'not installed' -and $output -match 'not both') '-NoAI and -WithAI together are refused'
+# Without the AI it is the Engine alone: what an earlier install put in the Tools menus is taken out, another maker's
+# plug-in stays, and -WithAI puts CSI ProMax back (Ahmed 2027-01-02: "the one without AI becomes just engine only").
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..' 'keep-plugins.ps1') -Destination (Join-Path $package.FullName 'dist' 'keep-plugins.ps1')
+$zip3 = Join-Path $root 'CsiProMax-9.8.81.zip'
+Compress-Archive -Path (Join-Path $package.FullName '*') -DestinationPath $zip3
+$output = (& $script -Zip $zip3 -Folder $folder -SettingsRoot $settings -NoRuntime -AiFile $aiFile -WithAI *>&1 | Out-String)
+Check ((Text $etabs23).Contains(" PlugInPath=$plugin") -and (Text $safe22) -match 'CsiProMaxSafePlugin') '-WithAI: the Tools menus have CSI ProMax'
+$otherWas = Text $sap24
+$output = (& $script -Zip $zip3 -Folder $folder -SettingsRoot $settings -NoRuntime -AiFile $aiFile -NoAI *>&1 | Out-String)
+Check ((Text $etabs23) -notmatch 'CsiProMax' -and (Text $etabs23) -match 'NumberPlugIns=0' -and (Text $safe22) -notmatch 'CsiProMax') '-NoAI: CSI ProMax is taken out of the Tools menus'
+Check ((Text $sap24) -eq $otherWas -and $output -notmatch 'Tools > CSI ProMax|not installed') '-NoAI: a list with another plug-in is left alone, and no step names the Tools menu'
+& ([scriptblock]::Create((Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..' 'keep-plugins.ps1')))) -Folder $folder -SettingsRoot $settings -StateRoot (Split-Path -Parent $aiFile) -NoProcessCheck -Quiet
+$output = (& $script -Zip $zip3 -Folder $folder -SettingsRoot $settings -NoRuntime -AiFile $aiFile *>&1 | Out-String)
+Check ((Text $etabs23) -notmatch 'CsiProMax' -and (Text $safe22) -notmatch 'CsiProMax') 'and neither the keeper nor a plain run again puts it back'
+$output = (& $script -Zip $zip3 -Folder $folder -SettingsRoot $settings -NoRuntime -AiFile $aiFile -WithAI *>&1 | Out-String)
+Check ((Text $etabs23).Contains(" PlugInPath=$plugin") -and (Text $safe22) -match 'CsiProMaxSafePlugin' -and $output -match 'The AI chat is on') '-WithAI: the same PC has them again'
 # install-no-ai.ps1 is the same install with -NoAI: it downloads install.ps1, so here only its text is checked.
 $noAi = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..' 'install-no-ai.ps1')
 Check ($noAi -match 'raw\.githubusercontent\.com/ahisham92/etabs-promax/main/install\.ps1' -and $noAi -match '-NoAI' -and $null -ne [scriptblock]::Create($noAi)) 'install-no-ai.ps1 runs install.ps1 with -NoAI'

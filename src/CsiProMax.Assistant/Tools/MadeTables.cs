@@ -14,8 +14,8 @@ namespace CsiProMax.Assistant.Tools;
 internal sealed class MadeTables
 {
     private readonly object _lock = new();
-    private readonly Dictionary<string, (TableData Data, string Said)> _made = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, TableData> _own = new(StringComparer.Ordinal); // the program's own, read before the pack they belong to
+    private readonly Dictionary<string, (Kept Data, string Said)> _made = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Kept> _own = new(StringComparer.Ordinal); // the program's own, read before the pack they belong to
     private HashSet<string>? _shown;      // the tables of the pack shown last; null before one is
     private Thread? _cuts;
     private volatile bool _stop;
@@ -23,11 +23,22 @@ internal sealed class MadeTables
     /// <summary>What a table made from the files says of itself.</summary>
     internal static string Said(CsiProgram program) => $"not proven yet (made from {program.Name}'s result files; its own table comes next)";
 
+    /// <summary>A table kept: its rows as <see cref="PackRows"/> holds them, which each pack it goes into stands on too, so it is in the memory once.</summary>
+    private sealed record Kept(IReadOnlyList<string> Fields, System.Text.Json.JsonElement Rows)
+    {
+        public static Kept Of(TableData t) => new(t.Fields, PackRows.Held(t.Rows, int.MaxValue));
+    }
+
+    private static JsonObject Json(string name, Kept data, string? said) => new()
+    {
+        ["name"] = name, ["said"] = said, ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = JsonArray.Create(data.Rows),
+    };
+
     /// <summary>A table as a pack holds it.</summary>
     internal static JsonObject Json(string name, TableData data, string? said) => new()
     {
         ["name"] = name, ["said"] = said,
-        ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(data.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+        ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = PackRows.Of(data.Rows),
     };
 
     /// <summary>The pack about to be shown, with the tables made so far that it does not have.</summary>
@@ -53,8 +64,8 @@ internal sealed class MadeTables
             var more = new JsonObject();
             foreach (var (name, data) in tables)
             {
-                _made[name] = (data, said);
-                if (_shown?.Add(name) == true) more[name] = Json(name, data, said);
+                _made[name] = (Kept.Of(data), said);
+                if (_shown?.Add(name) == true) more[name] = Json(name, _made[name].Data, said);
             }
             return more.Count > 0 ? more : null;
         }
@@ -68,8 +79,8 @@ internal sealed class MadeTables
             var more = new JsonObject();
             foreach (var (name, data) in tables)
             {
-                _own[name] = data;
-                if (_shown?.Add(name) == true) more[name] = Json(name, data, null);
+                _own[name] = Kept.Of(data);
+                if (_shown?.Add(name) == true) more[name] = Json(name, _own[name], null);
             }
             return more.Count > 0 ? more : null;
         }
@@ -82,7 +93,7 @@ internal sealed class MadeTables
         lock (_lock)
         {
             foreach (var (name, t) in pack["tables"] as JsonObject ?? [])
-                if (t?["said"]?.ToString() is { } said && t["rows"] is JsonArray rows) _made.TryAdd(name, (new(Texts(t["fields"]), rows.Select(r => Texts(r).ToArray()).ToList()), said));
+                if (t?["said"]?.ToString() is { } said && t["rows"] is JsonArray rows) _made.TryAdd(name, (new(Texts(t["fields"]), System.Text.Json.JsonSerializer.SerializeToElement(rows)), said));
         }
         Into(pack);
     }
@@ -169,12 +180,11 @@ internal sealed class MadeTables
                 if (at.Skip(first).Any(i => i < 0)) { said.Add($"{name}: other columns ({string.Join(" ", fields)})"); continue; }
                 string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(i => mine[i] == "Station" ? StepRows.Place(v(i)) : v(i)));
                 var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
-                foreach (var r in t.Data.Rows) by.TryAdd(Key(i => r[i]), r);
+                foreach (var r in PackRows.Each(JsonArray.Create(t.Data.Rows))) by.TryAdd(Key(i => r[i]), r);
                 int values = 0, same = 0, absent = 0; string? odd = null; var others = 0;
-                foreach (var row in rows)
+                foreach (var r in PackRows.Each(rows))
                 {
-                    if (row is not JsonArray r) continue;
-                    string Own(int i) => i < 0 || at[i] < 0 || at[i] >= r.Count ? "" : r[at[i]]?.ToString() ?? "";
+                    string Own(int i) => i < 0 || at[i] < 0 || at[i] >= r.Length ? "" : r[at[i]];
                     if (!by.Remove(Key(Own), out var m)) { absent++; continue; }
                     static double N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
                     var most = Enumerable.Range(first, mine.Count - first).Max(i => Math.Abs(N(Own(i))));

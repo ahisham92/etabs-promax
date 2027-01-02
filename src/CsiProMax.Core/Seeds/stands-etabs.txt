@@ -1,0 +1,45 @@
+# ETABS's older records with each field at ETABS 23.2's place, for changing a file of 20.0 to 23.1 in its own version (Ahmed 2027-01-02:
+# a file is always saved in the version it has). Read by RecordLayouts.Stands only, over layouts-etabs.txt: reading a model for the
+# screen, and SAFE's files, go by the lines there. -d:Name is a field the old record has not: a value put there is refused by name.
+# A(...) is one 23.2 no longer has: it stays as it is, with the field before it.
+Combo@8: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*8 -b i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i -i b -b
+Combo@9: s:Name s:Guid s:Notes s i:Type i:NLoads L(o) b*9 i*9 d d d i b b b b i b b b i b b b b b b i i b b b b i i i i i -i b -b
+CompositeColumnPreferences@2: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4 V1914(W1914(d))
+CompositeColumnPreferences@3: s*2 i*4 d i*2 d*6 i*5 d*2 i*4 d*14 i*2 o:Eurocode4 A(d*2) V1914(W1914(d))
+CrackSec@4: i -i i d d d d d b b d d -d b b
+CrackSec@5: i -i i d d d d d b b d d d b b
+Frame@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*28 -b i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection o:MomentBeam o:LateralBrace o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh -g
+Frame@15: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*28 -b i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection o:MomentBeam o:LateralBrace o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh -g
+Frame@16: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*28 -b i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection o:MomentBeam o:LateralBrace o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh g
+FrameHingeAssign@1: s:Guid -i i L(o):Hinges o:Overwrite -o:Property -d -d -b -i -i -d -i -b
+GenWallHingeAssign@3: s:Guid b b b b o o o o i i i o:Overwrite V2105(b)
+FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*5 -d x5 -i -L:BuiltUpItems -i -L:JoistSpans x6 A(x34) (-i -i):Roots -i -i -i i L(o):Polygons i L(o):Rebars b b i i i L(d) -L:JoistCapacities i g i o:CoreBraceBRB o:TimeDependent -d -d -o:CompositeWall
+FrameSection@15: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*5 -d x5 -i -L:BuiltUpItems -i -L:JoistSpans x6 A(x34) (-i -i):Roots -i -i -i i L(o):Polygons i L(o):Rebars b b i i i L(d) -L:JoistCapacities i g i o:CoreBraceBRB o:TimeDependent d d -o:CompositeWall
+FrameSection@16: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*6 x5 i L(o):BuiltUpItems i L(d):JoistSpans x6 (i i):Roots i i -i i L(o):Polygons i L(o):Rebars b b i i i L(d) L(o:JoistCapacity):JoistCapacities i g i o:CoreBraceBRB o:TimeDependent d d -o:CompositeWall
+FrameSection@17: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*6 x5 i L(o):BuiltUpItems i L(d):JoistSpans x6 (i i):Roots i i i i L(o):Polygons i L(o):Rebars b b i i i L(d) L(o:JoistCapacity):JoistCapacities i g i o:CoreBraceBRB o:TimeDependent d d -o:CompositeWall
+Function@11: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*35 x11 d d s:Zip05 d d x12 d*9 i d i*4 d*15 i b d d*9 b i:SsS1From d d s:Zip d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv -i -i -d -d -d -i d*10 s:Island x15 d*33 i b i:NPoints L(o) o -d -d -d
+Function@12: s:Guid s:Name b i:FuncType i d*3 i:FreqUnit d:DampRatio i*2 d*35 x11 d d s:Zip05 d d x12 d*9 i d i*4 d*15 i b d d*9 b i:SsS1From d d s:Zip d:Ss d:S1 d:TL i:SiteClass d:Fa d:Fv i i d d d i d*10 s:Island x15 d*33 i b i:NPoints L(o) o -d -d -d
+Group@5: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i:CompositeDesign i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid A(s) -b b*19 -b*8
+Group@6: s:Name b:IsAll i:Color b b i:SteelDesign i:ConcreteDesign i:CompositeDesign i i i i b b i:NPoints L(i) i:NLines L(i) i:NAreas L(i) (i L(i))*9 s:Guid b*24 -b*4
+HingeProperty@9: d d d:0.1 d:1.0 i i d:0.1 d:1.0 -o:ASCE4123 o:ASCE4117 o:ASCE4113 o:Caltrans d*5 o:BRB b d o:Degrading b d d b
+Shell@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio o:CrackedSection o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) L(o):WindPressures b*12 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V1918(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*9 d:RibX d:RibY b*32 -g:SlabDesign
+Shell@29: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio o:CrackedSection o:Hinge b o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) L(o):WindPressures b*12 i i:NumMeshPoints L(o) i:NumMeshElements L(o) o:WallReinforcement o:Legs o:LegMaterials V1918(i) L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*9 d:RibX d:RibY b*32 -g:SlabDesign
+ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d -d -d b i d i i L(i) b i b o:TimeDependent b -o:CompositeWall
+ShellProperty@9: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d -d -d b i d i i L(i) b i b o:TimeDependent b o:CompositeWall
+StressStrainCurve@5: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d d d d d i b s s d o:Acceptance b i -b -b -b
+StressStrainCurve@6: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d d d d d i b s s d o:Acceptance b i b b b A(b)
+PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i:Option i:Soil i:Footing d:Period i d d d d i) -i   # files of ETABS 20.3 have 4 (Ahmed's PC 2027-01-02)
+AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d A(d i i) d d d d   # as SAFE 20.1's own save puts its values: the last four are 23.2's (EdbSafeValues.Spring)
+PunchResult@1: o b*202 -b*73 L(i) L(i) o o   # 73 fewer bytes of a joint's punching results, which of them is not known: read by nothing but the two lists after them (the joint's connected objects)
+HingeOverwrite@2: b d b -b d
+S_StripStationCutDesign@5: d d d d d d b b i b*162 -b*32 i L(o)
+S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o) -d
+# The lists of bays: ETABS 20 and 21 have none of the links (list 5), so the walls, floors and null areas come one place earlier there.
+Section.19.16@3: L(o)*5 -L L(o)*3
+Section.19.18@3: L(o)*5 -L L(o)*3
+Section.20.01@3: L(o)*5 -L L(o)*3
+Section.20.04@3: L(o)*5 -L L(o)*3
+Section.21.03@3: L(o)*5 -L L(o)*3
+Section.21.05@3: L(o)*5 -L L(o)*3
+Section.21.20@3: L(o)*5 -L L(o)*3
+Section.21.21@3: L(o)*5 -L L(o)*3

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Checks.Stability;
@@ -104,7 +105,7 @@ static class RunMonitorTests
             Check(scratch.Contains("CsiInstalls.Chosen(_program)") && scratch.Contains("GetMethod(\"CreateObject\", [typeof(string)])!.Invoke(helper, [chosen.Exe])"), "the window starts the chosen version");
             var bridge = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Plugin/ApiBridge.cs"));
             Check(bridge.Contains("progId.EndsWith(\".exe\"") && bridge.Contains("GetMethod(\"CreateObject\""), "older programs through PowerShell start the chosen version too");
-            Check(page.Contains("function engineNoticeShow(st)") && page.Contains("last = st; paint(); engineNoticeShow(st);"), "the Run Monitor shows the notice of another version");
+            Check(page.Contains("function engineNoticeShow(st)") && page.Contains("last = st; if (!st.done) engineWaits(st.waiting); paint(); engineNoticeShow(st);"), "the Run Monitor shows the notice of another version");
             var run = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(run.Contains("[\"notice\"] = _notice?.DeepClone()") && run.Contains("so it goes in as its text file"), "the run goes on and says so, with the import messages");
             var field = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/FieldTest.cs"));
@@ -641,7 +642,7 @@ static class RunMonitorTests
             Check(page.Contains("program === \"sap2000\" ? sapOpt(\"Sound\") : etoMisc(\"AniSound\")") && page.Contains("moving = true; animSound(now);"), "a mode shape's animation has its sound when the option is on");
             Check(run.Contains("var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;") && run.Contains("finally { oneRead?.Dispose();"), "the first tables are read once, not again for the full pack (Ahmed's run 2026-11-29)");
             Check(page.Contains("const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;") && page.Contains("on('[data-act=\"eng:clear\"]', modelLocked());")
-                && page.Contains("engine.running = true;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
+                && page.Contains("engineWaits(j.waiting);") && page.Contains("const on = !waiting;") && page.Contains("engine.running = on;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
         });
         yield return ("save: a model is saved beside the window's thread, nothing else starts meanwhile, and the window closes after it (F126, 2027-01-02)", () =>
         {
@@ -733,10 +734,19 @@ static class RunMonitorTests
                     o.Replace(Made("Tower"), At("A")); Check(Shown() == "A", "A again");
                     o.Replace(Made("Changed outside"), At("A")); EngineRun.Changed(o);
                     Check(Has("A") && Shown() is null, target + ": a file changed elsewhere keeps its result file and is shown without it");
-                    // a change removes the results of the model that changed, and of no other
+                    // A change takes the results off the model and leaves their files; Undo shows them again, and a design setting leaves the analysis's (F21, 2027-01-02).
                     o.Replace(Made("Tower"), At("B")); Check(Shown() == "B", "B again");
                     o.Edit(m => m.Stories[^1].Height += 1);
-                    Check(EngineRun.Changed(o)["removed"]!.ToString().EndsWith("B.cpmx") && !Has("B") && Has("A") && Has("C"), target + ": only B's go");
+                    Check(EngineRun.Changed(o)["aside"]!.GetValue<bool>() && Has("B") && Shown() is null, target + ": a changed model has no results, and their files stay");
+                    o.GoSteps(true, 1);
+                    Check(Shown() == "B" && EngineRun.Changed(o)["kept"]!.GetValue<bool>(), target + ": Undo shows them again");
+                    o.Edit(m => (m.LineAssigns[0].Tables ??= [])["Concrete Beam Overwrites - ACI 318-19"] = [new() { ["DesignSect"] = "X" }]);
+                    Check(EngineRun.Changed(o) is var set && set["kept"]!.GetValue<bool>() && set["design_changed"]!.GetValue<bool>(), target + ": a design section leaves the analysis's results");
+                    o.Edit(m => m.Stories[^1].Height += 1); EngineRun.Changed(o); o.GoSteps(true, 1);
+                    Check(EngineRun.Saved(o, () => null) is var back && back["pack_file"]!.ToString().EndsWith("B.cpmx") && back["design_changed"]!.GetValue<bool>(), target + ": shown again without the design's");
+                    // Saved with the change: they are of no model any more, and no other file's go with them.
+                    o.Edit(m => m.Stories[^1].Height += 1); EngineRun.Changed(o); o.SaveAs(At("B"));
+                    Check(!Has("B") && Has("A") && Has("C"), target + ": a save over the file takes only B's");
                     EngineRun.Unlock(o);
                 }
                 finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
@@ -1372,6 +1382,122 @@ static class RunMonitorTests
             back.Add(new TableData(["Case", "Step", "F"], [["Modal", "2", "3"]]));
             back.Add(new TableData([], []));
             Check(string.Join(" / ", back.Whole().Rows.Prepend(back.Whole().Fields.ToArray()).Select(r => string.Join(",", r))) == "Case,Step,F / Dead,,1 / Modal,2,3", "a later column");
+        });
+
+        yield return ("run report: a design's trouble is counted by members, not by rows, one a story (the test of 0.5.3, F12, 2027-01-02)", () =>
+        {
+            var rows = new JsonArray();
+            foreach (var story in new[] { "Story1", "Story2" }) foreach (var c in new[] { "C1", "C2" }) for (var at = 0; at < 3; at++) rows.Add(new JsonArray(story, c, at.ToString(), c == "C1" ? "O/S #2" : "No Message", ""));
+            var said = RunLog.DesignTrouble(new JsonObject { ["Concrete Column Design Summary - ACI 318-19"] = new JsonObject { ["fields"] = new JsonArray("Story", "Label", "Station", "Status", "WarnMsg"), ["rows"] = rows } });
+            Check(said.Count == 1 && said[0]!["failing"]!.GetValue<int>() == 2, said.ToJsonString());
+        });
+
+        yield return ("engine run: a design picked in ETABS's menu is left out when the model has nothing of it, so its window stays behind (F11, 2027-01-02)", () =>
+        {
+            string[] every = ["steel", "concrete", "composite", "composite_column", "joist", "shear_wall", "slab", "shell", "connection"];
+            var m = Templates.ConcreteFrame("F", [6, 6], [6], 2, 3);
+
+            if (!m.Materials.Exists(x => x.Type == "Steel")) m.Materials.Add(new Material { Name = "A992Fy50", Lines = [["TYPE", "\"Steel\""]] }); // every new ETABS model has one, used or not
+            Check(EngineRun.NothingFor(CsiProgram.Etabs, m, every).SequenceEqual(["joist", "shear_wall", "shell", "connection"]), string.Join(",", EngineRun.NothingFor(CsiProgram.Etabs, m, every)));
+            Check(EngineRun.NothingFor(CsiProgram.Safe, m, every).Count == 0, "only ETABS has them in its menu alone");
+            m.LineAssigns[0].Extra.Add(["PIER", "P1"]);
+            m.Materials.Add(new Material { Name = "A992" }); m.FrameSections.Add(new FrameSection { Name = "J", }); m.LineAssigns[1].Section = "J";
+            Check(EngineRun.NothingFor(CsiProgram.Etabs, m, every).SequenceEqual(["shell"]), "a label, a material and a section whose kind is not known are left to ETABS");
+        });
+
+        yield return ("large table: the program's rows are held as text and come back value for value, in a fraction of the memory (2027-01-02)", () =>
+        {
+            const int width = 24, count = 40_000;
+            string V(int r, int c) => c switch { 0 => "Story" + r % 7, 1 => "", 2 => "Böden ° ✓ " + r % 3, _ => (r * 31 + c * 1.37).ToString("R", System.Globalization.CultureInfo.InvariantCulture) };
+            var all = new string[count * width];
+            for (var r = 0; r < count; r++) for (var c = 0; c < width; c++) all[r * width + c] = V(r, c);
+            var before = GC.GetTotalMemory(true);
+            var rows = new CsiProMax.Assistant.Etabs.TableRows(width);
+            for (var r = 0; r < count; r++) rows.Add(all, r * width);
+            rows.Done();
+            var held = (GC.GetTotalMemory(true) - before) / 1048576.0;
+            Check(rows.Count == count && held < 14, $"{held:0} MB for {count} rows");
+            var n = 0;
+            foreach (var row in rows) { for (var c = 0; c < width; c++) if (row[c] != V(n, c)) throw new Exception($"row {n}, column {c}: {row[c]}"); n++; row[3] = "changed"; }
+            Check(n == count && rows[count - 1].SequenceEqual(Enumerable.Range(0, width).Select(c => V(count - 1, c))) && rows[17][3] == V(17, 3), "every value as given, and a row given is the reader's own");
+        });
+        yield return ("pack: large tables handed to the window stand on the disk, and come back row for row, by load case and by name (Ahmed 2027-01-02)", () =>
+        {
+            var (least, part) = (LaterRows.LeastValues, LaterRows.PartBytes);
+            try
+            {
+                LaterRows.LeastValues = 1000; LaterRows.PartBytes = 2000;
+                var rows = Enumerable.Range(0, 900).Select(i => new[] { "Étage\n" + i % 7, (i % 50).ToString(), i % 3 == 0 ? "Dead" : "Modal", i % 3 == 0 ? "" : "Mode", i % 3 == 0 ? "" : (i % 3).ToString(), (i * 0.5).ToString(System.Globalization.CultureInfo.InvariantCulture) }).ToList();
+                var pack = new JsonObject { ["tables"] = new JsonObject { ["Big"] = MadeTables.Json("Big", new(["Story", "UniqueName", "OutputCase", "StepType", "StepNum", "F1"], rows), null), ["Small"] = MadeTables.Json("Small", new(["A"], [["1"]]), null) } };
+                var was = pack.ToJsonString(); var held = LaterRows.Held;
+                var given = LaterRows.Given(new JsonObject { ["pack"] = JsonNode.Parse(was) })["pack"]!["tables"]!;
+                Check(given["Small"]!["rows"]!.AsArray().Count == 1 && given["Big"]!["rows"] is null && LaterRows.Held == held + 1, "only the large table stands on the disk");
+                var late = given["Big"]!["late"]!; var key = late["key"]!.ToString();
+                JsonArray Ask(string what) => JsonNode.Parse(LaterRows.Answer($"?key={key}&{what}") ?? throw new Exception("no answer to " + what))!.AsArray();
+                Check((int)late["count"]! == 900 && late["head"]!.AsArray().Count == 300 && late["kinds"]!.AsArray().Count == 3 && (int)late["by"]! == 2, late.ToJsonString()[..200]);
+                var back = new string[900][];
+                foreach (var p in Ask("part=" + string.Join(",", Enumerable.Range(0, (int)late["parts"]!)))) for (var k = 0; k < p!["r"]!.AsArray().Count; k++) back[(int)p["i"]![k]!] = p["r"]![k]!.AsArray().Select(v => v!.ToString()).ToArray();
+                Check(Enumerable.Range(0, 900).All(i => back[i].SequenceEqual(rows[i])), "every row in its place");
+                var second = Ask("part=" + string.Join(",", late["of"]![1]!.AsArray())).SelectMany(p => p!["r"]!.AsArray()).ToList();
+                Check(second.Count == 300 && second.All(r => r![4]!.ToString() == "1"), "one mode's rows alone");
+                var named = Ask("with=" + Uri.EscapeDataString("7") + ",nobody").Select(r => string.Join("|", r!.AsArray())).ToList();
+                Check(named.Count == 18 && named.SequenceEqual(rows.Where(r => r[1] == "7").Select(r => string.Join("|", r))), "an object's rows by its name, in their order: " + named.Count);
+                Check(LaterRows.Answer($"?key={key}&part=9999") is null && LaterRows.Answer("?free=" + key) is not null && LaterRows.Answer($"?key={key}&part=0") is null, "let go of when the page has");
+            }
+            finally { (LaterRows.LeastValues, LaterRows.PartBytes) = (least, part); }
+        });
+
+        yield return ("pack: a table's rows held as their text are the rows they were, value for value, in less than half the memory (Ahmed 2027-01-02)", () =>
+        {
+            string[] odd = ["", "a \"quoted\" name", "back\\slash", "Étage 1 طابق", "line\nbreak", "-0.", "1.5E-05", "<b>&'", "\u0001"];
+            var rows = Enumerable.Range(0, 60000).Select(i => new[] { "Story" + i / 9000, odd[i % odd.Length], i.ToString(System.Globalization.CultureInfo.InvariantCulture), (i * 0.37).ToString(System.Globalization.CultureInfo.InvariantCulture), null! }).ToList();
+            static JsonArray Before(IEnumerable<string[]> r) => new(r.Select(x => (JsonNode)new JsonArray(x.Select(v => (JsonNode)v).ToArray())).ToArray());
+            // Eight of them, as the reader's own room, which .NET keeps for the next, would count against one.
+            var none = GC.GetTotalMemory(true); var old = Before(rows); var was = GC.GetTotalMemory(true) - none;
+            var eight = Enumerable.Range(0, 8).Select(_ => PackRows.Of(rows)).ToList(); var takes = (GC.GetTotalMemory(true) - none - was) / 8; var now = eight[0];
+            if (takes * 2 > was) throw new Exception($"{takes:N0} bytes against {was:N0} before");
+            if (old.ToJsonString() != now.ToJsonString()) throw new Exception("the rows are written otherwise");
+            if (old.ToJsonString() != System.Text.Encoding.UTF8.GetString(PackRows.Utf8(now))) throw new Exception("the page is given other rows");
+            foreach (var (held, what) in new[] { (now, "text"), (old, "objects"), (PackRows.Of(rows, 70), "the first 70"), (PackRows.Of(rows, 5), "the first 5") })
+            {
+                var k = 0;
+                foreach (var r in PackRows.Each(held)) { if (!r.SequenceEqual(rows[k].Select(v => v ?? ""))) throw new Exception($"row {k} of {what} is {string.Join("|", r)}"); k++; }
+                if (k != held.Count) throw new Exception($"{k} rows of {what}");
+            }
+            // A row changed or joined as the pack does it is changed in what is written and read.
+            ((JsonArray)now[3]!)[0] = "other"; now.Add(new JsonArray("x", 2.5, true, null));
+            var all = PackRows.Texts(JsonNode.Parse(PackRows.Utf8(now)) as JsonArray);
+            if (all[3][0] != "other" || string.Join("|", all[^1]) != "x|2.5|true|" || all.Count != rows.Count + 1) throw new Exception(string.Join("|", all[^1]));
+            GC.KeepAlive(old); GC.KeepAlive(eight);
+        });
+
+        yield return ("engine: what the page's answers leave behind goes back to Windows once it has been quiet, and the page asking every second doesn't put it off (Ahmed 2027-01-02)", () =>
+        {
+            var quiet = SpareMemory.Quiet;
+            try
+            {
+                SpareMemory.Quiet = TimeSpan.FromMilliseconds(600);
+                SpareMemory.Now(); var start = GC.CollectionCount(GC.MaxGeneration);
+                for (var i = 0; i < 80; i++) GC.KeepAlive(new byte[1 << 20]);
+                start = GC.CollectionCount(GC.MaxGeneration);
+                SpareMemory.Soon();
+                for (var i = 0; i < 40 && GC.CollectionCount(GC.MaxGeneration) == start; i++) { Thread.Sleep(100); SpareMemory.Soon(); }
+                if (GC.CollectionCount(GC.MaxGeneration) == start) throw new Exception("nothing was cleared in 4 s");
+                Thread.Sleep(200); start = GC.CollectionCount(GC.MaxGeneration);
+                for (var i = 0; i < 10; i++) { SpareMemory.Soon(); Thread.Sleep(100); }
+                if (GC.CollectionCount(GC.MaxGeneration) != start) throw new Exception("it was cleared again with nothing made since");
+            }
+            finally { SpareMemory.Quiet = quiet; }
+        });
+
+        yield return ("engine run: a Run's memory is given back once its work has returned, not from inside it (23 GB after the large Run, error 48, 2027-01-02)", () =>
+        {
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs")).Replace("\r\n", "\n");
+            var work = run.IndexOf("    private static void Work(", StringComparison.Ordinal);
+            var end = run.IndexOf("\n    }\n", work, StringComparison.Ordinal);
+            Check(work > 0 && end > work && !run[work..end].Contains("GiveBack("), "all that Work has read is still held while it runs, so nothing would go back");
+            Check(run.Contains("Post(() => { try { Work(") && run.Contains("finally { turn?.Dispose(); GiveBack(folder); } });"), "the worker gives it back after Work");
+            Check(run.Contains("lock (Gate) if (!_running) _made = new();"), "the tables made from the files are let go too");
         });
 
         yield return ("run report: results that did not come back are named, never \"no warnings\" (large timed run, 2026-12-23)", () =>

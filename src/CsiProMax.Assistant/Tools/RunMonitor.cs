@@ -452,7 +452,7 @@ public static class RunLog
 
     /// <summary>
     /// The design rows that did not pass or carry a message, from the pack's design tables (ETABS, SAP2000 and SAFE all
-    /// write a status, an error and a warning field): how many per table, and the first few with their object.
+    /// write a status, an error and a warning field): how many members per table, and the first few with their object.
     /// </summary>
     public static JsonArray DesignTrouble(JsonObject? tables)
     {
@@ -468,22 +468,25 @@ public static class RunLog
             var warn = Col("WarnMsg", "WarningMsg", "Warnings", "WarningMessage");
             var obj = Col("Label", "Frame", "Pier", "Spandrel", "Strip", "StripObject", "Point", "Area", "Name", "UniqueName");
             if (status < 0 && err < 0 && warn < 0) continue;
-            int fail = 0, errors = 0, warnings = 0;
+            // Members, not rows: a column has a row for each of its stations, and 64 columns stood as "100 do not pass" (the test of 0.5.3, F12, 2027-01-02).
+            var one = Col("UniqueName", "Unique Name"); var story = Col("Story");
+            HashSet<string> failing = [], wrong = [], warned = [];
             var examples = new JsonArray();
-            foreach (var r in t["rows"] as JsonArray ?? [])
+            foreach (var row in PackRows.Each(t["rows"] as JsonArray))
             {
-                if (r is not JsonArray row) continue;
-                string V(int i) => i >= 0 && i < row.Count ? row[i]?.ToString() ?? "" : "";
+                string V(int i) => i >= 0 && i < row.Length ? row[i] : "";
                 // A program writes "No Message" on every member that is fine, in all three fields (design-small Run, 2026-12-24).
                 bool Said(string v) => v.Trim().Length > 0 && !v.Trim().Equals("No Message", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("No Messages", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("None", StringComparison.OrdinalIgnoreCase) && v.Trim() != "0";
                 var s = V(status);
                 var bad = s.Contains("O/S", StringComparison.OrdinalIgnoreCase) || s.Contains("Overstress", StringComparison.OrdinalIgnoreCase) || s.Contains("Fail", StringComparison.OrdinalIgnoreCase) || s.Contains("Error", StringComparison.OrdinalIgnoreCase) || s.Trim() == "NG";
                 var e = Said(V(err)); var w = Said(V(warn));
-                if (bad) fail++; if (e) errors++; if (w) warnings++;
+                var member = V(one) is { Length: > 0 } unique ? unique : V(story) + "\t" + V(obj);
+                if (bad) failing.Add(member); if (e) wrong.Add(member); if (w) warned.Add(member);
                 // One line an object and message: SAP2000's shell design says the same at every joint, load case and step of an area (504 rows, 2026-12-24).
                 if ((bad || e) && examples.Count < 8 && !examples.Any(x => x!["object"]!.ToString() == V(obj) && x["status"]!.ToString() == s && x["message"]!.ToString() == (e ? V(err) : V(warn))))
                     examples.Add(new JsonObject { ["object"] = V(obj), ["status"] = s, ["message"] = e ? V(err) : V(warn) });
             }
+            int fail = failing.Count, errors = wrong.Count, warnings = warned.Count;
             if (fail + errors + warnings == 0) continue;
             // ETABS has the same answer in several tables of one design (an envelope, a summary, one for castellated beams): said once (one beam stood in the report four times, 2027-01-01).
             string Kind(string table) => string.Join(" ", table.Split(' ').TakeWhile(w => !w.Equals("Design", StringComparison.OrdinalIgnoreCase)));

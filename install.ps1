@@ -10,6 +10,7 @@
 #      it. When the PC has none, Microsoft's own install script puts it in your user folder (no administrator rights).
 #   4. Adds "CSI ProMax" to the Tools menu of each ETABS, SAFE and SAP2000 found for this Windows user, when that
 #      program is closed and has no other plug-in. A copy of the program's settings file is kept beside it first.
+#      With -NoAI nothing is added there, and what an earlier install added is taken out.
 #   5. Keeps it there: a small hidden task at every sign-in (keep-plugins.ps1) adds it back when a program has emptied
 #      its plug-in list. To remove CSI ProMax: irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/uninstall.ps1 | iex
 #   Also: the Modeler's model files (.cpme for ETABS, .cpms for SAP2000, .cpmf for SAFE, and the older .cpm) open in
@@ -26,10 +27,11 @@
 #     -Preview        say what would be added to the Tools menus, and change none of them
 #     -Zip <file>     a CsiProMax-<version>.zip you already have, instead of downloading
 #     -From <address> with -Tag: where that release's files are, instead of this repository's releases (for tests)
-#     -NoAI           CSI ProMax without the AI chat: the Modeler, the 3D view, review packs and the Viewer only, with
-#                     no Claude Code used or installed. The same as this line:
+#     -NoAI           CSI ProMax Engine alone: no AI chat, no Claude Code used or installed, and nothing in the Tools
+#                     menu of ETABS, SAFE or SAP2000. The Engine is the same one. The same as this line:
 #                       irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install-no-ai.ps1 | iex
-#     -WithAI         the AI chat on again (the default for a first install)
+#     -WithAI         the Engine with the AI chat, and the assistant in the Tools menus (the default for a first
+#                     install). Models, settings and updates stay when a PC goes from one to the other.
 #     -Packs          keep the review pack beside each model up to date by itself after every analysis and design
 #                     (off by default: it reads every result table after each run, which keeps a large model busy;
 #                     puts packs-on.txt in %LOCALAPPDATA%\CsiProMax). -NoPacks turns it off again.
@@ -484,7 +486,9 @@ function Install-CsiProMax {
         }
         elseif ($NoAI) { $aiOn = $false }
         if ($aiOn) { Say '  The AI chat is on. To install without it, use install-no-ai.ps1 (see INSTALL.txt).' }
-        else { Say '  The AI chat is off: the Modeler, the 3D view, review packs and the Viewer, with no Claude Code used or installed.' 'Green' }
+        else { Say '  CSI ProMax Engine alone: no AI chat, no Claude Code used or installed, and nothing in the Tools menus.' 'Green' }
+        # Ahmed 2027-01-02: two installations. Without the AI it is the Engine only, so the Tools menus are for the other one.
+        $menus = $aiOn -and -not $NoPlugins
 
         # 3. The .NET 8 Desktop Runtime.
         if ($onWindows -and -not $NoRuntime) {
@@ -524,7 +528,8 @@ function Install-CsiProMax {
                 }
                 $packRuntime = Find-DesktopRuntime
                 if ($packRuntime) { [IO.File]::WriteAllText((Join-Path $state 'packs.txt'), ('on|' + (Join-Path $packRuntime.Root 'dotnet.exe') + '|' + $Folder)) }
-                if ((Test-Path -LiteralPath $offFile) -or -not (Test-Path -LiteralPath $chosenFile)) { Say '  Review packs are made when you ask for them (export pack in the chat), not after every run. To have them written after every run: run this line with -Packs.' }
+                if (-not $aiOn) { }
+                elseif ((Test-Path -LiteralPath $offFile) -or -not (Test-Path -LiteralPath $chosenFile)) { Say '  Review packs are made when you ask for them (export pack in the chat), not after every run. To have them written after every run: run this line with -Packs.' }
                 else { Say '  After every analysis and design, the review pack (.cpmx) beside the model is written again by itself.' 'Green' }
             }
             catch { Say "  (The review pack watcher could not be set up: $($_.Exception.Message))" 'Yellow' }
@@ -606,7 +611,7 @@ function Install-CsiProMax {
 
         # 4. The Tools menu of each program.
         $byHand = $false
-        if (-not $NoPlugins) {
+        if ($menus) {
             $root = $SettingsRoot
             if (-not $root -and $env:LOCALAPPDATA) { $root = Join-Path $env:LOCALAPPDATA 'Computers and Structures' }
             $found = @()
@@ -656,7 +661,7 @@ function Install-CsiProMax {
         # a script or another tool, closed by force, reset by its own update), and with Tools > CSI ProMax gone there
         # is no way left to open CSI ProMax so it can put itself back (a tester's PC, 2026-11-26). keep-plugins.ps1 runs
         # hidden from every sign-in and adds CSI ProMax back to each program whose list lost it.
-        if ($onWindows -and -not $NoPlugins -and -not $NoKeeper -and -not $Preview -and -not $SettingsRoot) {
+        if ($onWindows -and $menus -and -not $NoKeeper -and -not $Preview -and -not $SettingsRoot) {
             try {
                 $keeper = Join-Path $Folder 'keep-plugins.ps1'
                 if (-not (Test-Path -LiteralPath $keeper)) {
@@ -670,10 +675,27 @@ function Install-CsiProMax {
             catch { Say "  (CSI ProMax could not set itself to stay in the Tools menus: $($_.Exception.Message) Run this line again if Tools > CSI ProMax goes missing.)" 'Yellow' }
         }
 
+        # 4c. Without the AI: what an earlier install put in the Tools menus is taken out, with its sign-in task. Only CSI
+        # ProMax's own entry is touched. A program that is open now loses it when the Engine is next started after it closed.
+        if (-not $aiOn -and -not $NoPlugins -and -not $Preview) {
+            try {
+                $keeper = Join-Path $Folder 'keep-plugins.ps1'
+                if (Test-Path -LiteralPath $keeper) {
+                    $remove = @{ Remove = $true; PassThru = $true; Quiet = $true; Folder = $Folder }
+                    if ($SettingsRoot) { $remove.SettingsRoot = $SettingsRoot; $remove.NoProcessCheck = $true; if ($AiFile) { $remove.StateRoot = Split-Path -Parent $AiFile } }
+                    & ([scriptblock]::Create((Get-Content -Raw -LiteralPath $keeper))) @remove | ForEach-Object {
+                        if ($_.Status -eq 'others') { Say "  $($_.Label.PadRight(12)) has other plug-ins, so its list is left alone. To take CSI ProMax out: Tools > Add/Show Plugins in the program." 'Yellow' }
+                        elseif ($_.Status -eq 'open') { Say "  $($_.Label.PadRight(12)) is open: CSI ProMax leaves its Tools menu when CSI ProMax Engine is next started after the program is closed." 'Yellow' }
+                    }
+                }
+            }
+            catch { Say "  (An entry of an earlier install could not be taken out of the Tools menus: $($_.Exception.Message) CSI ProMax Engine does it at its next start.)" 'Yellow' }
+        }
+
         # The entry being there is not enough: the program must be able to create the plug-in when it is picked.
         # check.ps1 (installed with the rest) tries that as the program does it, for every program found.
         $checkFile = Join-Path $Folder 'check.ps1'
-        if (-not $Preview -and -not $NoPlugins -and (Test-Path -LiteralPath $checkFile)) {
+        if (-not $Preview -and $menus -and (Test-Path -LiteralPath $checkFile)) {
             try {
                 $check = [scriptblock]::Create((Get-Content -Raw -LiteralPath $checkFile))
                 if ($SettingsRoot) { $answer = & $check -PassThru -NoClipboard -SettingsRoot $SettingsRoot } else { $answer = & $check -PassThru -NoClipboard }
@@ -704,15 +726,20 @@ function Install-CsiProMax {
 
         Say ''
         Say 'Next' 'Cyan'
-        Say '  1. Open ETABS, SAFE or SAP2000 and a model, then Tools > CSI ProMax. The window opens beside the program.'
-        if ($aiOn) { Say '  2. The chat runs on Claude Code on your own Claude plan. The window offers to install it or sign in.' }
+        if ($aiOn) {
+            Say '  1. Open ETABS, SAFE or SAP2000 and a model, then Tools > CSI ProMax. The window opens beside the program.'
+            Say '  2. The chat runs on Claude Code on your own Claude plan. The window offers to install it or sign in.'
+        }
         else {
-            Say '  2. Without the AI chat. The "CSI ProMax Engine" shortcut (desktop and Start menu)'
-            Say '     works with no CSI program. To turn the chat on later: CSI ProMax menu, Turn the AI chat on.'
+            Say '  1. Start "CSI ProMax Engine" from the desktop or the Start menu, as many windows as you want. It needs no'
+            Say '     CSI program and no licence of one; only Run (Analyze and Design) starts ETABS, SAP2000 or SAFE.'
+            Say '  2. To have the AI chat as well: run the full install line with -WithAI (see INSTALL.txt). Your models and'
+            Say '     settings stay.'
         }
         Say "  3. On a PC other than the owner's, the Licence window shows this PC's code (SPM-....). Send it to the owner"
         Say '     and paste the key you get back.'
         Say ''
+        if (-not $aiOn) { return }
         if ($byHand -or $NoPlugins) { Say 'To add CSI ProMax by hand: Tools > Add/Show Plugins in the program, then' 'Cyan' }
         else { Say 'If Tools does not show CSI ProMax, add it by hand: Tools > Add/Show Plugins in the program, then' }
         foreach ($plugin in $plugins) {

@@ -204,7 +204,7 @@ static class ExtrasTests
         yield return ("extras: the Viewer and Modeler select joints and supports, open information on a right click, and filter the selection (Ahmed 2026-11-26)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            foreach (var part in new[] { "function jointsIn(p)", "function jointAt(p, x, y, r)", "function jointInfo(name)", "function rightClick(p, x, y, shift, cx, cy)", "function selFilter()", "function loadRowsOf(o)", "function showJointInTable(name, hit)", "addComment(t, {type: \"j\", kind: \"joint\"", "gotJ.forEach(n => selJ.add(n))", "function loadGrid(loads)", "[\"Filter Selection...\", \"selFilter\"" })
+            foreach (var part in new[] { "function jointsIn(p)", "function jointAt(p, x, y, r)", "function jointInfo(name)", "function rightClick(p, x, y, shift, cx, cy)", "function selFilter()", "function loadRowsOf(o)", "function showJointInTable(name, hit)", "addComment(t, {type: \"j\", kind: \"joint\"", "gotJ.forEach(n => pickOff ? selJ.delete(n) : selJ.add(n))", "function loadGrid(loads)", "[\"Filter Selection...\", \"selFilter\"" })
                 Check(html.Contains(part), "viewer.html lost " + part);
             var check = ViewerCheck.Script;
             foreach (var step in new[] { "selection: a left-to-right window round a support selects the support joint", "selection: right click on an object opens its information, with a Loads tab holding its loads", "selection: the Filter keeps only the checked kinds of the selection" })
@@ -260,12 +260,15 @@ static class ExtrasTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
-            foreach (var step in new[] { "StepNumber", "StepNum" })
+            foreach (var (step, late) in new[] { ("StepNumber", false), ("StepNum", false), ("StepNumber", true) })
             {
-                var js = $"const program = '{(step == "StepNum" ? "sap2000" : "etabs")}';" + "let forces, reacts, layerShown = null, caseSteps = new Set(); const later = {modes: new Set(), at: new Map()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
+                var js = $"const late = {(late ? "true" : "false")}, program = '{(step == "StepNum" ? "sap2000" : "etabs")}';" + "let forces, reacts, layerShown = null, caseSteps = new Set(); const later = {modes: new Set(), at: new Map()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("class CaseMap ") + Fn("function readLater(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
                     $"const P = {{tables: {{F: {{name: 'Element Forces - Frames', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'Station', 'M3'], rows: [['1', 'Modal', 'Mode', '1', '0', '10'], ['1', 'Modal', 'Mode', '2', '0', '20'], ['1', 'Dead', '', '', '0', '5']]}},\n" +
                     $"  R: {{name: 'Joint Reactions', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'FZ'], rows: [['7', 'Modal', 'Mode', '1', '3'], ['7', 'Modal', 'Mode', '2', '4'], ['7', 'Dead', '', '', '9']]}}}}}};\n" +
-                    "readForces(); readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
+                    // The same of a table whose rows stand on the disk: nothing is read before a load case is looked at, and then that one alone (2027-01-02).
+                    "const all = P.tables.F.rows, read = []; if (late) P.tables.F.rows = Object.assign([...all], {kinds: all, of: w => { read.push(w.join()); return w.map(i => all[i]); }});\n" +
+                    "readForces(); if (late) { const k = [...forces.keys()], none = read.length; forces.get(k[1]); if (k.length !== 3 || none || read.join(' ') !== '1') console.log('read too early: ' + k.length + ' ' + none + ' ' + read.join(' ')); }\n" +
+                    "readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
                 if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
                 Check(said == "Modal · Mode 1=10; Modal · Mode 2=20; Dead=5; Modal · Mode 1=3; Modal · Mode 2=4; Dead=9", step + ": " + said);
             }
@@ -1152,7 +1155,7 @@ static class ExtrasTests
         yield return ("Ahmed 2026-11-27: Run asks Analyze only / Analyze and Design / Design only, opens the design types only for a design, and the job counts as closed only when the program's process has ended", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            var run = html[html.IndexOf("async function engineRun(mode)", StringComparison.Ordinal)..html.IndexOf("async function engineStart(ask)", StringComparison.Ordinal)];
+            var run = html[html.IndexOf("async function engineRun(mode", StringComparison.Ordinal)..html.IndexOf("async function engineStart(ask)", StringComparison.Ordinal)];
             foreach (var marker in new[] { "> Analyze only</label>", "> Analyze and Design</label>", "> Design only</label>", "Select All", "Clear All", "x.disabled = m === \"a\"", "analyse: m !== \"d\"", "Tick at least one design to run." })
                 Check(run.Contains(marker, StringComparison.Ordinal), "the Run form has no " + marker);
             var engine = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
@@ -1182,7 +1185,7 @@ static class ExtrasTests
                 var view = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Panel", "Host", "ModelView.cs"));
                 Check(view.Contains("path == \"run\" ? RunAsync(body)") && view.Contains("EngineRun.Start(offline, design)"), "the Engine window cannot start a run");
                 var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-                Check(html.Contains("[\"Run Analysis...\", \"eng:run\", \"F5\"]") && html.Contains("async function engineRun(mode)"), "Analyze > Run Analysis is not in the Engine");
+                Check(html.Contains("[\"Run Analysis...\", \"eng:run\", \"F5\"]") && html.Contains("async function engineRun(mode"), "Analyze > Run Analysis is not in the Engine");
                 var scratch = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Field", "ScratchProgram.cs"));
                 Check(scratch.Contains("_app.Hide();"), "the program is not hidden while it runs");
             }

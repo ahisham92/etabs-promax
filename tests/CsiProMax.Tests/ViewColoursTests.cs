@@ -245,6 +245,20 @@ static class ViewColoursTests
             foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: an upright wall in a plan is drawn at its thickness and clicked before the slab it stands at (F6, as ETABS's plan of RS1P, 2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("function planLine(", StringComparison.Ordinal); var b = html.IndexOf("\nfunction drawPlanWalls(", a, StringComparison.Ordinal);
+            var c = html.IndexOf("function segDist(", StringComparison.Ordinal);
+            Check(a >= 0 && b > a && c >= 0, "viewer.html lost the walls of a plan");
+            var js = "let program = 'etabs', slabT = {WA: 0.25}; const areas = [{id: 1, kind: 'floor', pts: [[20,0,7],[24,0,7],[24,4,7],[20,4,7]]}, {id: 2, kind: 'wall', section: 'WA', pts: [[20,0,3.5],[24,0,3.5],[24,0,7],[20,0,7]]},"
+                + "{id: 3, kind: 'wall', section: 'WA', pts: [[30,0,3.5],[34,0,3.5],[34,2,7],[30,2,7]]}, {id: 4, kind: 'wall', section: 'WA', pts: [[20,9,3.5],[24,9,3.5],[24,9,7],[20,9,7]]}];\n"
+                + html[c..html.IndexOf('\n', c)] + "\n" + html[a..b] + "\nconst k = 24, to = q => [q[0] * k, -q[1] * k, 0, true], p = {vis: {1: 1, 2: 1, 3: 1}, M: {to}};"
+                + "const w = planWalls(p, to); console.log(w.map(x => x[0].id).join(), w[0][2], planWallAt(p, 22 * k, 3), planWallAt(p, 22 * k, -20), planWallAt(p, 22 * k, -9 * k)); program = 'sap2000'; console.log(planWalls(p, to)[0][2]);";
+            // the leaning wall (3) keeps its face, the one of another story (4) isn't there; 0.25 m at 24 dots a metre is 3 dots each way
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim().Replace("\n", " ") == "2 3 2 0 0 0", "walls: " + said);
+            Check(html.Contains("o && o.type === \"f\" ? id : planWallAt(p, x, y) || id;"), "a click asks for the wall before the slab");
+        });
         yield return ("views: the rows of a large result read as numbers are those written out, a step's number as it is written (the modes of the large building, 2027-01-02)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
@@ -310,7 +324,16 @@ static class ViewColoursTests
                 console.log(bad.join("; ") || "equal");
                 """;
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "equal", "sizes: " + said);
-            foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "res.mode === \"contour\" || etrOn() && res.mode === \"deformed\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged(), meshCut()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        yield return ("views: a SAP2000 member held at both ends sags between three stations by w L^4 / 384 EI", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            var a = html.IndexOf("function loadedCurve(", StringComparison.Ordinal); var b = html.IndexOf("\n}", a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost loadedCurve");
+            // w = 12, L = 6, EI = 1000: the ends hold 36, the middle has 18, and the shear goes from -36 to 36. The moments alone, on straight lines, bent it upwards (a12-uz, 2027-01-02).
+            var js = "const program = \"sap2000\";\n" + html[a..(b + 2)] + "\nconst z = [0, 0, 0], r = (s, M3, V2) => ({s, M3, V2, M2: 0, V3: 0}); console.log(loadedCurve({e2: [0, 0, 1], e3: [0, 1, 0]}, [[0, z], [6, z]], [r(0, -36, -36), r(3, 18, 0), r(6, -36, 36)], [1000, 1000], 8)[4][1][2].toFixed(4));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(Math.Abs(double.Parse(said.Trim(), System.Globalization.CultureInfo.InvariantCulture) + 12 * 1296 / 384e3) < 0.001, "sag: " + said);
         });
 
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>

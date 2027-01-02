@@ -92,11 +92,11 @@ public static partial class EdbModel
         return section8.All("WallPreferences").Skip(1).FirstOrDefault(w => Whole(w) && w.Items![1].Text == (kind == CompositeWalls ? ProgramForms.CompositeWallCode : "ACI 530-11 Masonry"));
     }
 
-    /// <summary>The places are those of ETABS 23.2's records; an older file's record has others, except the steel and concrete frames' and the walls',
-    /// which are laid out in 23.2's places from ETABS 20 on (a value the older one does not have is absent, 2026-12-30). A composite
+    /// <summary>The places are those of ETABS 23.2's records; an older file's record has others, except the frames', composite beams', slabs' and walls',
+    /// which are laid out in 23.2's places from ETABS 20 on (a value the older one does not have is absent, 2026-12-30; composite beams and slabs F4, 2027-01-02). A composite
     /// column's is the same up to its 42nd value.</summary>
-    static bool Whole(Value r) => (r.Class, r.Format) is ("SteelPreferences", >= 12 and <= 15) or ("ConcretePreferences", 13 or 14 or 15 or 16 or 18) or ("CompositePreferences", 26) or (CompositeColumn, >= 1 and <= 4)
-        or ("SteelJoistPreferences", 4) or ("WallPreferences", >= 7 and <= 11) or ("ConcreteSlabPreferences", 16) or ("S_ConcreteShellPreferences", 1);
+    static bool Whole(Value r) => (r.Class, r.Format) is ("SteelPreferences", >= 12 and <= 15) or ("ConcretePreferences", 13 or 14 or 15 or 16 or 18) or ("CompositePreferences", >= 19 and <= 26) or (CompositeColumn, >= 1 and <= 4)
+        or ("SteelJoistPreferences", 4) or ("WallPreferences", >= 7 and <= 11) or ("ConcreteSlabPreferences", >= 13 and <= 16) or ("S_ConcreteShellPreferences", 1);
 
     internal static Value? PreferenceField(Value section8, Value record, Preference p) => record is { Class: CompositeColumn, Format: < 4 } && p.At is >= 42 and < InGroup ? null : PlaceOf(section8, record, p) is { Absent: false } v ? v : null;
     const string CompositeColumn = "CompositeColumnPreferences";
@@ -119,6 +119,8 @@ public static partial class EdbModel
     {
         < 0 => null,
         < InGroup => record.Items!.ElementAtOrDefault(p.At),
+        // A composite column's first format has the pattern live load factor, the iterations and the D/C limit in itself (ETABS 20.2's own default, F4, 2027-01-02).
+        < InInnerGroup when record is { Class: CompositeColumn, Format: 1 } => p.At is >= InGroup + 16 and <= InGroup + 18 ? record.Items!.ElementAtOrDefault(p.At - InGroup + 27) : null,
         < InInnerGroup => LastRecord(record)?.Items?.ElementAtOrDefault(p.At - InGroup),
         < SlabPattern => LastRecord(record)?.Items?.ElementAtOrDefault(19)?.Items?.ElementAtOrDefault(p.At - InInnerGroup),
         // The slabs' pattern live load factor is kept with the stories picked for design (PR00 to PR28), from ETABS 21.2 on.

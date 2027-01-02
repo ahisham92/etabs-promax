@@ -92,7 +92,7 @@ public static class PropertyTools
                 if (ToolPrograms.SafeShapeRefusal(link.Model, Was(a) ?? a.Need("name"), a.Need("shape")) is { } noShape) throw new ToolInputException(noShape);
                 var dims = Values(a, "dims", true); var mods = Values(a, "modifiers", true);
                 Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.FrameModifiers, mods); return 0; });
-                CheckExtras(a, PropertyDefs.FrameExtraFields(a.Need("shape")), "A " + a.Need("shape") + " section");
+                CheckExtras(a, [.. PropertyDefs.FrameExtraFields(a.Need("shape")), .. a.Need("shape") == "Auto Select" ? new[] { "Color" } : []], "A " + a.Need("shape") + " section");
                 var shape = a.Need("shape");
                 var fields = a.TryGetProperty("extras", out var ex0) && ex0.ValueKind == JsonValueKind.Object
                     ? ex0.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString()) : new Dictionary<string, string>();
@@ -302,6 +302,14 @@ public static class PropertyTools
             "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): two faces (1 to 6) of the solids switched as SAP2000 26.3 does it (its corner order for each pair, P24); move (default true) keeps the surface springs' face numbers, false leaves them on the same corners under the face number those corners now make.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
             Ask.Changes, SwitchSolidFaces, a => "Switch solid faces"),
+        new("merge_duplicates",
+            "SAP2000's Edit > Merge Duplicates: of frames or areas on the same points the first of each group stays and the others are deleted. 'merge' lists what is added to the one that stays: point (frame point loads), distributed (frame distributed loads), mass (added mass); its other assignments stay its own.",
+            """{"type":"object","properties":{"frames":{"type":"array","items":{"type":"array","items":{"type":"string"}},"description":"groups of label@story, the one that stays first"},"areas":{"type":"array","items":{"type":"array","items":{"type":"string"}}},"merge":{"type":"array","items":{"type":"string","enum":["point","distributed","mass"]}}}}""",
+            Ask.Always, MergeDuplicates, a => "Merge duplicate objects"),
+        new("divide_solids",
+            "SAP2000's Edit > Edit Solids > Divide Solids: each solid cut into pieces along its own edges, 'between_2_and_4', 'between_1_and_3' and 'between_5_and_6' of them between those faces (2 each when left out). Every piece keeps the solid's property, assignments, loads and groups; a spring or pressure on a face stays on the pieces at that face.",
+            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"between_2_and_4":{"type":"integer"},"between_1_and_3":{"type":"integer"},"between_5_and_6":{"type":"integer"}}}""",
+            Ask.Changes, DivideSolids, a => $"Divide {a.Texts("objects").Count} solids"),
         new("assign_joint_data",
             "Assigns to joints (point@story) what Assign > Joint offers: restraint (any of UX UY UZ RX RY RZ; [] frees the joint) and spring (a point spring property; \"\" takes it off); tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Joint Assignments - Additional Mass\": [{\"MassXY\": \"2\"}]} (property_definitions lists them under assign_tables; [] takes a table off). unique_name: a new unique name for one object, as typed over in its Information form. special true keeps a joint nothing stands on (the Information form's Special Joint).",
             """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"restraint":{"type":"array","items":{"type":"string"}},"spring":{"type":"string"},"tables":{"type":"object"},"unique_name":{"type":"string"},"special":{"type":"boolean"}}}""",
@@ -471,6 +479,10 @@ public static class PropertyTools
                 if (m0.LineAssigns.Count(y => y.Label == label) > 1) throw new ToolInputException($"{label} is on more than one story: reversing it would reverse every one of them. Select it on every story, or give it its own label first.");
             }
         if (tables is not null) Core(() => { AssignTables.Set(new LineAssign(), tables); return 0; });
+        // The programs keep these for a frame of a nonprismatic section only: ETABS took the row for another and kept nothing (forms-054, N1 and N2).
+        if (m0.Target != ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals(AssignTables.Nonprismatic, StringComparison.OrdinalIgnoreCase)) == true
+            && objects.FirstOrDefault(o => m0.FrameSections.Find(s => s.Name == m0.LineOn(o.Item1, o.Item2)?.Section)?.Shape != "Nonprismatic") is { Item1: { } plain })
+            throw new ToolInputException($"{plain} has no nonprismatic section: nonprismatic parameters are for frames of a nonprismatic section. Assign one first.");
         // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (Model-A's B1, 2026-12-24).
         if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
             && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })
@@ -556,6 +568,9 @@ public static class PropertyTools
         return list;
     }
 
+    static readonly HashSet<string> WallAssigns = new(StringComparer.OrdinalIgnoreCase)
+        { "Area Assignments - Wall Hinge Reinforcement", "Area Assignments - Wall Auto Mesh Options", "Area Assignments - Wall Rebar Ratio for Creep Analysis" };
+
     private static JsonNode AssignShells(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -571,6 +586,9 @@ public static class PropertyTools
         if (m0.Target == ProgramOptions.Safe && tables?.Keys.Any(t => t.Equals(SafeKept.RibTable, StringComparison.OrdinalIgnoreCase)) == true
             && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Floor) is { Item1: { } wall })
             throw new ToolInputException($"{wall} is not a slab: rib locations are a slab's only.");
+        // What only a wall has: the programs keep it for walls, so on a floor it was refused at the save (F28, 2027-01-02).
+        if (tables?.FirstOrDefault(t => t.Value.Count > 0 && WallAssigns.Contains(t.Key)) is { Key: { } wallOnly } && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Wall) is { Item1: { } floor })
+            throw new ToolInputException($"{floor} is not a wall: {wallOnly["Area Assignments - ".Length..].ToLowerInvariant()} are a wall's only.");
         Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.ShellModifiers, mods); return 0; });
         return Core(() => link.Edit(m =>
         {
@@ -582,6 +600,13 @@ public static class PropertyTools
                 // A wall of a stack or a floor repeated on other stories: the one made an opening gets a label of its own (SAFE, 2027-01-01).
                 if (opening == true && m.Target == ProgramOptions.Safe) SlabDefs.OwnLabel(m, x);
                 if (opening is { } op) PropertyDefs.Put(x.Extra, "OPENING", op ? "\"Yes\"" : null);
+                // An opening keeps no section, so one made an area again has none until it is given one.
+                if (opening == false && string.IsNullOrEmpty(x.Section))
+                {
+                    x.Section = "None";
+                    var words = ModelEdit.AreaAssignDefaults(AreaKind.Null);
+                    for (var k = 0; k < words.Count; k += 2) if (PropertyDefs.Value(x.Extra, words[k]) is null) PropertyDefs.Put(x.Extra, words[k], words[k + 1]);
+                }
                 if (tables is not null) AssignTables.Set(x, tables);
                 if (unique is not null) x.UniqueName = unique;
             }
@@ -1107,7 +1132,9 @@ public static class PropertyTools
             {
                 var (f, g) = (lines[i], lines[i + 1]);
                 // SAP2000 26.3 made area 103 on F1's I and J and F2's J and I (Ahmed's PC 2026-12-04).
-                var x = m.AddArea([f.I, f.J, g.J, g.I], section, diaphragm, null);
+                // Two lines drawn in opposite directions: the second is taken the other way round, or the area's sides cross (full test, 2027-01-02).
+                var opposite = (f.J.X - f.I.X) * (g.J.X - g.I.X) + (f.J.Y - f.I.Y) * (g.J.Y - g.I.Y) + (f.J.Z - f.I.Z) * (g.J.Z - g.I.Z) < 0;
+                var x = m.AddArea(opposite ? [f.I, f.J, g.I, g.J] : [f.I, f.J, g.J, g.I], section, diaphragm, null);
                 made.Add(x.Label + "@" + x.Story);
             }
             return (JsonNode)new JsonObject { ["areas"] = made, ["section"] = section };
@@ -1149,6 +1176,30 @@ public static class PropertyTools
         if (face is < 1 or > 6 || with is < 1 or > 6) throw new ToolInputException("A solid has faces 1 to 6.");
         var move = !a.TryGetProperty("move", out var mv) || mv.ValueKind != JsonValueKind.False;
         return Core(() => link.Edit(m => { SapOtherObjects.SwitchFaces(m, names, face, with, move); return (JsonNode)new JsonObject { ["switched"] = names.Count }; }));
+    }
+
+    private static JsonNode MergeDuplicates(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        List<IReadOnlyList<string>> Groups(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Select(g => g.ValueKind == JsonValueKind.Array ? (IReadOnlyList<string>)g.EnumerateArray().Select(x => x.ToString()).ToList() : throw new ToolInputException($"'{key}' is a list of groups, each a list of label@story.")).ToList() : [];
+        var (frames, areas, merge) = (Groups("frames"), Groups("areas"), a.Texts("merge"));
+        if (frames.Concat(areas).All(g => g.Count < 2)) throw new ToolInputException("Give the groups of objects on the same points.");
+        bool On(string k) => merge.Contains(k);
+        // Checked on a copy first: a refusal leaves the model as it was.
+        int Do(StructuralModel m) => SapObjectLoads.Merge(m, false, frames, On("point"), On("distributed"), On("mass")) + SapObjectLoads.Merge(m, true, areas, false, false, On("mass"));
+        Core(() => Do(ModelFile.FromJson(ModelFile.ToJson(link.Model))));
+        return new JsonObject { ["merged"] = link.Edit(Do) };
+    }
+
+    private static JsonNode DivideSolids(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var names = a.Texts("objects");
+        if (names.Count == 0) throw new ToolInputException("Give the solids.");
+        int[] n = [a.Whole("between_2_and_4", 2), a.Whole("between_1_and_3", 2), a.Whole("between_5_and_6", 2)];
+        if (n.Any(x => x is < 1 or > 100)) throw new ToolInputException("The numbers of solids are whole numbers from 1 to 100.");
+        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["solids"] = new JsonArray(SapOtherObjects.Divide(m, names, n[0], n[1], n[2]).Select(s => (JsonNode)s).ToArray()) }));
     }
 
     /// <summary>The tables argument: rows by table name; true and false become Yes and No, as the tables hold them.</summary>

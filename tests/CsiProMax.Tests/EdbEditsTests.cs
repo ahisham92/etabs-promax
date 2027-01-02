@@ -38,6 +38,7 @@ static partial class EdbEditsTests
         Kind.Single => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] },
         Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
         Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+        Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
         Kind.Absent => RecordReader.NotThere(f.Items![0]),
         Kind.ListNoFlag => new Value { Kind = f.Kind, Name = f.Name, Items = [] },
         Kind.Group => new Value { Kind = f.Kind, Name = f.Name, Items = Fields(f.Items!) },
@@ -1305,8 +1306,12 @@ static partial class EdbEditsTests
             Check(name == "PZone2" && zones.Count == 2 && zones[1].Field("Name")!.Text == "PZone2" && zones[1].Field("Guid")!.Text != zones[0].Field("Guid")!.Text, "PZone2 with its own GUID");
             Check(List(again, 4, 0)[1].Items![39].Number == 2, "joint 2 names panel zone 2");
             Refused(() => new EdbEdits(again).AddPanelZone("2"), "has a panel zone already", "a second panel zone on a joint");
-            z[9].Number = 1;
-            Refused(() => new EdbEdits(Open(m.Write())).AddPanelZone("2"), "not the ones from the column", "a panel zone property with other options");
+            // The file's last property is a spring one: the joint's own still takes the column's (2027-01-02).
+            z[9].Number = 3; z[26].Number = 3;
+            var spring = Open(m.Write());
+            new EdbEdits(spring).AddPanelZone("2");
+            var own = spring.Section(2).Field("PanelZones")!.Items![1].Items!;
+            Check(own[9].Number == 2 && own[26].Number == 1, "a panel zone property beside one with other options");
         });
 
         yield return ("EDB edits (series 3): a concrete's stress-strain curve of the user's", () =>

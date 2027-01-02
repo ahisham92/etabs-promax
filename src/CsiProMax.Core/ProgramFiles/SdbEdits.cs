@@ -43,6 +43,21 @@ public sealed partial class SdbEdits
 {
     public ProgramModel Model { get; }
     readonly ProgramModel? shapes;
+    ProgramModel? shipped;
+    bool noShipped;
+
+    /// <summary>The shapes file, or with none the 26.3 file that comes with CSI ProMax: a model with no bar material, area or hinge list of its
+    /// own takes the first one's record from it at once (Ahmed, 2027-01-02: no refused saves).</summary>
+    ProgramModel? ShapesPart()
+    {
+        if (shapes is not null || noShipped) return shapes;
+        if (shipped is null)
+        {
+            shipped = BlankFiles.Shipped("sap2000") is { } bytes ? ProgramModel.Open(ProgramFile.Read(bytes)) : null;
+            if (shipped?.Version != ProvenVersion) (shipped, noShipped) = (null, true);
+        }
+        return shipped;
+    }
     readonly Value root;
 
     /// <summary>What was written the way the nearest SAP2000 save does it, with no save of its own (Ahmed 2026-12-23: do not wait for every
@@ -68,14 +83,16 @@ public sealed partial class SdbEdits
     {
         if (!model.File.Program.Equals("SAP2000", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{nameof(SdbEdits)} changes SAP2000 files, not {model.File.Program} ones.");
-        if (model.Version != ProvenVersion)
+        if (model.Version != ProvenVersion && SafeVersions.NotWritten(model.File) is not null)
             throw Refused($"a file of format {model.Version / 100}.{model.Version % 100:00}; the rules were learnt on SAP2000 26.3's format 26.22 only");
         if (model.SectionCount != 1) throw Refused("a SAP2000 file with a section table");
-        if (shapes is not null && shapes.Version != model.Version)
+        if (shapes is not null && shapes.Version != model.Version && shapes.Version != ProvenVersion)
             throw new InvalidDataException($"The file given for record shapes is format {shapes.Version}, the model {model.Version}.");
         Model = model;
         this.shapes = shapes;
-        root = model.Section(1);
+        root = SapOlderRecords.Is(model.File.Program, model.Version) ? model.Raised() : model.Section(1);
+        // Until SAP2000 itself has opened a file saved this way, every change of an older one says so.
+        if (SapOlderRecords.Is(model.File.Program, model.Version)) NotProven($"kept in the file's own version, {SafeVersions.Name(model.File)}: SAP2000 has not opened a file the Engine changed in this version yet"); // SAP2000 itself
         // First of all, as every change of a section after this counts on them.
         if (mend) Mended = MendDesignSections();
     }
@@ -125,7 +142,7 @@ public sealed partial class SdbEdits
     /// <summary>The shapes file's list of that name (empty with none): where a record is copied from when the model has
     /// none of its kind, as in a new model saved into SAP2000's own generic file once that file's objects are deleted
     /// (Ehab 2026-12-07: the first new joint found nothing to copy).</summary>
-    List<Value> Shapes(string name) => shapes?.Section(1).Field(name)?.Items ?? [];
+    List<Value> Shapes(string name) => ShapesPart()?.Section(1).Field(name)?.Items ?? [];
 
     static void Count(Value list) { list.Rows = 1; list.Columns = list.Items!.Count; }
     void Recount(string name) => Count(root.Field(name)!);
@@ -854,7 +871,7 @@ public sealed partial class SdbEdits
         var name = libName;
         for (var k = 1; materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true); k++) name = $"{libName}-{k}";
         static bool Library(Value m, int t) => Is(m, "S_Material", 2) && m.Field("Type")?.Number == t && m.Field("Guid")?.Text.Length > 0 && m.Field("Grade")?.Text.Length > 0;
-        var template = materials.LastOrDefault(m => Library(m, type)) ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Library(m, type))
+        var template = materials.LastOrDefault(m => Library(m, type)) ?? (ShapesPart()?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Library(m, type))
             // A steel's record has the aluminum and cold formed parts too, the same as theirs but for the strengths and curve (SC1e).
             ?? (type is 4 or 5 ? materials.LastOrDefault(m => Library(m, 1)) : null)
             ?? throw NoTemplate($"a library material of type {type} (give a file that has one)");
@@ -1024,6 +1041,19 @@ public sealed partial class SdbEdits
             [("Tendon", "Fy", 1689905.1587203173), ("Tendon", "Fu", 1861584.6301692603), ("Tendon", "SSCurveOpt", 2)], 1689905.1587203173),
     };
 
+    /// <summary>What a kN/m2 and a kN/m3 are divided by to be in the file's own units, the Celsius degrees of one of its degrees the other way
+    /// (1.8 in Fahrenheit) and gravity in its length. In kN, m and Tonf, m exactly as the saves have them.</summary>
+    (double Stress, double Weight, double Degree, double Gravity) MaterialUnits()
+    {
+        var units = root.Field("StartUp")?.Items?[0].Number ?? 6;
+        if (units is 6) return (1, 1, 1, MaterialGravity);
+        if (units is 12) return (MaterialGravity, MaterialGravity, 1, MaterialGravity);
+        var words = (SdbModel.Units.GetValueOrDefault(units) ?? throw Refused($"a material in a model whose units are {units}")).Split(',');
+        var metre = SapPushover.Metre(string.Join(",", words));
+        var force = words[0].Trim().ToUpperInvariant() switch { "LB" => 0.0044482216152605, "KIP" => 4.4482216152605, "N" => 0.001, "KGF" => MaterialGravity / 1000, "TONF" => MaterialGravity, _ => 1.0 };
+        return (force * metre * metre, force * metre * metre * metre, words[2].Trim() == "F" ? 1.8 : 1, MaterialGravity * metre);
+    }
+
     /// <summary>Adds a material with SAP2000's own defaults for its type, as PropMaterial.SetMaterial does (m001, m002,
     /// m006, m007): a copy of the model's last library material of that type with no GUID, note, grade or library
     /// factor (field 31), and the defaults above. SAP2000's defaults follow the model's units; only kN and m were in the
@@ -1032,17 +1062,17 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         if (!UserMaterials.TryGetValue(type, out var d)) throw Refused($"a material of type {type}; the saves had steel (1), concrete (2), other (3), aluminum (4), cold formed (5), rebar (6) and tendon (7)");
-        var units = root.Field("StartUp")?.Items?[0].Number; // 6 in every save, all made in kN and m
         // big-test pile P09 (Tonf, m: units 12): a new steel has the kN values divided by the gravity SAP2000 uses
         // (9.80665019960652, the gravity SetWeightAndMass uses), with G worked out again as E / (2 (1 + U)) and the
         // expected strengths as 1.1 times the converted Fy and Fu.
         // Concrete, rebar and tendon in Tonf, m take the same division as steel (Model-B and the pile model's own Tonf
         // concretes are kept that way; Ahmed 2026-12-05: no refusals); only steel has the 1.1 expected strengths below.
-        var f = units switch { 6 => 1.0, 12 => MaterialGravity, _ => throw Refused($"a new material of type {type} in a model whose units are {units}; kN, m (6) and Tonf, m (12) were in the saves") };
+        // Every other unit by the same rule since 2027-01-02 (Ahmed: no refused saves): f is a kN/m2 in the file's stress, fw a kN/m3 in its weight.
+        var (f, fw, degree, gravity) = MaterialUnits();
         var materials = List("Materials");
         if (materials.Any(m => m.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidDataException($"The model already has a material {name}.");
         var template = materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
-            ?? (shapes?.Section(1).Field("Materials")?.Items ?? []).LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
+            ?? Shapes("Materials").LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == type)
             // Every material's record has the parts of every type: SC1e's first steel holds the same aluminum and cold formed parts as its aluminum.
             ?? (type is 3 or 4 or 5 ? materials.LastOrDefault(m => Is(m, "S_Material", 2) && m.Field("Type")?.Number == 1) : null)
             ?? throw NoTemplate($"a material of type {type} (give a file that has one)");
@@ -1056,11 +1086,11 @@ public sealed partial class SdbEdits
         if (mat.Items![31].Kind != Kind.Double) throw Refused("a material record of a shape not seen");
         SetDouble(mat.Items[31], 0);
         if (mat.Field("Temperatures")!.Items is not [{ } t0] || MoreTemperatures(mat)) throw Refused("a material with more than one temperature");
-        SetDouble(t0.Field("UnitMass")!, d.Mass / f);
-        SetDouble(t0.Field("UnitWeight")!, d.Weight / f);
+        SetDouble(t0.Field("UnitMass")!, d.Mass / fw * MaterialGravity / gravity);
+        SetDouble(t0.Field("UnitWeight")!, d.Weight / fw);
         var e = d.E.Select(v => v / f).ToArray();
         var g = f == 1 ? d.G : d.G.Select((v, i) => v == 0 ? 0 : e[i] / (2 * (1 + d.U[i]))).ToArray();
-        foreach (var (field, values) in new[] { ("E", e), ("G", g), ("U", d.U), ("A", d.A) })
+        foreach (var (field, values) in new[] { ("E", e), ("G", g), ("U", d.U), ("A", degree == 1 ? d.A : d.A.Select(v => v / degree).ToArray()) })
             for (var i = 0; i < 3; i++) SetDouble(t0.Field(field)!.Items![i], values[i]);
         // One copied from a steel gets that part's own defaults back, as every material that is not a steel has them (SC1e).
         foreach (var (record, field, value) in type is 3 or 4 or 5 ? UserMaterials[1].Own.Concat(d.Own) : d.Own)
@@ -1174,12 +1204,12 @@ public sealed partial class SdbEdits
     {
         var m = MaterialNamed(name);
         // Weight and mass are kept in the model's own units, so Tonf, m works the same way (pile P10, 2026-12-05).
-        if (root.Field("StartUp")?.Items?[0].Number is not (6 or 12)) throw Refused("a material's weight in a model not in kN or Tonf and m; only units 6 and 12 were in the saves");
+        var gravity = MaterialUnits().Gravity;
         var t0 = MaterialTemperature(m);
         switch (option)
         {
-            case 1: SetDouble(t0.Field("UnitWeight")!, value); SetDouble(t0.Field("UnitMass")!, value / MaterialGravity); break;
-            case 2: SetDouble(t0.Field("UnitMass")!, value); SetDouble(t0.Field("UnitWeight")!, value * MaterialGravity); break;
+            case 1: SetDouble(t0.Field("UnitWeight")!, value); SetDouble(t0.Field("UnitMass")!, value / gravity); break;
+            case 2: SetDouble(t0.Field("UnitMass")!, value); SetDouble(t0.Field("UnitWeight")!, value * gravity); break;
             default: throw Refused($"SetWeightAndMass option {option}; 1 (weight) and 2 (mass) were in the saves");
         }
     }
@@ -1799,22 +1829,43 @@ public sealed partial class SdbEdits
         Recount("Combinations");
     }
 
-    /// <summary>The concrete rectangle of the shipped file (Seeds/blank-sap2000.sdb), for a file in metres with none to copy.</summary>
+    /// <summary>The concrete rectangle of the shipped file (Seeds/blank-sap2000.sdb), for a file with none to copy; its lengths go in the file's own unit.</summary>
     internal const string SpareRectangle = "~Rectangular column";
 
     /// <summary>Runs <paramref name="add"/>, which copies <see cref="SpareRectangle"/>, with that record in the model, its bars of <paramref name="bars"/>; it is out again after.</summary>
     internal void WithSpareRectangle(string bars, Action add)
     {
-        var spare = BlankFiles.Shipped("sap2000") is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.Version == Model.Version
+        var spare = BlankFiles.Shipped("sap2000") is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.Version == ProvenVersion
             ? start.Section(1).Field("FrameSections")!.Items!.Find(x => x.Field("Name")?.Text == SpareRectangle) : null;
         if (spare?.Field("Concrete") is not { } concrete) throw NoTemplate("a concrete rectangle");
-        concrete.Field("RebarMatL")!.Number = concrete.Field("RebarMatC")!.Number = MaterialPlace(bars);
-        var sections = List("FrameSections");
+        concrete.Field("RebarMatL")!.Number = concrete.Field("RebarMatC")!.Number = bars.Length == 0 ? 0 : MaterialPlace(bars);
+        if (FoundationUnits(root).Length is var metre && metre != 1)
+        {
+            foreach (var k in new[] { 4, 5, 12, 19 }) SetDouble(concrete.Items![k], concrete.Items[k].Double * metre); // its covers and the spacing of its ties
+            foreach (var layout in spare.Field("Tendons")?.Items ?? [])
+                foreach (var v in layout.Items!.Skip(5).Take(14).Where(v => v.Kind == Kind.Double)) SetDouble(v, v.Double * metre);
+        }
+        var sections = List("FrameSections", create: true);
         sections.Add(spare);
         try { add(); } finally { sections.Remove(spare); Recount("FrameSections"); }
     }
 
-    List<Value> FirstCombinations() => BlankFiles.Shipped("sap2000") is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.Version == Model.Version
+    /// <summary>The area section of the shipped file, a thin shell, for a file with no area section to copy (CSI's own frame examples, 2027-01-02).</summary>
+    internal const string SpareShell = "~Shell";
+
+    /// <summary>Runs <paramref name="add"/>, which copies <see cref="SpareShell"/>, with that record in the model; it is out again after.</summary>
+    internal void WithSpareShell(double thickness, Action add)
+    {
+        var spare = BlankFiles.Shipped("sap2000") is { } bytes ? ProgramModel.Open(ProgramFile.Read(bytes)).Section(1).Field("ShellSections")?.Items?.Find(x => Is(x, "SHELLSECTIONARRAY", 1) && x.Field("Type")!.Number == 4) : null;
+        if (spare is null) throw NoTemplate("an area section");
+        SetText(spare.Field("Name")!, SpareShell);
+        if (spare.Items!.Count > 32 && spare.Items[32].Items is { Count: > 1 } time && time[1].Kind == Kind.Double) SetDouble(time[1], thickness);
+        var shells = List("ShellSections", create: true);
+        shells.Add(spare);
+        try { add(); } finally { shells.Remove(spare); Recount("ShellSections"); }
+    }
+
+    List<Value> FirstCombinations() => BlankFiles.Shipped("sap2000") is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.Version == ProvenVersion
         && start.Section(1).Field("Combinations")?.Items is { } held ? held : [];
 
     /// <summary>Whether a combination envelopes: any type but Linear Add, or a linear one that takes in such a combination.</summary>
@@ -1884,8 +1935,12 @@ public sealed partial class SdbEdits
         Unlocked();
         var points = List("Points");
         var p = Find(points, JName, name, "joint", "S_POINTOBJECTS", 3);
-        if (p.Items![JConnected].Number != 0 || p.Items[JRestraint].Number != 0) throw Refused($"deleting joint {name}, which has objects or a restraint");
+        if (p.Items![JConnected].Number != 0) throw Refused($"deleting joint {name}, which has objects");
         var place = points.IndexOf(p) + 1;
+        // Its loads and its restraint go with it (2027-01-02, Ahmed: no refused saves): the model has the joint no more.
+        if (root.Field("JointForceLoads") is { Items: { } loads } held && loads.RemoveAll(r => r.Field("Point")?.Number == place) > 0)
+            if (loads.Count == 0) { held.Items = null; held.Rows = held.Columns = 0; } else Count(held);
+        if (p.Items[JRestraint].Number != 0) { RemoveJoint(place); return; }
         if (References(root, place, "Point", "Joint")) throw Refused($"deleting joint {name}, which a load or assignment refers to");
         if (CollapseObjects(CollapsePoint).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } removed) throw Refused($"deleting joint {name}, which load case {removed.Case} removes");
         if (place == points.Count) { points.RemoveAt(points.Count - 1); Recount("Points"); return; }
@@ -1899,6 +1954,7 @@ public sealed partial class SdbEdits
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
         foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
         foreach (var list in new[] { "ConstraintJoints", "JointGroundDisplacements" }) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } cp) skip.Add(cp); // RemoveJoint moves these too
+        foreach (var r in root.Field("GeneralizedDisplacementTerms")?.Items ?? []) if (r.Field("Joint") is { } gp) skip.Add(gp);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -3450,7 +3506,7 @@ public sealed partial class SdbEdits
         var loads = List("AreaUniformLoads", create: true);
         // A second load of an area in one pattern: a record of its own, as a frame's further line load is (big-test pile P15; NPQ8 L1, 2026-12-31).
         static bool Fits(Value l) => Is(l, "TYShULoad", 1);
-        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("AreaUniformLoads")?.Items ?? []).LastOrDefault(Fits)
+        var template = loads.LastOrDefault(Fits) ?? Shapes("AreaUniformLoads").LastOrDefault(Fits)
             ?? AreaLoad();
         var load = Fresh(template);
         load.Field("Area")!.Number = areas.IndexOf(a) + 1;
@@ -3480,11 +3536,11 @@ public sealed partial class SdbEdits
     /// <summary>A record of a class and format with every field as the layout reads it, 0 or empty.</summary>
     Value Blank(string cls, int format)
     {
-        var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
+        var fields = Model.Layouts.Of(cls, format, ProvenVersion) ?? throw NoTemplate($"the layout of {cls} format {format}");
         return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
     }
 
-    static List<Value> BlankFields(IReadOnlyList<Field> fields)
+    internal static List<Value> BlankFields(IReadOnlyList<Field> fields)
     {
         var list = new List<Value>();
         foreach (var f in fields)
@@ -3497,7 +3553,7 @@ public sealed partial class SdbEdits
                 // Blocks with lists inside are read as raw ones: one of a fixed size, and one as long as its lists, which its maker fills.
                 Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
                 Kind.Block => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = [] },
-                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table => new Value { Kind = f.Kind, Name = f.Name },
+                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table or Kind.Present => new Value { Kind = f.Kind, Name = f.Name },
                 _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
             });
         }
@@ -4745,7 +4801,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         var points = List("Points");
-        var frames = List("Frames");
+        var frames = List("Frames", create: true);
         var i = Find(points, JName, jointI, "joint", "S_POINTOBJECTS", 3);
         var j = Find(points, JName, jointJ, "joint", "S_POINTOBJECTS", 3);
         if (i == j) throw Refused("a frame from a joint to itself");
@@ -5058,7 +5114,7 @@ public sealed partial class SdbEdits
         var places = sectionsOf.Select(n => sections.FindIndex(s => s.Field("Name")?.Text == n) is >= 0 and var k ? k : throw new InvalidDataException($"The model has no frame section {n}.")).ToList();
         if (sectionsOf.FirstOrDefault(n => sections[places[sectionsOf.ToList().IndexOf(n)]].Field("Shape")!.Number == 12) is { } nested) throw Refused($"auto select list {name} holding the list {nested}");
         if (start is not null && !sectionsOf.Contains(start)) throw Refused($"auto select list {name} starting from {start}, which is not in it");
-        if (Model.Layouts.Of("AUTOARRAY", 1, Model.Version) is null || root.Field("AutoSelectLists") is not { } lists) throw NoTemplate("an auto select list");
+        if (Model.Layouts.Of("AUTOARRAY", 1, ProvenVersion) is null || root.Field("AutoSelectLists") is not { } lists) throw NoTemplate("an auto select list");
         var median = places.OrderBy(k => sections[k].Field("Area")!.Double).ElementAt((places.Count - 1) / 2);
         if (start is null && places.Count % 2 == 0) NotProven($"the Median section of auto select list {name}, which has an even number of sections");
         var section = Clone(sections[median]);
@@ -5161,17 +5217,12 @@ public sealed partial class SdbEdits
         if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
         // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One
-        // with a load is refused: the saves showed none. Its restraint goes with it (P02: joint 153).
+        // with a load stays, as with an area, and goes by itself (DeleteJoint) when the model has it no more. Its restraint goes with it (P02: joint 153).
         // Field 16 is -1 on a joint added on its own (PointObj.AddCartesian), which SAP2000 keeps with nothing connected
         // (Model-B D11: joint 98 stayed); 0 on one made with its objects, which goes (pile P02: joint 153).
         var orphans = ends.Distinct().Where(end => Item(points, (int)end, "joint").Items![JTypes].Items?.Count == 1
-            && Item(points, (int)end, "joint").Items![JFree].Number == 0).ToList();
-        foreach (var end in orphans)
-        {
-            var jn = Item(points, (int)end, "joint").Items![JName].Text;
-            if ((root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == end))
-                throw Refused($"deleting frame {name}, which would delete joint {jn} with its load");
-        }
+            && Item(points, (int)end, "joint").Items![JFree].Number == 0
+            && !(root.Field("JointForceLoads")?.Items ?? []).Any(r => r.Field("Point")?.Number == end)).ToList();
         foreach (var end in ends) Disconnect(Item(points, (int)end, "joint"), FrameObject, place);
         // Its concrete design overwrite goes too, and the later frames' overwrite places move down (pile P03).
         // Design overwrites: field 52 is the frame's design procedure (2 concrete, 1 steel, 9 none) and field 53 its place in
@@ -5242,6 +5293,9 @@ public sealed partial class SdbEdits
         // Link objects name their joints by place, as frames do (X4d of X4a, 2026-12-22: a joint before L1's and L2's).
         if ((root.Field("Links")?.Items ?? []).FirstOrDefault(l => (l.Field("Joints")?.Items ?? []).Any(j => j.Number == place)) is { } tied)
             throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which link {tied.Items![0].Text} is on");
+        // A generalized displacement names its joints by place too (CSI's examples of SAP2000 20.1, 2027-01-02).
+        if ((root.Field("GeneralizedDisplacementTerms")?.Items ?? []).Any(t => t.Field("Joint")?.Number == place))
+            throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which a generalized displacement uses");
         StagedObjectGoes(CollapsePoint, place, $"joint {points[place - 1].Items![JName].Text}");
         AxesJointGoes(place, points[place - 1].Items![JName].Text);
         points.RemoveAt(place - 1);
@@ -5267,6 +5321,7 @@ public sealed partial class SdbEdits
             if (constrained.Count == 0) { cl.Items = null; cl.Rows = cl.Columns = 0; } else Count(cl);
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var t in root.Field("GeneralizedDisplacementTerms")?.Items ?? []) Down(t.Field("Joint"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
         JointAssignsAfter(place);
         // The joint a nonlinear static case, multi-step or not, monitors is a place too (W5, W10; Z4 MSN); when it goes itself, the case monitors SAP2000's
@@ -5297,12 +5352,25 @@ public sealed partial class SdbEdits
             ?? throw NoTemplate("the frame hinge assignments");
     }
 
-    List<Value> HingeList() => Hinges().Items ?? throw NoTemplate("the frame hinge assignments");
+    List<Value> HingeList()
+    {
+        // A file that never had a frame has no list at all (CSI's Example 3-002 in 24.5, 2027-01-02): it starts as the shipped file's, without its hinges.
+        if (root.Field("BR") is { } br && br.Field("FrameHinges") is null && br.Items?.Find(v => v.Kind == Kind.Present) is { Items: null } none
+            && ShapesPart()?.Section(1).Field("BR")?.Items?.Find(v => v.Kind == Kind.Present && v.Field("FrameHinges") is not null) is { } like)
+        {
+            none.Items = Clone(like).Items;
+            // And an assignment without a hinge for each frame it has, as every other file keeps one.
+            var blank = none.Field("FrameHinges")!.Items?.Find(a => a.Field("Hinges")?.Items is not { Count: > 0 });
+            none.Field("FrameHinges")!.Items = blank is null ? [] : [.. (root.Field("Frames")?.Items ?? []).Select(_ => Clone(blank))];
+            Count(none.Field("FrameHinges")!);
+        }
+        return Hinges().Items ??= [];
+    }
 
     /// <summary>The shapes file's frame hinge assignments (<see cref="Hinges"/>'s place in it).</summary>
     List<Value> ShapesHinges()
     {
-        var br = shapes?.Section(1).Field("BR");
+        var br = ShapesPart()?.Section(1).Field("BR");
         return (br?.Field("FrameHinges") ?? br?.Items?.Where(v => v.Kind == Kind.Present).Select(v => v.Field("FrameHinges")).FirstOrDefault(v => v is not null))?.Items ?? [];
     }
 
@@ -5413,7 +5481,6 @@ public sealed partial class SdbEdits
         if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 8 || sibling.Field("Concrete")?.Class is null)
             throw Refused($"a section like {like}, which is not a rectangular concrete section");
         if (depth <= 0 || width <= 0) throw Refused($"a section {N(depth)} x {N(width)}");
-        if (width > depth) throw Refused($"a section wider ({N(width)}) than deep ({N(depth)}); the series had none");
 
         var section = Clone(sibling);
         SetText(section.Field("Name")!, name);
@@ -5440,16 +5507,17 @@ public sealed partial class SdbEdits
         foreach (var m in section.Field("Modifiers")?.Items ?? []) if (m.Kind == Kind.Double) SetDouble(m, 1);
         if (section.Field("Bridge")?.Items is { Count: > 6 } bridge) bridge[6].Number = 1;
         if (f.Count > 74 && f[74].Kind is Kind.Int32 or Kind.Int16 or Kind.Byte) f[74].Number = 1;
-        if (section.Field("Tendons") is { Items: null } tendons && Model.Layouts.Of("S_TendonLayoutData", 4, Model.Version) is not null)
+        if (section.Field("Tendons") is { Items: null } tendons && Model.Layouts.Of("S_TendonLayoutData", 4, ProvenVersion) is not null)
         {
             var layout = Blank("S_TendonLayoutData", 4);
             var t = layout.Items!;
             long[] ints = [2, 1, 1, 1, 1];
             for (var k = 0; k < 5; k++) t[k].Number = ints[k];
             double[] metres = [0.2, 0.2, 0.1, 0.1, 0.0508, 0.0508, 0.0508, 0.0635, 0.49529999999999996, 0.0508, 0.0508, 0.0508];
-            for (var k = 0; k < metres.Length; k++) SetDouble(t[5 + k], metres[k]);
-            SetDouble(t[18], 1.524);
-            if (Model.Layouts.Of("S_TendonPickData", 2, Model.Version) is not null)
+            var metre = FoundationUnits(root).Length;
+            for (var k = 0; k < metres.Length; k++) SetDouble(t[5 + k], metres[k] * metre);
+            SetDouble(t[18], 1.524 * metre);
+            if (Model.Layouts.Of("S_TendonPickData", 2, ProvenVersion) is not null)
             {
                 // Field 19 is present-or-not: its fields go straight in when present.
                 var pick = Blank("S_TendonPickData", 2).Items!;
@@ -5629,7 +5697,7 @@ public sealed partial class SdbEdits
         // tubes made so are SAP2000's records field for field, and so are the pile's five pipes in their sizes and values (2026-12-23).
         if (like is null && (material is null || shape is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 10 or 11) && !cold)) throw Refused($"a new section of shape {shape} in a file with no section of that shape to copy");
         if (like is null && sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel section {name} in a file whose sections are not SAP2000 26.3's record (P19c's)");
-        var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, Model.Version)
+        var sibling = like is null ? Model.Layouts.ReadRecord(ISectionSeed, ProvenVersion)
             : sections.FirstOrDefault(s => s.Field("Name")?.Text == like) ?? throw new InvalidDataException($"The model has no frame section {like}.");
         var open = shape is 2 or 3 or 4 or 5 or 11 || cold || (like is null && shape is (6 or 7) || shape == 10) && sibling.Field("Shape")!.Number != shape;
         if (!Is(sibling, "SECTIONARRAY", 7) || (open ? sibling.Field("Concrete")?.Class is not null || sibling.Field("Shape")!.Number is var own && own is not (1 or 6 or 7) && own != shape : sibling.Field("Shape")!.Number != shape)
@@ -5778,7 +5846,7 @@ public sealed partial class SdbEdits
         if (place < 0) throw new InvalidDataException($"The model has no frame section {like}.");
         var sibling = sections[place];
         if (!Is(sibling, "SECTIONARRAY", 7) || sibling.Field("Shape")!.Number != 1 || sibling.Field("Concrete")?.Class is not null) throw Refused($"Cover Plated I {name} on {like}, which is not a steel I section");
-        if (Model.Layouts.Of("S_BuiltUpItem", 1, Model.Version) is null) throw NoTemplate("a Cover Plated I's part");
+        if (Model.Layouts.Of("S_BuiltUpItem", 1, ProvenVersion) is null) throw NoTemplate("a Cover Plated I's part");
         var section = Clone(sibling);
         var f = section.Items!;
         SetText(section.Field("Name")!, name);
@@ -5851,12 +5919,12 @@ public sealed partial class SdbEdits
         if (envelope is { } ev && (ev.MinSpan <= 0 || ev.MaxSpan < ev.MinSpan)) throw Refused($"envelope joist {name} with spans {N(ev.MinSpan)} to {N(ev.MaxSpan)}");
         var mat = List("Materials").FindIndex(m => m.Field("Name")?.Text == material);
         if (mat < 0) throw new InvalidDataException($"The model has no material {material}.");
-        if (Model.Layouts.Of("JOISTDATAARRAY", 1, Model.Version) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, Model.Version) is null)
+        if (Model.Layouts.Of("JOISTDATAARRAY", 1, ProvenVersion) is null || Model.Layouts.Of("JOISTCAPACITYARRAY", 1, ProvenVersion) is null)
             throw NoTemplate("a steel joist record");
         // Like any steel section, or SAP2000's own I record in a file with none.
         if (sections.Any(s => s.Class == "SECTIONARRAY" && s.Format != 7)) throw Refused($"a new steel joist {name} in a file whose sections are not SAP2000 26.3's record");
         var sibling = sections.FirstOrDefault(s => Is(s, "SECTIONARRAY", 7) && s.Field("Concrete")?.Class is null && s.Field("Shape")!.Number is 1 or 6 or 7);
-        if (sibling is null) { sibling = Model.Layouts.ReadRecord(ISectionSeed, Model.Version); SetMaterialOf(sibling, material); }
+        if (sibling is null) { sibling = Model.Layouts.ReadRecord(ISectionSeed, ProvenVersion); SetMaterialOf(sibling, material); }
         var section = Clone(sibling);
         var f = section.Items!;
         SetText(section.Field("Name")!, name);
@@ -6213,7 +6281,8 @@ public sealed partial class SdbEdits
     /// <summary>What each design limit state gets for a new case, by the pattern's design type: SAP2000 adds an entry of
     /// 0 and this choice to every limit state whose case list holds every case, in the first limit state (1) and the
     /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
-    /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
+    /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A new Dead pattern's was not in a save: it gets 2 and 2, as the pile model's own DEAD has.
+    /// Any other type gets Other's, so that no save is refused for it (Ahmed 2027-01-02); both are named as not proven.</summary>
     static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0),
         [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // Snow, Temperature and Roof Live opened and kept (F03, 2026-12-31), Notional too (NPQ12 T5)
 
@@ -6238,7 +6307,11 @@ public sealed partial class SdbEdits
                 // type in this model, when they all agree. It holds for each type a save did show (pile model: DEAD and
                 // Live 2, the Other patterns 0, in both limit states; button test P01 BTN DEAD, 2026-12-06).
                 else if (SameTypeChoices(list, designType) is [var only]) choice = only;
-                else throw NoTemplate($"a design limit state's entry for a pattern of design type {designType}");
+                else
+                {
+                    choice = designType == 1 ? 2 : 0;
+                    NotProven($"the design limit states' choice for a new case of a pattern of design type {designType}");
+                }
                 states.Add((state, sf[2], list, choice));
             }
         foreach (var (state, count, list, choice) in states)
@@ -6289,7 +6362,7 @@ public sealed partial class SdbEdits
         // big-test pile P15: a further load on a frame that has some in the same pattern (SetLoadDistributed with Replace
         // False) is added at the end of the list, as any other line load is.
         static bool Fits(Value l) => Is(l, "TYFDLoad", 1) && l.Field("Direction")?.Number is >= 1 and <= 11;
-        var template = loads.LastOrDefault(Fits) ?? (shapes?.Section(1).Field("FrameDistributedLoads")?.Items ?? []).LastOrDefault(Fits);
+        var template = loads.LastOrDefault(Fits) ?? Shapes("FrameDistributedLoads").LastOrDefault(Fits);
         Value load;
         if (template is not null) load = Fresh(template);
         else
@@ -6386,7 +6459,7 @@ public sealed partial class SdbEdits
 
         void Clear(string list, string preferences, int fromEnd)
         {
-            if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items! : [v]).FirstOrDefault(v => v.Name == list) is not { Items: not null } results) return;
+            if (root.Items!.SelectMany(v => v.Kind == Kind.Group ? v.Items ?? [] : [v]).FirstOrDefault(v => v?.Name == list) is not { Items: not null } results) return;
             results.Items = null;
             root.Field(preferences)!.Items![^1].Bytes[^fromEnd] = 0;
         }
@@ -6509,6 +6582,8 @@ public sealed partial class SdbEdits
     {
         Kind = v.Kind, Name = v.Name, Number = v.Number, Bytes = (byte[])v.Bytes.Clone(), Class = v.Class, Format = v.Format,
         Items = v.Items?.Select(Clone).ToList(), Rows = v.Rows, Columns = v.Columns, Depth = v.Depth,
+        // An older version's own record: its format, the places it has not got and the fields only it has.
+        FileFormat = v.FileFormat, Absent = v.Absent, Pad = v.Pad, After = v.After?.Select(Clone).ToList(),
     };
 
     /// <summary>A copy of a record SAP2000 wrote, with a new GUID in every field named Guid in it (SAP2000 gave the new

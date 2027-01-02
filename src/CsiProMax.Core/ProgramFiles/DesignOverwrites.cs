@@ -85,7 +85,7 @@ public static partial class EdbModel
     /// that has them nowhere known. SAFE 22.7's record is the same one. SAFE 20.1's (format 28) has them seven fields on: RC-PN's
     /// slabs hold material 2, the covers 1.125 and 1.625 its preferences give, factor 1 and design 0, and SAFE's own .f2k of the
     /// same model says A615Gr60, From Preferences, 1 and No (Ahmed 2026-12-30).</summary>
-    internal static int? SlabOverwritesShift(Value shell) => shell.Class == "Shell" && shell.Format switch { 30 => 0, 28 => 7, _ => -1 } is >= 0 and var by && shell.Items is { } f && f.Count > 119 + by
+    internal static int? SlabOverwritesShift(Value shell) => shell.Class == "Shell" && (shell.Format, shell.Items?.Count) switch { (30, _) or (28 or 29, 164) => 0, (28, _) => 7, _ => -1 } is >= 0 and var by && shell.Items is { } f && f.Count > 119 + by
         && Enumerable.Range(SlabCoverPair + by, 6).All(i => f[i].Kind == Kind.Double) && f[118 + by].Kind != Kind.Double && f[119 + by].Kind != Kind.Double ? by : null;
 
     static readonly DesignOverwrite[] SlabOverwrites =
@@ -440,7 +440,7 @@ public static partial class EdbModel
         void PutSlabOverwrites(AreaAssign a, Value shell)
         {
             var safe = program.StartsWith("SAFE", StringComparison.Ordinal);
-            if (!safe && (!program.StartsWith("ETABS", StringComparison.Ordinal) || shell.Format != 30) || SlabOverwritesShift(shell) is not { } by) return; // ETABS itself
+            if (!safe && (!program.StartsWith("ETABS", StringComparison.Ordinal) || shell is not { Format: 30 } and not { Format: 28 or 29, Items.Count: 164 }) || SlabOverwritesShift(shell) is not { } by) return; // ETABS itself: 20.3 (28) and 22 (29) have 30's places (F4, 2027-01-02)
             var f = shell.Items!;
             var pair = BitConverter.DoubleToInt64Bits(f[SlabCoverPair + by].Double);
             var (material, own) = ((int)(pair & 0xFFFFFFFF), (int)(pair >> 32) == 1);
@@ -567,7 +567,7 @@ public sealed partial class EdbEdits
     const string SteelDesignHolder = "62D90D52-DE5C-423A-A7B1-ED30A2599826", SteelDesignRecord = "C7CA06FE-8519-42D1-B95F-15CF00FFCF38";
     const int CompositeBeamProcedure = 3, CompositeColumnProcedure = 13, SteelProcedure = 1;
 
-    static Value? SteelRecord(Value holder) => holder.Items is not { } f ? null : f.FirstOrDefault(v => SteelDesignRecord.Equals(v.Class, StringComparison.OrdinalIgnoreCase) && v.Format == 3) ?? f.Select(SteelRecord).FirstOrDefault(v => v is not null);
+    static Value? SteelRecord(Value holder) => holder.Items is not { } f ? null : f.FirstOrDefault(v => SteelDesignRecord.Equals(v.Class, StringComparison.OrdinalIgnoreCase) && v.Format is 2 or 3) ?? f.Select(SteelRecord).FirstOrDefault(v => v is not null);
 
     /// <summary>A frame's steel design record, in its auto mesh record as the concrete one is (OW00), or null.</summary>
     internal static Value? SteelDesignOf(Value frame) =>

@@ -102,6 +102,55 @@ static class NewModelFileTests
     const string Grids = "\"x_grids\":[{\"label\":\"A\",\"at\":0},{\"label\":\"B\",\"at\":8},{\"label\":\"C\",\"at\":16}],\"y_grids\":[{\"label\":\"1\",\"at\":0},{\"label\":\"2\",\"at\":8}],\"story_data\":[{\"name\":\"Story1\",\"height\":3},{\"name\":\"Story2\",\"height\":3}],";
     const string Floor = Grids + "\"dead_pattern\":\"Dead\",\"live_pattern\":\"Live\",\"restraints\":\"fixed\",\"diaphragm\":\"rigid\",\"dead_load\":1,\"live_load\":4,\"left_edge\":0.3,\"right_edge\":0.3,\"top_edge\":0.3,\"bottom_edge\":0.3,\"column_size\":0.3,\"drop_panels\":true,\"drop_size\":3,\"drop_thickness\":0.35,\"rib_depth\":0.35,\"rib_width_top\":0.125,\"rib_width_bottom\":0.12,\"rib_spacing\":0.8,\"beam_x_depth\":0.6,\"beam_x_width\":0.3,\"beam_y_depth\":0.6,\"beam_y_width\":0.3,\"secondary_beams\":true,\"secondary_direction\":\"X\",\"secondary_max_spacing\":3,\"moment_frame\":\"intersecting\",\"slab_thickness\":0.2,";
 
+    static IEnumerable<(string Template, string Type)> Templates(string program) => program == "sap2000"
+        ? [("blank", ""), ("grid_only", ""), ("beam", ""), .. SapTemplates.Types.SelectMany(t => t.Value.Select(v => (t.Key, v)))]
+        : [.. QuickTemplates.Kinds.Where(k => k != "beam" && (program == "safe" ? k != "staggered_truss" : !QuickTemplates.SafeOnly.Contains(k))).Select(k => (k, ""))];
+
+    static void Run(OfflineEtabs link, string tool, object values) => new[] { ModelerTools.All, HandTools.All, EditTools.All, CaseTools.All, StructureTools.All, PropertyTools.All, EtabsTools.All }
+        .SelectMany(x => x).First(x => x.Name == tool).Run(JsonSerializer.SerializeToElement(values), link);
+
+    /// <summary>A new model as the form sends it: metres rounded to 9 decimals, whole feet and inches in U.S. units, and then shown in those units.</summary>
+    static OfflineEtabs Formed(string program, string template, string type, bool us)
+    {
+        double L(double feet, double metres) => us ? Math.Round(feet * 0.3048, 9) : metres;
+        double S(double inches, double mm) => us ? inches * 0.0254 : mm / 1000;
+        var lines = (string labels, bool x) => labels.Select((c, k) => new { label = c.ToString(), at = Math.Round(k * L(24, 8), 9), visible = true, bubble = x ? "End" : "Start" }).ToArray();
+        var link = new OfflineEtabs();
+        var sap = template.StartsWith("sap_");
+        var safe = program == "safe";
+        var q = new Dictionary<string, object>
+        {
+            ["left_edge"] = L(1, 0.3), ["right_edge"] = L(1, 0.3), ["top_edge"] = L(1, 0.3), ["bottom_edge"] = L(1, 0.3), ["slab_thickness"] = S(10, 250), ["column_size"] = S(12, 300), ["drop_panels"] = true, ["drop_size"] = L(8, 2.5),
+            ["drop_thickness"] = S(5, 125), ["beam_x_depth"] = S(24, 600), ["beam_x_width"] = S(12, 300), ["beam_y_depth"] = S(24, 600), ["beam_y_width"] = S(12, 300), ["rib_depth"] = S(16, 400), ["rib_width_top"] = S(6, 150),
+            ["rib_width_bottom"] = S(5, 125), ["rib_spacing"] = L(3, 1), ["secondary_max_spacing"] = L(10, 3), ["vierendeel_width"] = L(7, 2), ["restraints"] = "pinned", ["diaphragm"] = safe ? "none" : "rigid", ["dead_pattern"] = "Dead",
+            ["dead_load"] = us ? 0.9576 : 1.0, ["live_pattern"] = "Live", ["live_load"] = us ? 3.8304 : 4.0, ["footing_thickness"] = S(24, 600), ["load_size"] = S(12, 300), ["dead_p"] = 100.0, ["live_p"] = 50.0, ["l1_dead_p"] = 100.0, ["l2_dead_p"] = 100.0,
+            ["subgrade"] = 15708.0, ["load_spacing"] = L(6, 2),
+        };
+        if (sap) Run(link, "new_model", new { title = "Untitled", program, template, sap = new { type } });
+        else if (template == "beam") Run(link, "new_model", new { title = "Untitled", program, template, x_grids = lines("123", true), y_grids = lines("1", false), story_data = new[] { new { name = "Story1", height = 3 } }, quick = new { restraints = "pinned" } });
+        else Run(link, "new_model", new { title = "Untitled", program, template, x_grids = lines("ABCD", true), y_grids = lines("1234", false), story_data = Enumerable.Range(1, safe ? 1 : 4).Select(k => new { name = "Story" + k, height = L(12, 3.3) }).ToArray(), quick = q });
+        Run(link, "set_display_units", us ? new { force = "kip", length = "ft", temperature = "F" } : new { force = "kN", length = "m", temperature = "C" });
+        return link;
+    }
+
+    /// <summary>The first changes an engineer makes: other story heights and bays, a story added, a frame and an area drawn. Lengths are in the units shown.</summary>
+    static void Change(OfflineEtabs link, bool us)
+    {
+        var m = link.Model; var unit = us ? 0.3048 : 1;
+        double Shown(double own) => own * (ModelUnits.LengthM(m.Units.Length) ?? 1) / unit;
+        var (sap, safe) = (m.Target == "sap2000", m.Target == "safe");
+        if (!sap && m.Stories.Count > 1)
+            Run(link, "define_stories", new { stories = m.Stories.Skip(1).Select((s, k) => new { name = s.Name, was = s.Name, height = Shown(s.Height) + (k == 0 ? 1 : 0.1) }).Concat(safe ? [] : [new { name = "Roof", was = "", height = us ? 11.0 : 3.4 }]).ToArray() });
+        m = link.Model;
+        if (m.Grids.Count > 0)
+            Run(link, "define_grids", new { grids = m.Grids.Select((g, k) => new { label = g.Label, direction = g.Direction, coordinate = Shown(g.Coordinate) + (k == 1 ? 0.7 : 0) }).ToArray() });
+        m = link.Model;
+        double top = Shown(m.Elevation(m.Stories.Count - 1)), far = us ? 300 : 90, bay = us ? 20 : 6;
+        if (m.FrameSections.Find(x => x.Name != "None") is { } frame) Run(link, "add_frames_by_points", new { frames = new[] { new[] { far, 0, top, far + bay, 0, top } }, section = frame.Name });
+        if (m.ShellSections.Find(x => x.Name != "None" && !x.Name.StartsWith("Wall")) is { } shell)
+            Run(link, "add_areas_by_points", new { areas = new[] { new[] { new[] { far, 0, top }, [far + bay, 0, top], [far + bay, bay, top], [far, bay, top] } }, section = shell.Name });
+    }
+
     static OfflineEtabs New(string program, string template, string values)
     {
         var link = new OfflineEtabs();
@@ -193,6 +242,36 @@ static class NewModelFileTests
             yield return ($"new model file: the Engine started for {program} saves as its own file with nothing drawn", () => { var o = new OfflineEtabs(); o.StartFor(program); Saves(o, program == "safe" ? ".FDB" : ".SDB"); });
         foreach (var template in new[] { "empty", "blank", "grid_only", "concrete_frame", "steel_deck", "staggered_truss", "flat_slab", "flat_slab_perimeter_beams", "waffle_slab", "two_way_or_ribbed_slab" })
             yield return ($"new model file: a new ETABS model ({template}) saves as .EDB", () => Saves(New("etabs", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : Floor), ".EDB", keep: template));
+        // Tried in a browser (2027-01-02); here only that nothing takes them out again.
+        yield return ("new model page: menus open over the Start Page, a save that fails stays on screen, and a rectangular floor is drawn by dragging", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            int Level(string from) => int.Parse(Regex.Match(page[page.IndexOf(from, StringComparison.Ordinal)..], @"z-index:(\d+)").Groups[1].Value);
+            Check(Level("f.id = \"startp\"") < Level(".drop{"), "the Start Page lies over the menus");
+            var save = page[page.IndexOf("async function hmSave(as)", StringComparison.Ordinal)..]; save = save[..save.IndexOf("\n}", StringComparison.Ordinal)];
+            Check(Regex.Matches(save, @"saveFailed\(").Count == 3, "a save that failed is only said at the bottom");
+            Check(page.Contains("drag.rect = hm.chain.length") && page.Contains("else if (d.rect) d.rect.then("), "a drag draws no rectangular floor");
+        });
+        // No save is refused (Ahmed 2027-01-02, after his test of 0.5.3: every ETABS template with a floor was refused in U.S. units, where levels of
+        // 12 ft added up differ in the last digit from the file's, and SAP2000's Beam in any): every template, each as the New Model form gives it, saved,
+        // changed and saved again. CPM_ALL_TEMPLATES=1 does it in metric units and with the changes before the first save too (12 minutes).
+        foreach (var program in new[] { "etabs", "sap2000", "safe" }) foreach (var (us, edited) in Environment.GetEnvironmentVariable("CPM_ALL_TEMPLATES") is not null ? new[] { (true, ", changed after it"), (true, ", changed before its first save"), (false, ", changed after it"), (false, ", changed before its first save") } : [(true, ", changed after it")])
+            yield return ($"new model file: every New Model template of {program} in {(us ? "U.S." : "metric")} units saves as its own file{edited}", () =>
+            {
+                var wrong = new List<string>();
+                foreach (var (template, type) in Templates(program))
+                {
+                    if (Environment.GetEnvironmentVariable("CPM_TEMPLATE") is { Length: > 0 } only && !(template + " " + type).Contains(only)) continue;
+                    try
+                    {
+                        var link = Formed(program, template, type, us);
+                        if (edited.Contains("before")) Change(link, us);
+                        Saves(link, BlankFiles.Extension(program), edited.Contains("after") ? l => Change(l, us) : null);
+                    }
+                    catch (Exception x) { wrong.Add($"{template} {type}: {(x is CsiProMax.Assistant.Etabs.EtabsException or ToolInputException ? x.Message : x.ToString())}"); }
+                }
+                Check(wrong.Count == 0, wrong.Count + " refused:\n" + string.Join("\n", wrong.Select(w => w[..Math.Min(w.Length, 600)])));
+            });
         foreach (var template in (string[])["empty", "blank", "grid_only", "concrete_frame", .. SapTemplates.Kinds])
             yield return ($"new model file: a new SAP2000 model ({template}) saves as .SDB", () => Saves(New("sap2000", template, template == "concrete_frame" ? "\"x_spans\":[6,6],\"y_spans\":[6],\"stories\":2," : template.StartsWith("sap_") || template == "empty" ? "" : Grids), ".SDB", keep: template));
         // Four of the six could not be saved: their water and soil push on the walls' faces, and no surface pressure on an area was written (found with the gaps of 0.5.3, 2027-01-01).

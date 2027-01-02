@@ -1,11 +1,10 @@
-# CSI ProMax without the AI chat: one-line install for Windows. No .exe of ours and no administrator rights.
+# CSI ProMax Engine alone, without the AI chat: one-line install for Windows. No .exe of ours and no administrator rights.
 #
 #   irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install-no-ai.ps1 | iex
 #
-# The same install as install.ps1 (the same files, the same Tools menu entry in ETABS, SAFE and SAP2000), with the AI
-# chat off: the Modeler, modelling by hand in the 3D view, review packs and the Viewer, with no Claude Code used or
-# installed. The chat can be turned on later in the CSI ProMax window (CSI ProMax menu, Turn the AI chat on), or by
-# running the full install line with -WithAI. Updates come in the same way, without closing the CSI program.
+# The same files as install.ps1, as the Engine only: no chat, no Claude Code used or installed, and nothing in the Tools
+# menu of ETABS, SAFE or SAP2000 (an entry an earlier install made is taken out). The full install line with -WithAI
+# adds the chat and the assistant in the Tools menus. Models, settings and updates are the same for both.
 #
 # This file is plain ASCII on purpose, and works in Windows PowerShell 5.1 and PowerShell 7.
 

@@ -171,8 +171,8 @@ public sealed partial class EdbEdits
         made.Field("Drawing")!.Items = drawing;
         made.Field("NumDrawing")!.Number = drawing.Count;
         var load = made.Field("Load")!;
-        load.Field("Final")!.Number = PatternIndex(t.Jack!.FinalPattern);
-        load.Field("Transfer")!.Number = PatternIndex(t.Jack.TransferPattern);
+        load.Field("Final")!.Number = t.Jack!.FinalPattern.Length == 0 ? 0 : PatternIndex(t.Jack.FinalPattern);
+        load.Field("Transfer")!.Number = t.Jack.TransferPattern.Length == 0 ? 0 : PatternIndex(t.Jack.TransferPattern);
         load.Field("JackFrom")!.Number = t.Jack.End switch { "I" => 1, "J" => 2, "Both" => 3, _ => throw Refused($"tendon {t.Name} jacked from the {t.Jack.End} end") };
         // The seed's own losses are in psi and in: in other units they are turned into the file's.
         double inch = 0.0254 / (ModelUnits.LengthM(units.Length) ?? throw Refused($"a tendon in {units.Length}")), psi = 0.0044482216152605 / (ModelUnits.ForceKn(units.Force) ?? throw Refused($"a tendon in {units.Force}")) / (inch * inch);

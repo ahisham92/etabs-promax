@@ -105,6 +105,8 @@ public static class ToolPrograms
         ["extrude_areas_to_solids"] = new([Sap], "solid objects"),
         ["extrude_along_path"] = new([Sap], "Extrude (frames and areas along a path)"),
         ["switch_solid_faces"] = new([Sap], "solid objects"),
+        ["divide_solids"] = new([Sap], "solid objects"),
+        ["merge_duplicates"] = new([Sap], "Merge Duplicates"),
         ["set_cable_tendon_shape"] = new([Sap], "cable objects or SAP2000's tendon shape form", new Dictionary<string, string> { [Etabs] = "change its tendons with draw_tendon" }),
         // draw_sap_object on an ETABS model put SAP2000's own link and tendon rows in the Engine that its .EDB has no place
         // for (every-option rerun 2026-12-15 on 00-base: kind=link and its options, silent drops; kind=tendon wrote only its
@@ -262,6 +264,7 @@ public static class ToolPrograms
         new("add_template", "kind", "sap_shells", [Sap]),
         new("add_template", "kind", "sap_staircases", [Sap]),
         new("add_template", "kind", "sap_storage", [Sap]),
+        new("add_template", "kind", "sap_solid_models", [Sap]),
         new("new_model", "template", "steel_deck", [Etabs, Safe]),
         new("new_model", "start_from", null, [Sap]),
         new("assign_frame_data", "spring", null, [Etabs, Safe]),

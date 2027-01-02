@@ -25,10 +25,24 @@ static class SapSelectMenuTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("sap select: Deselect's pointer, line and 3D Box take objects off, a measurement stays readable, and the other faults of the full test of 0.5.3, File to Options (2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html")).Replace("\r", "");
+            foreach (var part in new[] { "[\"Deselect\", pickOffs(etsSub(true))]", "[\"Deselect\", pickOffs(sapSelSub(true)), \"\", none]", "act(de ? \"t:select:off\" : \"t:select\")" })
+                Check(html.Contains(part, StringComparison.Ordinal), "the Deselect menu still selects: " + part);
+            foreach (var fn in new[] { "function boxSelectNow(", "function lineSelectNow(" })
+                Check(Fn(html, fn).Contains("pickOff ? sel.delete(id) : sel.add(id)", StringComparison.Ordinal) && Fn(html, fn).Contains("pickLeft();", StringComparison.Ordinal), fn + " does not take objects off");
+            Check(Fn(html, "function scheduleHover(").Contains("measureSays() ? etv.said", StringComparison.Ordinal), "moving the mouse wipes the measured length");
+            Check(html.Contains("case \"card\": return etoForm(\"video\");", StringComparison.Ordinal), "SAP2000's Graphics Card(s) Information opens nothing");
+            Check(!Fn(html, "async function etoAct(a)").Contains(": k}: ${v", StringComparison.Ordinal), "a tick of ETABS's Options is said by its name in the file");
+            // Forms as high and wide as the program's (F28 to F39 of that test).
+            foreach (var part in new[] { "const jlAlike = {\"select by slab property\"", "const jlWordSmall = ", "\"Open Model File\"", "SAP2000 Model Files (*.sdb)", "StruCAD*3D model file (*.*)", "SACS model file (*.*)" })
+                Check(html.Contains(part, StringComparison.Ordinal), "missing: " + part);
+        });
         yield return ("sap select: the Select menu and its Select/Deselect submenu are SAP2000 26.3's item for item (Select menu.jpg, Select submenu.jpg, Properties, Assignments and Coordinate Specification submenus)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
-            InOrder(Fn(html, "function sapSelectMenu()"), "Select menu", "[\"Select\", sapSelSub(false)]", "[\"Deselect\", sapSelSub(true), \"\", none]", "[\"Select Using Tables\"", "[\"Invert Selection\", \"selInvert\", \"Ctrl+K\", none]",
+            InOrder(Fn(html, "function sapSelectMenu()"), "Select menu", "[\"Select\", sapSelSub(false)]", "[\"Deselect\", pickOffs(sapSelSub(true)), \"\", none]", "[\"Select Using Tables\"", "[\"Invert Selection\", \"selInvert\", \"Ctrl+K\", none]",
                 "[\"Get Previous Selection\", \"selPrev\", \"Ctrl+J\"", "[\"Clear Selection\", \"selNone\", \"Ctrl+Q\", none]");
             InOrder(Fn(html, "function sapSelSub(de)"), "Select submenu", "[\"Pointer/Window\"", "[\"Poly\", t(\"poly\"), \"Ctrl+Shift+O\"]", "[\"Intersecting Poly\", t(\"ipoly\"), \"Ctrl+Shift+P\"]", "[\"Intersecting Line\", \"t:iline\", \"Ctrl+Shift+L\"]",
                 "[\"Coordinate Specification\", [[\"3D Box\"", "[\"Specified Coordinate Range...\"", "[\"Click Joint in XY Plane\"", "[\"Click Joint in XZ Plane\"", "[\"Click Joint in YZ Plane\"", "[\"Select Lines Parallel To\"",

@@ -65,7 +65,7 @@ public sealed partial class SdbEdits
     /// <summary>P1's HL-93K in the model's units.</summary>
     Value OwnHl93K()
     {
-        var v = Model.Layouts.ReadRecord(VehicleSeed, Model.Version);
+        var v = Model.Layouts.ReadRecord(VehicleSeed, ProvenVersion);
         if (UnitsNow == VehicleUnits) return v;
         var foot = KipFoot(UnitsNow).Foot;
         foreach (var (axle, l) in v.Field("Axles")!.Items!.Zip(StandardVehicleLoads("HL-93K", 1, UnitsNow)!))

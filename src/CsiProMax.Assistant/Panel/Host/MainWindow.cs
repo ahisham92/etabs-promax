@@ -29,8 +29,11 @@ internal sealed class MainWindow : Window
         // And the program and the model it works beside: several windows can be open, each for its own (Ahmed 2026-12-22).
         ShowName(ModelWatch.Current?.Title);
         void Named(string path, string title) => ShowName(title);
-        ModelWatch.Changed += Named;
-        Closed += (_, _) => ModelWatch.Changed -= Named;
+        if (!CsiProMax.App.Modeler) // the Engine names its model itself, below
+        {
+            ModelWatch.Changed += Named;
+            Closed += (_, _) => ModelWatch.Changed -= Named;
+        }
         MinWidth = 340;
         MinHeight = 420;
         if (Brand.Icon is { } icon) Icon = icon;
@@ -93,10 +96,25 @@ internal sealed class MainWindow : Window
         if (CsiProMax.App.Etabs?.Link is CsiProMax.Assistant.Etabs.OfflineEtabs offline)
         {
             AutoSave.Start(offline);
+            // Which file this window has open: in its title, and for the other Engine windows (EngineWindows). Written only when it changed.
+            void NameIt()
+            {
+                if (!CrashTest.On) EngineWindows.Say(offline.FilePath);
+                var title = WindowPlace.EngineTitle(CsiProMax.App.Product, Update.Updater.CurrentText, offline.FilePath);
+                if (Title != title) Title = title;
+            }
+            NameIt();
+            var naming = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            naming.Tick += (_, _) => NameIt();
+            naming.Start();
+            Closed += (_, _) => naming.Stop();
             // In place of a window that had changes not saved (an update): they are back before the page asks for the model.
-            var offered = CsiProMax.App.Reopened && Crashed is null && AutoSave.TakeBack(offline);
+            var offered = (CsiProMax.App.Reopened || AutoSave.ToOpen is not null) && AutoSave.TakeBack(offline, AutoSave.After);
             ContentRendered += (_, _) => { if (offered) return; offered = true; AutoSave.Offer(offline, Crashed); };
-            Closed += (_, _) => AutoSave.Stop(offline);
+            Closing += (_, e) => AskFirst(e, offline);
+            Closed += (_, _) => AutoSave.Stop(offline, keptAside: _letGo && offline.Unsaved);
+            // Windows signs out or shuts down: no question may hold it up. The changes go to the recovery file and are offered at the next start.
+            if (Application.Current is { } app) app.SessionEnding += (_, _) => { _ending = true; AutoSave.Save(offline); };
         }
         SourceInitialized += (_, _) => Handle = new WindowInteropHelper(this).Handle;
         // Closed while a model is being saved: the window goes once the save is done (F126, 2027-01-02).
@@ -105,8 +123,38 @@ internal sealed class MainWindow : Window
         Closed += (_, _) => { Handle = IntPtr.Zero; _open = null; };
     }
 
-    /// <summary>How the Engine's last window ended, when it did not close as it should (CrashNotes; set at the start).</summary>
-    internal static CrashNotes.Ended? Crashed { get; set; }
+    private bool _letGo, _ending, _askingToClose;
+
+    /// <summary>
+    /// The Engine's window is closing with changes not saved: the programs' own question first, "Save current changes?", Yes, No or
+    /// Cancel, put by the page as before File > New (F27 of the full test of 0.5.3, Ahmed 2027-01-02). Not when Windows
+    /// shuts down, and not when this window starts again in the same place: then the changes come back by themselves.
+    /// </summary>
+    private async void AskFirst(System.ComponentModel.CancelEventArgs e, CsiProMax.Assistant.Etabs.OfflineEtabs offline)
+    {
+        if (e.Cancel || _letGo || _ending || KeepPlace || CrashTest.On || !offline.Unsaved) return;
+        e.Cancel = true;
+        if (_askingToClose) return;
+        _askingToClose = true;
+        try
+        {
+            if (WindowState == WindowState.Minimized) Surface();
+            if (_view is { } view && await view.AskToCloseAsync() || _ending) return; // the page closes the window with the answer (CloseNow)
+        }
+        finally { _askingToClose = false; }
+        // The page does not answer, so nothing can be saved from it: the changes stay in the recovery file.
+        var name = offline.FilePath.Length > 0 ? Path.GetFileName(offline.FilePath) : offline.Model.Title;
+        if (TaskDialog.Show(CsiProMax.App.Engine, $"{name} has changes that are not saved, and the model window does not answer, so they cannot be saved now.\n\nClose anyway? A copy with the changes is kept and offered at the next start.",
+            TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, TaskDialogResult.No) != TaskDialogResult.Yes) return;
+        _ending = true;
+        Close();
+    }
+
+    // The page's answer: saved, or not to be saved.
+    private void CloseNow() { _letGo = true; Close(); }
+
+    /// <summary>How the Engine windows that did not close as they should ended (CrashNotes; set at the start).</summary>
+    internal static IReadOnlyList<CrashNotes.Ended> Crashed { get; set; } = [];
 
     private void ShowName(string? model) =>
         Title = WindowPlace.TitleFor(CsiProMax.App.Product, Update.Updater.CurrentText, CsiProMax.App.Modeler || CsiProMax.App.Demo ? null : Csi.Name, model);
@@ -142,6 +190,7 @@ internal sealed class MainWindow : Window
             if (!WebWindow.Available()) throw new InvalidOperationException("this PC has no WebView2 Runtime");
             _view = new WebPane(server.ViewUrl, WebPages.Kind.ModelerView);
             _view.Failed += () => { _view = null; };
+            _view.CloseAsked += () => Dispatcher.BeginInvoke(new Action(CloseNow));
             model = _view;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
@@ -355,7 +404,7 @@ internal sealed class MainWindow : Window
         if (CsiProMax.AiMode.On) Add(help, "_Export chats and bugs", ExportChatsAndBugs);
         Add(help, "Open _folders…", () => UserFoldersWindow.Open());
         Add(help, "Self _test", RunSelfTest);
-        Add(help, "_Tools menu of each CSI program: check and repair", CheckToolsMenus);
+        if (CsiProMax.AiMode.On) Add(help, "_Tools menu of each CSI program: check and repair", CheckToolsMenus);
         help.Items.Add(new Separator());
         Add(help, "_Field test: everything (saves a report to send)…", () => RunFieldTest(full: true));
         Add(help, "Field test: only what is _new, changed or failed…", () => RunFieldTest(full: true, retest: true));
@@ -394,13 +443,13 @@ internal sealed class MainWindow : Window
             return;
         }
         var text = on
-            ? $"Turn the AI chat on?\n\nCSI ProMax starts again with the chat, which runs on Claude Code on your own Claude plan (it offers to install it or sign in). {Csi.Name} and your model stay open."
-            : $"Turn the AI chat off on this PC?\n\nCSI ProMax starts again without it: the Modeler, the 3D view, review packs, the Viewer and updates all stay. Your chats are kept and come back when you turn it on again. {Csi.Name} and your model stay open.";
+            ? $"Turn the AI chat on?\n\nCSI ProMax starts again with the chat, which runs on Claude Code on your own Claude plan (it offers to install it or sign in). The assistant is added to the Tools menu of each CSI program as well. {Csi.Name} and your model stay open."
+            : $"Turn the AI chat off on this PC?\n\nCSI ProMax is then the Engine alone: everything in the Engine and its updates stay, and the assistant is taken out of the Tools menu of each CSI program. Your chats are kept and come back when you turn it on again. {Csi.Name} and your model stay open.";
         if (TaskDialog.Show("CSI ProMax", text, TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, TaskDialogResult.No) != TaskDialogResult.Yes) return;
         try { CsiProMax.AiMode.Save(on); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { TaskDialog.Show("CSI ProMax", "The choice could not be saved: " + ex.Message); return; }
         if (CsiProMax.App.Restart is { } restart) restart();
-        else TaskDialog.Show("CSI ProMax", $"Saved. Close CSI ProMax and open it again from {Csi.Name}'s Tools menu to use it.");
+        else TaskDialog.Show("CSI ProMax", $"Saved. Close CSI ProMax and start CSI ProMax Engine again to use it.");
     }
 
     private static Window? _notes;

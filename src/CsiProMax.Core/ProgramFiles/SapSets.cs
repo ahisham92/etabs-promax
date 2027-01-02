@@ -36,6 +36,16 @@ static class SapSets
         public Dictionary<string, string> General => Rows.Find(r => r.Table == 0).Row ?? [];
         public IEnumerable<Dictionary<string, string>> Of(int table) => Rows.Where(r => r.Table == table).Select(r => r.Row);
         public string Text => string.Join("\n", Rows.Select(r => r.Table + ":" + string.Join("|", r.Row.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + (E2kText.TryNumber(x.Value, out var n) ? n.ToString("G9", CultureInfo.InvariantCulture) : x.Value.ToUpperInvariant())))).Order(StringComparer.Ordinal));
+        /// <summary>Whether a set read back is this one. An empty field, and a count of 0, are not in the file: a set with 0 tables typed in
+        /// was refused at the save for it (full test, 2027-01-02).</summary>
+        public bool HeldBy(Set read)
+        {
+            if (read.Rows.Count != Rows.Count) return false;
+            var left = read.Rows.ToList();
+            return Rows.All(r => left.FindIndex(x => x.Table == r.Table && r.Row.All(f => f.Value.Length == 0 || f.Value == "0" && !x.Row.ContainsKey(f.Key) || Same(f.Value, x.Row.GetValueOrDefault(f.Key) ?? ""))) is >= 0 and var at && Take(at));
+            bool Take(int at) { left.RemoveAt(at); return true; }
+            static bool Same(string a, string b) => E2kText.TryNumber(a, out var v) && E2kText.TryNumber(b, out var w) ? v.ToString("G9", CultureInfo.InvariantCulture) == w.ToString("G9", CultureInfo.InvariantCulture) : a.Equals(b, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>A choice: its field, the byte its number starts at in the options (or the field of the record that holds it), and SAP2000's word for each number a save showed. The first is what an empty field means.</summary>
