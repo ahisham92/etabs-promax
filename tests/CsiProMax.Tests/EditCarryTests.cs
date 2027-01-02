@@ -81,6 +81,20 @@ static class EditCarryTests
             @"(\w+)\|(\w+)(?=\|)", x => names.TryGetValue(x.Groups[2].Value + "@" + x.Groups[1].Value, out var n) ? x.Groups[1].Value + "|" + n : x.Value))];
     }
 
+    /// <summary>The view of the file read back, for an edit that puts an object above the highest level of a SAP2000 model. SAP2000 has no stories, so the
+    /// reader gives such an object a level of its own, where the Engine keeps it on the top story: the same object at the same place under another
+    /// story's name. That name is set back here, so its place, section, loads and diaphragm are still compared (2027-01-02).</summary>
+    static HashSet<string> OnTopStory(StructuralModel edited, StructuralModel back, HashSet<string> view)
+    {
+        if (edited.Target != "sap2000" || edited.Stories.Count == 0) return view;
+        var at = Enumerable.Range(0, edited.Stories.Count).MaxBy(edited.Elevation);
+        var top = edited.Stories[at].Name;
+        var above = Enumerable.Range(0, back.Stories.Count).Where(i => edited.Stories.TrueForAll(e => e.Name != back.Stories[i].Name) && back.Elevation(i) > edited.Elevation(at) + 1e-3).Select(i => back.Stories[i].Name).ToList();
+        if (above.Count == 0) return view;
+        var named = new System.Text.RegularExpressions.Regex($@"(?<=@|: ?)({string.Join("|", above.Select(System.Text.RegularExpressions.Regex.Escape))})\b");
+        return [.. view.Select(l => l.StartsWith("extra_definitions.slab_story=", StringComparison.Ordinal) ? "extra_definitions.slab_story=" + top : named.Replace(l, top))];
+    }
+
     /// <summary>What the read-only tools show of the model, a line per value.</summary>
     public static HashSet<string> View(StructuralModel m)
     {
@@ -177,7 +191,7 @@ static class EditCarryTests
                 if (ModelFile.ToJson(link.Model) == json) continue;
                 made++; editing.Add(tool.Name);
                 HashSet<string> edited, file;
-                try { edited = Numbered(link.Model, View(link.Model)); file = View(Reread(link.Model)); }
+                try { edited = Numbered(link.Model, View(link.Model)); var back = Reread(link.Model); file = OnTopStory(link.Model, back, View(back)); }
                 catch (Exception ex) { findings.Add(new Finding(program, sample, tool.Name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
                 // What the edit changed in the view, that the file read back does not show (beyond what the unedited file already lost).
                 var changed = edited.Except(baseView).ToList();
@@ -379,7 +393,7 @@ static class EditCarryTests
                 File.WriteAllText(stem + " before.txt", Text(start)); File.WriteAllText(stem + " after.txt", Text(link.Model));
             }
             HashSet<string> edited, file;
-            try { edited = Numbered(link.Model, View(link.Model)); file = View(Reread(link.Model)); }
+            try { edited = Numbered(link.Model, View(link.Model)); var back = Reread(link.Model); file = OnTopStory(link.Model, back, View(back)); }
             catch (Exception ex) { findings.Add(new Finding(program, sample, name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
             var lost = edited.Except(baseView).Where(l => !file.Contains(l)).Select(l => "not carried: " + l);
             var gone = baseView.Except(edited).Where(l => file.Contains(l)).Select(l => "still there: " + l);
