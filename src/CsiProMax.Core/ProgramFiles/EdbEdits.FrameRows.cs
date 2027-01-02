@@ -19,10 +19,11 @@ public sealed partial class EdbEdits
     const int FrameLlrf = 14;
 
     /// <summary>The frame's concrete design record (184's place), or null.</summary>
+    /// <remarks>Formats 1 (ETABS 20.3) and 2 are format 3 without its last numbers, so an overwrite stands at the same place (F4, 2027-01-02).</remarks>
     static Value? FrameDesign(Value frame)
     {
         if (frame.Field("AutoMesh") is not { Items: { Count: > 11 } mesh } || mesh[11] is not { Class: FrameDesignHolder, Items: { Count: > 3 } holder }) return null;
-        return holder[3] is { Class: FrameDesignRecord, Format: 3, Items.Count: > FrameLlrf } d ? d : null;
+        return holder[3] is { Class: FrameDesignRecord, Format: >= 1 and <= 3, Items.Count: > FrameLlrf } d ? d : null;
     }
 
     /// <summary>The design record for a beam or a column that has none (00-base's own beams, whose file was saved before ETABS made them):

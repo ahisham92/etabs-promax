@@ -4358,8 +4358,7 @@ public sealed partial class EdbEdits
     void Changed()
     {
         changes++;
-        var items = Model.Section(DesignSection).Items;
-        if (items is { Count: > 12 } && items[12].Kind == Kind.Group && items[12].Items is { Count: 8 } wall && wall[7].Kind == Kind.Byte) wall[7].Number = 0;
+        if (WallDesign(Model.Section(DesignSection)) is [.., { Kind: Kind.Byte } designed]) designed.Number = 0;
         // The program gave every rebar without a GUID one of its own on that save too.
         foreach (var rebar in Model.Section(PropertiesSection).Field("Rebars")?.Items ?? [])
             if (rebar.Field("Guid") is { Kind: Kind.Text } guid && guid.Text == "~NothingString~") SetText(guid, Guid.NewGuid().ToString("D"));

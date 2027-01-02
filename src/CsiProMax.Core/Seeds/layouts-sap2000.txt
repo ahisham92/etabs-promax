@@ -135,7 +135,7 @@ S_SDRebar@2: i i:BarSize d:Area d:Diameter d   # format 3 without its last four 
 S_SDRebar@3: i i:BarSize d:Area d:Diameter d*5 b*7
 S_SDCaltransObject@1: d*7 i i i L(o):Regions L(d) i i i
 S_SDCaltransConcreteRegion@1: L(o):Rings
-S_SDCaltransConcreteRing@1: i:NumBars i o:LongBar i d o:Spiral i d o:Hoop b b s:Type d L(d) L(d) d L(d) L(d)
+S_SDCaltransConcreteRing@1: i:NumBars i o:LongBar i d o:Spiral i d o:Hoop L(d) L(d) s:Type d L(d) L(d) d L(d) L(d)   # the two lists before the type: a value for each of the bars (SAP2000 26.0, 2027-01-02); nearly always none
 S_SDStructSteelObject@2: d*7 b L(o) L(o) L(d) i i d*6
 S_SDRebarObject@1: d d i L(d):X L(d):Y b L(o):Bars1 L(o):Bars2 L(d) i:NumBars b*8
 S_SDSolidObject@2: d:Width d:Depth i:NumPoints L(d):X L(d):Y L(d) L(d) L(o):PointRebars1 L(o):PointRebars2 L(d) i d*7 i
@@ -276,6 +276,7 @@ S_SteelData@11: i:Frame x264 i:Braces b i:Number L(s) L(d) b i:Number2 L(s) L(d)
 S_ConcreteData@12: x830   # SAP2000 26: a frame's concrete design overwrites
 S_ConcreteData@10: i:Frame x320 L(d) L(i) x316
 S_ConcreteData@8: i:Frame x320 L(d) L(i) x260
+S_ConcreteData@7: i:Frame x312 L(d) L(i) x260   # 6's before the lists and 8's after them (SAP2000 23.2, 2027-01-02)
 S_ConcreteData@6: i:Frame x312 L(d) L(i) x136
 S_ConcreteData@4: i:Frame x280 L(d) L(i) x48
 S_ConcreteData@9: i:Frame i i i i i d*11 i i i d*6 d*4 d*11 i d d i i i L(d) L(i) d d d*12 d d d d d*11 d d d i d d i i i i i i i
@@ -325,7 +326,7 @@ S_BridgeMiscParameters@3: x32 L(o):FoundationProperties x7 L(o):Lanes L(o):Vehic
 S_BridgeMiscParameters@2: x32 L(o):FoundationProperties x3 L(o):Lanes L(o):Vehicles L(o):VehicleClasses
 S_BR@1: i:DisplacementGroup x35 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x5/8 L(o):HingeProperties Z(L(o):FrameHinges) L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces
 S_BR@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
-S_BR.21.05@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 -L:HingeProperties L(o):FrameHinges L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces   # no list of hinge properties here, as format 1: what stands there is the frames' hinges (CSI's NTC 2008 example saved by SAP2000 21.1, 2026-12-31)
+S_BR.21.05@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x6/8 L(o):HingeProperties Z(L(o):FrameHinges) L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces   # two bytes fewer before the hinge properties than 22.1's; the frames' hinges follow a byte 1, and a model without any has the byte 0 alone (SAP2000 21.1 and 21.2, 2027-01-02)
 # The pushover parameter sets (Define > Pushover Parameter Sets), one list a kind, empty (one byte 0) until a model has one (NPQ5 U02, NPQ6 V01, SAP2000 26.3, 2026-12-31).
 S_POAxisData@1: s:HorizLabel s:VertLabel d:HorizMin d:HorizMax d:VertMin d:VertMax s:Note
 S_POParamVD@1: b s:Name i:CapColor o:Axis
@@ -425,7 +426,11 @@ S_BridgeNamedSetTable@2: x8 L(b):DataTable
 S_JobDataSet@3: x12   # SAP2000 26: the same size
 S_JobDataSet@2: x12
 S_JobDataSet@1: x12
-S_QuickReport@1: x159
+S_NamedReport@1: b s:Name i b b i i L(s):Items b*6 i L(o):Sections i L(o):Tables   # a report of the user's own (SAP2000 20.0, 2027-01-02)
+S_ReportSection@1: b s:Name i i i b b b i
+S_ReportDBTable@1: b i L(o):Fields s:Name s:Title x13 L(s):Fonts L(i) b s:Font x11
+S_ReportField@1: s:Name s:Title x69
+S_QuickReport@1: x7 s s s x7 s i i L(i) i L(i) i L(i) x120 o:NamedReport b   # a report the user set up: three names, a title, its chapters, and three lists of what it holds; 159 bytes when nobody did (SAP2000 20.0, 2027-01-02)
 S_QuickReport@2: x66 L(d) x69
 AUTODBARRAY@1: i s:File i
 AUTODBARRAY@2: x4 L(o):Items
