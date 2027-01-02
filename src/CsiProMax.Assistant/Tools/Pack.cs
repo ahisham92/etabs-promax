@@ -459,7 +459,13 @@ public static class Pack
         // What stops the analysis, as the checker found it when the pack was made: the Viewer lists and marks it.
         if (instabilities && !quick && frames.Count + areas.Count <= StabilityPackLimit)
         {
-            try { content["instabilities"] = StabilityTools.Json(CsiProMax.Checks.Stability.StabilityCheck.Run(StabilityTools.Read(e)), e.Program, e is OfflineEtabs); }
+            // A large Run's model is the one the Engine holds: asked of the program joint by joint, frame by frame and area by area it was some 30,000 calls, over 6 minutes
+            // with neither program at work, and the run window said "Analyzing" all the while (the large building on bda278511, 2027-01-02).
+            try
+            {
+                var checkedModel = ran is null ? StabilityTools.Read(e) : CsiProMax.Checks.Stability.FromStructural.Read(ran, e.Program.Key);
+                content["instabilities"] = StabilityTools.Json(CsiProMax.Checks.Stability.StabilityCheck.Run(checkedModel), e.Program, e is OfflineEtabs || ran is not null);
+            }
             catch (Exception ex) when (ex is EtabsException or InvalidOperationException or ArgumentException) { notes.Add($"The instability check could not be made for the pack ({ex.Message})."); }
         }
         timing.Step("labels and instabilities");

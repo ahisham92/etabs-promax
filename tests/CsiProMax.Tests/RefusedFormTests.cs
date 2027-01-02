@@ -364,6 +364,30 @@ static class RefusedFormTests
                 Check(curved.Curves is [{ Label: var l }] && l == label, "no curve");
                 ModelOps.RenameLabels(curved, new Dictionary<string, string>(), new Dictionary<string, string> { [label] = "F77" });
                 Check(Saved(curved, "named.EDB").Curves is [{ Label: "F77", Edge: 1 }], "the curve did not follow the label");
+                // The curved edge itself split in its middle, as Split Shell Edges does, its label new or given back by Auto Relabel All; then its
+                // first half another curve, and straight (2027-01-02).
+                foreach (var relabelled in new[] { false, true })
+                {
+                    file = Path.Combine(folder, "curved.EDB");
+                    var s = EdbSave.Open(file);
+                    List<(double, double)> halves = []; var ring = s.Area(label)!.PointNames.Select(n => s.Point(n)!).ToList();
+                    for (var i = 0; i < 4; i++) { var (p, q) = (ring[i], ring[(i + 1) % 4]); halves.AddRange([(p.X, p.Y), ((p.X + q.X) / 2, (p.Y + q.Y) / 2)]); }
+                    var made = ModelOps.ReplaceFloors(s, [new ModelOps.Obj(false, label, story)], [halves])[0];
+                    if (relabelled) { ModelOps.RenameLabels(s, new Dictionary<string, string>(), new Dictionary<string, string> { [made.Label] = label }); made = new ModelOps.Obj(false, label, story); }
+                    Check(s.Curves is { Count: 2 } && s.Curves.All(c => c.Label == made.Label && c.Edge is 1 or 2), "the split edge lost its curves");
+                    s = Saved(s, $"halves{relabelled}.EDB");
+                    Check(s.Curves is { Count: 2 } && s.Area(s.Curves[0].Label)!.PointNames.Count == 8, "the halves are not in the file");
+                    var at = s.Curves[0].Label;
+                    var (c0, c1) = (s.Curves[0].Points[0], s.Curves[0].Points[1]);
+                    foreach (var type in new[] { "Multilinear Curve", "Spline Curve", "Bezier Curve", "Circular Curve" })
+                    {
+                        EtabsObjects.SetCurve(s, "area", at, story, 1, type, [[(c0[0] + c1[0]) / 2 + 100, (c0[1] + c1[1]) / 2 + 100]]);
+                        s = Saved(s, type + relabelled + ".EDB");
+                        Check(s.Curves!.Exists(c => c.Edge == 1 && c.Type == type), "not a " + type);
+                    }
+                    EtabsObjects.SetCurve(s, "area", at, story, 1, "Straight Line", []);
+                    Check(Saved(s, $"straight{relabelled}.EDB").Curves is [{ Edge: 2 }], "the edge is not straight");
+                }
             }
             finally { Directory.Delete(folder, true); }
         });
@@ -391,6 +415,23 @@ static class RefusedFormTests
                 Check(Of(Saved("1.sdb", "2.sdb", (General, Own + "Yes")), General, "MRNegMoSF") == "13", "the symmetric hinge's negative side");
                 var brittle = Saved("1.sdb", "3.sdb", (Overview, "AssignHinge=No|DOFType=Moment M3|Behavior=Force Controlled"), (Force, "AssignHinge=No|DOFType=Moment M3|Symmetric=Yes|DropLoad=No|MaxType=Ratio|RatioPos=0.9|IOPos=0.5|LSPos=0.8|CPPos=1"));
                 Check(Of(brittle, Force, "RatioPos") == "0.9" && Of(brittle, General, "Symmetric") is null, "the hinge is not force controlled alone");
+                // Each of the five other hysteresis types with values of its own (2027-01-02), then isotropic again.
+                var was = "1.sdb";
+                foreach (var (type, table, row) in new[]
+                {
+                    ("Takeda", "", ""), ("Pivot", General, "PivotAlpha1=8|PivotAlpha2=9|PivotBeta1=0.5|PivotBeta2=0.6|PivotEta=0.1"),
+                    ("Concrete", "Hinges Def 15 - Hysteresis Parameters - Concrete", "EnrgyDegFac=0.3"),
+                    ("BRB Hardening", "Hinges Def 16 - Hysteresis Parameters - BRB Hardening", "IsSymmetric=No|TensHardFac=1.2|TensMaxPDef=20|TensAccPDef=40|TensProAcc=0.4|CompHardFac=1.3|CompMaxPDef=21|CompAccPDef=41|CompProAcc=0.45"),
+                    ("Degrading", "Hinges Def 17 - Hysteresis Parameters - Degrading", "IsSymmetric=No|Tensf0=0.9|Tensf1=0.8|Tensf2=0.7|Tensx1=4|Tensx2=9|TensADWtFac=0.1|Compf0=0.95|Compf1=0.85|Compf2=0.75|Compx1=6|Compx2=11|CompADWtFac=0.2|StiffWtFac=0.3|LrgSmlWtFac=0.35"),
+                    ("Isotropic", "", ""),
+                })
+                {
+                    var general = (General, Own.Replace("Isotropic", type) + "No" + (table == General ? "|" + row : ""));
+                    var m = table.Length > 0 && table != General ? Saved(was, type + ".sdb", general, (table, row)) : Saved(was, type + ".sdb", general);
+                    was = type + ".sdb";
+                    Check(Of(m, General, "HysType") == type, $"{type}: read as {Of(m, General, "HysType")}");
+                    if (table.Length > 0) foreach (var (field, value) in Row(row)) Check(Of(m, table, field) == value, $"{type}: {field} {Of(m, table, field)}, not {value}");
+                }
             }
             finally { Directory.Delete(folder, true); }
         });

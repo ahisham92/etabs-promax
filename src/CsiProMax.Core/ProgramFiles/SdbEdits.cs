@@ -5250,6 +5250,7 @@ public sealed partial class SdbEdits
         // as SAP2000 saved it: frame 215 of 214, 215 and 216, each with gravity, strain and deformation loads (Q4d, 2026-12-23).
         var hinges = HingeList();
         if (hinges.Count != frames.Count) throw NoTemplate("a hinge assignment for every frame");
+        StagesForget(1, place, $"deleting frame {name}");
         if (StagedObjects(1).FirstOrDefault(x => x.Place.Number == place) is { Place: not null } staged) throw Refused($"deleting frame {name}, which load case {staged.Case} names");
         var ends = new[] { frame.Items![FJointI].Number, frame.Items[FJointJ].Number };
         // A joint left with nothing connected is deleted with the frame, and every later joint moves down (pile P02). One

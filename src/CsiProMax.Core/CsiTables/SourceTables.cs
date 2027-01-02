@@ -185,14 +185,15 @@ public static class SourceTables
     /// Joint Constraints into a constraint of its own, or deleted) loses the file's rows. The writer names a floor's
     /// diaphragm by its story too (D1_Z1), so its rows never paired with the file's D1 and the old axis stayed (C1f,
     /// 2026-12-23). One with no joints, which the model does not hold, goes when a constraint of its name is defined now
-    /// (made semi-rigid, Q4b).</summary>
+    /// (made semi-rigid, Q4b). One the Engine held under no name when it read the file stays: a joint in two diaphragms is in one of them in the Engine, and
+    /// with the floors cut the other one's rows were lost (line 907 of the 0.5.3 test, 2027-01-02).</summary>
     private static void DropDiaphragms(List<Table> original, List<Table> baseTables, List<Table> now, IReadOnlySet<string> have)
     {
         const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
         var joints = RowsOf(original, "JOINT CONSTRAINT ASSIGNMENTS");
         var own = RowsOf(baseTables, table).Select(r => r.Get("Name")).ToHashSet();
         var defined = RowsOf(now, table).Select(r => r.Get("Name")).ToHashSet();
-        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && (joints.Exists(j => j.Get("Constraint") == n) || defined.Contains(n))).ToHashSet();
+        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && (joints.Exists(j => j.Get("Constraint") == n) && own.Any(o => o!.StartsWith(n + "_", StringComparison.Ordinal)) || defined.Contains(n))).ToHashSet();
         if (gone.Count == 0) return;
         RowsOf(original, table).RemoveAll(r => gone.Contains(r.Get("Name")));
         joints.RemoveAll(r => gone.Contains(r.Get("Constraint")));

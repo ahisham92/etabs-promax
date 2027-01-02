@@ -5009,10 +5009,10 @@ public sealed partial class EdbEdits
     {
         var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Items!;
         var curve = f[FCurve];
-        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[4].Items is not { Count: >= 2 })
-            throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");
+        if (!Is(curve, "CurveData", 1) || curve.Items![4].Items is not { Count: >= 2 }) throw Refused($"a curve on frame {frame}, whose record is not as the program keeps it");
         // A Bezier curve (type 3): I, two control points, J (G06c, 2026-12-14); a longer one is not seen.
-        if (type is not (1 or 2 or 3 or 4) || points.Count < 3 || type == 1 && points.Count != 3 || type == 3 && points.Count != 4) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
+        if (type is not (1 or 2 or 3 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on frame {frame}");
+        if (type == 3 && points.Count != 4) NotProven($"a Bezier curve of {points.Count} points on frame {frame}");
         PutCurve(curve, type, points, tension);
         Changed();
     }
@@ -5024,8 +5024,9 @@ public sealed partial class EdbEdits
         var f = FindArea(area).Items!;
         if (f[SCurves].Items is not { } edges || edge < 1 || edge > Math.Min(edges.Count, f[SNumPoints].Number)) throw Refused($"edge {edge} of area {area}");
         var curve = edges[edge - 1];
-        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[3].Number != 2) throw Refused($"edge {edge} of area {area}, which is not straight");
-        if (type is not (1 or 2 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on edge {edge} of area {area}");
+        if (!Is(curve, "CurveData", 1) || curve.Items![4].Items is not { Count: >= 2 }) throw Refused($"edge {edge} of area {area}, whose record is not as the program keeps it");
+        if (type is not (1 or 2 or 3 or 4) || points.Count < 3 || type == 1 && points.Count != 3) throw Refused($"a curve of type {type} through {points.Count} points on edge {edge} of area {area}");
+        if (type == 3) NotProven($"a Bezier curve on edge {edge} of area {area}");
         PutCurve(curve, type, points, tension);
         Changed();
     }

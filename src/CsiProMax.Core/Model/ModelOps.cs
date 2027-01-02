@@ -1076,18 +1076,96 @@ public static partial class ModelOps
         var assign = m.AreaAssigns.First(a => a.Label == objects[0].Label && a.Story == story);
         var loads = m.AreaLoads.Where(l => l.Object == objects[0].Label && l.Story == story).ToList();
         var made = new List<Obj>();
-        foreach (var ol in outlines)
+        // The curved edges of the floors, each with its two ends in plan.
+        var curved = objects.SelectMany(o => (m.Curves ?? []).Where(c => c.Kind == "area" && c.Label == o.Label && c.Story == o.Story && c.Points.Count >= 3 && c.Edge >= 1 && c.Edge <= m.Area(o.Label)!.PointNames.Count)
+            .Select(c => (Curve: c, A: m.Point(m.Area(o.Label)!.PointNames[c.Edge - 1])!, B: m.Point(m.Area(o.Label)!.PointNames[c.Edge % m.Area(o.Label)!.PointNames.Count])!))).ToList();
+        foreach (var outline in outlines)
         {
+            var (ol, bent) = EdgesKept(outline, curved);
             var names = ol.Select(p => m.PointAt(p.X, p.Y, Below(p.X, p.Y)).Name).ToList();
             var had = m.Areas.Count;
             var na = m.AreaShape(first.Kind, names, [.. names.Select(_ => 0)], story, Prefix(first.Label, "F"));
             if (m.Areas.Count > had) na.Extra = [.. first.Extra];
             var g = Clone(assign); g.Label = na.Label; m.AreaAssigns.Add(g);
             foreach (var l in loads) { var c = Clone(l); c.Object = na.Label; m.AreaLoads.Add(c); }
+            if (bent.Count > 0) { m.Curves!.RemoveAll(c => c.Kind == "area" && c.Label == na.Label && c.Story == story); foreach (var c in bent) { c.Label = na.Label; c.Story = story; m.Curves.Add(c); } }
             made.Add(new Obj(false, na.Label, story));
         }
         foreach (var o in objects) Remove(m, o);
         return made;
+    }
+
+    /// <summary>An edge that stays an edge of the new outline keeps its curve, and one split in its middle (Split Shell Edges) has its new corner
+    /// on the curve, each half a curve of its own: until 2027-01-02 the floor lost its curve (the two refused saves Ahmed wanted closed in 0.5.4).</summary>
+    private static (List<(double X, double Y)> Outline, List<CurveData> Curves) EdgesKept(IReadOnlyList<(double X, double Y)> outline, List<(CurveData Curve, PlanPoint A, PlanPoint B)> curved)
+    {
+        var (ol, kept, n) = (outline.ToList(), new List<CurveData>(), outline.Count);
+        static bool At((double X, double Y) p, double x, double y) => Math.Abs(p.X - x) <= ModelEdit.Tolerance && Math.Abs(p.Y - y) <= ModelEdit.Tolerance;
+        static CurveData Of(CurveData c, int edge, string type, List<double[]> points) => new() { Kind = "area", Edge = edge, Type = type, Points = points, Extra = type == c.Type ? [.. c.Extra] : [] };
+        foreach (var (c, a, b) in curved)
+            for (var i = 0; i < n; i++)
+            {
+                var (p, q, s) = (outline[i], outline[(i + 1) % n], outline[(i + 2) % n]);
+                var back = At(p, b.X, b.Y);
+                if (!back && !At(p, a.X, a.Y)) continue;
+                var (x, y) = back ? (a.X, a.Y) : (b.X, b.Y);
+                var turned = Of(c, i + 1, c.Type, [.. c.Points.Select(v => v.ToArray())]);
+                if (back) EtabsObjects.Turn(turned);
+                if (At(q, x, y)) { kept.Add(turned); break; }
+                if (n < 4 || !At(s, x, y) || !At(q, (a.X + b.X) / 2, (a.Y + b.Y) / 2)) continue;
+                var (one, two) = Halves(turned);
+                ol[(i + 1) % n] = (one[^1][0], one[^1][1]);
+                var type = c.Type == "Circular Curve" ? c.Type : "Multilinear Curve";
+                // A circular curve keeps its two ends first, then its third point.
+                if (c.Type == "Circular Curve") (one, two) = ([one[0], one[2], one[1]], [two[0], two[2], two[1]]);
+                kept.Add(Of(c, i + 1, type, one)); kept.Add(Of(c, (i + 1) % n + 1, type, two));
+                break;
+            }
+        return (ol, kept);
+    }
+
+    /// <summary>A curve cut at the middle of its length, each half from its start to its end: three points of a circular one, the run of the others.</summary>
+    private static (List<double[]>, List<double[]>) Halves(CurveData c)
+    {
+        var run = EtabsObjects.Polyline(c);
+        double[] Along(double part)
+        {
+            double Len(int k) => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => Math.Pow(run[k + 1][d] - run[k][d], 2)));
+            var left = Enumerable.Range(0, run.Count - 1).Sum(Len) * part;
+            for (var k = 0; k < run.Count - 1; k++)
+            {
+                if (Len(k) is var l && left <= l * (1 + 1e-9)) return [.. Enumerable.Range(0, 3).Select(d => run[k][d] + (l > 0 ? left / l : 0) * (run[k + 1][d] - run[k][d]))];
+                left -= l;
+            }
+            return [.. run[^1]];
+        }
+        if (c.Type == "Circular Curve")
+        {
+            // On the arc itself, not on the chords that draw it.
+            double[] On(double part)
+            {
+                var (p, q, t) = (c.Points[0], c.Points[1], c.Points[2]);
+                double ax = q[0] - p[0], ay = q[1] - p[1], bx = t[0] - p[0], by = t[1] - p[1], det = 2 * (ax * by - ay * bx);
+                if (Math.Abs(det) < 1e-12) return Along(part);
+                double ux = (by * (ax * ax + ay * ay) - ay * (bx * bx + by * by)) / det, uy = (ax * (bx * bx + by * by) - bx * (ax * ax + ay * ay)) / det, r = Math.Sqrt(ux * ux + uy * uy);
+                var (cx, cy, at) = (p[0] + ux, p[1] + uy, Along(part));
+                var d = Math.Sqrt(Math.Pow(at[0] - cx, 2) + Math.Pow(at[1] - cy, 2));
+                return d > 0 ? [cx + (at[0] - cx) * r / d, cy + (at[1] - cy) * r / d, at[2]] : at;
+            }
+            var mid = On(0.5);
+            return ([c.Points[0], On(0.25), mid], [[.. mid], On(0.75), c.Points[1]]);
+        }
+        var (total, one, two, gone, m) = (Enumerable.Range(0, run.Count - 1).Sum(k => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => Math.Pow(run[k + 1][d] - run[k][d], 2)))), new List<double[]>(), new List<double[]>(), 0.0, Along(0.5));
+        for (var k = 0; k < run.Count; k++)
+        {
+            if (k > 0) gone += Math.Sqrt(Enumerable.Range(0, 3).Sum(d => Math.Pow(run[k][d] - run[k - 1][d], 2)));
+            if (Math.Abs(gone - total / 2) <= total * 1e-9) continue;
+            (gone < total / 2 ? one : two).Add([.. run[k]]);
+        }
+        one.Add(m); two.Insert(0, [.. m]);
+        // A half that is one straight length has a point in its middle, as a multilinear curve has three or more.
+        foreach (var half in new[] { one, two }) if (half.Count == 2) half.Insert(1, [.. half[0].Zip(half[1], (u, w) => (u + w) / 2)]);
+        return (one, two);
     }
 
     /// <summary>

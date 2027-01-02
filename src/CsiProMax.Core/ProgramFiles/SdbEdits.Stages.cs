@@ -46,13 +46,14 @@ public sealed partial class SdbEdits
         List<Value> frames = List("Frames"), patterns = List("LoadPatterns");
         static Value Text(string field, string s) => new() { Kind = Kind.Text, Name = field, Bytes = System.Text.Encoding.UTF8.GetBytes(s) };
         static Value Real(string? field, double d) => new() { Kind = Kind.Double, Name = field, Bytes = BitConverter.GetBytes(d) };
-        static Value All(string? field, IEnumerable<Value> items) { var v = new Value { Kind = Kind.List, Name = field, Items = [.. items], Rows = 1 }; v.Columns = v.Items!.Count; return v; }
+        static Value All(string? field, IEnumerable<Value> items) { var v = new Value { Kind = Kind.List, Name = field, Items = [.. items], Rows = 1 }; v.Columns = v.Items!.Count; if (v.Columns == 0) (v.Items, v.Rows) = (null, 0); return v; }
         static Value Whole(string? field, long n) => new() { Kind = Kind.Int32, Name = field, Number = n };
         var records = new List<Value>();
         foreach (var s in stages)
         {
             var what = $"staged case {name}, stage {records.Count + 1}";
-            if (s.Operations.Count == 0) throw Refused($"{what} with no operation");
+            // Time passes and nothing else, or its objects were deleted since (2027-01-02).
+            if (s.Operations.Count == 0) NotProven($"{what}, which has no operation");
             var rows = s.Operations.Select(o =>
             {
                 var code = o.Operation.ToUpperInvariant() switch { "ADD STRUCTURE" => 1, "REMOVE STRUCTURE" => 2, LoadIfAddedKey => 3, "LOAD OBJECTS" => 4, _ => throw Refused($"{what} with the operation {o.Operation} (Add Structure, Remove Structure and Load Objects are in SAP2000's saves)") };
@@ -194,9 +195,33 @@ public sealed partial class SdbEdits
         .SelectMany(c => (c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Stages")?.Items ?? [] : [])
             .SelectMany(s => s.Items is { Count: 13 } i && i[9].Items is { } types && i[10].Items is { } names ? names.Where((_, k) => types[k].Number == 1) : []));
 
-    /// <summary>Before a group, frame, area, solid or link goes: refused when a staged case names it, the later ones point one lower.</summary>
+    /// <summary>The operations of the staged cases on an object that goes are taken out with it: a stage can't add, take away or load what is not there
+    /// (Edit > Delete of everything was refused for them; line 910 of the 0.5.3 test, Ahmed 2027-01-02: no refused saves).</summary>
+    void StagesForget(int kind, int place, string what)
+    {
+        foreach (var c in (root.Field("LoadCases")?.Items ?? []).Where(c => c.Field("Type")?.Number == 16))
+            foreach (var s in c.Field("NonlinearDisp")?.Items is [{ } d] ? d.Field("Stages")?.Items ?? [] : [])
+            {
+                if (s.Field("Objects")?.Items is not { } objects || s.Field("ObjTypes")?.Items is not { } types || s.Field("NOperations") is not { } count) continue;
+                var lists = s.Items!.Where(v => v.Kind == Kind.List && v.Items?.Count == objects.Count).ToList();
+                for (var i = objects.Count - 1; i >= 0; i--)
+                {
+                    if (objects[i].Number != place || !(types[i].Number == kind || kind == 1 && types[i].Number is 2 or 3)) continue;
+                    if (lists.Count != 8) throw NoTemplate("a stage's operations, each with its eight values");
+                    foreach (var l in lists) l.Items!.RemoveAt(i);
+                    NotProven($"{what}: its operation in load case {c.Field("Name")!.Text} goes with it");
+                }
+                if (lists.Count != 8) continue;
+                count.Number = objects.Count;
+                foreach (var l in lists) if (l.Items!.Count == 0) (l.Items, l.Rows, l.Columns) = (null, 0, 0); else Count(l);
+            }
+    }
+
+    /// <summary>Before a group, frame, area, solid or link goes: a staged case's operations on it go too, one named by another kind of case is refused, and
+    /// the later ones point one lower.</summary>
     void StagedObjectGoes(int kind, int place, string what)
     {
+        StagesForget(kind, place, what);
         var all = StagedObjects(kind).ToList();
         if (all.Find(x => x.Place.Number == place) is { Place: not null } used) throw Refused($"deleting {what}, which load case {used.Case} names");
         foreach (var (v, _) in all) if (v.Number > place) v.Number--;
