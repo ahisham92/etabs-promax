@@ -69,6 +69,18 @@ static class EditCarryTests
 
     static readonly string[] Views = ["get_model_context", "model_definitions", "list_properties", "list_load_definitions", "list_load_patterns", "property_definitions", "structure_definitions", "analysis_definitions", "extra_definitions", "query_objects", "e2k_items"];
 
+    /// <summary>The view with each object drawn since the SAP2000 file was read under the number it gets in the file (Ahmed 2027-01-02), as the file read back has it.</summary>
+    static HashSet<string> Numbered(StructuralModel m, HashSet<string> view)
+    {
+        if (m.Target != "sap2000" || S2kWriter.Write(m).Numbers is not { Count: > 0 } numbers) return view;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (label, story) in m.LineAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("frame|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n;
+        foreach (var (label, story) in m.AreaAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("area|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n;
+        // An object is B1@Story1 in most lines, and Story1|B1 in a load's.
+        return [.. view.Select(l => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(l, @"(\w+)@(\w+)", x => names.TryGetValue(x.Value, out var n) ? n + "@" + x.Groups[2].Value : x.Value),
+            @"(\w+)\|(\w+)(?=\|)", x => names.TryGetValue(x.Groups[2].Value + "@" + x.Groups[1].Value, out var n) ? x.Groups[1].Value + "|" + n : x.Value))];
+    }
+
     /// <summary>What the read-only tools show of the model, a line per value.</summary>
     public static HashSet<string> View(StructuralModel m)
     {
@@ -165,7 +177,7 @@ static class EditCarryTests
                 if (ModelFile.ToJson(link.Model) == json) continue;
                 made++; editing.Add(tool.Name);
                 HashSet<string> edited, file;
-                try { edited = View(link.Model); file = View(Reread(link.Model)); }
+                try { edited = Numbered(link.Model, View(link.Model)); file = View(Reread(link.Model)); }
                 catch (Exception ex) { findings.Add(new Finding(program, sample, tool.Name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
                 // What the edit changed in the view, that the file read back does not show (beyond what the unedited file already lost).
                 var changed = edited.Except(baseView).ToList();
@@ -367,7 +379,7 @@ static class EditCarryTests
                 File.WriteAllText(stem + " before.txt", Text(start)); File.WriteAllText(stem + " after.txt", Text(link.Model));
             }
             HashSet<string> edited, file;
-            try { edited = View(link.Model); file = View(Reread(link.Model)); }
+            try { edited = Numbered(link.Model, View(link.Model)); file = View(Reread(link.Model)); }
             catch (Exception ex) { findings.Add(new Finding(program, sample, name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
             var lost = edited.Except(baseView).Where(l => !file.Contains(l)).Select(l => "not carried: " + l);
             var gone = baseView.Except(edited).Where(l => file.Contains(l)).Select(l => "still there: " + l);

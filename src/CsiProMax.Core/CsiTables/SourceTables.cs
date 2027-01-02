@@ -86,7 +86,8 @@ public static class SourceTables
     /// </summary>
     /// <param name="asFiled">Tables written as the file had them (kept tables): their names are the file's already.</param>
     /// <param name="diaphragms">The floors' diaphragms the model has now (SAP2000), by the file's names; null: not looked at.</param>
-    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null, IReadOnlySet<string>? diaphragms = null)
+    /// <param name="numbers">Filled with the number each newly drawn frame and area has in the file, by "frame|" or "area|" and the writer's name.</param>
+    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null, IReadOnlySet<string>? diaphragms = null, IDictionary<string, string>? numbers = null)
     {
         var filed = new HashSet<string>(asFiled ?? [], StringComparer.OrdinalIgnoreCase);
         var original = Read(Unpack(source.Original));
@@ -101,6 +102,9 @@ public static class SourceTables
         // (Each set by where its objects are: the writer numbers joints afresh, so its "12" before and after a change
         // need not be the same joint.)
         var names = new NewNames(original);
+        // SAP2000 counts cables and tendons with the frames: its own file with frames 1 to 3 has cable 4. // SAP2000 itself
+        foreach (var t in original.Concat(now).Where(t => t.Name.ToUpperInvariant() is "CONNECTIVITY - CABLE" or "CONNECTIVITY - TENDON"))
+            foreach (var r in t.Rows) if ((r.Get("Cable") ?? r.Get("Tendon")) is { Length: > 0 } other) names.Taken(Kind.Frame, other);
         var baseMap = Names(original, baseTables, names);
         var moved = MovedJoints(baseTables, baseMap);
         Translate(baseTables, baseMap, filed);
@@ -114,7 +118,12 @@ public static class SourceTables
             foreach (var r in t.Rows)
                 foreach (var (k, v) in r.Pairs)
                     if (v.Length > 0 && KindOf(t.Name, k, r) == Kind.Joint) pinned.Add(v);
-        Translate(now, Names(original, now, names, moved, pinned), filed);
+        var nowMap = Names(original, now, names, moved, pinned);
+        Translate(now, nowMap, filed);
+        NumberedInKept(now, nowMap, names, filed);
+        if (numbers is not null)
+            foreach (var kind in new[] { Kind.Frame, Kind.Area })
+                foreach (var (was, number) in nowMap[kind].Where(x => names.IsNew(kind, x.Value))) numbers[(kind == Kind.Frame ? "frame|" : "area|") + was] = number;
         if (pinned.Count > 0 && RowsOf(baseTables, "JOINT COORDINATES") is { Count: > 0 } baseJoints)
         {
             var nowJoints = now.Find(t => t.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase));
@@ -483,10 +492,35 @@ public static class SourceTables
         private readonly Dictionary<(Kind, string), string> _given = [];
         private readonly Dictionary<Kind, HashSet<string>> _used = Enum.GetValues<Kind>().ToDictionary(k => k, k => new HashSet<string>(Defined(original, k), StringComparer.OrdinalIgnoreCase));
 
+        private readonly Dictionary<Kind, int> _next = [];
+        private readonly HashSet<(Kind, string)> _new = [];
+
+        /// <summary>Whether the name was given here, to an object the file does not have.</summary>
+        public bool IsNew(Kind kind, string name) => _new.Contains((kind, name));
+
+        /// <summary>A name no new object of this kind gets.</summary>
+        public void Taken(Kind kind, string name) => _used[kind].Add(name);
+
+        /// <summary>Whether the file has an object of this name.</summary>
+        public bool InFile(Kind kind, string name) => _file[kind].Contains(name);
+
+        private readonly Dictionary<Kind, HashSet<string>> _file = Enum.GetValues<Kind>().ToDictionary(k => k, k => new HashSet<string>(Defined(original, k), StringComparer.OrdinalIgnoreCase));
+
         public string For(Kind kind, string where, string wanted)
         {
             if (_given.TryGetValue((kind, where), out var had)) return had;
             var used = _used[kind];
+            // A frame or an area drawn in the Engine: the lowest free number of its kind, each kind counted for itself, as SAP2000 names it (139 for a new frame of the
+            // pile model, whose frames run to 2878). It was B1_Story1, the Engine's label and level, until Ahmed's word of 2027-01-02. // SAP2000 itself
+            if (kind is Kind.Frame or Kind.Area)
+            {
+                var n = _next.GetValueOrDefault(kind, 1);
+                while (!used.Add(n.ToString(CultureInfo.InvariantCulture))) n++;
+                _next[kind] = n + 1;
+                var given = n.ToString(CultureInfo.InvariantCulture);
+                _new.Add((kind, given));
+                return _given[(kind, where)] = given;
+            }
             var name = wanted;
             // A number the file gave another object: the lowest free one, as SAP2000 numbers what is drawn there, not "4~1" (F128, 2027-01-02). // SAP2000 itself
             var number = wanted.Length > 0 && wanted.All(char.IsAsciiDigit);
@@ -678,6 +712,25 @@ public static class SourceTables
         ByJoints(Kind.Link, "CONNECTIVITY - LINK", "Link", r => [r.Get("JointI"), r.Get("JointJ")], ordered: true);
         ByJoints(Kind.Area, "CONNECTIVITY - AREA", "Area", r => r.Pairs.Where(p => Regex.IsMatch(p.Key, @"^Joint\d+$", RegexOptions.IgnoreCase) && p.Value.Length > 0).Select(p => (string?)p.Value), ordered: false);
         return map;
+    }
+
+    /// <summary>A kept table names the file's objects by their own names, and one drawn since by the Engine's label and level (a design procedure, a stage's
+    /// object, a group's): that one gets the number the object has in the file.</summary>
+    private static void NumberedInKept(List<Table> now, Dictionary<Kind, Dictionary<string, string>> map, NewNames names, HashSet<string> filed)
+    {
+        var numbers = new[] { Kind.Frame, Kind.Area }.ToDictionary(k => k, k => map[k].Where(x => names.IsNew(k, x.Value) && !names.InFile(k, x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase));
+        if (numbers.Values.All(x => x.Count == 0)) return;
+        foreach (var t in now)
+            foreach (var r in t.Rows)
+                for (var i = 0; i < r.Pairs.Count; i++)
+                {
+                    var (k, v) = r.Pairs[i];
+                    if (!v.Contains('_')) continue;
+                    var kind = KindOf(t.Name, k, r) is { } own ? (filed.Contains(t.Name) ? own : (Kind?)null)
+                        : k.ToUpperInvariant() is "OBJNAME" or "OBJECT" or "OBJECTLABEL" ? (r.Get("ObjType") ?? r.Get("ObjectType") ?? "").ToUpperInvariant() switch { "FRAME" => Kind.Frame, "AREA" => Kind.Area, _ => null }
+                        : k.ToUpperInvariant() is "FRAME" or "MONFRAME" ? Kind.Frame : k.Equals("Area", StringComparison.OrdinalIgnoreCase) ? Kind.Area : null;
+                    if (kind is { } which && numbers.TryGetValue(which, out var given) && given.TryGetValue(v, out var number)) r.Pairs[i] = (k, number);
+                }
     }
 
     private static void Translate(List<Table> tables, Dictionary<Kind, Dictionary<string, string>> map, HashSet<string> filed)

@@ -357,6 +357,60 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // A beam drawn in the Engine was B1_Story1 in the file, its label and level; SAP2000 gives the lowest free number, frames and areas each by themselves (Ahmed 2027-01-02).
+        yield return ("edit sweep: a beam and a floor drawn in a .sdb get the lowest free number of their kind, keep it over the next saves, and the file's own names stay", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-number-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "n.sdb");
+                Build("sap2000", file);
+                List<string> Names(string table, string key) => [.. SdbSave.Tables(SdbSave.Open(file)).GetValueOrDefault(table, []).Select(r => r[key]).Distinct()];
+                List<string> Frames() => Names("CONNECTIVITY - FRAME", "Frame");
+                void Save(OfflineEtabs of, string when) { if (of.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(when + ": " + said); }
+                void Is(List<string> names, IEnumerable<string> wanted, string when) { if (!names.ToHashSet().SetEquals(wanted)) throw new Exception($"{when}: {string.Join(" ", names)}"); }
+                var (frames, areas) = (Frames(), Names("CONNECTIVITY - AREA", "Area"));
+                Is(frames, Enumerable.Range(1, frames.Count).Select(k => k.ToString(CultureInfo.InvariantCulture)), "the frames drawn first");
+                Is(areas, Enumerable.Range(1, areas.Count).Select(k => k.ToString(CultureInfo.InvariantCulture)), "the areas drawn first");
+                // A name of another kind, as a file saved by 0.5.3 has, stays as it is; its number is free again.
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                Do(link, "relabel_objects", """{"frames":{"2":"B1_Story1"}}""");
+                Save(link, "a name of its own");
+                List<string> named = [.. frames.Where(f => f != "2"), "B1_Story1"];
+                Is(Frames(), named, "one renamed");
+                Do(link, "add_frames_by_points", new { frames = new[] { A(0, 200, 3, 6, 200, 3) }, section = "SWB" });
+                Do(link, "add_areas_by_points", new { areas = new[] { new[] { A(0, 210, 3), A(6, 210, 3), A(6, 216, 3), A(0, 216, 3) } }, section = "SWS", wall_section = "SWW" });
+                Save(link, "the new beam and floor");
+                Is(Frames(), [.. named, "2"], "a beam drawn");
+                Is(Names("CONNECTIVITY - AREA", "Area"), [.. areas, (areas.Count + 1).ToString(CultureInfo.InvariantCulture)], "a floor drawn");
+                // The same beam changed in the window still open stays the same one, under the file's name on the screen too.
+                var beam = F(link.Model, 0, 200, 3, 6, 200, 3);
+                if (!beam.StartsWith("2@", StringComparison.Ordinal)) throw new Exception("on the screen: " + beam);
+                Do(link, "set_section", new { frames = new[] { beam }, section = "SWC" });
+                Save(link, "its section");
+                if (SdbSave.Tables(SdbSave.Open(file))["FRAME SECTION ASSIGNMENTS"].Single(r => r["Frame"] == "2")["AnalSect"] != "SWC") throw new Exception("the section is not on frame 2");
+                Is(Frames(), [.. named, "2"], "its section changed");
+                // Deleted, and another drawn before the save: the old one goes, the new one is there once.
+                Do(link, "delete_objects", new { frames = new[] { F(link.Model, 0, 200, 3, 6, 200, 3) } });
+                Do(link, "add_frames_by_points", new { frames = new[] { A(0, 220, 3, 6, 220, 3) }, section = "SWB" });
+                Save(link, "another beam");
+                if (Frames() is var last && (last.Count != frames.Count + 1 || named.Exists(n => !last.Contains(n)) || last.Exists(n => n.Contains('_') && n != "B1_Story1"))) throw new Exception("another drawn: " + string.Join(" ", last));
+                Do(link, "delete_objects", new { frames = new[] { F(link.Model, 0, 220, 3, 6, 220, 3) } });
+                Save(link, "deleted");
+                Is(Frames(), named, "deleted");
+                // Cables and tendons are counted with the frames: SAP2000's own new file has frames 1 to 3 and cable or tendon 4, so a beam drawn in it is 5.
+                if (BlankFiles.For("sap2000") is { } blank)
+                {
+                    var (first, second) = (Path.Combine(folder, "b.sdb"), Path.Combine(folder, "b2.sdb"));
+                    File.WriteAllBytes(first, blank);
+                    var own = new OfflineEtabs(SdbSave.Open(first));
+                    own.AddFrame(0, 0, 3, 5, 0, 3, own.Model.FrameSections[0].Name);
+                    if (SdbSave.Save(first, own.Model, second) is { Written: false } no) throw new Exception("beside a cable: " + string.Join("; ", no.Refused));
+                    if (SdbSave.Tables(SdbSave.Open(second))["CONNECTIVITY - FRAME"].Select(r => r["Frame"]).ToList() is var list && !list.ToHashSet().SetEquals(["1", "2", "3", "5"])) throw new Exception("beside a cable: " + string.Join(" ", list));
+                }
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         // SAP2000 26.3 stopped at a message over the steel design overwrites on opening two files of the final test, each with one beam left without a section (2027-01-02).
         yield return ("edit sweep: a beam given no section loses its steel design overwrite, and the others keep theirs", () =>
         {
