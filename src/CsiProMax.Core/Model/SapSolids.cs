@@ -78,7 +78,7 @@ public static class SapSolids
     }
 
     /// <summary>The solid property of the form's Solids list: the model's own by name, its first for Default.</summary>
-    internal static string Property(StructuralModel m, SapTemplates.Form f)
+    public static string Property(StructuralModel m, SapTemplates.Form f)
     {
         var have = SapOtherObjects.Properties(f.Host ?? m, "solid");
         var pick = f.Sections.TryGetValue("solids", out var s) ? s.Trim() : "";

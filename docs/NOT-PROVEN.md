@@ -1082,4 +1082,4 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - Pipes and Plates: the components beside Straight Pipe, and Close Ends, are built from the sizes in their forms. The surfaces and their free edges are checked here; the way SAP2000 divides each one into areas was not compared.
 - Underground Concrete's Riser added to an open model equals SAP2000 26.3's own save (S9ug) in joints, areas and loads. In that save the self weight pattern SELF stands in DEAD's place; the Engine keeps the model's own DEAD beside it. The other types added to a model, and any type placed away from the origin in a new model, were not compared.
 - Edit Grid: a line that is moved takes the joints on it along, and joints between two lines move in proportion. SAP2000's own rule for the joints between the lines was not seen.
-- The "+" beside a section list defines one of the plain shapes by its sizes. In a new model of Solid Models the "+" still says it isn't in the Engine.
+- The "+" beside a section list defines one of the plain shapes by its sizes. Solid Models' "+" gives SAP2000's Solid Property Data, and a material by the "+" in it.

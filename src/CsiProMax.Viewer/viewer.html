@@ -10276,8 +10276,8 @@ function sapForm(title, mode, own, body, width, put, read) {
 }
 const sapAuto = (n, a, u, id) => `<div class="sr2"><label><input type="radio" name="${n}" value="auto"> ${a}</label><span></span><label><input type="radio" name="${n}" value="user"> ${u}</label><input type="number" step="any" id="${id}"></div>`;
 const sapRange = (d, got) => { const a = parseFloat(q(d, "#srA").value), b = parseFloat(q(d, "#srB").value); return got("srG") === "user" && b > a ? [a, b] : null; };
-const sapRangeBox = (l1, l2) => `<div class="srg"><label><input type="radio" name="srG" value="auto"> ${l1}</label><label><input type="radio" name="srG" value="user"> ${l2}</label></div><div class="sr2"><span>Minimum Value for User Contour Range</span><input type="number" step="any" id="srA"><span>Maximum Value for User Contour Range</span><input type="number" step="any" id="srB"></div>`;
-const sapRangeWire = (d, off) => { const go = () => { const no = off && off(), user = q(d, "[name=srG][value=user]").checked; d.querySelectorAll("[name=srG]").forEach(x => { x.disabled = no; }); for (const i of ["#srA", "#srB"]) q(d, i).disabled = no || !user; }; d.querySelectorAll("[name=srG]").forEach(x => { x.onchange = go; }); return go; };
+const sapRangeBox = (l1, l2) => `<div class="srg"><label><input type="radio" name="srG" value="auto"> ${l1}</label><label><input type="radio" name="srG" value="user"> ${l2}</label></div><div class="sr2" style="grid-template-columns:1fr 84px;white-space:nowrap"><span>Minimum Value for User Contour Range</span><input type="number" step="any" id="srA"><span>Maximum Value for User Contour Range</span><input type="number" step="any" id="srB"></div>`;
+const sapRangeWire = (d, off) => { const go = () => { const no = off && off(), user = q(d, "[name=srG][value=user]").checked; q(d, "#srA").parentElement.classList.toggle("off", no || !user) /* the words are grey with their boxes, as pictured */; d.querySelectorAll("[name=srG]").forEach(x => { x.disabled = no; }); for (const i of ["#srA", "#srB"]) q(d, i).disabled = no || !user; }; d.querySelectorAll("[name=srG]").forEach(x => { x.onchange = go; }); return go; };
 const sapRangePut = (d, first, set) => { const r = first ? null : res.range; set("srG", r ? "user" : "auto"); q(d, "#srA").value = r ? r[0] : ""; q(d, "#srB").value = r ? r[1] : ""; };
 // Display > Show Deformed Shape (F6).
 function sapDeformedForm() {
@@ -11874,13 +11874,13 @@ function rwSoilForm() {
 // ETABS 23.2's form and view (b10-form, b10-form-ex and b10-drawn of displays-0102, RS1P, 2027-01-01): an arrow out of each joint in the colour of its value, as long as the root of it, with four
 // decimals over its point half. With both loads ticked it shows the net force; the words for one alone in the title are assumed, as is the factor: it multiplies the automatic length.
 function rwDiaphragm() {
-  const t = rwTable(rwRe.dia); if (!t) return hmNone("The results have no diaphragm forces."); const cs = tableCases(t), S = res.rw && res.rw.dia || res.diaS || {plot: "", x: false, y: false, a: false, r: false, v: false, sf: 0} /* nothing is ticked the first time (b10-form; F55) */;
+  const t = rwTable(rwRe.dia); if (!t) return hmNone("The results have no diaphragm forces."); const cs = tableCases(t), S = res.rw && res.rw.dia || res.diaS || {plot: "", x: false, y: false, a: false, r: false, v: false, sf: 0, first: true} /* nothing is ticked the first time, Fx and Fy are live and User Scale Factor stands at 0 (b10-form; F55) */;
   const d = dialog("Diaphragm Forces", `<div class="etr">${etrCaseBox()}
     <fieldset><legend>Plot Type</legend><div class="etr2"><label><input type="radio" name="dfP" value="res" ${S.plot === "res" ? "checked" : ""}>Resultants</label><span></span>
       <label><input type="radio" name="dfP" value="xy" ${S.plot === "xy" ? "checked" : ""}>Components</label><span><label style="margin-right:14px"><input type="checkbox" id="dfX" data-en="xy" ${S.x ? "checked" : ""}>Fx</label><label><input type="checkbox" id="dfY" data-en="xy" ${S.y ? "checked" : ""}>Fy</label></span>
       <label><input type="checkbox" id="dfA" ${S.a ? "checked" : ""}>Show Applied Loads</label><span></span><label><input type="checkbox" id="dfR" ${S.r ? "checked" : ""}>Show Reactive Forces</label><label><input type="checkbox" id="dfV" ${S.v ? "checked" : ""}>Show Values</label></div></fieldset>
-    <fieldset><legend>Scaling</legend><div class="etrRow3"><label><input type="radio" name="ss" value="auto" ${S.sf ? "" : "checked"}>Automatic</label><label><input type="radio" name="ss" value="user" ${S.sf ? "checked" : ""}>User Scale Factor</label><input type="number" step="any" id="dfS" data-en="sf" value="${S.sf || ""}"></div></fieldset></div>`, etrBtns(rwDiaphragmApply), {width: 450});
-  etrCaseWire(d, cs); const sync = () => { etrEnable(d, "xy", (q(d, "[name=dfP]:checked") || {}).value === "xy"); etrEnable(d, "sf", q(d, "[name=ss]:checked").value === "user"); };
+    <fieldset><legend>Scaling</legend><div class="etrRow3"><label><input type="radio" name="ss" value="auto" ${S.sf || S.first ? "" : "checked"}>Automatic</label><label><input type="radio" name="ss" value="user" ${S.sf || S.first ? "checked" : ""}>User Scale Factor</label><input type="number" step="any" id="dfS" data-en="sf" value="${S.sf || (S.first ? 0 : "")}"></div></fieldset></div>`, etrBtns(rwDiaphragmApply), {width: 450});
+  etrCaseWire(d, cs); const sync = () => { etrEnable(d, "xy", (q(d, "[name=dfP]:checked") || {}).value !== "res"); etrEnable(d, "sf", q(d, "[name=ss]:checked").value === "user"); };
   d.querySelectorAll("[name=dfP], [name=ss]").forEach(x => x.onchange = sync); sync(); return d;
 }
 function rwDiaphragmApply(d) {
@@ -21881,7 +21881,7 @@ async function etoForm(a) {
     let r = "Unknown", vendor = "";
     try { const gl = document.createElement("canvas").getContext("webgl"); const ext = gl && gl.getExtension("WEBGL_debug_renderer_info"); if (gl) { r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); vendor = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR); } } catch (e) { }
     return dialog("Video Card Information", `<fieldset><table class="list" style="width:100%"><tr><th>Video Card ID</th><th>Video Card Memory (MB)</th><th>Hardware Description</th><th>Compatible?</th></tr>
-        <tr style="color:#1a7a1a"><td>${esc(vendor)}</td><td>${navigator.deviceMemory ? navigator.deviceMemory * 1024 : ""}</td><td>${esc(r)}</td><td>Yes</td></tr></table></fieldset>
+        <tr style="color:#1a7a1a"><td>${esc(vendor)}</td><td>${navigator.deviceMemory ? navigator.deviceMemory * 1024 : ""}</td><td style="white-space:normal;overflow-wrap:anywhere">${esc(r)}</td><td>Yes</td></tr></table></fieldset>
       <p class="kv">Graphics card highlighted in green color will be used for DX rendering.</p><p class="kv">Graphics card can be selected/switched from Windows Settings &gt; System &gt; Display &gt; Graphics &gt; Custom options for apps.</p>`, [["OK"]], {width: 640});
   }
   if (a === "formatSource") {
@@ -49666,7 +49666,8 @@ async function sapTplOk(parent, f, tpl, u, origin, more) {
   }
   for (const x of f.querySelectorAll("[data-ss]")) sections[x.dataset.ss] = x.value;
   // Sections defined with "+" for the new model, those picked; Edit Grid...'s lines and place while its box is ticked.
-  const own = u.add ? [] : (u.made || []).filter(x => Object.values(sections).includes(x.name)), grid = f.cgTick && f.cgTick.isConnected && f.cgTick.checked ? f.cgGrid : null; if (grid) origin = f.cgOrigin;
+  const picked = u.add ? [] : (u.made || []).filter(x => x.kind !== "material" && Object.values(sections).includes(x.name));
+  const own = [...(u.made || []).filter(x => x.kind === "material" && picked.some(p => p.material === x.name)), ...picked], grid = f.cgTick && f.cgTick.isConnected && f.cgTick.checked ? f.cgGrid : null; if (grid) origin = f.cgOrigin;
   // The trucks, as truckN_x ... truckN_active (lengths in m, the total load in kN).
   const trucks = [...f.querySelectorAll("#stK tr")].filter(r => r.querySelector("[data-tk]"));
   if (q(f, "#stK")) values.trucks = trucks.length;
@@ -49717,13 +49718,14 @@ const sapSolidTypes = {
   "Prism 1": [["Bottom Length, X", 20, "bottom_x", "L"], ["Bottom Length, Y", 30, "bottom_y", "L"], ["Top Length, X", 15, "top_x", "L"], ["Top Length, Y", 15, "top_y", "L"], ["Top Offset, dX", 3, "offset_x", "L"], ["Top Offset, dY", 3, "offset_y", "L"], ["Height, H", 20, "height", "L"], ["Number of Divisions, Z", 4, "divisions_z", "n"], ["Number of Divisions, X", 3, "divisions_x", "n"], ["Number of Divisions, Y", 5, "divisions_y", "n"]],
   "Block": [["Bottom Length, X", 40, "bottom_x", "L"], ["Bottom Length, Y", 40, "bottom_y", "L"], ["Height", 50, "height", "L"], ["Number of Divisions, Z", 10, "divisions_z", "n"], ["Number of Divisions, X", 5, "divisions_x", "n"], ["Number of Divisions, Y", 8, "divisions_y", "n"]]};
 function sapSolidModels(parent, u) {
+  u = u || {l: 1};
   const types = Object.keys(sapSolidTypes);
   const f = dialog("Solid Models", `<div style="display:grid;grid-template-columns:170px 1fr;gap:12px">
       <div style="display:flex;flex-direction:column"><fieldset style="margin:0"><legend>Solid Model Type</legend><select id="smT" style="width:100%">${opts(types, types[0])}</select></fieldset>
         <canvas id="smPic" width="166" height="100" style="display:block;margin-top:8px"></canvas><button type="button" id="smPD" style="margin-top:8px">Parametric Definition</button>
         <div style="margin-top:auto"><label style="display:block"><input type="checkbox" id="smR" checked> Restraints</label><label style="display:block"><input type="checkbox" id="smG" checked> Gridlines</label></div></div>
       <div><fieldset style="margin:0 0 8px"><legend id="smDL"></legend><div id="smP"></div><button type="button" id="smLO" style="margin-top:10px">Locate Origin...</button></fieldset>
-        <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:flex;gap:6px;align-items:center;justify-content:center"><span>Solids</span><select data-ss="solids" style="width:150px">${u && u.add ? opts(u.add.solids || [], (u.add.solids || [])[0] || "") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>`,
+        <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:flex;gap:6px;align-items:center;justify-content:center"><span>Solids</span><select data-ss="solids" style="width:150px">${u && u.add ? opts(u.add.solids || [], (u.add.solids || [])[0] || "") : opts(["Default", ...(u.made || []).filter(x => x.kind === "solid").map(x => x.name)], "Default")}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>`,
     [["OK", f => { const t = q(f, "#smT").value; sapTplOk(parent, f, {k: "sap_solid_models", types: sapSolidTypes}, u || {l: 1}, origin, {type: t, restraints: q(f, "#smR").checked, gridlines: q(f, "#smG").checked}); return false; }, true], ["Cancel"]], {width: 700});
   const pic = t => {
     const c = q(f, "#smPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height); x.strokeStyle = "#888"; x.strokeRect(48, 10, 72, 80); x.fillStyle = "#ddd";
@@ -49745,7 +49747,7 @@ function sapSolidModels(parent, u) {
   let origin = [0, 0, 0, 0, 0, 0];
   q(f, "#smPD").onclick = () => sapTplParametric(f, q(f, "#smT").value);
   q(f, "#smLO").onclick = () => sapLocateOrigin(u && u.add ? u.add.system : "CSYS1", origin, u || {l: 1}, v => { origin = v; });
-  f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => formError(f, "+: SAP2000's solid property form for a model not made yet is not in the Engine. Define the solid properties after the model is made (Define > Section Properties > Solid Properties)."));
+  f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => u && u.add ? hmSapRodSections("solid") : sapTplNewSolid(f, u, b.previousElementSibling));
   body();
   return f;
 }
@@ -49789,14 +49791,48 @@ function sapTplLines(name, type, v) {
 }
 // The "+" of a new model's section list: the section is defined here, goes into the new model with the template, and is picked at once.
 // (On an open model the "+" opens that model's own list.)
+// A new model's materials in those forms: the two it always has and those added with the "+" beside the list, by SAP2000's Add Material
+// Property and then its name and values to look at. They go to the new model with the sections that are on them (kN, m, C).
+const sapTplMaterials = (id, made, pick) => `<div style="display:flex;gap:4px"><button type="button" id="${id}P" style="width:22px;padding:0">+</button><select id="${id}" style="flex:1">${opts(["A992Fy50", "4000Psi", ...made.filter(x => x.kind === "material").map(x => x.name)], pick)}</select></div>`;
+function sapTplMaterialPlus(d, id, made) {
+  q(d, "#" + id + "P").onclick = () => hmMaterialNew(null, g => {
+    const taken = ["A992Fy50", "4000Psi", ...made.filter(x => x.kind === "material").map(x => x.name)], p = matPreset(g.region, g.type, g.standard, g.grade, {f: "kN", l: "m"}, taken);
+    const unit = {E: "kN/m²", WEIGHTPERVOLUME: "kN/m³", A: "1/C", U: ""}, words = {E: "Modulus Of Elasticity, E", WEIGHTPERVOLUME: "Weight per Unit Volume", A: "Coefficient Of Thermal Expansion, A", U: "Poisson, U"};
+    return dialog("Material Property Data", `<div class="g2"><span>Material Name</span><input id="tmN" value="${esc(p.name)}"><span>Material Type</span><input value="${esc(p.type)}" disabled>${Object.keys(p.values).map(k => `<span>${words[k] || k.replace(/^F/, "F").toLowerCase().replace(/^f/, "F")} ${k in unit ? unit[k] && `(${unit[k]})` : "(kN/m²)"}</span><input data-tm="${k}" value="${p.values[k]}">`).join("")}</div>`,
+      [["OK", m => {
+        const name = q(m, "#tmN").value.trim(), values = {};
+        if (!name || taken.some(x => x.toLowerCase() === name.toLowerCase())) return formError(m, name ? `There is a material ${name} already.` : "Give the material a name."), false;
+        for (const x of m.querySelectorAll("[data-tm]")) { const v = parseFloat(x.value); if (!isFinite(v)) return formError(m, "Give a number in every box."), false; values[x.dataset.tm] = v; }
+        made.push({kind: "material", name, type: p.type, grade: p.grade, values});
+        q(d, "#" + id).insertAdjacentHTML("beforeend", `<option value="${esc(name)}">${esc(name)}</option>`); q(d, "#" + id).value = name;
+      }], ["Cancel"]], {width: 430});
+  });
+}
+// Solid Models' "+" in a new model: Solid Property Data as SAP2000 shows it (hmSapRodSections has it for an open model).
+function sapTplNewSolid(f, u, pick) {
+  const made = u.made || (u.made = []), ang = a => `<span>Material Angle ${a}</span><input id="td${a}" type="number" step="any" value="0">`;
+  const d = dialog("Solid Property Data", `<div class="g2"><b>Property Name</b><input id="tdN" value="${sapNextName("Solid", ["Solid1", ...made.map(x => x.name)])}"></div>
+      <fieldset style="margin-top:8px"><legend>Material</legend><div class="g2"><span>Material Name</span>${sapTplMaterials("tdM", made, "4000Psi")}${ang("A")}${ang("B")}${ang("C")}</div></fieldset>
+      <fieldset style="margin-top:8px"><legend>Type</legend><label><input type="checkbox" id="tdI" checked> Incompatible Modes</label></fieldset>`,
+    [["OK", d => {
+      const name = q(d, "#tdN").value.trim(), [a, b, c] = ["A", "B", "C"].map(x => parseFloat(q(d, "#td" + x).value));
+      if (!name) return formError(d, "Give it a name."), false;
+      if (["solid1", "default", ...made.filter(x => x.kind === "solid").map(x => x.name.toLowerCase())].includes(name.toLowerCase())) return formError(d, "There is one named " + name + " already."), false;
+      if (![a, b, c].every(isFinite)) return formError(d, "Give a number in every box."), false;
+      made.push({kind: "solid", name, material: q(d, "#tdM").value, angle_a: a, angle_b: b, angle_c: c, incompatible: q(d, "#tdI").checked});
+      pick.insertAdjacentHTML("beforeend", `<option value="${esc(name)}">${esc(name)}</option>`); pick.value = name; formError(f, "");
+    }], ["Cancel"]], {width: 380});
+  sapTplMaterialPlus(d, "tdM", made);
+  return d;
+}
 function sapTplNewSection(f, u, kind, pick) {
   const frame = kind === "f" || !kind, L = u.l || 1, steel = "A992Fy50", conc = "4000Psi", made = u.made || (u.made = []), shapes = Object.keys(sapShapeForms);
   const d = dialog(frame ? "Frame Section Property Data" : "Shell Section Data", `<div class="g2"><span>Section Name</span><input id="tsN" value="${sapNextName(frame ? "FSEC" : "ASEC", made.map(x => x.name))}">${frame ? `<span>Shape</span><select id="tsS">${opts(shapes, shapes[0])}</select>` : ""}
-      <span>Material</span><input id="tsM" list="tsL" value="${frame ? steel : conc}"><datalist id="tsL"><option>${steel}</option><option>${conc}</option></datalist></div><fieldset style="margin-top:8px"><legend>Dimensions (${esc(u.L || u.length || "m")})</legend><div class="g2" id="tsD"></div></fieldset>`,
+      <span>Material</span>${sapTplMaterials("tsM", made, frame ? steel : conc)}</div><fieldset style="margin-top:8px"><legend>Dimensions (${esc(u.L || u.length || "m")})</legend><div class="g2" id="tsD"></div></fieldset>`,
     [["OK", d => {
       const name = q(d, "#tsN").value.trim(), material = q(d, "#tsM").value.trim(), dims = {};
       if (!name || !material) return formError(d, "Give the section a name and a material."), false;
-      if (made.some(x => x.name.toLowerCase() === name.toLowerCase())) return formError(d, `There is a section ${name} already.`), false;
+      if (made.some(x => x.kind === (frame ? "frame" : "area") && x.name.toLowerCase() === name.toLowerCase())) return formError(d, `There is a section ${name} already.`), false;
       for (const x of d.querySelectorAll("[data-td]")) { const v = parseFloat(x.value); if (!(v > 0)) return formError(d, "Each dimension is above 0."), false; dims[x.dataset.td] = v * L; }
       made.push(frame ? {kind: "frame", name, shape: q(d, "#tsS").value, material, dims} : {kind: "area", name, material, thickness: dims.T});
       f.querySelectorAll("[data-ss]").forEach(s => { const p = s.parentElement.querySelectorAll("[data-plus]"), b = s.nextElementSibling; if (b && b.dataset && (b.dataset.plus === "f" || !b.dataset.plus) === frame) s.insertAdjacentHTML("beforeend", `<option value="${esc(name)}">${esc(name)}</option>`); });
@@ -49807,6 +49843,7 @@ function sapTplNewSection(f, u, kind, pick) {
     const s = frame ? q(d, "#tsS").value : "", rows = frame ? sapShapeForms[s][1].filter(([k]) => !/Rad$/.test(k)) : [["T", "Thickness"]];
     q(d, "#tsD").innerHTML = rows.map(([k, l]) => `<span>${esc(l)}</span><input data-td="${k}" value="${sapFmt(((frame ? sapShapeDefaults[s] || {} : {T: .25})[k] || 0) / L) || ""}">`).join("");
   };
+  sapTplMaterialPlus(d, "tsM", made);
   if (frame) q(d, "#tsS").onchange = () => { q(d, "#tsM").value = /^Concrete/.test(q(d, "#tsS").value) ? conc : steel; dims(); };
   dims();
   return d;
