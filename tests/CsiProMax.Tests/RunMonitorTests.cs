@@ -344,6 +344,10 @@ static class RunMonitorTests
         {
             Check(EngineRun.NoConnectionCombos("ETABS: No design load combinations have been selected for steel connection design."), "ETABS's own words");
             Check(!EngineRun.NoConnectionCombos("No design load combinations have been selected for steel frame design."), "another design's box");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(!run.Contains("copy = window.Link.Info().File;", StringComparison.Ordinal) && CsiTools.ModelFileOf("/r/W78s (CSI ProMax run).$et", CsiProgram.Etabs).EndsWith("run).EDB", StringComparison.OrdinalIgnoreCase), "the program's working file is taken for the saved model");
+            var pick = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/MenuCommand.cs"));
+            Check(!pick.Contains("RootElement.FindAll", StringComparison.Ordinal), "the menu is looked for through every window of the desktop");
             Check(EngineRun.ConnectionWait("/no/such file.EDB").TotalSeconds == 30, "a small model");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             var load = page[page.IndexOf("async function workspaceLoad() {", StringComparison.Ordinal)..];

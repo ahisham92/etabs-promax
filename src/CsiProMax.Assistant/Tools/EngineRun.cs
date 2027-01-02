@@ -726,7 +726,8 @@ public static class EngineRun
                         // SAP2000 names a kind the model has no frames of in "notes".
                         if (designed["notes"] is JsonArray { Count: > 0 } told) Lines.Add("Designs that did not run: " + string.Join("; ", told.Select(x => x?.ToString())) + ".");
                         if (nothing.Count > 0) Lines.Add($"{program.Name} found nothing to design for: {string.Join(", ", nothing)}.");
-                        foreach (var n in undone) { Lines.Add("Not designed. " + n + "."); _short.Add("Not designed. " + n); }
+                        foreach (var n in undone) { Lines.Add("NOT DESIGNED: " + n + "."); _short.Add("NOT DESIGNED: " + n); }
+                        foreach (var t in designed["menu_times"] as JsonArray ?? []) { Lines.Add("Picked in the program's menu. " + t); Trace(folder, Lines[^1]); }
                     }
                     mon.End("design", undone.Count > 0 ? "warning" : "done", undone.Count > 0 ? "not designed: " + string.Join("; ", undone.Select(n => n.Split(':')[0])) : nothing.Count > 0 ? "nothing to design for: " + string.Join(", ", nothing) : "");
                 }
@@ -1018,7 +1019,8 @@ public static class EngineRun
                 try
                 {
                     Say("Saving the run copy to read the steel connection design");
-                    var copy = window.Link.Info().File;
+                    // ETABS may name its working .$et here (SAP2000 its .$2k), which is no saved model: it was waited for 3 minutes and then given up (W78r and W78s at the PC, 2027-01-02).
+                    var copy = CsiTools.ModelFileOf(window.Link.Info().File, program);
                     var before = File.GetLastWriteTimeUtc(copy);
                     StartNote(copy);
                     window.Link.Save();
@@ -1028,13 +1030,13 @@ public static class EngineRun
                     else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
                 }
-                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); Trace(folder, Lines[^1]); _short.Add("Not read: Steel Connection Design"); } }
             // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
             if (surfaces && !_cancel)
                 try
                 {
                     Say("Saving the run copy to read the columns' interaction surfaces");
-                    var copy = window.Link.Info().File;
+                    var copy = CsiTools.ModelFileOf(window.Link.Info().File, program);
                     var before = File.GetLastWriteTimeUtc(copy);
                     StartNote(copy);
                     window.Link.Save();

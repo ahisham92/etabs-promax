@@ -640,6 +640,17 @@ public static class ScratchDialogs
     /// <summary>The program the engineer asked to see (<see cref="Bring"/>): it is not put behind again.</summary>
     private static volatile int _brought;
 
+    private static int _picking;
+
+    /// <summary>While a menu of the program is picked its window is left where it is: put behind in the middle of it, the menu closes again and its item is not found (the Run of W78q at the PC, 2027-01-02).</summary>
+    public static IDisposable Picking() { Interlocked.Increment(ref _picking); return new Picked(); }
+
+    private sealed class Picked : IDisposable
+    {
+        private int _done;
+        public void Dispose() { if (Interlocked.Exchange(ref _done, 1) == 0) Interlocked.Decrement(ref _picking); }
+    }
+
     private sealed class Behind : IDisposable
     {
         private readonly IntPtr _main;
@@ -673,6 +684,7 @@ public static class ScratchDialogs
                 // asked each time, so it tells of this quarter of a second only
                 if (Goes()) _wentAt = Environment.TickCount64;
                 _went = Environment.TickCount64 - _wentAt is >= 0 and < 1500;
+                if (Volatile.Read(ref _picking) > 0) return;
                 if (_main != IntPtr.Zero && IsIconic(_main)) { Put(); _restored = Environment.TickCount64; }
                 var front = GetForegroundWindow();
                 if (front == IntPtr.Zero) return;
