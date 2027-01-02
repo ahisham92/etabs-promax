@@ -1392,6 +1392,8 @@ public static partial class SdbSave
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
         Plain(file);
         Plain(engine);
+        // ALL holds every object by itself: a file of 20.1 lists some of them in it, which says nothing (2027-01-02).
+        foreach (var t in new[] { file, engine }) if (t.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var inAll) && inAll.Exists(r => S(r, "GroupName") == "ALL")) t["GROUPS 2 - ASSIGNMENTS"] = [.. inAll.Where(r => S(r, "GroupName") != "ALL")];
         // SAP2000 before 23 keeps no acceptance criteria with a material: the ones a new material starts with say nothing there (22.1, 2027-01-02).
         const string acceptance = "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA";
         if (!file.ContainsKey(acceptance) && file.ContainsKey("MATERIAL PROPERTIES 01 - GENERAL") && engine.TryGetValue(acceptance, out var limits))
