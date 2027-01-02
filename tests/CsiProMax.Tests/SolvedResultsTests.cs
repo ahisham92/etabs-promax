@@ -483,6 +483,24 @@ static partial class SolvedResultsTests
                         // so few elements that differ are read from the program (the SAP2000 model has eight), more take the call off
                         Check(whole.Count == 2 && (wrong ? whole[0].Contains("is not shown") || w.Solved!.Rest("AreaForceShell").Count > 0 : whole[0].Contains("checked on every element")) && whole[1].Contains("checked on every element"), string.Join("; ", whole));
                     }
+                    // a very large model's: a few other elements at the end instead of all (fault F105, 2027-01-02)
+                    var (wide, size) = (SolvedResults.WideFrom, NumericResults.Writer.WiderSample);
+                    try
+                    {
+                        (SolvedResults.WideFrom, NumericResults.Writer.WiderSample) = (1, 4);
+                        foreach (var wrong in name == "m5" ? new[] { false, true } : []) // the SAP2000 model has eight shells
+                        {
+                            fake.Changed = (_, _) => 1;
+                            w = new NumericResults.Writer(results = Path.Combine(folder, "wider" + wrong), "S", cases, _ => { }) { YModel = Path.Combine(folder, name == "m5" ? "m5.EDB" : "s5.sdb") };
+                            w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false); w.Probe(link, calls); w.Finish(link, []);
+                            if (wrong) fake.Changed = (call, _) => call == "AreaForceShell" ? 1.001 : 1;
+                            fake.Asked.Clear();
+                            var wider = w.ProveWhole(link);
+                            Check(wider.Count == 2 && wider[1].Contains("checked on 4 more elements") && (wrong ? wider[0].Contains("is not ") || w.Solved!.Rest("AreaForceShell").Count > 0 : wider[0].Contains("checked on 4 more elements")), string.Join("; ", wider));
+                            Check(wrong || fake.Asked.Count == 8 && fake.Asked.All(a => a.Name != "All"), "four elements a call, one at a time: " + fake.Asked.Count);
+                        }
+                    }
+                    finally { (SolvedResults.WideFrom, NumericResults.Writer.WiderSample) = (wide, size); }
                     fake.Changed = (_, _) => 1;
                     // a program that stops answering at the first check takes nothing off the model that was shown
                     results = Path.Combine(folder, "silent");

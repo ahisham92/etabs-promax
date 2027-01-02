@@ -75,6 +75,42 @@ public sealed class ComEtabs : ICsiLink, IDisposable
     public TimeSpan CallLimit { get; set; } = TimeSpan.FromMinutes(3);
 
     /// <summary>
+    /// How much longer than <see cref="CallLimit"/> a call may take while the program's own process is at work on it: none, but for an Engine
+    /// run. ETABS needed 466 s for one table of the large building; given up after 180, its answer was thrown away and every table asked for
+    /// in the 286 s it went on came back empty (fault F105, 2027-01-02). A message waiting in its window uses no processor time, so
+    /// that is still given up on after the usual limit.
+    /// </summary>
+    public TimeSpan BusyLimit { get; set; } = TimeSpan.Zero;
+
+    /// <summary>The processor time the program has used so far; null when it can't be told. A test gives its own.</summary>
+    internal Func<TimeSpan?>? Used { get; set; }
+
+    private TimeSpan? ProcessorTime()
+    {
+        if (Used is { } test) return test();
+        try { if (ProcessId is not int pid) return null; using var p = System.Diagnostics.Process.GetProcessById(pid); return p.TotalProcessorTime; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or COMException) { return null; }
+    }
+
+    /// <summary>How often a busy program is looked at.</summary>
+    internal TimeSpan Look { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Waits on while the program works: a third of one processor at least since the last look. True when the call came back.</summary>
+    private bool AtWork(WaitHandle done)
+    {
+        if (BusyLimit <= TimeSpan.Zero) return false;
+        var since = System.Diagnostics.Stopwatch.StartNew();
+        var used = ProcessorTime();
+        while (used is { } before && since.Elapsed < BusyLimit)
+        {
+            if (done.WaitOne(Look)) return true;
+            used = ProcessorTime();
+            if (used is not { } now || (now - before).TotalSeconds < Look.TotalSeconds / 3) return false;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// How long an analysis, a design, or opening or saving a model may take (the calls whose purpose starts with
     /// "run ", "start ", "open ", "save " or "import "). A large
     /// model's analysis can take hours, so the engineer's own window gets hours; a scratch window's model is small.
@@ -200,7 +236,7 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         var limit = IsLong(what) ? AnalysisLimit : CallLimit;
         // Waits without throwing: a call that failed must come out as its own EtabsException below, never wrapped
         // in an AggregateException that no "catch (EtabsException)" would take.
-        if (!((IAsyncResult)done.Task).AsyncWaitHandle.WaitOne(limit))
+        if (!((IAsyncResult)done.Task).AsyncWaitHandle.WaitOne(limit) && !AtWork(((IAsyncResult)done.Task).AsyncWaitHandle))
         {
             _stuck = Volatile.Read(ref _refreshing) == 1 ? "refresh the view" : what;
             _stuckSeen = Seen();

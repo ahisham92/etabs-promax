@@ -116,8 +116,14 @@ public static class PackTables
         System.Text.RegularExpressions.Regex.IsMatch(ResultTools.Norm(name), "^(joint|point|frame|line|beam|shell|area|slab|wall|surface|floor|tendon)loads?");
 
     /// <summary>
+    /// The tables ETABS needs minutes for on a large building: the mesh's, the punching's and the piers' design forces (65 to 466 s each, fault F105,
+    /// 2027-01-02). They are read after every other, the preferences and overwrites too: what is asked for while ETABS is busy comes back empty.
+    /// </summary>
+    public static bool Slow(string name) => ResultTools.Norm(name) is var n && (IsMeshTable(n) || n.Contains("punchingsheardata", StringComparison.Ordinal) || n.StartsWith("designforcespier", StringComparison.Ordinal) || n.StartsWith("designforcesspandrel", StringComparison.Ordinal));
+
+    /// <summary>
     /// The tables to take beyond <paramref name="already"/>, in the order they are read: results first (smaller kinds
-    /// before element tables, which are the big ones), then the inputs.
+    /// before element tables, which are the big ones), then the inputs, then the slow ones (<see cref="Slow"/>).
     /// </summary>
     public static IReadOnlyList<TableName> More(IReadOnlyList<TableName> known, IEnumerable<TableName> already)
     {
@@ -129,7 +135,7 @@ public static class PackTables
             _ => 1,
         };
         return known.Where(t => !t.Empty && !have.Contains(t.Key) && Kind(t) is not null)
-            .OrderBy(t => Kind(t) == "input" ? 1 : 0).ThenBy(t => IsLoadAssignment(t.Name) ? 0 : 1).ThenBy(Weight).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(t => Slow(t.Name) ? 2 : Kind(t) == "input" ? 1 : 0).ThenBy(t => IsLoadAssignment(t.Name) ? 0 : 1).ThenBy(Weight).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .DistinctBy(t => t.Key).ToList();
     }
 
