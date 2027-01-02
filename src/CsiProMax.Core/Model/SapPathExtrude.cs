@@ -28,40 +28,46 @@ public static class SapPathExtrude
     }
 
     /// <summary>Where the corner <paramref name="p"/> of an object stands at path point <paramref name="k"/>: moved by that point less the first, and,
-    /// where the point has them, twisted about 1 (degrees, right hand) and then scaled along 2 and 3, or skewed about 2 and 3 (slid along 1 by the sine of the angle), about
-    /// <paramref name="middle"/>, the selection's. Axis 1 runs along the path, half way between its two steps where it bends (EX4), and is the same at every point; 2 and 3 stand to it as a frame's local axes do (2 upwards, or along X for an upright
-    /// path), an object without any of these keeps its direction round a bend (part 3 07). A skew together with a twist or scale, and a path of more than two steps that bends, were not seen: refused.</summary>
+    /// where the point has them, twisted about 1 (degrees, right hand), then scaled along 2 and 3, then skewed about 2 and 3 (slid along 1 by the sine of the angle), about
+    /// <paramref name="middle"/>, the selection's. Axis 1 at a point runs half way between the steps into and out of it, at the last point as at the one before; 2 and 3 stand to it
+    /// as a frame's local axes do (2 upwards, or along X for an upright path). The object keeps its place in the axes of the first point made, so it follows a path that bends
+    /// more than once, also at a point without a twist, skew or scale; round one bend it keeps its direction (part 3 07). SAP2000 26.3, EX1 to EX5 and EX20 to EX23, every joint, 2027-01-02.</summary>
     public static double[] Turned(double[] p, IReadOnlyList<double[]> path, int k, double[] middle)
     {
         var (o, at) = (path[0], path[k]);
         double[] by = [at[0] - o[0], at[1] - o[1], at[2] - o[2]];
-        if (at.Length != 8 || at[3] == 0 && at[4] == 0 && at[5] == 0 && at[6] == 1 && at[7] == 1) return Move(p, by);
-        if ((at[4] != 0 || at[5] != 0) && (at[3] != 0 || at[6] != 1 || at[7] != 1)) throw new ArgumentException("A skew together with a twist or a scale at one path point has not been seen in SAP2000. Give them at points of their own.");
+        var (twist, skew2, skew3, scale2, scale3) = at.Length == 8 ? (at[3], at[4], at[5], at[6], at[7]) : (0, 0, 0, 1, 1);
+        // The same axes as at the first point, and nothing to turn: moved as it is, to the last digit.
+        if (twist == 0 && skew2 == 0 && skew3 == 0 && scale2 == 1 && scale3 == 1 && (k == 1 || path.Count <= 3)) return Move(p, by);
         double[] Way(int s)
         {
             double[] d = [path[s + 1][0] - path[s][0], path[s + 1][1] - path[s][1], path[s + 1][2] - path[s][2]];
             var l = Math.Sqrt(Dot(d, d));
             return l < 1e-9 ? throw new ArgumentException("Two points of the path are one place, so it has no direction to turn about.") : [d[0] / l, d[1] / l, d[2] / l];
         }
-        var e1 = Way(0);
-        if (Enumerable.Range(1, path.Count - 2).Any(s => Dot(Way(s), e1) < 1 - 1e-9))
+        double[][] Axes(int point)
         {
-            if (path.Count > 3) throw new ArgumentException("A twist, skew or scale along a path that bends has been seen in SAP2000 for a path of three points only.");
-            var next = Way(1);
-            e1 = [e1[0] + next[0], e1[1] + next[1], e1[2] + next[2]];
-            var l = Math.Sqrt(Dot(e1, e1));
-            if (l < 1e-9) throw new ArgumentException("The path turns straight back, so it has no direction to turn about.");
-            e1 = [e1[0] / l, e1[1] / l, e1[2] / l];
+            var s = Math.Max(1, Math.Min(point, path.Count - 2)); // the last point has the axes of the one before
+            var e1 = Way(0);
+            if (path.Count > 2)
+            {
+                var (into, next) = (Way(s - 1), Way(s));
+                e1 = [into[0] + next[0], into[1] + next[1], into[2] + next[2]];
+                var l = Math.Sqrt(Dot(e1, e1));
+                if (l < 1e-9) throw new ArgumentException("The path turns straight back, so it has no direction to turn about.");
+                e1 = [e1[0] / l, e1[1] / l, e1[2] / l];
+            }
+            double[] e2 = [1, 0, 0];
+            if (Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1]) > 1e-3) { e2 = [-e1[2] * e1[0], -e1[2] * e1[1], 1 - e1[2] * e1[2]]; var n = Math.Sqrt(Dot(e2, e2)); e2 = [e2[0] / n, e2[1] / n, e2[2] / n]; }
+            return [e1, e2, [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]];
         }
-        double[] e2 = [1, 0, 0];
-        if (Math.Sqrt(e1[0] * e1[0] + e1[1] * e1[1]) > 1e-3) { e2 = [-e1[2] * e1[0], -e1[2] * e1[1], 1 - e1[2] * e1[2]]; var n = Math.Sqrt(Dot(e2, e2)); e2 = [e2[0] / n, e2[1] / n, e2[2] / n]; }
-        double[] e3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        var (own, to) = (Axes(1), Axes(k));
         double[] d = [p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]];
-        var (a, b, c) = (Dot(d, e1), Dot(d, e2), Dot(d, e3));
-        a += c * Math.Sin(at[4] * Math.PI / 180) - b * Math.Sin(at[5] * Math.PI / 180);
-        (b, c) = Turn(b, c, at[3]);
-        (b, c) = (b * at[6], c * at[7]);
-        return [.. Enumerable.Range(0, 3).Select(i => middle[i] + by[i] + a * e1[i] + b * e2[i] + c * e3[i])];
+        var (a, b, c) = (Dot(d, own[0]), Dot(d, own[1]), Dot(d, own[2]));
+        (b, c) = Turn(b, c, twist);
+        (b, c) = (b * scale2, c * scale3);
+        a += c * Math.Sin(skew2 * Math.PI / 180) - b * Math.Sin(skew3 * Math.PI / 180);
+        return [.. Enumerable.Range(0, 3).Select(i => middle[i] + by[i] + a * to[0][i] + b * to[1][i] + c * to[2][i])];
     }
 
     /// <summary>What a selection turns about: the middle of the box round all of it, not the mean of its corners (EX13, two beams at once).</summary>
