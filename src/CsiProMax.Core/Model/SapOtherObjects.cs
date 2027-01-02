@@ -731,6 +731,7 @@ public static class SapOtherObjects
 
     private static string? jointsFor;
     private static Dictionary<string, double[]> jointsCache = [];
+    private static double? jointsLength; // the file's own length unit, in metres
 
     /// <summary>Where each joint of the file is: the file's own JOINT COORDINATES (global X, Y, Z), kept with the model.</summary>
     public static Dictionary<string, double[]> Joints(StructuralModel m)
@@ -740,7 +741,10 @@ public static class SapOtherObjects
         if (kept.Count == 0 && m.Source is { Program: "sap2000", Original.Length: > 0 } src)
         {
             ReadSource(src.Original);
-            return new Dictionary<string, double[]>(jointsCache, StringComparer.OrdinalIgnoreCase);
+            // The file's text stays in the file's units while the window shows others: a link's end or a solid's corner of a file in millimetres shown in
+            // metres was looked for at a thousand times its place (2027-01-02).
+            var k = jointsLength is { } own && ModelUnits.LengthM(m.Units.Length) is { } shown && Math.Abs(own / shown - 1) > 1e-9 ? own / shown : 1;
+            return k == 1 ? new(jointsCache, StringComparer.OrdinalIgnoreCase) : jointsCache.ToDictionary(j => j.Key, j => Array.ConvertAll(j.Value, v => ModelUnits.Round(v * k)), StringComparer.OrdinalIgnoreCase);
         }
         return kept.Count > 0 ? Read(kept) : at;
     }
@@ -764,6 +768,7 @@ public static class SapOtherObjects
         List<Dictionary<string, string>> Of(string table) => tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
         jointsCache = Read(Of("JOINT COORDINATES"));
         sprungCache = Sprung(Of);
+        jointsLength = Of("PROGRAM CONTROL").FirstOrDefault()?.GetValueOrDefault("CurrUnits")?.Split(',') is [_, var length, ..] ? ModelUnits.LengthM(length) : null;
         jointsFor = original;
     }
 
