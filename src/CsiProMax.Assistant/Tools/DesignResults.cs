@@ -340,7 +340,7 @@ public static class DesignResults
         if (e is OfflineEtabs) throw new EtabsException(OfflineEtabs.NoAnalysis);
         if (!e.Info().Locked) throw new ToolInputException($"The analysis has not run in {e.Program.Name}, so there is nothing to design yet. Run the analysis first (run_analysis).");
         var wanted = kinds.Count == 0 ? Designs.Select(d => d.Kind).ToList() : kinds.Select(k => k.ToLowerInvariant().Replace(' ', '_')).ToList();
-        var ran = new JsonArray(); var manual = new JsonArray(); var nothing = new JsonArray();
+        var ran = new JsonArray(); var manual = new JsonArray(); var nothing = new JsonArray(); var picks = new JsonArray();
         foreach (var (kind, api, menu) in Designs.Where(d => wanted.Contains(d.Kind)))
         {
             string outcome;
@@ -359,7 +359,11 @@ public static class DesignResults
             }
             catch (EtabsException ex) { outcome = "failed: " + ex.Message; }
             // No API call for it (ETABS 23's shear walls): the program's own menu, picked as a person would.
-            if (outcome == "no api" && ProcessOf(e) is int pid) outcome = ByMenu(e, pid, menu);
+            if (outcome == "no api" && ProcessOf(e) is int pid)
+            {
+                outcome = ByMenu(e, pid, menu);
+                if (MenuCommand.Times is { Length: > 0 } times) picks.Add($"{menu}: {times}");
+            }
             // A greyed Start Design/Check is the program saying the model has nothing of this kind to design.
             if (outcome.StartsWith("no api; ", StringComparison.Ordinal) && outcome.EndsWith("is greyed out", StringComparison.Ordinal)) outcome = "nothing";
             // An ETABS with no Concrete Shell Design menu (before 23, or a smaller licence level) has nothing of it to design.
@@ -372,6 +376,7 @@ public static class DesignResults
             else manual.Add(new JsonObject { ["kind"] = kind, ["menu"] = menu, ["why"] = outcome == "no api" ? $"{e.Program.Name}'s API has no call to start this design" : outcome.StartsWith("no api; ", StringComparison.Ordinal) ? $"{e.Program.Name}'s API has no call to start this design, and " + outcome["no api; ".Length..] : outcome });
         }
         var result = new JsonObject { ["ran"] = ran, ["not_designed"] = nothing };
+        if (picks.Count > 0) result["menu_times"] = picks;
         if (manual.Count > 0)
         {
             result["run_in_program"] = manual;
@@ -388,7 +393,7 @@ public static class DesignResults
     {
         static string S(JsonNode? n) => n?.ToString() ?? "";
         var nothing = (answer?["not_designed"] as JsonArray ?? []).Select(n => nameOf(S(n?["kind"]))).ToList();
-        var notRun = (answer?["run_in_program"] as JsonArray ?? []).Select(n => $"{nameOf(S(n?["kind"]))}: {S(n?["why"])}. To have it, run {S(n?["menu"])} in the program").ToList();
+        var notRun = (answer?["run_in_program"] as JsonArray ?? []).Select(n => $"{nameOf(S(n?["kind"]))}: {S(n?["why"])}. There are no results of this design. Run the design again (Design > Start), or run {S(n?["menu"])} in the program").ToList();
         return (nothing, notRun);
     }
 
@@ -396,12 +401,18 @@ public static class DesignResults
     internal static Func<ICsiLink, int?> ProcessOf = e => e is ComEtabs c ? c.ProcessId : null;
 
     /// <summary>Picks the design's menu (MenuCommand); given so a test stands in for the program's window.</summary>
-    internal static Func<int, IReadOnlyList<string>, string?> PickMenu = (pid, path) =>
+    internal static Func<int, IReadOnlyList<string>, string?> PickMenu = (pid, path) => MenuCommand.Pick(pid, path);
+
+    /// <summary>The processor time the program has used, null when it has ended; given so a test stands in for it.</summary>
+    internal static Func<int, TimeSpan?> UsedBy = MenuCommand.UsedBy;
+
+    /// <summary>The wall design's tables that have rows, in the program's list; asked for afresh, and for as long as a design may take.</summary>
+    private static List<string> WallDesign(ICsiLink e)
     {
-        var why = MenuCommand.Pick(pid, path);
-        if (why is null) MenuCommand.UntilDone(pid);
-        return why;
-    };
+        PackSession.Forget(e);
+        return ((IReadOnlyList<TableName>)e.Raw("start of the wall design: wait for its tables", _ => e.Tables())!)
+            .Where(t => !t.Empty && IsDesignTable(t.Name) && FamilyOf(t.Name) is { On: "pier" or "spandrel" }).Select(t => t.Name).Distinct().Order(StringComparer.Ordinal).ToList();
+    }
 
     /// <summary>
     /// Starts a design from the program's menu ("Design > Shear Wall Design > Start Design/Check") and waits for it: the
@@ -410,7 +421,15 @@ public static class DesignResults
     internal static string ByMenu(ICsiLink e, int pid, string menu)
     {
         var path = menu.Split('>', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // ETABS answers no table call while it designs the walls, and its first answer with their tables is the whole design (the PC, 2027-01-02),
+        // so that is waited for instead of 5.5 s. One that had such tables already is waited for as before: they are the earlier design's.
+        var walls = false;
+        if (e.Program.Key == CsiProgram.Etabs.Key && path is [_, "Shear Wall Design", ..])
+            try { walls = WallDesign(e).Count == 0; }
+            catch (EtabsException) { }
         var why = PickMenu(pid, path);
+        if (why is null && walls && MenuCommand.Shown(() => WallDesign(e), () => UsedBy(pid), TimeSpan.FromMilliseconds(500), TimeSpan.FromHours(1), TimeSpan.FromMinutes(1))) return "ran";
+        if (why is null) MenuCommand.UntilDone(() => UsedBy(pid));
         if (why is not null) return $"no api; the menu could not be picked either: {why}";
         Thread.Sleep(1500);
         try { e.Info(); } catch (EtabsException ex) { return "failed after the menu was picked: " + ex.Message; }

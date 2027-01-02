@@ -57,6 +57,41 @@ static class EdbSpandrelTests
             Check(PlaceOf(frames[0]) == 0 && PlaceOf(frames[1]) == 2, $"places {PlaceOf(frames[0])} and {PlaceOf(frames[1])}");
         });
 
+        yield return ("edb save: the groups of a file take their colours from its records, a mixed one as its number", () =>
+        {
+            var m = ProgramModel.Open(ProgramFile.Read(EdbEditsTests.Model()));
+            var e = new EdbEdits(m);
+            e.AddGroup("CUTA", [], []); e.SetGroupColour("CUTA", 16711680); e.AddGroup("Mixed", [], []); e.SetGroupColour("Mixed", 1234567);
+            var model = new StructuralModel();
+            model.Passthrough.Add(new RawSection { Heading = GroupDefs.Heading, Lines = ["  GROUP \"CUTA\"", "  GROUP \"CUTA\" LINE \"B1\" \"Story1\"", "  GROUP \"Mixed\"", "  GROUP \"New\""] });
+            EdbSave.TakeGroupColours(model, m);
+            var got = string.Join(" ", GroupDefs.Groups(model).Select(g => $"{g.Name}={g.Color}/{g.Members.Count}"));
+            Check(got == "CUTA=Blue/1 Mixed=1234567/0 New=Red/0", got);
+        });
+
+        const string small = "/mnt/project-files/pc-captures/big-test/models/etabs-small-00-base.EDB"; // not in the public repository
+        if (File.Exists(small)) yield return ("edb save: a group's colour is read from the file, kept by a save that changes something else, and changed when it is (W78u, 2027-01-02)", () =>
+        {
+            var m = ProgramModel.Open(small);
+            var e = new EdbEdits(m);
+            foreach (var (name, k) in new[] { ("CUTA", 16711680), ("Group1", 65535), ("Mixed", 1234567) }) { e.AddGroup(name, [], []); e.SetGroupColour(name, k); }
+            string first = Path.Combine(Path.GetTempPath(), $"cpm-groups-{Guid.NewGuid():N}.EDB"), second = first + "2.EDB";
+            string Colours(StructuralModel s) => string.Join(" ", GroupDefs.Groups(s).Where(g => g.Name is "CUTA" or "Group1" or "Mixed").Select(g => g.Name + "=" + g.Color));
+            try
+            {
+                File.WriteAllBytes(first, m.Write());
+                var model = EdbSave.Open(first);
+                Check(Colours(model) == "CUTA=Blue Group1=Yellow Mixed=1234567", Colours(model));
+                var lines = model.Passthrough.First(r => r.Heading == GroupDefs.Heading).Lines;
+                lines[lines.FindIndex(l => l.Contains("Group1", StringComparison.Ordinal))] = "  GROUP \"Group1\" COLOR \"Green\"";
+                var saved = EdbSave.Save(first, model, second);
+                Check(saved.Refused.Count == 0 && saved.Edits.Count == 1, string.Join("; ", saved.Refused.Concat(saved.Edits)));
+                Check(Colours(EdbSave.Open(second)) == "CUTA=Blue Group1=Green Mixed=1234567", Colours(EdbSave.Open(second)));
+                Check(!CsiProMax.E2k.E2kWriter.Write(model).Contains("COLOR  \"Blue\"", StringComparison.Ordinal), "ETABS's text has no colour of a group");
+            }
+            finally { File.Delete(first); File.Delete(second); }
+        });
+
         if (File.Exists(Path.Combine(Tonight, "results", "E1", "E1.EDB")) && File.Exists(Path.Combine(Tonight, "bases", "00-base.EDB")))
             yield return ("edb edits: CPM-SP2 added multistory on 00-base is ETABS's own E1 record, and reads back as its row (2026-12-14)", () =>
             {

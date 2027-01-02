@@ -104,6 +104,7 @@ public static partial class EdbSave
         if (HoldsGauges(file)) TakeGauges(model, records);
         TakeTargets(model, records);
         if (file.Program.StartsWith("ETABS", StringComparison.Ordinal)) TakeAllGroup(model, records); // ETABS itself
+        TakeGroupColours(model, records);
         EtabsFunctionRecords.IntoModel(model, records);
         TakePanels(model, records);
         TakeConnection(model, records);

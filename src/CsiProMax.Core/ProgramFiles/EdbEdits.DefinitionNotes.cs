@@ -68,6 +68,15 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Each group of the file with its colour number.</summary>
+    public static Dictionary<string, int> GroupColours(ProgramModel model)
+    {
+        var all = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var g in new EdbEdits(model).List(GroupsSection, 0, "groups"))
+            if (g.Class == "Group" && g.Field("Name")?.Text is { } name && g.Field("Color") is { } c) all[name] = (int)c.Number;
+        return all;
+    }
+
     /// <summary>A group's colour number (null when the file has no such group).</summary>
     public static int? GroupColourOf(ProgramModel model, string name) =>
         new EdbEdits(model).List(GroupsSection, 0, "groups").FirstOrDefault(g => g.Class == "Group" && g.Field("Name")?.Text == name)?.Field("Color") is { } c ? (int)c.Number : null;

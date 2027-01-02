@@ -164,6 +164,7 @@ internal sealed partial class SolvedResults
     private (bool Ties, ThickPlate.Way Thick) _way;
 
     /// <summary>The flattest shell elements, the flattest first.</summary>
+    internal bool Sap => _sap;
     private readonly List<string> _flat;
 
     /// <summary>The sine of a shell element's flattest corner (0 or 180 degrees give 0).</summary>
@@ -493,9 +494,9 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
-        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history shows the warmth of a pattern it does not have, and
-        // a nonlinear case that of layers which warmth stretches differently in another way (RS18 and RS19, 26.3, 2027-01-01)
-        if (call is "AreaStressShell" or "AreaStrainShell" && _y.Case(loadCase)?.Code is 502 or 505 or 506 or 509 && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
+        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history takes the shell's loads in another way (SolvedMembers.Shell.InHistory,
+        // 2027-01-02), and a nonlinear case the warmth of layers it stretches differently in a way not found (RS18 and RS19, 26.3, 2027-01-01)
+        if (call is "AreaStressShell" or "AreaStrainShell" && (_y.Case(loadCase)?.Code is 502 or 509 || !_sap && _y.Case(loadCase)?.Code is 505 or 506) && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
         if (IsShell(call) && Cracked(loadCase)) return null;
         if (_y.Case(loadCase) is { HasResults: true, Code: 502 or 509 }) return HasEverySteps(call, loadCase) ? Kept : null;
         // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
@@ -1317,17 +1318,28 @@ internal sealed partial class SolvedResults
         lock (_lock) { if (IsReaction(call)) all = _y.GetReactions(c, step); else read = _y.JointValues("Displ", c, step); }
         all ??= read is null ? throw new IOException($"{c.Name} is not whole in the program's result files") : RunResults.EachJoint(read);
         // with P-delta a spring under an area leans with its joint: where that is held sideways, half of what stands on it times the joint's turn is held there, which the
-        // files do not have (RS2U's pushover, all 20 values, SAP2000 26.3, 2027-01-01); a joint that is not held moves for it, and its displacements have it (RS17's NP),
-        // nor at the start of one that goes on from a case without P-delta
+        // files do not have (RS2U's pushover, all 20 values, SAP2000 26.3, 2027-01-01); a joint that is not held moves for it, and its displacements have it (RS17's NP).
+        // One that goes on from a case without P-delta starts already turned and moved: its joints keep what that start gives, which the files do not have either, the same in
+        // every step but the start itself (RS27's NV, 1,008 values, 26.3, 2027-01-02)
         if (IsReaction(call) && _sap && _bends.Contains(c.Name) && !(step == 0 && Late(c)) && (_grounds ??= Grounds()).Count > 0)
         {
-            double[]? moved; lock (_lock) moved = _y.JointValues("Displ", c, step);
+            double[]? moved, before = null; double[][]? stood = null;
+            lock (_lock) { moved = _y.JointValues("Displ", c, step); if (Late(c)) { before = _y.JointValues("Displ", c, 0); stood = _y.GetReactions(c, 0); } }
             if (moved is not null)
                 foreach (var (joint, ground) in _grounds)
                 {
-                    double on = all[ground][2] / 2;
-                    if (moved[6 * joint] == 0) all[joint][0] += on * moved[6 * joint + 4];
-                    if (moved[6 * joint + 1] == 0) all[joint][1] -= on * moved[6 * joint + 3];
+                    var along = Leaning(ground); var on = Along(all[ground], along);
+                    var r = moved.AsSpan(6 * joint + 3, 3);
+                    Span<double> more = [(r[1] * on[2] - r[2] * on[1]) / 2, (r[2] * on[0] - r[0] * on[2]) / 2, 0];
+                    if (before is not null && stood is not null)
+                    {
+                        on = Along(stood[ground], along); r = before.AsSpan(6 * joint + 3, 3); var u = before.AsSpan(6 * joint, 3);
+                        all[joint][3] += (on[1] * u[2] - on[2] * u[1]) / 2; all[joint][4] += (on[2] * u[0] - on[0] * u[2]) / 2; all[joint][5] += (on[0] * u[1] - on[1] * u[0]) / 2;
+                        all[joint][2] += (r[0] * on[1] - r[1] * on[0]) / 2;
+                        if (moved[6 * joint] != 0) all[joint][0] += (r[1] * on[2] - r[2] * on[1]) / 2;
+                        if (moved[6 * joint + 1] != 0) all[joint][1] += (r[2] * on[0] - r[0] * on[2]) / 2;
+                    }
+                    for (var k = 0; k < 2; k++) if (moved[6 * joint + k] == 0) all[joint][k] += more[k];
                 }
         }
         if (IsReaction(call)) foreach (var (joint, ground) in _grounds ??= Grounds()) for (var k = 0; k < 6; k++) { all[joint][k] += _sap && k > 2 ? -all[ground][k] : all[ground][k]; if (_sap) all[ground][k] = 0; } // SAP2000 lists the made one too, with nothing at it (RS2U, 2026-12-31)
@@ -1335,6 +1347,36 @@ internal sealed partial class SolvedResults
     }
 
     private List<(int Joint, int Ground)>? _grounds;
+    private Dictionary<int, double[]>? _leaning;
+
+    /// <summary>The way the spring under an area that ends at a joint the program made goes: its link's axis 1, upright when it is not known.</summary>
+    private double[] Leaning(int ground)
+    {
+        if (_leaning is null) lock (_lock) _leaning = (_y.Links ?? []).Where(l => l.J >= 0 && l.Axes.Length == 9).SelectMany(l => new[] { (At: l.I, l.Axes), (At: l.J, l.Axes) }).GroupBy(x => x.At).ToDictionary(x => x.Key, x => x.First().Axes[..3]);
+        return _leaning.GetValueOrDefault(ground, [0, 0, 1]);
+    }
+
+    /// <summary>The part of a force that goes along an axis.</summary>
+    private static double[] Along(double[] force, double[] axis)
+    {
+        var much = force[0] * axis[0] + force[1] * axis[1] + force[2] * axis[2];
+        return [much * axis[0], much * axis[1], much * axis[2]];
+    }
+
+    /// <summary>
+    /// Whether what leans at the springs under areas in a case with P-delta is known: not for a joint of a frame or shell that moves sideways and is held from turning, nor in
+    /// a case that goes on from one that went on itself from a case without P-delta (neither has been seen).
+    /// </summary>
+    private bool LeansAsKnown(string loadCase)
+    {
+        if (!_sap || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0) return true;
+        if (_y.Case(loadCase) is not { } c) return false;
+        for (RunCase? x = Late(c) ? null : _y.Case(c.After), last = c; x is not null && x != last; last = x, x = _y.Case(x.After)) if (Late(x)) return false;
+        double[]? moved; lock (_lock) moved = _y.JointValues("Displ", c, c.Steps - 1);
+        if (moved is null) return false;
+        var turning = _m.Shells.SelectMany(s => s.Joints).Concat(_m.Frames.SelectMany(f => new[] { f.Frame.I, f.Frame.J })).ToHashSet();
+        return !_grounds.Any(g => turning.Contains(g.Joint) && moved.AsSpan(6 * g.Joint, 6) is var m && (m[3] == 0 && m[1] != 0 || m[4] == 0 && m[0] != 0));
+    }
 
     /// <summary>
     /// The joints that stand on an area spring, each with the joint the program makes under it ("~9" has "~9~Link", held
@@ -1387,7 +1429,7 @@ internal sealed partial class SolvedResults
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null };
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null, History = _sap && call is "AreaStressShell" or "AreaStrainShell" && loads is not null };
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {

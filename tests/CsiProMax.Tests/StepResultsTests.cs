@@ -46,11 +46,66 @@ static class StepResultsTests
             """, "LinStatic,NonStatic,LinRespSpec,LinModHist,NonModHist,NonDirHist,LinModal,"));
 
         yield return ("step buttons: SAP2000's history after an Engine Run, whose tables have no CaseType, has its times in Display Deformed Shape (RS2U's LMH, 2027-01-01)", () => Same("""
-            const program = "sap2000", caseCol = f => f.indexOf("OutputCase"), col = (f, n) => f.indexOf(n), dispSteps = new Map([["LMH", new Map([[0.1, 1], [0, 1], [0.05, 1]])], ["PUSHX", new Map([[0, 1], [1, 1]])]]);
+            const later = {at: new Map()}, program = "sap2000", caseCol = f => f.indexOf("OutputCase"), col = (f, n) => f.indexOf(n), dispSteps = new Map([["LMH", new Map([[0.1, 1], [0, 1], [0.05, 1]])], ["PUSHX", new Map([[0, 1], [1, 1]])]]);
             const P = {tables: {"Joint Displacements": {fields: ["Joint", "OutputCase", "StepType", "StepNum", "U1"], rows: [["1", "LMH", "Time", "0", "0"]]}}, model: {combinations: ["ENV"], case_types: {LMH: "Linear Modal History", PUSHX: "Nonlinear Static"}}};
             """ + Cut(html, "const sapKinds = ", "const sapStatic = ") + Cut(html, "const sapTimes = ", "function sapTimePut") + """
             console.log([sapCaseKind("LMH"), sapCaseKind("PUSHX"), sapCaseKind("ENV"), sapTimes("LMH").map(x => x.n).join("/"), sapTimes("PUSHX").length].join());
             """, "LinModHist,NonStatic,Combination,0/0.05/0.1,0"));
+
+        yield return ("step buttons: after a small model's Run a pushover has its steps and a history its times, each read when it is picked (RS2U's PUSHX and LMH, 2027-01-02)", () => Same("""
+            const window = {cpmLive: true}, program = "sap2000", sapCaseKind = n => ({LMH: "LinModHist", PUSHX: "NonStatic", F: "LinModHist"})[n] || "LinStatic", dispSteps = new Map(), caseSteps = new Set(), norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), isShellTable = () => false, layerShown = null, res = {comp: ""}, allCombos = () => ["ENV"];
+            const disp = new Map([["DEAD", 1], ["PUSHX", 1], ["LMH", 1], ["ENV", 1]]), resCasesRead = () => [...disp.keys()];
+            const P = {tables: {}, model: {load_cases: ["DEAD", "PUSHX", "LMH", "NOTRUN"]}, manifest: {steps: {tables: ["Joint Displacements"], cases: {PUSHX: {by: "Step", counted: false, at: [0, 1, 2]}, LMH: {by: "Time", counted: false, at: [0, 0.05, 0.1]}, F: {by: "Step", counted: true, at: [0, 0.05]}}}}};
+            """ + "\n" + CasePart(html) + Line(html, "const resCases = mode =>") + Line(html, "const later = {") + Cut(html, "// The steps of a load case, each a case of its own", "// The modes a modal case has beyond") + Line(html, "const laterCases =") + Cut(html, "const laterLike =", "// A kind of result that can be shown")
+            + Line(html, "const laterHave =") + Cut(html, "function caseKey(", "// The Engine names its objects label@story") + Line(html, "const sapTimes = ") + """
+            laterReset(); const key = (c, t, n) => caseKey(null, [c, t, n], 0, 1, 2), n = "Joint Displacements";
+            console.log(resCases("deformed").map(k => k.replace(" \u00B7 ", "/")).join());
+            console.log([key("PUSHX", "Step", "0"), key("PUSHX", "Max", ""), key("LMH", "Time", "0.05"), key("F", "Step By Step", "0.05"), key("DEAD", "", "")].map(k => k.replace(" \u00B7 ", "/")).join());
+            console.log([laterHave(n, "PUSHX"), laterHave(n, "ENV"), laterHave(n, "PUSHX \u00B7 Step 2"), laterHave(n, "LMH \u00B7 Time 0.1"), sapTimes("LMH").map(x => x.n).join("/"), sapTimes("PUSHX").length].join());
+            window.cpmLive = false; laterReset(); console.log(resCases("deformed").join());
+            """, "DEAD,PUSHX,LMH,ENV,PUSHX/Step 0,PUSHX/Step 1,PUSHX/Step 2,LMH/Time 0,LMH/Time 0.05,LMH/Time 0.1\nPUSHX/Step 0,PUSHX,LMH/Time 0.05,F/Step 1,DEAD\ntrue,true,false,false,0/0.05/0.1,0\nDEAD,PUSHX,LMH,ENV"));
+
+        yield return ("step buttons: a Run's steps go with its results onto the open model (RS2V on the PC kept Step and Time grey, 2027-01-02)", () => Same("""
+            const P = null, engine = {res: {manifest: {units: 1, deferred: ["A"], steps: {cases: {PUSHX: {at: [0, 1]}}}}, tables: {}}, from: "x"}, engineAskSaved = () => {}, convertTables = t => t, engineKinds = () => true;
+            """ + "\n" + Cut(html, "function engineWith(", "// The results kept with the model") + """
+            const m = engineWith({manifest: {units: 1}, tables: {}}).manifest; console.log([m.analysis_run, m.deferred.join(), Object.keys(m.steps.cases).join()].join());
+            """, "true,A,PUSHX"));
+
+        yield return ("step buttons: Multiple Steps starts as SAP2000 offers it, a history 0 to 1 s by 0.1 s, a pushover 1 to 1, and what was typed for a case stays (RS2W, 2027-01-02)", () => Same("""
+            const f = {}, q = (d, s) => f[s] ||= {value: ""}, sapR = {}, grey = () => {}, d = {querySelectorAll: () => []}, show = () => ["#sr1", "#sr2", "#sr3"].map(i => f[i].value).join("/");
+            const LMH = [...Array(101)].map((_, i) => ({base: "LMH", by: "Time", n: String(+(i * 0.05).toFixed(2))})), PUSH = [...Array(41)].map((_, i) => ({base: "PUSHX", by: "Step", n: String(i)}));
+            """ + Line(html, "  d.cased = st =>") + """
+            const out = []; for (const i of ["#sr1", "#sr2", "#sr3"]) q(d, i).value = "1"; d.stepsOf = "";
+            d.cased(PUSH); out.push(show()); d.cased(LMH); out.push(show()); f["#sr3"].value = "0.2"; d.cased(LMH); out.push(show()); d.cased([]); out.push(show()); d.cased(LMH); out.push(show());
+            console.log(out.join());
+            """, "1/1/1,0/1/0.1,0/1/0.2,//,0/1/0.1"));
+
+        // The third value of a button keeps its form open: for an OK that closes it by itself once the answer is in. Define Groups and 16 more had it
+        // and never closed it, so the change was made and the form stood there until Cancel (the PC, 2027-01-02).
+        yield return ("forms: an OK that keeps its form open closes it itself, hands it on or says what is wrong", () =>
+        {
+            var stuck = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, @"\}, true\], \[""Cancel"""))
+            {
+                int at = m.Index, depth = 0;
+                for (; at >= 0; at--) { if (html[at] == '}') depth++; else if (html[at] == '{' && --depth == 0) break; }
+                var head = html[Math.Max(0, at - 40)..Math.Max(0, at)]; if (!head.EndsWith("=> ", StringComparison.Ordinal) || !head.Contains("[\"OK\"", StringComparison.Ordinal)) continue;
+                var body = html[at..(m.Index + 1)];
+                if (!System.Text.RegularExpressions.Regex.IsMatch(body, @"close\(\)|submit\(|[sS]ave\(|return false;\s*\}$")) stuck.Add($"line {html[..m.Index].Count(c => c == '\n') + 1}");
+            }
+            Check(stuck.Count == 0, "never closed: " + string.Join(", ", stuck));
+        });
+
+        yield return ("model alive: the run waits until the form is closed, and another model opened turns it off (2027-01-02)", () => Same("""
+            let due = null, open = true; const runs = [], hm = {busy: false}, window = {cpmLive: true}, etn = {alive: true}, document = {querySelector: s => s === ".veil" && open, querySelectorAll: () => []}, clearTimeout = () => { due = null; }, setTimeout = f => { due = f; return 1; }, engineStart = () => runs.push(1);
+            const go = () => { const f = due; due = null; if (f) f(); };
+            """ + Line(html, "const etnChanges =") + Cut(html, "function etnChanged(", "// ETABS 23.2's Check Model form") + """
+            etnChanged("define_group", {}); go(); const held = runs.length; open = false; hm.busy = true; go(); const busy = runs.length; hm.busy = false; go(); const ran = runs.length;
+            etnChanged("define_group", {}); etn.alive = false; go(); console.log([held, busy, ran, runs.length].join());
+            """, "0,0,1,1"));
+
+        yield return ("sap2000's run: the interaction surfaces its design gave are the open model's, so the Interaction button works (RS2V, 2027-01-02)", () =>
+            Check(Cut(html, "function engineWith(", "let engineAsking").Contains("out.surfaces = engine.res.surfaces", StringComparison.Ordinal), "the surfaces of the Run reach the page"));
 
         // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
         yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
@@ -104,7 +159,7 @@ static class StepResultsTests
         // A case of several steps: each step is of one moment, so it adds up; the largest and smallest of them do not, nor do a spectrum's (2027-01-01).
         yield return ("section cut: one step of a case adds up, its largest and smallest do not", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
-            let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set()};
+            let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set(), at: new Map()};
             """ + "\n" + Columns(html) + Cut(html, "function caseKey(", "// The Engine names its objects") + Cut(html, "function etsCutElements(", "// ETABS's Integrated Forces") + """
             const F = "UniqueName|FrameElm|Joint|OutputCase|CaseType|StepType|StepNumber|F1|F2|F3|M1|M2|M3".split("|");
             const t = {name: "Element Joint Forces - Frame", fields: F, rows: ["9|9|1|EQ|LinStatic|Step By Step|1|1|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|1|-1|0|0|0|0|0", "9|9|1|EQ|LinStatic|Step By Step|2|7|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|2|-7|0|0|0|0|0",

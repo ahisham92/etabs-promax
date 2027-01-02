@@ -31,7 +31,7 @@ public static partial class SdbSave
     {
         var unit = filletUnitsInMetre > 0 ? filletUnitsInMetre : 1;
         var step = Math.Abs(unit * 0.0254 - 1) < 1e-9 || Math.Abs(unit * 0.3048 - 1) < 1e-9 ? 0.04 * 0.3048 : 0.01;
-        return Math.Clamp((int)Math.Ceiling(Math.PI * r / unit / 2 / step - 1e-9), 3, 6);
+        return Math.Clamp((int)Math.Ceiling(Math.PI * r / unit / 2 / step - 1e-3), 3, 6);
     }
 
     /// <summary>A steel I with fillets as SAP2000 26.3 makes it, with its shear areas; null when the fillets do not fit. Flanges
@@ -43,13 +43,12 @@ public static partial class SdbSave
         var n = SapFilletChords(r);
         double w = Math.Max(b, bb), mid = w / 2;
         var o = new List<(double X, double Y)> { (mid - b / 2, d), (mid + b / 2, d), (mid + b / 2, d - tf) };
-        void Arc(double cx, double cy, double from) { for (var k = 0; k <= n; k++) { var t = (from + 90.0 * k / n) * Math.PI / 180; o.Add((cx + r * Math.Cos(t), cy + r * Math.Sin(t))); } }
         double right = mid + tw / 2, left = mid - tw / 2;
-        Arc(right + r, d - tf - r, 90); Arc(right + r, tfb + r, 180);
+        o.AddRange(SapFillet(right, d - tf, 1, -1, r, n, false)); o.AddRange(SapFillet(right, tfb, 1, 1, r, n, true));
         o.AddRange([(mid + bb / 2, tfb), (mid + bb / 2, 0), (mid - bb / 2, 0), (mid - bb / 2, tfb)]);
-        Arc(left - r, tfb + r, 270); Arc(left - r, d - tf - r, 0);
+        o.AddRange(SapFillet(left, tfb, -1, 1, r, n, false)); o.AddRange(SapFillet(left, d - tf, -1, -1, r, n, true));
         o.Add((mid - b / 2, d - tf));
-        var outline = o.Select(p => (Math.Round(p.X, 10), Math.Round(p.Y, 10))).ToArray();
+        var outline = o.ToArray();
         Dictionary<string, double> f;
         if (b == bb && tf == tfb) f = SapFilletIValues(d, b, tf, tw, r)!;
         else
@@ -118,6 +117,9 @@ public static partial class SdbSave
         if (shape == "Double Angle" && Num(r, "tf") != Num(r, "tw")) return "its warping constant with legs of two thicknesses, taken from ETABS 23.2's own";
         if (Num(r, "FilletRadius") <= 0) return null;
         var slice = FilletOnSlice(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius"));
+        // On a channel or an angle only an end just past the line is left (LostSlice), and of an angle's plastic moduli only very round or thick ones (AngleModulusOff; 2,580 angles of 2027-01-02).
+        var past = FilletEnd(Num(r, "t3"), Num(r, "tf"), Num(r, "FilletRadius")) is (_, > 0);
+        var offZ = shape == "Angle" && AngleModulusUnsure(Num(r, "t3"), Num(r, "t2"), Num(r, "tf"), Num(r, "tw"), Num(r, "FilletRadius"));
         // SECVAL of 2026-12-31: 341 channels, 180 angles, 102 tees, 161 tubes and 422 I's made by SAP2000 26.3 through its API. Every value not named here is the same to 0.1%.
         // Where a fillet ends on one of the 100 slices, SAP2000 loses or doubles a piece of the web by the last digit of its own sums, so no rule of sizes gives it.
         return shape switch
@@ -126,8 +128,9 @@ public static partial class SdbSave
             "I/Wide Flange" when slice => "its shear area along the 2 axis, within about 1.7% of SAP2000's",
             "Tee" when slice => "its shear area along the 2 axis, within about 3% of SAP2000's",
             "Box/Tube" => "its shear areas with a corner radius, the same as SAP2000's or within 0.1% on most sizes, and up to about 1% off (3% with wholly round sides) where a corner ends on one of its 100 slices",
-            "Channel" when slice => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to half less than between them",
-            "Angle" => "its plastic modulus about the 2 axis with a fillet radius, within about 4.5% of SAP2000's" + (slice ? ", and its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices" : ""),
+            "Channel" when past => "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends on one of its 100 slices: up to half less than between them",
+            "Angle" when past || offZ => string.Join(" and ", new[] { offZ ? "its plastic moduli, which are SAP2000's own on 9 of 10 such angles and up to 20% off on the others" : "",
+                past ? "its shear area along the 2 axis, where SAP2000's own value jumps because the fillet ends a last digit past one of its 100 slices" : "" }.Where(t => t.Length > 0)),
             _ => null,
         };
     }

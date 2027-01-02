@@ -16,7 +16,8 @@ namespace CsiProMax.Assistant.Tools;
 /// read from the moment the .LOG said complete, on the large check of 2026-12-30, ETABS was still writing its .Y files,
 /// answered with an error, and lost its own results. That our reading was the cause is not proven. Nothing is asked of
 /// the program: the load cases, their loads and the units are the model's own, and every value says it is not proven
-/// yet. When the program answers, the Run proves the results as before and shows those instead.
+/// yet. ETABS's are also read before it answers, once it has closed its last result file, from copies that give way to it // ETABS itself
+/// (<see cref="FinishedFiles"/>, Ahmed 2027-01-01). When the program answers, the Run proves the results as before and shows those instead.
 ///
 /// The program is never in the way of this, nor this in the way of the program: the small files are copied with the
 /// program free to write them, and the large ones are given a second name in a folder of their own (a hard link, which takes
@@ -57,9 +58,10 @@ internal sealed class EarlyResults : IDisposable
     /// Waits for the analysis to be complete (<paramref name="complete"/>: its .LOG says so) and its files to be whole,
     /// makes the results ready and gives <paramref name="ready"/> the pack the Engine shows and what was found. Any
     /// trouble only means the results come when the program answers, as they did before; it is said in <paramref name="say"/>.
+    /// <paramref name="logSaid"/>: the .LOG says complete and the program has not answered yet; its files are then used once it has done with them.
     /// <paramref name="designing"/>: a design comes after the analysis (<see cref="Automatic"/>).
     /// </summary>
-    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false, Action<List<(string Name, TableData Data)>, TimeSpan>? more = null)
+    public EarlyResults(Func<bool> complete, DateTime startedUtc, OfflineEtabs model, CsiProgram program, string runFolder, string copyName, string stamp, string modelStamp, JsonArray? comments, Action<JsonObject> ready, Action<string> say, bool designing = false, Action<List<(string Name, TableData Data)>, TimeSpan>? more = null, Func<bool>? logSaid = null)
     {
         _at = Folder(runFolder, copyName);
         _thread = new Thread(() =>
@@ -70,6 +72,8 @@ internal sealed class EarlyResults : IDisposable
             {
                 var edb = Path.Combine(runFolder, copyName + CsiProMax.Assistant.ScratchProgram.ModelExtension(program));
                 Dictionary<string, (long, DateTime)>? before = null;
+                DateTime? saidUtc = null, quiet = null;
+                var aside = logSaid is not null;
                 while (!_stop.IsCancellationRequested)
                 {
                     if (complete())
@@ -92,6 +96,31 @@ internal sealed class EarlyResults : IDisposable
                             }
                         }
                         before = now;
+                    }
+                    else if (aside && logSaid!())
+                    {
+                        saidUtc ??= DateTime.UtcNow;
+                        var now = Seen(edb);
+                        var same = before is not null && now.Count == before.Count && now.All(f => before.TryGetValue(f.Key, out var b) && b == f.Value);
+                        before = now;
+                        if (!same || !now.Values.All(f => f.Item2 >= startedUtc) || !FinishedFiles.InOrder(now, saidUtc.Value)
+                            || FinishedFiles.Held([.. now.Keys.Select(k => Path.ChangeExtension(edb, null) + k)]) != false) quiet = null;
+                        else if ((quiet ??= DateTime.UtcNow) + FinishedFiles.Quiet <= DateTime.UtcNow)
+                        {
+                            // Tried once: whatever keeps it from being shown now, the program's answer is waited for as before.
+                            aside = false; before = null;
+                            string? still = "there is too little memory or disk for copies of them";
+                            if (FinishedFiles.Room(runFolder, now.Values.Sum(f => f.Item1)) && Make(edb, Folder(runFolder, copyName), program, model.Model, stamp, out still, now, _stop.Token) is { } made)
+                            {
+                                Copies = true;
+                                ready(Pack(model, program, made, comments, modelStamp, designing: designing)); said = true;
+                                _shown.Set();
+                                var watch = System.Diagnostics.Stopwatch.StartNew();
+                                if (First(model, program, Path.Combine(Folder(runFolder, copyName), Path.GetFileName(edb)), designing) is { Count: > 0 } tables && !_stop.IsCancellationRequested) more?.Invoke(tables, watch.Elapsed);
+                                return;
+                            }
+                            say($"The results were ready in {program.Name}'s files before it answered, and wait for its answer all the same: {still}.");
+                        }
                     }
                     if (_stop.Token.WaitHandle.WaitOne(before is null || Every < Again ? Every : Again)) break;
                 }
@@ -124,6 +153,9 @@ internal sealed class EarlyResults : IDisposable
     /// <summary>Takes its folder away, once the Run's own results are shown.</summary>
     public void Remove() => Remove(_at);
 
+    /// <summary>Whether its files are copies, which take room on the disk, and not second names of the program's own.</summary>
+    public bool Copies { get; private set; }
+
     /// <summary>The result files of the model, each with its size and time.</summary>
     private static Dictionary<string, (long, DateTime)> Seen(string edb)
     {
@@ -138,7 +170,8 @@ internal sealed class EarlyResults : IDisposable
     /// The files' second names, and the results folder that works from them; the calls that can be shown. Null, with why,
     /// when nothing can.
     /// </summary>
-    internal static IReadOnlyList<string>? Make(string edb, string early, CsiProgram program, StructuralModel model, string stamp, out string? why)
+    /// <param name="aside">The files as they were seen while the program had not answered: every one is copied, giving way to the program, and nothing is made when one has changed since.</param>
+    internal static IReadOnlyList<string>? Make(string edb, string early, CsiProgram program, StructuralModel model, string stamp, out string? why, Dictionary<string, (long, DateTime)>? aside = null, CancellationToken stop = default)
     {
         Remove(early);
         Directory.CreateDirectory(Results(early));
@@ -147,11 +180,18 @@ internal sealed class EarlyResults : IDisposable
         {
             string from = Path.ChangeExtension(edb, null) + ext, to = Path.Combine(early, stem + ext);
             if (!File.Exists(from)) continue;
+            if (aside is not null)
+            {
+                if (FinishedFiles.Behind(() => FinishedFiles.Take(from, to, stop))) continue;
+                Remove(early); why = $"{program.Name} still wanted {Path.GetFileName(from)}"; return null;
+            }
             // those read whole are copied: a reader of the program's own file would keep the program from writing it
             if (ext.ToUpperInvariant() is ".Y" or ".Y_" or ".Y$$" or ".LOG") Copy(from, to);
             else if (OperatingSystem.IsWindows()) { if (!CreateHardLink(to, from, IntPtr.Zero)) { why = $"{Path.GetFileName(from)} could not be used beside the program"; return null; } }
             else Copy(from, to);
         }
+        if (aside is not null && (Seen(edb) is var then && (then.Count != aside.Count || then.Any(f => !aside.TryGetValue(f.Key, out var a) || a != f.Value)) || stop.IsCancellationRequested))
+        { Remove(early); why = $"{program.Name} was still writing"; return null; }
         var cases = SolvedResults.CasesOf(model);
         var loads = model.LoadCases.Where(c => c.Name.Length > 0).DistinctBy(c => c.Name).ToDictionary(c => c.Name, LoadsOf, StringComparer.Ordinal);
         var units = new OfflineEtabs(model).Info();

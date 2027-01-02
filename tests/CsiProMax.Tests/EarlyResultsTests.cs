@@ -506,6 +506,39 @@ static partial class SolvedResultsTests
             Check(Listed(true) == "OWN" && Listed(false).Split(' ').Length == m.Combos.Count, $"with a design: {Listed(true)}; without: {Listed(false)}");
         });
 
+        yield return ("results before the program answers: the copies of the files are taken away once nothing is made from them (2027-01-02)", () =>
+        {
+            var was = MadeTables.Grace; using var gone = new ManualResetEventSlim();
+            try { MadeTables.Grace = TimeSpan.Zero; new MadeTables().Afterwards(gone.Set); Check(gone.Wait(5_000), "the copies stay"); }
+            finally { MadeTables.Grace = was; }
+        });
+
+        yield return ("results before the program answers: a copy of its file gives way when the program wants the file for itself (Windows; Ahmed 2027-01-01)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-giveway-").FullName;
+            try
+            {
+                string from = Path.Combine(folder, "a.Y01"), to = Path.Combine(folder, "b.Y01");
+                var data = new byte[200 << 20]; new Random(7).NextBytes(data); File.WriteAllBytes(from, data);
+                if (!OperatingSystem.IsWindows()) { Check(!FinishedFiles.Copy(from, to, default), "a file is copied with no such lock"); return; }
+                Check(FinishedFiles.Held([from]) == false, "a file nobody holds is said to be held, or Windows can't say");
+                Check(FinishedFiles.Copy(from, to, default) && File.ReadAllBytes(to).AsSpan().SequenceEqual(data), "the copy is not the file");
+                using (new FileStream(from, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) Check(!FinishedFiles.Copy(from, to, default), "a file held by another is copied");
+                // Opened for itself alone again and again while it is copied: never refused.
+                for (var i = 0; i < 20; i++)
+                {
+                    var whole = false;
+                    var copying = Task.Run(() => whole = FinishedFiles.Copy(from, to, default));
+                    Thread.Sleep(5 * i);
+                    using (new FileStream(from, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+                    copying.Wait();
+                    Check(!whole || File.ReadAllBytes(to).AsSpan().SequenceEqual(data), "a copy called whole is not");
+                }
+                File.Delete(from);
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+
         yield return ("results before the program answers: shown once its .LOG says the analysis is complete and its files are whole, with the program free to replace them (Ahmed 2026-12-30)", () => With((folder, fake, _) =>
         {
             const string copy = "m5";
@@ -537,6 +570,33 @@ static partial class SolvedResultsTests
                 Check(NumericResults.Load(EarlyResults.Results(EarlyResults.Folder(folder, copy)), "FrameForce", 0).Rows > 0, "still shown");
                 EarlyResults.Remove(EarlyResults.Folder(folder, copy));
                 Check(!Directory.Exists(EarlyResults.Folder(folder, copy)), "taken away");
+                // Before the program answers (Ahmed 2027-01-01, gap 77): only once .Y_ is written last, nothing changes and nobody holds a file, and never when the program wants one back.
+                File.WriteAllBytes(Path.Combine(folder, "m5.Y_"), whole);
+                var (heldWas, takeWas, quietWas) = (FinishedFiles.Held, FinishedFiles.Take, FinishedFiles.Quiet);
+                try
+                {
+                    bool? held = true; var give = true; var taken = 0;
+                    (FinishedFiles.Held, FinishedFiles.Quiet) = (_ => held, TimeSpan.FromMilliseconds(100));
+                    FinishedFiles.Take = (from, to, _) => { taken++; if (!give) return false; File.Copy(from, to, true); return true; };
+                    void Written(string last) { var t = DateTime.UtcNow; foreach (var f in Directory.GetFiles(folder, "m5.*")) File.SetLastWriteTimeUtc(f, f.EndsWith(last, StringComparison.Ordinal) ? t.AddSeconds(1) : t); }
+                    JsonObject? Before(int ms, Action during, bool answers = false)
+                    {
+                        pack = null; said = null; taken = 0; var answered = false;
+                        using (var early = new EarlyResults(() => Volatile.Read(ref answered), started, model, CsiProgram.Etabs, folder, copy, "S", "M", null, p => pack = p, w => said = w, logSaid: () => true))
+                        {
+                            during();
+                            for (var i = 0; i < ms / 20 && pack is null; i++) Thread.Sleep(20);
+                            if (answers) { Volatile.Write(ref answered, true); early.Shown(TimeSpan.FromSeconds(20)); }
+                        }
+                        return pack;
+                    }
+                    Written(".Y_"); Check(Before(400, () => { }) is null && taken == 0, "files that are held are read");
+                    held = null; Check(Before(400, () => { }) is null && taken == 0, "files are read when Windows can't say who holds them");
+                    held = false; Written(".Y"); Check(Before(400, () => { }) is null && taken == 0, "files are read before .Y_ is written");
+                    Written(".Y_"); Check(Before(20_000, () => { }) is not null && taken > 3, "finished files are not shown before the answer: " + said);
+                    give = false; Check(Before(400, () => { }, answers: true) is not null && taken == 1, "a file the program wanted back: its answer is not waited for: " + said);
+                }
+                finally { (FinishedFiles.Held, FinishedFiles.Take, FinishedFiles.Quiet) = (heldWas, takeWas, quietWas); }
                 // a kept analysis's files are older than the Run that designs on it, and are shown as well (Ahmed 2027-01-01: the design's tables had nothing to be put with for 74 s)
                 File.WriteAllBytes(Path.Combine(folder, "m5.Y_"), whole);
                 foreach (var f in Directory.GetFiles(folder, "m5.*")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-1));

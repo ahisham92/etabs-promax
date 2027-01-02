@@ -129,6 +129,18 @@ internal sealed class MadeTables
     }
 
     /// <summary>No more is made; waits for the load case being worked out, so the files are let go.</summary>
+    /// <summary>
+    /// Does something once nothing is made from the first results' files any more: the copies of a large building's files (about 5 GB) stayed on the disk
+    /// until the Run's end, over 22 minutes (the PC's large Run, 2027-01-02). A while is left for a result just being read from them.
+    /// </summary>
+    internal void Afterwards(Action done) => new Thread(() =>
+    {
+        try { _cuts?.Join(); Thread.Sleep(Grace); done(); }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { } // the Run's end takes them away
+    }) { IsBackground = true, Name = "CSI ProMax first results' files" }.Start();
+
+    internal static TimeSpan Grace { get; set; } = TimeSpan.FromSeconds(10);
+
     internal void Stop()
     {
         _stop = true;

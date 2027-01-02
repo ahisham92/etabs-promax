@@ -225,12 +225,69 @@ static class ViewColoursTests
             var shapes = "let program = 'sap2000', sizes = {P: ['Steel Pipe', 4, 0, 0, 0.5], T: ['Steel Tube', 4, 2, 0.2, 0.1], A: ['Steel Double Angle', 4, 6, 0.5, 0.5, 1], C: ['Steel Double Channel', 4, 6, 0.5, 0.5, 1], L: ['Steel Angle', 4, 2, 0.5, 0.25], R: ['Concrete Rectangular', 4, 2], O: ['Concrete Circle', 4, 4], W: ['Steel I/Wide Flange', 4, 2, 0.5, 0.25, 0.1], V: ['Steel I/Wide Flange', 4, 2, 0.5, 0.25]}, frames = []; const mul = (a, k) => a.map(x => x * k);\n"
                 + Taken("const shapeCache =", "function memberAxes(") + """
                 const area = t => Math.abs((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[1][1] - t[0][1]) * (t[2][0] - t[0][0])) / 2;
-                const all = () => Object.keys(sizes).map(n => { const s = shapeOf(n), p = platesOf(s); return [n, s.kind, s.pts.length, s.next.filter((x, i) => x !== i + 1).length, s.tris.reduce((a, t) => a + area(t.map(k => s.pts[k])), 0).toFixed(3), s.long.length, p ? p.length : 0].concat(s.fillet ? 'fillet' : []).join(' '); }).join(';');
+                const all = () => Object.keys(sizes).map(n => { const s = shapeOf(n), p = platesOf(s); return [n, s.kind, s.pts.length, s.next.filter((x, i) => x !== i + 1).length, s.tris.reduce((a, t) => a + area(t.map(k => s.pts[k])), 0).toFixed(3), s.long.length, p ? p.length : 0].join(' '); }).join(';');
                 const sap = all(); console.log(sap); shapeCache.clear(); program = 'etabs'; console.log(all()); console.log(JSON.stringify(platesOf(shapeOf('A'))));
                 """;
-            if (SpectrumFormCurveTests.Node(shapes) is { } drawn) Check(drawn.Replace("\r", "").Trim() == "P pipe 24 2 5.250 0 12;T tube 8 2 1.520 8 4;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 6 2;R rect 4 1 8.000 4 0;O round 12 1 12.000 0 0;W i 12 1 2.750 12 3 fillet;V i 12 1 2.750 12 3\n"
-                + "P round 20 1 12.361 0 0;T rect 4 1 8.000 4 0;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 4 2;R rect 4 1 8.000 4 0;O round 20 1 12.361 0 0;W i 12 1 2.750 4 3 fillet;V i 12 1 2.750 4 3\n[[[2,0.5],[2,3]],[[2,0.5],[-2,0.5]],[[2,-0.5],[2,-3]],[[2,-0.5],[-2,-0.5]]]", "the shapes: " + drawn);
+            if (SpectrumFormCurveTests.Node(shapes) is { } drawn) Check(drawn.Replace("\r", "").Trim() == "P pipe 24 2 5.250 0 12;T tube 8 2 1.520 8 4;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 6 2;R rect 4 1 8.000 4 0;O round 12 1 12.000 0 0;W i 20 1 2.752 20 3;V i 12 1 2.750 12 3\n"
+                + "P round 20 1 12.361 0 0;T rect 4 1 8.000 4 0;A 2l 12 2 6.000 12 4;C 2c 16 2 8.000 16 6;L l 6 1 1.875 4 2;R rect 4 1 8.000 4 0;O round 20 1 12.361 0 0;W i 12 1 2.750 4 3;V i 12 1 2.750 4 3\n[[[2,0.5],[2,3]],[[2,0.5],[-2,0.5]],[[2,-0.5],[2,-3]],[[2,-0.5],[-2,-0.5]]]", "the shapes: " + drawn);
             foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "drop = sh ? beamDrop(f, sh) : 0", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        yield return ("views: SAP2000's own size of a diagram, its camera and its plane views", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            string One(string from, string to) { var a = html.IndexOf(from, StringComparison.Ordinal); var b = html.IndexOf(to, a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost " + from); return html[a..b]; }
+            // RS2U's two windows: 4.5% of the height of the window in the model's units, whatever the zoom; the camera's angle is that of the window's shorter side (2027-01-02).
+            var js = "let program = 'sap2000', geometryStamp = 1; const planeCam = () => ({}), fitCam = () => ({hh: 55}), FOV = 40 * Math.PI / 180;\n" + One("function sapAutoK(", "\n// A joint this window shows") + "\n" + One("const fovOf = ", "\n")
+                + "\nconst p = {mode: 'elev', cam: {hh: 9}, hold: {getBoundingClientRect: () => ({width: 545, height: 708})}}, deg = a => (a * 180 / Math.PI).toFixed(1);"
+                + "console.log([sapAutoK(p, 2.391).toFixed(3), sapAutoK(p, 0), deg(fovOf({fov: Math.PI / 3}, 545 / 708)), deg(fovOf({fov: Math.PI / 3}, 1363 / 708))].join(' '));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "2.070 0 73.7 60.0", "sizes: " + said);
+            foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
+        yield return ("views: the rows of a large result read as numbers are those written out, a step's number as it is written (the modes of the large building, 2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("function figures(", StringComparison.Ordinal); var b = html.IndexOf("\nfunction engineSelected(", a, StringComparison.Ordinal);
+            Check(a >= 0 && b > a, "viewer.html lost the rows of a large table");
+            var js = html[a..b] + "\nconst t = k => ({count: 3, columns: [{names: ['a', 'b'], at: [0, 1, 0]}, {one: 'Mode'}, {values: [1, 1, 0.30000000000000004], digits: 6}, {values: [k, -0.0012345678, 0], digits: 6}]});"
+                + "const r = columnRows(t(1234.5678)); r.addColumns({count: 2, columns: t(7).columns}, [3, 1, -1, 2]); const p = [...r.plain([2])], w = Array.from(r);"
+                + "console.log(p.length, w.length, p.every((x, i) => x.every((v, k) => typeof v === 'number' ? Math.abs(v - parseFloat(w[i][k])) <= 1e-5 * Math.abs(v) : v === w[i][k])), p[2][2], p[0][3]);";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "5 5 true 0.3 1234.5678", "rows: " + said);
+        });
+        yield return ("views: SAP2000's contour scale goes by a half from 3 on: 45 for -453.013 to 133.836, and the steps of its other pictures", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("const rangeSteps = ", StringComparison.Ordinal); var b = html.IndexOf("\n// The numbers of a scale as the programs write them", a, StringComparison.Ordinal);
+            Check(a >= 0 && b > a, "viewer.html lost the steps of a scale");
+            // Smallest and largest value SAP2000 26.3 itself wrote under each picture, and the step of its scale (RS2U step 40, DM and RS6, 2027-01-01 and 02).
+            var js = "const program = \"sap2000\";\n" + html[a..b] + "\nconsole.log([[-453.013, 133.836], [-915.953, 912.205], [-39.67, 52.834], [-36.49, -8.833], [-17.319, 7.699], [-6.094, 4.39]].map(([x, y]) => { const [s, e] = contourEnds(x, y, 15); return +((e - s) / 15).toFixed(6); }).join(\" \"));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "45 140 7 2 1.8 0.75", "steps: " + said);
+        });
+        yield return ("views: ETABS's own size of a diagram goes by the shape of its window, and its deformed shape by the mesh", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            string One(string from, string to) { var a = html.IndexOf(from, StringComparison.Ordinal); var b = html.IndexOf(to, a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost " + from); return html[a..b]; }
+            // ETABS 23.2's own numbers, every one that was read (displays-0102, 2027-01-01 and 02): W for a window 1108 wide, N for one 552 wide, both 708 high. Moments and forces in kN and m,
+            // the deformed shape by the largest movement in m (4.049 mm of AS0 is its beams' own bending), the values of load case Dead.
+            var js = "let lo, hi, size = 30, geometryStamp = 0, stories; const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], camAxes = c => c, visiblePoints = () => [];\n"
+                + One("function etrStoryHigh()", "\n// ETABS 23.2's automatic size") + "\n" + One("const etrAutoUsed = ", "\n// SAP2000's automatic size") + """
+
+                const box = (x, y, z, high) => { geometryStamp++; lo = [0, 0, 0]; hi = [x, y, z]; stories = high.map(height => ({height})); }, bad = [];
+                const see = (what, view, w, top, own, moved) => { const p = {mode: view === "3d" ? "3d" : view, hold: {getBoundingClientRect: () => ({width: w === "W" ? 1108 : 552, height: 708})}, cam: {right: [1, 0, 0], up: view === "plan" ? [0, 1, 0] : [0, 0, 1]}};
+                  const k = +(moved ? etrAutoK(p, top, ...(view === "3d" ? [0.079, 0.68] : [0.0782, 0.755])) : etrAutoK(p, top)).toPrecision(6); if (k !== own) bad.push(what + " " + view + " " + w + " " + top + ": " + k + ", ETABS " + own); };
+                const same = (n, h) => Array(n).fill(h);
+                box(18.3, 12.3, 14, same(4, 3.5)); see("AS0", "elev", "W", 288.84, 0.005); see("AS0", "3d", "W", 4.049e-3, 500, true); see("AS0", "3d", "W", 570.85, 0.003); see("AS0", "elev", "W", 4.049e-3, 400, true); see("AS0", "elev", "W", 16.01, 0.09); see("AS0", "plan", "W", 61.12, 0.02); see("AS0", "3d", "N", 4.049e-3, 500, true); see("AS0", "3d", "N", 61.12, 0.04); see("AS0", "elev", "N", 4.049e-3, 500, true); see("AS0", "elev", "N", 16.01, 0.1); see("AS0", "plan", "N", 4.049e-3, 500, true); see("AS0", "plan", "N", 61.12, 0.03);
+                box(18.3, 12.3, 28, same(8, 3.5)); see("AS1", "elev", "W", 595.86, 0.004); see("AS1", "3d", "W", 6.767e-3, 300, true); see("AS1", "3d", "W", 1021.04, 0.002); see("AS1", "elev", "W", 6.767e-3, 300, true);
+                box(18.3, 12.3, 28, same(4, 7)); see("AS2", "elev", "W", 307.25, 0.009); see("AS2", "3d", "W", 5.34e-3, 500, true); see("AS2", "3d", "W", 584.13, 0.005); see("AS2", "elev", "W", 5.34e-3, 500, true);
+                box(36.3, 12.3, 14, same(4, 3.5)); see("AS3", "elev", "W", 552.41, 0.004); see("AS3", "3d", "W", 38.88e-3, 60, true); see("AS3", "3d", "W", 1101.43, 0.002); see("AS3", "elev", "W", 38.88e-3, 50, true); see("AS3", "3d", "N", 38.88e-3, 60, true); see("AS3", "3d", "N", 177.07, 0.01); see("AS3", "elev", "N", 38.88e-3, 60, true); see("AS3", "elev", "N", 77.06, 0.03); see("AS4", "elev", "W", 288.14, 0.007); see("AS4", "3d", "W", 4.049e-3, 500, true); see("AS4", "3d", "W", 571.43, 0.004);
+                box(15.3, 10.3, 62, [5, ...same(19, 3)]); see("TOWER", "elev", "W", 1113.06, 0.002); see("TOWER", "3d", "W", 13.09e-3, 100, true); see("TOWER", "3d", "W", 1377.88, 0.001); see("TOWER", "3d", "W", 49.31, 0.04); see("TOWER", "elev", "N", 1113.06, 0.002); see("TOWER", "3d", "N", 13.09e-3, 100, true); see("TOWER", "3d", "N", 49.31, 0.04); see("TOWER", "elev", "N", 13.09e-3, 200, true); see("TOWER", "elev", "N", 34.66, 0.07);
+                box(14, 25, 10.5, same(3, 3.5)); see("W7T", "3d", "N", 2.6511e-3, 800, true); see("W7T", "3d", "N", 34.6, 0.06); see("W7T", "elev", "N", 2.6511e-3, 600, true); see("W7T", "elev", "N", 30.99, 0.05);
+                box(36, 10, 10.5, same(3, 3.5)); see("RS1P", "3d", "W", 2.392e-3, 900, true); see("RS1P", "3d", "W", 36.05e-3, 60, true); see("RS1P", "3d", "W", 26.797, 0.08);
+                console.log(bad.join("; ") || "equal");
+                """;
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "equal", "sizes: " + said);
+            foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
@@ -239,6 +296,9 @@ static class ViewColoursTests
             m.FrameSections.Add(new() { Name = "2L", Lines = [["SHAPE", "\"Steel Double Angle\"", "D", "4", "B", "2.5", "TF", "0.5", "TW", "0.25", "DIS", "0.5"]] });
             var sent = new CsiProMax.Assistant.Etabs.OfflineEtabs(m).FrameSizes().Single(s => s.Name == "2L");
             Check((sent.Depth, sent.Width, sent.Flange, sent.Web, sent.Gap) == (4, 2.5, 0.5, 0.25, 0.5), "sent: " + sent);
+            // From a .SDB the fillet stands in the row of the section's own table (EXTR.sdb, 2027-01-02).
+            m.FrameSections.Add(new() { Name = "W", Lines = [["SHAPE", "\"Steel I/Wide Flange\"", "D", "0.4", "B", "0.3", "TF", "0.02", "TW", "0.01"]], Tables = new() { ["Steel I/Wide Flange"] = [new() { ["SectionName"] = "W", ["FilletRad"] = "0.03" }] } });
+            sent = new CsiProMax.Assistant.Etabs.OfflineEtabs(m).FrameSizes().Single(s => s.Name == "W"); Check(sent.Gap == 0.03, "fillet: " + sent);
         });
 
         // CPM_SAP_SHAPES: SAP2000 26.3's own save of a channel, a tee, an angle, a double angle, a pipe and a box (c-sap-shapes.sdb, 2026-12-31). No .sdb is in the repo.

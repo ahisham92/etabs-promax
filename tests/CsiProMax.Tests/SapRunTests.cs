@@ -153,6 +153,29 @@ static class SapRunTests
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
+
+        yield return ("etabs's own run: a section cut by a group through a wall cut by the mesh along the cut counts the mesh's joints between the group's (CUA and CUB of W78t, ETABS 23.2, 2027-01-02)", () =>
+        {
+            var here = Path.Combine(Path.GetTempPath(), "cpm-etabs-cut-wall-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-cut-wall.zip"), here);
+                var model = new OfflineEtabs(OfflineEtabs.Load(Path.Combine(here, "W78.e2k")));
+                model.ShowIn(new() { Force = "N", Length = "mm" });
+                var solved = SolvedResults.Early(Path.Combine(here, "W78.EDB"), Directory.CreateDirectory(Path.Combine(here, "results")).FullName, SolvedResults.CasesOf(model.Model), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "N", "mm", out var why) ?? throw new Exception(why);
+                solved.Give(model.Model);
+                var theirs = File.ReadAllLines(Path.Combine(here, "cuts.txt")).Select(l => l.Split((char)9)).ToList();
+                var made = EarlyCuts.Make(solved, model, CsiProgram.Etabs, theirs.Select(r => r[1]).Distinct().ToList(), new HashSet<string>())!.Rows.ToDictionary(r => $"{r[0]}|{r[1]}|{r[4]}");
+                foreach (var r in theirs)
+                {
+                    var ours = made[$"{r[0]}|{r[1]}|{r[4]}"];
+                    for (var i = 5; i < 14; i++)
+                        Check(Math.Abs(Num(r[i]) - Num(ours[i])) <= (i is > 7 and < 11 ? 0.51 : 0.011) + 1e-8 * Math.Abs(Num(r[i])), $"{r[0]} {r[1]} {r[4]}, value {i - 4}: ETABS {r[i]}, made {ours[i]}");
+                }
+                Check(theirs.Count == 32, "32 rows compared, not " + theirs.Count);
+            }
+            finally { try { Directory.Delete(here, true); } catch (IOException) { } }
+        });
     }
 
     /// <summary>Solids that are shaken and loaded in time histories, and load cases whose loads have a range of steps or repeat: RS10.</summary>
@@ -215,7 +238,7 @@ static class SapRunTests
             {
                 // a load case of several steps is asked for a step at a time, as the Engine's page does, and for its largest and smallest
                 var many = g.Any(r => r[st] is "Step" or "Time"); var order = g.Select(r => r[st + 1]).Distinct().OrderBy(Num).ToList();
-                var asked = many ? order.Select((x, i) => (Name: $"{g.Key} \u00B7 Step {i + 1}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
+                var asked = many ? order.Select(x => (Name: $"{g.Key} \u00B7 {g.First(r => r[st + 1] == x && r[st] is ("Step" or "Time"))[st]} {x}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
                 foreach (var (ask, own) in asked)
                 {
                     var notes = new List<string>(); var served = new List<string>();
@@ -636,6 +659,18 @@ static class SapRunTests
             Check(made.Count == 9, $"{made.Count} tables: {string.Join(", ", made.Select(t => t.Name))}");
             made.AddRange(EarlyEnergy.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos)));
             Check(made.Count == 11, $"{made.Count} tables with the energy");
+            // One of the joints' five made when it is opened, for what is picked, has the same rows as when all are made (gap 76, 2027-01-02).
+            var (every, defs) = (SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+            var opened = 0;
+            foreach (var (name, data) in made.Where(t => EarlyMotions.Joints.Contains(t.Name)))
+                foreach (var pick in every.Concat(defs.Keys))
+                {
+                    List<string> Rows(TableData? d) => d!.Rows.Where(r => r[1] == pick).Select(r => string.Join("|", r)).Order(StringComparer.Ordinal).ToList();
+                    if (EarlyMotions.One(solved, name, every, [pick], defs) is not { } one) { Check(Rows(data).Count == 0 || defs.ContainsKey(pick), $"{name} of {pick} is not made"); continue; }
+                    Check(one.Rows.All(r => r[1] == pick) && Rows(one).SequenceEqual(Rows(data)), $"{name} of {pick}: {one.Rows.Count} rows, {Rows(data).Count} when all are made, or other values");
+                    opened += one.Rows.Count > 0 ? 1 : 0;
+                }
+            Check(opened > 10, $"only {opened} were made one at a time");
             foreach (var (name, data) in made) Same("RS12", Path.Combine(folder, "../tables"), name, data);
         }, "solved-sap-links"));
 
@@ -722,6 +757,63 @@ static class SapRunTests
         }, "solved-sap-pattern"));
         yield return ("sap2000's own run: layered, thick and thin shells warmed, strained and bent by a joint pattern at one corner, in linear and nonlinear cases, are SAP2000's own (RS27, 26.3, 2027-01-01)", () =>
             Each10((folder, model, solved) => Rarer("RS27", folder, solved, ["W1", "W1H", "W2", "W3", "W3A", "W3H", "W3T", "W3TH", "WB", "WM", "WP", "WPT", "WS", "WST"], null, rounded: true), "solved-sap-bent"));
+        yield return ("sap2000's own run: joints on area springs keep what a case with P-delta starts from, where it goes on from one without (RS27's NV, 26.3, 2027-01-02)", () =>
+            Each10((folder, model, solved) =>
+            {
+                Check(solved.Take("JointReact") is null, "the reactions are not worked out"); solved.GiveNonlinearRows(1, 1);
+                var (f, given) = Table(folder, "SpringReact"); int same = 0; var odd = new List<string>();
+                foreach (var g in given.GroupBy(r => r[1]))
+                {
+                    var read = solved.Rows("JointReact", g.Key); string[] elm = read.Texts.First(t => t.Name == "Elm").Values, step = read.Texts.First(t => t.Name == "StepType").Values;
+                    var at = Enumerable.Range(0, read.Rows).ToDictionary(i => elm[i].Trim() + step[i].Trim(), i => i);
+                    for (var c = 3; c < 9; c++)
+                    {
+                        var v = read.Numbers.First(t => t.Name == f[c]).Values;
+                        foreach (var r in g) if (Math.Abs(v[at[r[0] + r[2]]] - Num(r[c])) <= 1e-9 + 1.01 * Half(r[c])) same++; else odd.Add($"{g.Key} {r[0]} {r[2]} {f[c]}: {v[at[r[0] + r[2]]]:R}, SAP2000 gave {r[c]}");
+                    }
+                }
+                Console.WriteLine($"      RS27 reactions: {same:N0} same, {odd.Count} differ");
+                Check(odd.Count == 0 && same > 1_000, $"{odd.Count} differ{Few(odd)}");
+            }, "solved-sap-bent"));
+        yield return ("samples: no model file in them says whose PC it was saved on (Ahmed's repository is public, 2027-01-02)", () =>
+        {
+            foreach (var zip in Directory.GetFiles(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples"), "*.zip"))
+            {
+                using var all = System.IO.Compression.ZipFile.OpenRead(zip);
+                foreach (var entry in all.Entries.Where(e => Path.GetExtension(e.Name).ToLowerInvariant() is ".sdb" or ".edb" or ".fdb"))
+                {
+                    using var from = entry.Open(); using var whole = new MemoryStream(); from.CopyTo(whole); var b = whole.ToArray();
+                    var at = b.AsSpan().IndexOf(new byte[] { 0x1F, 0x8B, 8, 0, 0, 0, 0, 0 });
+                    if (at < 0) continue;
+                    using var open = new System.IO.Compression.GZipStream(new MemoryStream(b, at, b.Length - at), System.IO.Compression.CompressionMode.Decompress); using var plain = new MemoryStream(); open.CopyTo(plain);
+                    var text = System.Text.Encoding.Latin1.GetString(plain.GetBuffer(), 0, (int)plain.Length);
+                    for (var i = -1; (i = text.IndexOf(@"\Users\", i + 1, StringComparison.OrdinalIgnoreCase)) >= 0;)
+                        Check(text.AsSpan(i + 7).StartsWith("engineer", StringComparison.Ordinal), $"{Path.GetFileName(zip)} {entry.Name} has a user's folder in it: put \"engineer\" in its place, of the same length");
+                }
+            }
+        });
+        yield return ("sap2000's own run: pressure on the edges of three-cornered planes, thick shells bent in nonlinear cases, warmed layered shells in time histories and frames that hardly change along their length are SAP2000's own (RS31, 26.3, 2027-01-02)", () =>
+            Each10((folder, model, solved) =>
+            {
+                Rarer("RS31", folder, solved, ["X1-1", "X3-1", "X11-1", "X21-1", "S1", "S2", "L1", "L2"], null, rounded: true);
+                var (f, given) = Table(folder, "AreaJointForcePlane"); int same = 0; var odd = new List<string>();
+                foreach (var g in given.GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                {
+                    var read = solved.PlaneForces(g.Key) ?? throw new Exception($"{g.Key} is not worked out");
+                    string[] elm = read.Texts.First(t => t.Name == "Elm").Values, point = read.Texts.First(t => t.Name == "PointElm").Values;
+                    foreach (var way in new[] { "F1", "F2", "F3" })
+                    {
+                        var c = Array.IndexOf(f, way); var v = read.Numbers.First(t => t.Name == way).Values; var most = g.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var r in g)
+                        {
+                            var i = Enumerable.Range(0, read.Rows).Single(k => elm[k].Trim() == r[0] && point[k].Trim() == r[1]);
+                            if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most + Half(r[c])) same++; else odd.Add($"{g.Key} {r[0]} {r[1]} {way}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        }
+                    }
+                }
+                Console.WriteLine($"      RS31 planes: {same:N0} same, {odd.Count} differ");
+                Check(odd.Count == 0 && same > 500, $"{odd.Count} differ{Few(odd)}");
+            }, "solved-sap-hard"));
         yield return ("etabs's own run: spectrum cases with another damping than their function's, in two directions and with none, are ETABS's own (RX8, 23.2, 2027-01-01)", () =>
         {
             var here = Path.Combine(Path.GetTempPath(), "cpm-rx8-" + Guid.NewGuid().ToString("N")[..8]);

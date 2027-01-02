@@ -93,7 +93,17 @@ static class OldProgramTests
             Check(MenuCommand.Again(() => ++tries < 3 ? "the menu could not be picked (COMException: Operation timed out. (0x80131505))" : null, () => false, S(5), S(0.05)) is null && tries == 3, "picked at the third try: " + tries);
             Check(MenuCommand.Again(() => { tries++; return "greyed out"; }, () => false, S(5), S(0.05)) == "greyed out" && tries == 4, "another answer is not asked again");
             Check(MenuCommand.Again(() => "timed out (0x80131505)", () => false, S(0.3), S(0.05)) == "timed out (0x80131505)", "and not for ever");
+            // the walls of W78q were left without a design after one search of 90 s (the PC, 2027-01-02): it is made again, and the one given up presses nothing when it comes back
+            var (go, pressed, turns) = (new ManualResetEventSlim(), 0, 0);
+            var late = new ManualResetEventSlim();
+            string? Press(Action<string> step) { if (++turns == 1) { step("looking for \"Start Design/Check\""); go.Wait(); try { step(MenuCommand.Pressing); } finally { late.Set(); } } else step(MenuCommand.Pressing); Interlocked.Increment(ref pressed); return null; }
+            Check(MenuCommand.Again(() => MenuCommand.Limited(Press, S(0.3), S(0.2), () => false), () => false, S(5), S(0.05)) is null && turns == 2 && pressed == 1, $"picked at the second try: {turns}, {pressed}");
+            go.Set(); Check(late.Wait(S(5)), "the first came back"); Thread.Sleep(50);
+            Check(pressed == 1, "the design was started twice");
+            tries = 0;
+            Check(MenuCommand.Again(() => ++tries < 2 ? "the menu has no \"Start Design/Check\"; " + MenuCommand.NotOpened : null, () => false, S(5), S(0.05)) is null, "a drop-down that did not open is opened again");
             Check(MenuCommand.Limited(step => { step(MenuCommand.Pressing); return "(COMException: Operation timed out. (0x80131505))"; }, S(0.5), S(0.2), () => false) is null, "pressed, and busy with it");
+            Check(MenuCommand.Open(1, 1) && !MenuCommand.Open(1, 2) && MenuCommand.Open(2, 2) && !MenuCommand.Open(0, 0) && MenuCommand.Open(0, 1, own: true) && !MenuCommand.Open(0, 0, own: true), "an item is missing only once its own drop-down is open");
             never.Set();
         });
         yield return ("ETABS 23 shear wall design: no StartDesign in its API, so its own menu Design > Shear Wall Design > Start Design/Check is picked", () =>

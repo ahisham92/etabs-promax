@@ -262,10 +262,10 @@ internal static class NumericResults
         /// Those of the load cases that are combinations, at the end of them: the ones the program is asked for whole, as they are not
         /// built from their load cases here (<see cref="Combos.Whole"/>). They are kept and shown as a load case is (Ahmed 2027-01-01).
         /// </summary>
-        public IReadOnlySet<string> Combinations { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+        public IReadOnlySet<string> Combinations { get; set; } = new HashSet<string>(StringComparer.Ordinal);
 
         /// <summary>The combinations' parts, for those of <see cref="Combinations"/> that are added up here step by step (<see cref="Sums"/>).</summary>
-        public IReadOnlyDictionary<string, Combos.Def>? Defs { get; init; }
+        public IReadOnlyDictionary<string, Combos.Def>? Defs { get; set; }
 
         /// <summary>The first load case of each call, on the window that ran the model; the calls that worked.</summary>
         public HashSet<string> Probe(ICsiLink main, IEnumerable<string> calls)
@@ -1482,6 +1482,18 @@ internal static class NumericResults
     internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false, bool reading = true, Columns? columns = null)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
+        // SAP2000's joint velocities, accelerations and absolute displacements, made from its files one table at a time (EarlyMotions.One)
+        if (combos is not null && names.Count > 0 && names.All(n => EarlyMotions.Serves(folder, n)) && SolvedResults.Of(folder) is { } moving)
+        {
+            var five = new JsonObject();
+            foreach (var n in names)
+            {
+                if (EarlyMotions.One(moving, n, index.Cases, cases, combos) is not { } data) return null;
+                five[n] = MadeTables.Json(n, data, "made from the run's result files");
+            }
+            served?.AddRange(cases);
+            return five;
+        }
         // Joint Drifts and Joint Design Reactions of a large model, made from the joint results (JointTables)
         // and its frame stresses and the forces its frames are designed for, made from the frame forces (FrameStresses, DesignForces)
         if (names.Where(n => JointTables.Serves(folder, stamp, n) || FrameStresses.Serves(folder, stamp, n) || DesignForces.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)
@@ -1521,7 +1533,7 @@ internal static class NumericResults
                 Read read;
                 var at = index.Cases.IndexOf(c);
                 // one mode of a modal case, by the name the Viewer gives it
-                var (modal, mode) = at < 0 ? OneMode(c, index.Cases) : ("", 0);
+                var (modal, mode) = at < 0 ? OneMode(c, index.Cases, folder) : ("", 0);
                 if (mode > 0)
                 {
                     at = index.Cases.IndexOf(modal);
@@ -1627,12 +1639,18 @@ internal static class NumericResults
     }
 
     /// <summary>Whether a name <see cref="OneMode"/> took is a step of a load case ("Wind · Step 3"), not a mode.</summary>
-    internal static bool IsStep(string name, string loadCase) => name.AsSpan(loadCase.Length).StartsWith(StepMark, StringComparison.Ordinal);
-    private const string StepMark = " \u00B7 Step ";
+    internal static bool IsStep(string name, string loadCase) => name.AsSpan(loadCase.Length).StartsWith(StepMark, StringComparison.Ordinal) || name.AsSpan(loadCase.Length).StartsWith(TimeMark, StringComparison.Ordinal);
+    private const string StepMark = " \u00B7 Step ", TimeMark = " \u00B7 Time ";
 
     /// <summary>A name as "Modal · Mode 9" or "Wind · Step 3" (the Viewer's caseKey) in two; the number is 0 when it is not one of these load cases'.</summary>
-    internal static (string Case, int Mode) OneMode(string name, IReadOnlyList<string> cases)
+    /// <remarks>A step is found by the number the program gives it (<see cref="StepsIn"/>): a pushover's first is 0, a history's is a time. Counted from 1 until
+    /// 0.5.3, the step picked of a pushover or a history was not the one that came, and the view stayed empty (found with fault 29, 2027-01-02).</remarks>
+    internal static (string Case, int Mode) OneMode(string name, IReadOnlyList<string> cases, string? folder = null)
     {
+        if (folder is not null)
+            foreach (var mark in new[] { StepMark, TimeMark })
+                if (name.LastIndexOf(mark, StringComparison.Ordinal) is > 0 and var cut && cases.Contains(name[..cut]) && SolvedResults.Of(folder) is { } solved)
+                    return double.TryParse(name[(cut + mark.Length)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && solved.StepAt(name[..cut], number) is > 0 and var step ? (name[..cut], step) : ("", 0);
         const string Between = " \u00B7 Mode ";
         var at = name.LastIndexOf(Between, StringComparison.Ordinal);
         if (at < 0) at = name.LastIndexOf(StepMark, StringComparison.Ordinal); // as long as the other
@@ -1655,13 +1673,15 @@ internal static class NumericResults
         return one;
     }
 
-    /// <summary>How many steps each of these load cases has that can be shown one by one for all these tables.</summary>
+    /// <summary>The steps each of these load cases has that can be shown one by one for all these tables: what they are called (Step or Time) and each one's number
+    /// in the rows; "counted" where the page calls a step by its place and not by its time (ETABS's histories). // ETABS itself
+    /// </summary>
     internal static JsonObject StepsIn(string folder, IEnumerable<string> cases, IEnumerable<string> tables)
     {
         var o = new JsonObject();
         var calls = tables.Select(t => FrameStresses.Is(t) ? "FrameForce" : CallFor(t)).ToList();
         if (SolvedResults.Of(folder) is { } solved)
-            foreach (var c in cases) if (calls.Count > 0 && calls.Min(k => k is null ? 0 : solved.StepsShown(k, c)) is > 1 and var n) o[c] = n;
+            foreach (var c in cases) if (calls.Count > 0 && calls.Min(k => k is null ? 0 : solved.StepsShown(k, c)) is > 1 and var n) o[c] = solved.StepsNamed(c, n);
         return o;
     }
 

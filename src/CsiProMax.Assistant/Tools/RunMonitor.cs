@@ -286,7 +286,7 @@ public static class RunLog
             "Check that a licence is free (no other copy holds it, the licence server is reachable), then run again."),
         new("unstable", "error", ["UNSTABLE", "ILL-CONDITIONED", "ILL CONDITIONED", "STRUCTURE IS UNSTABLE"],
             "The program found the structure unstable or ill-conditioned: some part of it can move without anything resisting.",
-            "Look for a missing support, a member pinned at both ends with nothing else holding it, a joint that touches nothing, or a section or material with zero stiffness. The instability check below lists what it found; Show on model selects it."),
+            "Look for a missing support, a member pinned at both ends with nothing else holding it, a joint that touches nothing, or a section or material with zero stiffness. If the instability check found the place, it is listed below and Show on model selects it; if nothing is listed, the lowest modes and the largest displacements show what moves."),
         new("mechanism", "error", ["MECHANISM", "NEGATIVE STIFFNESS", "NEGATIVE EIGENVALUE", "NEGATIVE DIAGONAL", "ZERO STIFFNESS"],
             "Part of the model is a mechanism, or a member's stiffness became zero or negative (in a P-Delta or nonlinear case, buckling).",
             "Check releases at both ends of members, joints held only by pins, and very slender members under large axial load. For P-Delta cases, check that the gravity load is not more than the structure can carry."),
@@ -329,6 +329,9 @@ public static class RunLog
         // A line saying a problem was NOT found is ordinary ("NUMBER OF WARNINGS = 0", "0 ERRORS").
         if (Regex.IsMatch(up, @"(WARNINGS?|ERRORS?)\s*(=|:)\s*0\b") || Regex.IsMatch(up, @"\b0\s+(WARNINGS?|ERRORS?)\b") || up.Contains("NO WARNINGS") || up.Contains("NO ERRORS")
             || up.Contains("TOLERANCE") || up.Contains("EQUILIBRIUM ERROR")) return null;
+        // How closely the modes fit, which every nonlinear modal run writes ("RELATIVE ERROR (AS STIFFNESS NORM) = -6.25E-15"); a large one is still said (2027-01-02).
+        if (Regex.Match(up, @"RELATIVE ERROR \([^)]*\)\s*=\s*(\S+)") is { Success: true } fit
+            && double.TryParse(fit.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var off) && Math.Abs(off) < 1e-3) return null;
         // ETABS's own stability check says what it looks for, then that it found none (Ahmed's real model, 2026-11-28: a clean
         // run was reported as a mechanism from "NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY" and
         // "NUMBER OF NEGATIVE EIGENVALUES = 0, OK."). A count of modes found is said by ModesShort, against the count sought.
@@ -417,13 +420,17 @@ public static class RunLog
     /// message there was none of (large timed run, 2026-12-31).
     /// </summary>
     internal static bool OfLicence(string message) =>
-        message.Replace("(such as \"Analysis Complete\" or a licence notice)", "", StringComparison.Ordinal).Contains("licen", StringComparison.OrdinalIgnoreCase)
+        message.Replace("(such as \"Analysis Complete\" or a licence notice)", "", StringComparison.Ordinal).Replace("(no licence was used)", "", StringComparison.Ordinal).Contains("licen", StringComparison.OrdinalIgnoreCase)
         || message.Contains("did not start within", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What a failure message of CSI ProMax itself (not the log) means, in the same shape as <see cref="Trouble"/>.</summary>
     public static JsonObject? Plain(string message)
     {
         if (message.Length == 0) return null;
+        // CSI ProMax's own check stopped the Run before the program was started. Its words end "(no licence was used)", so the report called
+        // it a licence message until 0.5.3 (the PC's test, 2027-01-02).
+        if (message.StartsWith("The instability check found", StringComparison.Ordinal))
+            return Entry("check", "error", "The model was not run: the check before the run found errors in it.", "See Instabilities for each one and its place. Fix them and run again, or press Run anyway.", message);
         if (OfLicence(message))
             return Entry("licence", "error", "The program did not start, or it is waiting on a licence message in its window.", "Press Show program window to see it. Answer a licence message there yourself, then run again.", message);
         if (message.Contains("not installed", StringComparison.OrdinalIgnoreCase))

@@ -123,6 +123,11 @@ public sealed class SolvedMembers
         public double Mass { get; init; } = 1;
         /// <summary>The modifier of its weight, likewise; a nonlinear case of SAP2000's does without it (RS18's NZ, 26.3, 2027-01-01).</summary>
         public double Weight { get; init; } = 1;
+        /// <summary>
+        /// Its loads as SAP2000 takes them for the stresses and strains it lists of a layered shell in a time history: the first load of the shell with what the history has of the first
+        /// load pattern of the model, the second with that of the second, whichever pattern each belongs to (RS27 and RS31, 26.3, 2027-01-02). Null for one that is not layered.
+        /// </summary>
+        public Load[]? InHistory { get; init; }
     }
 
     /// <summary>
@@ -658,7 +663,7 @@ public sealed class SolvedMembers
     /// <remarks>A section SAP2000 makes between the two of a segment of two materials is of the material whose number in the list lies on the way from one's to the other's, cut to a
     /// whole number: F2O of RS19, from number 3 to number 6, takes the steel of number 5 near J and stretches by 1.085 of the concrete's, to the last digit; in RS23 number 7 of 3 to 8
     /// stretches as the two do, and so does the frame (26.3, 2027-01-01).</remarks>
-    private (int Section, SolvedVaried.Ends Ends, string? Why) Along(Section s, double start, double length, double whole)
+    private (int Section, SolvedVaried.Ends Ends, string? Why) Along(Section s, double start, double length, double whole, bool stretch = false)
     {
         double fixedOnes = s.Segments!.Where(g => !g.Shared).Sum(g => g.Length), shares = s.Segments!.Where(g => g.Shared).Sum(g => g.Length);
         (int, SolvedVaried.Ends, string?) No(string why) => (0, default, why);
@@ -680,10 +685,9 @@ public sealed class SolvedMembers
                 j = j with { A = j.A * e, As2 = j.As2 * h, As3 = j.As3 * h, J = j.J * h, I22 = j.I22 * e, I33 = j.I33 * e };
             }
             if (double.IsInfinity(i.As2 + i.As3 + j.As2 + j.As3)) return No($"a part of section {s.Name} does not shear");
-            // where a bending stiffness hardly changes, SAP2000's own division by that change leaves it few digits: 1 part in 1000 off in a load's reactions where its root
-            // changes by 3 in 1000 (F2C of RS19, 26.3, 2027-01-01), so the numbers are its own there; RS27's frames, whose root changes by 0.01% to 3%, are off the same uneven way
+            // an element SAP2000 cuts out of a frame keeps its first end's value of a property that hardly changes along it (Ends.Steadied); how ETABS takes one has not been seen
             static bool Hardly(double from, double to, int root) => Math.Abs(Math.Pow(to / from, 1.0 / root) - 1) is > 1e-9 and < 1e-2;
-            if (Hardly(i.I33, j.I33, g.Root33) || Hardly(i.I22, j.I22, g.Root22)) return No($"the bending stiffness of section {s.Name} hardly changes along it");
+            if (stretch && (Hardly(i.I33, j.I33, g.Root33) || Hardly(i.I22, j.I22, g.Root22))) return No($"the bending stiffness of section {s.Name} hardly changes along it");
             a = Math.Max(a, 0); b = Math.Min(b, 1);
             Section Here(double t) => t == 0 ? i : t == 1 ? j : i with
             {
@@ -721,7 +725,7 @@ public sealed class SolvedMembers
             double a = Math.Max(0, (start - from) / l), b = Math.Min(1, (start + clear - from) / l), at = from;
             from += l;
             if (!(b - a > 1e-9)) continue;
-            if (Along(s, at + a * l, (b - a) * l, whole) is var (of, ends, why) && why is not null) return No(why);
+            if (Along(s, at + a * l, (b - a) * l, whole, true) is var (of, ends, why) && why is not null) return No(why);
             if (first < 0) first = of;
             double e = Materials[Sections[of].Material].E / Materials[Sections[first].Material].E, h = Materials[Sections[of].Material].G / Materials[Sections[first].Material].G;
             Section As(Section x) => e == 1 && h == 1 ? x : x with { A = x.A * e, As2 = x.As2 * h, As3 = x.As3 * h, J = x.J * h, I22 = x.I22 * e, I33 = x.I33 * e };
@@ -965,7 +969,7 @@ public sealed class SolvedMembers
             {
                 var (on, ends, why) = Along(Sections[sec], share * whole, Math.Sqrt(Side(0) * Side(0) + Side(1) * Side(1) + Side(2) * Side(2)), whole);
                 if (why is not null) return No(why);
-                (sec, varies) = (on, ends);
+                (sec, varies) = (on, ends.Steadied());
             }
         }
         // Then what the section's rebar takes on a concrete column (E, half of it, fy), or nothing: neither is stiffness.
@@ -1062,6 +1066,8 @@ public sealed class SolvedMembers
                     break;
             }
         }
+        // where its bending hardly changes, a load put along it is SAP2000's own (Ends.Hardly); its own weight is right there (38 such frames of RS19, RS27 and RS31)
+        if (varies is { Hardly: true } && list.Any(l => l.Kind is LoadKind.Force or LoadKind.Moment or LoadKind.Point or LoadKind.PointMoment)) return No($"the bending stiffness of section {Sections[sec].Name} hardly changes along it, and it has a load along it");
         if (varies?.Warms is double.NaN && list.Any(l => l.Kind == LoadKind.Temperature)) return No("it is warmed and a piece of two materials hardly changes at its end");
         return new(name, i, j, sec, angle, segments, b[r + 64] == 1, oi, oj, [.. list], hinged ? Within : let ? Released : null) { Rigid = rigid, Let = let, Hinged = hinged, Springs = springs, Modifiers = own, Away = away, Varies = varies, Mirrored = mirrored };
     }
@@ -1119,8 +1125,10 @@ public sealed class SolvedMembers
         {
             LoadTemperature when n == 28 && kind == 4 && dir == 0 => new(LoadKind.Temperature, pattern, false, 0, Of(20), []),
             LoadStrain when n == 28 && kind == 1 && (solid ? dir is >= 61 and <= 66 : dir is 61 or 62 or 64) => new(LoadKind.Strain, pattern, false, dir - 61, Of(20), []),
-            LoadPressure when n == 32 && kind == 1 && dir == 0 && I32(b, t + 20) is var face && (face >= 1 && face <= (solid ? 6 : joints.Length == 4 ? 4 : 0) || face is -1 or -2) =>
-                new(LoadKind.Force, pattern, false, solid && face < 0 ? 4 - face : face, Of(24), []), // a solid's bottom and top are its faces 5 and 6,
+            LoadPressure when n == 32 && kind == 1 && dir == 0 && I32(b, t + 20) is var face && (face >= 1 && face <= (solid ? 6 : joints.Length) || face is -1 or -2) =>
+                // a solid's bottom and top are its faces 5 and 6; a three-cornered plane's third edge is the last one of the four-sided shape it is worked out as
+                // (RS31, SAP2000 26.3, 2027-01-02)
+                new(LoadKind.Force, pattern, false, solid && face < 0 ? 4 - face : !solid && joints.Length == 3 && face == 3 ? 4 : face, Of(24), []),
             LoadPore when n == 28 && kind == 1 && dir == 0 => new(LoadKind.Pore, pattern, false, 0, Of(20), []),
             _ => null,
         };
@@ -1235,9 +1243,11 @@ public sealed class SolvedMembers
         p += lists;
         List<(int Tag, int At, int Size)> springs = [], loads = [];
         if (!Nested(b, ref p, end, springs) || !Nested(b, ref p, end, loads)) return NoWith("its record is not laid out as expected");
-        var list = new List<Load>(loads.Count);
+        var list = new List<Load>(loads.Count); var places = new List<int>(); var place = -1;
         foreach (var (tag, t, n) in loads)
         {
+            while (places.Count < list.Count) places.Add(place);
+            if (tag is LoadSelfWeight or LoadTemperature or LoadStrain) place++;
             int kind = I32(b, t), pattern = I32(b, t + 8) - 1, dir = I32(b, t + 12);
             if (pattern < 0 || pattern >= Patterns.Count) return NoWith("it has a load of a kind not read yet");
             // what stretches or bends it is in its own forces: one not known leaves the element to the program in the load cases that have it. All of these as SAP2000 26.3
@@ -1314,6 +1324,11 @@ public sealed class SolvedMembers
             if (held.Thick ? held.Shear13 == 0 != (held.Shear23 == 0) : held.Shear13 == 0 || held.Shear23 == 0) return NoWith("its shear across it has a modifier of 0, where the program's own shears are no numbers");
             if (held.Modifiers[2] == 0 && held.Modifiers[0] + held.Modifiers[1] > 0 && list.Any(l => l.Kind == LoadKind.Temperature)) return NoWith("it is warmed and its shear in the plane has a modifier of 0, where the program's own forces are no numbers");
         }
-        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], ShellSections[sec].Layers is null ? null : Uneven(joints, away)) { Away = away, Mass = mass, Weight = weight };
+        return new(name, joints, sec, axes, list.Count == 0 ? [] : [.. list], ShellSections[sec].Layers is null ? null : Uneven(joints, away))
+        {
+            Away = away, Mass = mass, Weight = weight,
+            InHistory = ShellSections[sec].Layers is null ? null
+                : [.. list.Select((l, i) => l with { Pattern = places.Count > i ? places[i] : place }).Where(l => l.Pattern < Patterns.Count)],
+        };
     }
 }

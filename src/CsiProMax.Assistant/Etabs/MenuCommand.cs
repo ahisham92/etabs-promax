@@ -38,7 +38,7 @@ public static class MenuCommand
     public static string? Pick(int processId, IReadOnlyList<string> path, TimeSpan? wait = null)
     {
         if (!OperatingSystem.IsWindows()) return "menus are picked on Windows only";
-        if (path.Count == 0) return "no menu path given";
+        if (path.Count == 0) return "no menu path given"; Times = "";
         var most = wait ?? TimeSpan.FromSeconds(10);
         try
         {
@@ -73,8 +73,30 @@ public static class MenuCommand
     {
         // A program busy with the command it was given does not answer its window's messages.
         bool Busy() { program.Refresh(); return !program.HasExited && !program.Responding; }
-        return Again(() => Limited(pick, TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(20), Busy), Busy, TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(5));
+        var tries = 0;
+        var said = new List<string>();
+        try
+        {
+            return Again(() =>
+            {
+                // While it is picked the window is not put behind; once the command is pressed it may be.
+                using var still = ScratchDialogs.Picking();
+                var (clock, at) = (Stopwatch.StartNew(), "");
+                void Note() { lock (said) { if (at.Length > 0) said.Add($"{at} {clock.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s"); clock.Restart(); } }
+                var answer = Limited(step => pick(s => { step(s); Note(); at = s; if (s == Pressing) still.Dispose(); }), TimeSpan.FromSeconds(tries++ == 0 ? 45 : 75), TimeSpan.FromSeconds(20), Busy);
+                lock (said) if (answer is not null) said.Add("no: " + answer);
+                return answer;
+            }, Busy, TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(3));
+        }
+        finally { lock (said) Times = string.Join(", ", said.Distinct()); }
     }
+
+    /// <summary>How long each step of the last pick took, for the Run's lines: the walls took ETABS 1 s and the search for their menu 26 to 90 s (the PC, 2027-01-02).</summary>
+    public static string Times { get; private set; } = "";
+
+    /// <summary>What a pick says that did not come to its end though nothing was pressed: it is made again.</summary>
+    internal const string NoAnswer = "the program's menu did not answer in";
+    internal const string NotOpened = "it showed no items at all";
 
     /// <summary>
     /// Waits for the work a picked command started: until the program has used hardly any processor time for a few seconds, for an
@@ -82,14 +104,56 @@ public static class MenuCommand
     /// back in 3 minutes, and the Run stopped with the walls designed and no results (large timed run, 2026-12-31). A box that
     /// waits for an answer uses none, so it is not waited for here.
     /// </summary>
-    public static void UntilDone(int processId)
+    public static void UntilDone(Func<TimeSpan?> used) => Idle(used, TimeSpan.FromSeconds(1), 4, TimeSpan.FromHours(1));
+
+    /// <summary>The processor time a program has used; null when it has ended or can't be looked at.</summary>
+    internal static TimeSpan? UsedBy(int processId)
     {
-        try
+        try { using var p = Process.GetProcessById(processId); return p.HasExited ? null : p.TotalProcessorTime; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
+    }
+
+    /// <summary>
+    /// Waits until the program shows the tables of the design it was started on. True once it lists them, has been quiet for a look and lists the
+    /// same again: a large model's ETABS answered one call in the middle of its wall design (2026-12-31), and half a design is never taken. False
+    /// when it has been quiet for eight looks without any, has ended, has failed, has not answered while it did nothing for so long
+    /// (silent), or the time is over: the caller then waits as it does for every other design.
+    /// </summary>
+    internal static bool Shown(Func<IReadOnlyList<string>> tables, Func<TimeSpan?> used, TimeSpan look, TimeSpan most, TimeSpan silent)
+    {
+        var since = Stopwatch.StartNew();
+        // Whether the program used under a tenth of one processor for a look; null when it has ended.
+        bool? Quiet(Func<bool> wait)
         {
-            using var p = Process.GetProcessById(processId);
-            Idle(() => { p.Refresh(); return p.HasExited ? null : p.TotalProcessorTime; }, TimeSpan.FromSeconds(1), 4, TimeSpan.FromHours(1));
+            var (before, at) = (used(), since.Elapsed);
+            wait();
+            return before is { } b && used() is { } now ? (now - b).TotalMilliseconds < (since.Elapsed - at).TotalMilliseconds / 10 : null;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        bool Look() { Thread.Sleep(look); return true; }
+        IReadOnlyList<string>? Ask()
+        {
+            var asked = Task.Run(tables);
+            var still = TimeSpan.Zero;
+            try
+            {
+                while (true)
+                {
+                    var (done, at) = (false, since.Elapsed);
+                    if (Quiet(() => done = asked.Wait(look)) is not { } quiet) return done ? asked.Result : null;
+                    if (done) return asked.Result;
+                    still = quiet ? still + (since.Elapsed - at) : TimeSpan.Zero;
+                    if (still > silent || since.Elapsed > most) { _ = asked.ContinueWith(t => t.Exception, TaskScheduler.Default); return null; }
+                }
+            }
+            catch (AggregateException ex) when (ex.InnerException is EtabsException) { return null; }
+        }
+        for (var looks = 0; looks < 8 && since.Elapsed < most;)
+        {
+            if (Ask() is not { } first || Quiet(Look) is not { } quiet) return false;
+            if (first.Count > 0 && quiet) { if (Ask() is not { } again) return false; if (again.SequenceEqual(first)) return true; }
+            looks = quiet && first.Count == 0 ? looks + 1 : 0;
+        }
+        return false;
     }
 
     /// <summary>True once the work has used under a tenth of one processor for so many looks in a row; false when the time was over. Null of used: the program ended.</summary>
@@ -123,7 +187,7 @@ public static class MenuCommand
         {
             while (busy() && since.Elapsed < most) Thread.Sleep(Math.Min(500, (int)pause.TotalMilliseconds));
             if (pick() is not { } why) return null;
-            if (!why.Contains(TooBusy, StringComparison.Ordinal) || since.Elapsed >= most) return why;
+            if (!(why.Contains(TooBusy, StringComparison.Ordinal) || why.Contains(NoAnswer, StringComparison.Ordinal) || why.Contains(NotOpened, StringComparison.Ordinal)) || since.Elapsed >= most) return why;
             Thread.Sleep(pause);
         }
     }
@@ -136,7 +200,10 @@ public static class MenuCommand
     internal static string? Limited(Func<Action<string>, string?> pick, TimeSpan most, TimeSpan idle, Func<bool> busy)
     {
         var at = "starting"; string? said = null; Exception? failed = null;
-        var thread = new Thread(() => { try { said = pick(s => Volatile.Write(ref at, s)); } catch (Exception ex) when (ex is not OutOfMemoryException) { failed = ex; } }) { IsBackground = true, Name = "CSI ProMax menu" };
+        // One given up on presses nothing any more when it comes back later: the next try does, and a design is never started twice.
+        var (gate, gone) = (new object(), false);
+        void Step(string s) { lock (gate) { if (gone) throw new OperationCanceledException("given up"); at = s; } }
+        var thread = new Thread(() => { try { said = pick(Step); } catch (Exception ex) when (ex is not OutOfMemoryException) { failed = ex; } }) { IsBackground = true, Name = "CSI ProMax menu" };
         if (OperatingSystem.IsWindows()) thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
         var since = Stopwatch.StartNew(); Stopwatch? free = null;
@@ -144,7 +211,7 @@ public static class MenuCommand
         {
             if (Volatile.Read(ref at) != Pressing)
             {
-                if (since.Elapsed > most) return $"the program's menu did not answer in {most.TotalSeconds:0} seconds ({Volatile.Read(ref at)})";
+                if (since.Elapsed > most) lock (gate) if (at != Pressing) { gone = true; return $"{NoAnswer} {most.TotalSeconds:0} seconds ({at})"; }
                 continue;
             }
             if (busy()) free = null;
@@ -190,13 +257,13 @@ public static class MenuCommand
             // Straight after another design the process's main window is still that design's own progress window ("Cancel SteelJoist
             // Design/Check"), with no menu in it, and the walls were left undesigned (walls-composite, 2026-12-30): the window
             // with the menu is waited for, in every window of the program, until it takes input again.
-            var menu = MenuOf(main);
+            var menu = BarOf(window) ?? MenuOf(main);
             for (var until = DateTime.UtcNow + most * 4; menu is null && DateTime.UtcNow < until;)
             {
                 step("waiting for the window with the main menu");
                 Thread.Sleep(500);
-                menu = MenuOf(AutomationElement.FromHandle(window));
-                foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+                menu = BarOf(window) ?? MenuOf(AutomationElement.FromHandle(window));
+                foreach (AutomationElement top in Tops(processId))
                     if (menu is null && top.Current.IsEnabled) menu = MenuOf(top);
             }
             if (menu is null) return "no main menu was found in the program's window";
@@ -205,14 +272,14 @@ public static class MenuCommand
             for (var i = 0; i < path.Count; i++)
             {
                 step($"looking for \"{path[i]}\"");
-                var item = Find(under, path[i], processId, most);
+                var item = Near(under, path[i], processId, window, TimeSpan.FromSeconds(3), i, out var absent) ?? (absent ? null : Find(under, path[i], processId, most));
                 // A WinForms drop-down that Expand did not open (the window not in front) is opened as a click opens it.
-                if (item is null && i > 0 && under.TryGetCurrentPattern(InvokePattern.Pattern, out var click))
+                if (item is null && !absent && i > 0 && under.TryGetCurrentPattern(InvokePattern.Pattern, out var click))
                 {
                     try { ((InvokePattern)click).Invoke(); } catch (InvalidOperationException) { }
                     item = Find(under, path[i], processId, most);
                 }
-                if (item is null) { var said = $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId); Close(opened); return said; }
+                if (item is null) { var said = $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId, window); Close(opened); return said; }
                 if (!item.Current.IsEnabled) { Close(opened); return $"\"{string.Join(" > ", path.Take(i + 1))}\" is greyed out"; }
                 if (i == path.Count - 1)
                 {
@@ -231,6 +298,76 @@ public static class MenuCommand
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or TimeoutException)
         {
             return $"the menu could not be picked ({ex.GetType().Name}: {ex.Message}{((uint)ex.HResult == 0x80131505 && !ex.Message.Contains(TooBusy, StringComparison.Ordinal) ? $" ({TooBusy})" : "")})";
+        }
+    }
+
+    /// <summary>
+    /// The windows of the program on the screen, by Windows's own list. Asked of the desktop through UI Automation they took 26 to 90 s: every window of
+    /// every program is asked then, also those that do not answer (the PC, 2027-01-02).
+    /// </summary>
+    private static List<AutomationElement> Tops(int processId, IntPtr except = default)
+    {
+        var found = new List<IntPtr>();
+        EnumWindows((w, _) => { GetWindowThreadProcessId(w, out var owner); if (owner == (uint)processId && w != except && IsWindowVisible(w)) found.Add(w); return true; }, IntPtr.Zero);
+        var all = new List<AutomationElement>();
+        foreach (var w in found)
+            try { all.Add(AutomationElement.FromHandle(w)); }
+            catch (ElementNotAvailableException) { } // closed meanwhile
+        return all;
+    }
+
+    /// <summary>Whether the drop-down an item is looked for in is open: the first item's under the main menu is the first one, its own menu's the second. The items
+    /// can also stand right under the menu that was opened (<paramref name="own"/>, ETABS Plus 2027-01-02): then it is open too.</summary>
+    internal static bool Open(int dropDowns, int depth, bool own = false) => depth > 0 && (own || dropDowns >= depth);
+
+    /// <summary>The main menu by its own window, which is found at once: a look through all that a program's window shows took most of a minute.</summary>
+    private static AutomationElement? BarOf(IntPtr window)
+    {
+        AutomationElement? bar = null;
+        EnumChildWindows(window, (child, _) =>
+        {
+            if (!IsWindowVisible(child) || !GetWindowRect(child, out var r) || r.Bottom - r.Top is <= 0 or > 120 || r.Right - r.Left < 200) return true;
+            try { if (AutomationElement.FromHandle(child) is { } e && e.Current.AutomationId == "msMain") bar = e; }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ElementNotAvailableException or System.Runtime.InteropServices.COMException or TimeoutException) { }
+            return bar is null;
+        }, IntPtr.Zero);
+        return bar;
+    }
+
+    /// <summary>
+    /// The item right under a menu, or in a drop-down that is open: those are small windows of their own, and only their own items are looked at, never
+    /// the program's whole window (<see cref="Find"/>, for a menu built otherwise). <paramref name="absent"/>: its drop-down is open, the
+    /// <paramref name="depth"/>th, and has shown other items for a second, so the program has no such item. It was looked for 25 s more, with ETABS
+    /// in front all the while (Concrete Shell Design in ETABS Plus, W78t at the PC, 2027-01-02).
+    /// </summary>
+    private static AutomationElement? Near(AutomationElement under, string name, int processId, IntPtr main, TimeSpan most, int depth, out bool absent)
+    {
+        absent = false;
+        var looked = 0;
+        var items = new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton));
+        AutomationElement? In(AutomationElement of, out bool any)
+        {
+            any = false;
+            var ask = new CacheRequest();
+            ask.Add(AutomationElement.NameProperty);
+            using (ask.Activate())
+                foreach (AutomationElement e in of.FindAll(TreeScope.Children, items))
+                {
+                    any = true;
+                    if (Matches(e.Cached.Name, name)) return e;
+                }
+            return null;
+        }
+        for (var since = Stopwatch.StartNew(); ; Thread.Sleep(100))
+        {
+            var drops = 0;
+            if (In(under, out var shows) is { } own) return own;
+            foreach (var drop in Tops(processId, main))
+                try { if (In(drop, out var any) is { } there) return there; if (any) drops++; }
+                catch (ElementNotAvailableException) { } // closed meanwhile
+            looked = Open(drops, depth, shows) ? looked + 1 : 0;
+            if (looked >= 5 && since.Elapsed > TimeSpan.FromSeconds(1)) { absent = true; return null; }
+            if (since.Elapsed > most) return null;
         }
     }
 
@@ -253,17 +390,17 @@ public static class MenuCommand
     /// The items the menu showed instead, for the report: on 0.4.73 (Ahmed's PC) "Shear Wall Design" was not found under
     /// "Design" in ETABS 23.2 Plus, and the report could not say what was there.
     /// </summary>
-    private static string Shows(AutomationElement under, int processId)
+    private static string Shows(AutomationElement under, int processId, IntPtr main)
     {
         try
         {
             var items = new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton));
             var names = new List<string>();
             foreach (AutomationElement e in under.FindAll(TreeScope.Descendants, items)) names.Add(e.Current.Name);
-            foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+            foreach (AutomationElement top in Tops(processId, main))
                 foreach (AutomationElement e in top.FindAll(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, processId), items))) names.Add(e.Current.Name);
             var shown = names.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Take(60).ToList();
-            return shown.Count == 0 ? "; it showed no items at all (its drop-down did not open)" : "; it showed: " + string.Join(" | ", shown);
+            return shown.Count == 0 ? $"; {NotOpened} (its drop-down did not open)" : "; it showed: " + string.Join(" | ", shown);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ElementNotAvailableException or System.Runtime.InteropServices.COMException) { return ""; }
     }
@@ -288,6 +425,7 @@ public static class MenuCommand
     private delegate bool Each(IntPtr window, IntPtr data);
     private struct Rect { public int Left, Top, Right, Bottom; }
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumWindows(Each each, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr data);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint cmd);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
@@ -309,7 +447,7 @@ public static class MenuCommand
             foreach (AutomationElement e in under.FindAll(TreeScope.Descendants, items))
                 if (Matches(e.Current.Name, name)) return e;
             var mine = new AndCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, processId), items);
-            foreach (AutomationElement top in AutomationElement.RootElement.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, processId)))
+            foreach (AutomationElement top in Tops(processId))
                 foreach (AutomationElement e in top.FindAll(TreeScope.Descendants, mine))
                     if (Matches(e.Current.Name, name)) return e;
             Thread.Sleep(250);

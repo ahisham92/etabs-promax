@@ -113,7 +113,7 @@ static class ArchPlanTests
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             foreach (var text in new[] { "if (opt.arch) archDraw(p, M);", "if (opt.arch) archDraw2D(p, g, M);", "snapOpt.arch && opt.arch ? archNear(", "[\"Architectural Plan Options...\", \"m:arch:options\", \"\", !archHere().length]",
-                         "[\"Architectural Plan Background (.dxf/.dwg)...\", \"m:arch:import\"]", "if (a === \"arch:options\") return archLayers();", "<th style=\"width:27%\">Visibility</th>", ">Deselect All</button>", " Delete All</label>", "tool === \"open_model_file\")) archForget();" })
+                         "[\"Architectural Plan Background (.dxf/.dwg)...\", \"m:arch:import\"]", "if (a === \"arch:options\") return archLayers();", "<th style=\"width:27%\">Visibility</th>", ">Deselect All</button>", " Delete All</label>", "tool === \"open_model_file\")) { archForget();" })
                 Check(page.Contains(text, StringComparison.Ordinal), "the page lacks " + text);
         });
     }

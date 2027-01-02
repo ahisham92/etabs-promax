@@ -59,7 +59,7 @@ public sealed partial class EdbEdits
 
     // The slice lines as ETABS sets them: a running sum of the slice's height (SWEEP10, 2026-12-22: which side of a line a corner
     // counts on follows the last digit of this sum on every one of 96 sections that had a corner on a line).
-    static double[] SliceLines(double size)
+    internal static double[] SliceLines(double size)
     {
         var lines = new double[101];
         for (var k = 1; k <= 100; k++) lines[k] = lines[k - 1] + size / 100;
@@ -97,8 +97,11 @@ public sealed partial class EdbEdits
     /// <param name="inertia">The moment of inertia about the axis the shear bends about: I33 for As2, I22 for As3.</param>
     public static double OutlineShearArea((double X, double Y)[] clockwise, bool acrossWidth, double inertia) => OutlineShearArea([clockwise], acrossWidth, inertia);
 
+    /// <param name="lost">A slice the program counts less of than there is, and how much area it loses there (SdbSave.LostSlice).</param>
+    internal static double OutlineShearArea((double X, double Y)[] clockwise, bool acrossWidth, double inertia, (int Slice, double Area)? lost) => OutlineShearArea([clockwise], acrossWidth, inertia, lost);
+
     /// <summary>The same of a section in pieces, as a castellated one is at a hole: the slices of all its pieces are added up (NPZ9, 2026-12-31).</summary>
-    public static double OutlineShearArea((double X, double Y)[][] pieces, bool acrossWidth, double inertia)
+    public static double OutlineShearArea((double X, double Y)[][] pieces, bool acrossWidth, double inertia, (int Slice, double Area)? lost = null)
     {
         const int slices = 100;
         const double close = 1e-6;                                          // of a slice: a corner that stands on a slice line
@@ -174,6 +177,7 @@ public sealed partial class EdbEdits
                 - width * (p * x - x * x / 2 - (p * x * x / 2 - x * x * x / 3) / before)
                 - width * (p * y + y * y / 2 - (p * y * y / 2 + y * y * y / 3) / after);
         }
+        if (lost is var (slice, gone)) { area[slice] -= gone / h; moment[slice] -= gone / h * (slice + 0.5); }
         var energy = 0.0;
         double areaBeyond = 0, momentBeyond = 0;
         for (var strip = slices / 2 - 1; strip >= 0; strip--)

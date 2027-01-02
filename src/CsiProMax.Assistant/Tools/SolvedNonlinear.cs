@@ -191,7 +191,7 @@ internal sealed partial class SolvedResults
     private bool HasEverySteps(string call, string loadCase)
     {
         if (_y.Case(loadCase) is not { } c || RowsOfNonlinear(c) is not (1 or 3)) return false;
-        if (IsJoint(call)) return !IsReaction(call) || _sap || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
+        if (IsJoint(call)) return !IsReaction(call) || _sap && LeansAsKnown(loadCase) || !_bends.Contains(loadCase) || (_grounds ??= Grounds()).Count == 0;
         if (NonlinearOf(loadCase) is not { } n || !MostAre(n)) return false;
         if (call != "FrameForce" || n.Differ.Count == 0) return true;
         // those that the kept ends don't give every station of are found in the last step, whose loads are all there
