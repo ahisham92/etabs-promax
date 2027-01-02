@@ -43,9 +43,29 @@ public static class S2kWriter
             if (next < 0) next = result.Text.IndexOf("END TABLE DATA", at, StringComparison.Ordinal);
             if (next > at) result = result with { Text = result.Text.Remove(at, next - at), Notes = [.. result.Notes, $"{table} are not in the .s2k's tables: {SapKept.DesignTargetsWhy}. Save the model as .sdb to keep them, or type them in SAP2000's own form."] };
         }
+        result = MatchedAsUser(result);
         // The whole model goes with the file, after the tables, so the Modeler opens it again with nothing lost.
         File.WriteAllText(path, EmbeddedModel.Attach(ForProgram(result.Text), m), new UTF8Encoding(false));
         return result;
+    }
+
+    /// <summary>A time history matched to a spectrum goes into a text file as a user time history with the same points: SAP2000 26.3 leaves a matched one out of the
+    /// .$2k it writes (MATCH1, 2027-01-02), so its text has no place for the choices, and a load case that uses the function would miss it. The .sdb keeps it as matched.</summary>
+    private static Result MatchedAsUser(Result result)
+    {
+        const string matched = "TABLE:  \"FUNCTION - TIME HISTORY - MATCHED TO RESPONSE SPECTRUM\"", user = "TABLE:  \"FUNCTION - TIME HISTORY - USER\"";
+        var at = result.Text.IndexOf(matched, StringComparison.Ordinal);
+        if (at < 0) return result;
+        var next = result.Text.IndexOf("TABLE:  ", at + matched.Length, StringComparison.Ordinal);
+        if (next < 0) next = result.Text.IndexOf("END TABLE DATA", at, StringComparison.Ordinal);
+        if (next < 0) return result;
+        var rows = System.Text.RegularExpressions.Regex.Matches(result.Text[at..next], @"   Name=(""[^""]*""|[^ \r\n]+)   Time=[^ \r\n]+   Value=[^ \r\n]+");
+        var names = rows.Select(r => r.Groups[1].Value.Trim('"')).Distinct().ToList();
+        var lines = string.Concat(rows.Select(r => r.Value + "\r\n"));
+        var text = result.Text.Remove(at, next - at);
+        var head = text.IndexOf(user, StringComparison.Ordinal);
+        text = head < 0 ? text.Insert(at, user + "\r\n" + lines + " \r\n") : text.Insert(text.IndexOf('\n', head) + 1, lines);
+        return result with { Text = text, Notes = [.. result.Notes, $"Matched to a spectrum, and in the .s2k a user time history with the same points, because SAP2000's text files cannot hold a matched one: {string.Join(", ", names)}. Save the model as .sdb to keep the matching choices."] };
     }
 
     /// <summary>The text without the Engine's own columns, an auto select list's StartSection (Z6b) and a shell design request's notes, which SAP2000's tables do not have.</summary>

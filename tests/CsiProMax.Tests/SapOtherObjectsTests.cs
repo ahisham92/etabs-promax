@@ -617,15 +617,23 @@ static class SapOtherObjectsTests
             Check(straight.SelectMany(x => x).SelectMany(x => x).SequenceEqual(block.SelectMany(x => x).SelectMany(x => x)) && SapOtherObjects.BestPairing(A, B).SequenceEqual(B), "the corners paired across");
             double[][] pulled = [[0, 0, 4], [5, 0.5, 4], [4, 4, 4], [0, 4, 4]];
             var (low, high) = SapOtherObjects.Block(A, turned, 2);
-            Check(At(low[0], 0, 0, 3) && At(low[2], 4, 4, 3) && At(high[1], 4, 0, 4) && At(SapOtherObjects.Block(A, turned, 0).Second[2], 4, 4, 4), "the block of two faces");
-            // The second and third direction (the form's two others) fill the same block, seen along Y and along X (NOT-PROVEN.md: SAP2000's own were not seen).
+            Check(At(low[0], 0, 0, 3) && At(low[2], 4, 4, 3) && At(high[1], 4, 0, 4) , "the block of two faces");
+            // Two floors face along Z alone: in its two other directions SAP2000 makes nothing of them (EX24, EX25, 2027-01-02). Two walls across from one another do face along Y.
             foreach (var along in new[] { 1, 0 })
             {
-                var (near, far) = SapOtherObjects.Block(A, turned, along);
-                Check(near.All(p => p[along] == 0) && far.All(p => p[along] == 4), $"the faces across axis {along}");
-                var parts = SapOtherObjects.BetweenAreas(near, far, 1, 2, 3);
-                Check(parts.Count == 6 && parts.All(x => Math.Abs(Volume(x)) > 0) && Math.Abs(parts.Sum(Volume) - 16) < 1e-9, $"the whole block is filled, all solids right handed, axis {along}: {parts.Sum(Volume)}");
+                var none = false; try { SapOtherObjects.Block(A, turned, along); } catch (ArgumentException) { none = true; }
+                Check(none, $"no solids of two floors along axis {along}");
             }
+            double[][] front = [[0, 0, 3], [4, 0, 3], [4, 0, 4], [0, 0, 4]], back = [[0, 4, 3], [4, 4, 3], [4, 4, 4], [0, 4, 4]];
+            var (near, far) = SapOtherObjects.Block(front, back, 1);
+            var parts = SapOtherObjects.BetweenAreas(near, far, 1, 2, 3);
+            Check(parts.Count == 6 && parts.All(x => Math.Abs(Volume(x)) > 0) && Math.Abs(parts.Sum(Volume) - 16) < 1e-9, $"two walls: the whole block is filled, all solids right handed: {parts.Sum(Volume)}");
+            // The upper floor turned a quarter: Make Best Shape takes the turn out again, and as it is the solids twist, each layer the mean of the corners joined (EX26, EX27).
+            double[][] quarter = [[4, 0, 4], [4, 4, 4], [0, 4, 4], [0, 0, 4]];
+            Check(SapOtherObjects.BestPairing(A, quarter).SequenceEqual([quarter[3], quarter[0], quarter[1], quarter[2]]), "EX26: the quarter turn taken out");
+            var twisted = SapOtherObjects.BetweenAreas(A, quarter, 2, 2, 2);
+            Check(At(twisted[0][4], 2, 0, 3.5) && At(twisted[0][5], 3, 1, 3.5) && At(twisted[0][6], 1, 1, 3.5) && At(twisted[0][7], 2, 2, 3.5) && At(twisted[1][5], 4, 2, 3.5) && At(twisted[3][7], 2, 4, 3.5)
+                && At(twisted[5][4], 4, 2, 4) && At(twisted[5][5], 4, 4, 4) && At(twisted[6][6], 0, 0, 4) && At(twisted[7][7], 0, 4, 4), "EX27: the twisted solids joint for joint");
             var nothing = false; try { SapOtherObjects.Block(A, pulled, 2); } catch (ArgumentException) { nothing = true; }
             Check(nothing, "no block of areas that are not its faces (SAP2000's EX9)");
 
