@@ -1248,7 +1248,9 @@ public static class EngineRun
                     : $"The joint and member results are shown {(DateTime.UtcNow - started).TotalSeconds:0} s after the analysis started, while {program.Name} is still busy: they are worked out from its result files and say that they are not proven yet.");
             }
             Cuts(Path.Combine(EarlyResults.Folder(folder, copyName), copyName + ScratchProgram.ModelExtension(program)), program, designing, folder);
-        }, why => { lock (Gate) Lines.Add(why); }, designing, Put(_made, program, folder));
+        }, why => { lock (Gate) Lines.Add(why); }, designing, Put(_made, program, folder),
+            // Before it answers: only ETABS's order of writing is known (seven large Runs, Ahmed 2027-01-01) // ETABS itself
+            kept || program != CsiProgram.Etabs ? null : () => !_answered && RunLog.Complete(mon.LogLines));
     }
 
     /// <summary>What reads a run's joint and member results into the folder beside its copy, with what the model says of its load cases.</summary>

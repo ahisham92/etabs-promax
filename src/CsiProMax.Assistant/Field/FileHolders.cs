@@ -12,15 +12,19 @@ namespace CsiProMax.Assistant;
 public static class FileHolders
 {
     /// <summary>The ids of the processes that hold any of <paramref name="files"/> open. Empty off Windows or when Windows cannot say.</summary>
-    public static List<int> Of(IReadOnlyList<string> files)
+    public static List<int> Of(IReadOnlyList<string> files) => Asked(files) ?? [];
+
+    /// <summary>The same, and null when Windows cannot say. The files are not opened for it.</summary>
+    internal static List<int>? Asked(IReadOnlyList<string> files)
     {
         var ids = new List<int>();
-        if (!OperatingSystem.IsWindows() || files.Count == 0) return ids;
+        if (!OperatingSystem.IsWindows()) return null;
+        if (files.Count == 0) return ids;
         var key = new System.Text.StringBuilder(64);
-        if (RmStartSession(out var session, 0, key) != 0) return ids;
+        if (RmStartSession(out var session, 0, key) != 0) return null;
         try
         {
-            if (RmRegisterResources(session, (uint)files.Count, files.ToArray(), 0, null, 0, null) != 0) return ids;
+            if (RmRegisterResources(session, (uint)files.Count, files.ToArray(), 0, null, 0, null) != 0) return null;
             uint needed = 0, count = 0, reasons = 0;
             var answer = RmGetList(session, out needed, ref count, null, ref reasons);
             if (answer == 234 /* ERROR_MORE_DATA */ && needed > 0)
@@ -30,8 +34,9 @@ public static class FileHolders
                 answer = RmGetList(session, out needed, ref count, found, ref reasons);
                 if (answer == 0) ids.AddRange(found.Take((int)count).Select(p => p.Process.dwProcessId));
             }
+            if (answer != 0) return null;
         }
-        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return null; }
         finally { RmEndSession(session); }
         return ids.Distinct().Where(id => id != Environment.ProcessId).ToList();
     }
