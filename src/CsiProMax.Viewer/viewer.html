@@ -24171,22 +24171,23 @@ function eteExtrude(what) {
   }
 }
 function eteFrameCall(a, b, sec, st) {
-  // A frame from a to b as the model holds them: a beam on a story level, a column straight up a story, else a brace.
+  // A frame from a to b as the model holds them: a beam on a story level, a column straight up a story, else a brace; any other height
+  // goes in by its two points, as SAP2000 and ETABS extrude to any height (line 915 of 0.5.3's test, 2027-01-02).
   const t = tol() * 10, sa = st(a[2]), sb = st(b[2]);
-  if (Math.abs(a[2] - b[2]) <= t) return sa ? {tool: "add_beams", args: {lines: [[a[0], a[1], b[0], b[1]]], stories: [sa], section: sec.beamSec}} : {error: "The extruded frame would stand between story levels; the model's frames stand on stories."};
+  if (Math.abs(a[2] - b[2]) <= t) return sa ? {tool: "add_beams", args: {lines: [[a[0], a[1], b[0], b[1]]], stories: [sa], section: sec.beamSec}} : {tool: "add_frames_by_points", args: {frames: [[...a, ...b]], section: sec.beamSec}};
   const [lo, hi] = a[2] < b[2] ? [a, b] : [b, a], i = stories.findIndex(s => s.name === st(hi[2])), below = i > 0 ? stories[i - 1] : null;
-  if (i < 1 || !below || Math.abs(below.elevation - lo[2]) > t) return {error: "Extrude up or down one story at a time (dz = the story height): the model's columns and braces run from one story to the next."};
+  if (i < 1 || !below || Math.abs(below.elevation - lo[2]) > t) return {tool: "add_frames_by_points", args: {frames: [[...a, ...b]], section: Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) <= t ? sec.colSec : sec.brSec}};
   if (Math.hypot(hi[0] - lo[0], hi[1] - lo[1]) <= t) return {tool: "add_columns", args: {points: [[hi[0], hi[1]]], stories: [stories[i].name], section: sec.colSec}};
   return {tool: "add_braces", args: {braces: [[lo[0], lo[1], hi[0], hi[1]]], stories: [stories[i].name], section: sec.brSec}};
 }
 function eteShellCall(a, b, a2, b2, sec, st) {
   const t = tol() * 10;
-  if ([a, b, a2, b2].every(p => Math.abs(p[2] - a[2]) <= t)) { const s = st(a[2]); return s ? {tool: "add_slabs", args: {outlines: [[[a[0], a[1]], [b[0], b[1]], [b2[0], b2[1]], [a2[0], a2[1]]]], stories: [s], section: sec.slab}} : {error: "The floor would stand between story levels."}; }
+  if ([a, b, a2, b2].every(p => Math.abs(p[2] - a[2]) <= t)) { const s = st(a[2]); return s ? {tool: "add_slabs", args: {outlines: [[[a[0], a[1]], [b[0], b[1]], [b2[0], b2[1]], [a2[0], a2[1]]]], stories: [s], section: sec.slab}} : {tool: "add_areas_by_points", args: {areas: [[a, b, b2, a2]], section: sec.slab}}; }
   if (Math.hypot(a2[0] - a[0], a2[1] - a[1]) <= t && Math.hypot(b2[0] - b[0], b2[1] - b[1]) <= t && Math.abs(a[2] - b[2]) <= t) {
     const hi = Math.max(a[2], a2[2]), lo = Math.min(a[2], a2[2]), i = stories.findIndex(s => s.name === st(hi));
     if (i > 0 && Math.abs(stories[i - 1].elevation - lo) <= t) return {tool: "add_walls", args: {lines: [[a[0], a[1], b[0], b[1]]], stories: [stories[i].name], section: sec.wall}};
   }
-  return {error: "Extrude a frame across in plan (a floor) or up or down one story (a wall): the model's shells stand on or between stories."};
+  return {tool: "add_areas_by_points", args: {areas: [[a, b, b2, a2]], section: sec.slab || sec.wall, ...(sec.wall ? {wall_section: sec.wall} : {})}};
 }
 // ---- Edit Shells: the floor geometry worked out here, the model changed by replace_floors (one undo step) ----
 const eteFloors = () => [...sel].map(objOf).filter(o => o && o.type === "a" && o.kind !== "wall");
