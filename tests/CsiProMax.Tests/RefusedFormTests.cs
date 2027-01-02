@@ -101,6 +101,32 @@ static class RefusedFormTests
             var theirs = etabs.Split('\n').Select(Plain).ToList();
             Check(ours.SequenceEqual(theirs), "not ETABS's lines: " + string.Join(" / ", ours.Except(theirs)) + " in place of " + string.Join(" / ", theirs.Except(ours)));
         });
+        yield return ("refused forms: a link of a type the Engine does not read stays as the file has it", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            link().Edit(m => { PropertyDefs.SetLink(m, "CPM-TP", "GAP", new Dictionary<string, (double, double)> { ["U1"] = (5, 0) }); var lines = m.Passthrough.First(r => r.Heading == PropertyDefs.LinkHeading).Lines; for (var i = 0; i < lines.Count; i++) lines[i] = lines[i].Replace("\"GAP\"", "\"TYPE13\""); return 0; });
+            foreach (var (tool, json) in new[] { ("define_link", """{"name":"CPM-TP","type":"LINEAR","dofs":{"U1":{"stiffness":5}}}"""), ("define_table_rows", """{"table":"Link Property Definitions - Linear","name":"CPM-TP","rows":[{"U1Status":"Active","StiffU1":"7"}]}""") })
+                if (!Fails(tool, json).Contains("kept in the file as they are")) throw new Exception(tool + " changed a link the Engine can't read");
+            if (PropertyDefs.Links(link().Model).Single(l => l.Name == "CPM-TP").Type != "TYPE13") throw new Exception("its type changed");
+        }));
+        // Line 760 of the full test (2027-01-02): a link of the file showed ETABS's default length and area for springs and no nonlinear values, and OK wrote those.
+        yield return ("refused forms: the Link Properties form shows what the file holds of a link", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            Do("define_table_rows", """{"table":"Link Property Definitions - Isolator - Rubber","name":"CPM-LRUB","rows":[{"Direction":"U1","Fixed":"No","TransKE":"5000","TransCE":"0","DefLength":"1000","DefArea":"1000000","PDM2I":"0","PDM2J":"0"},{"Direction":"U2","Fixed":"No","TransKE":"10","TransCE":"2","TransK":"12","TransYield":"300","TransRatio":"0.1"}]}""");
+            Do("define_table_rows", """{"table":"Link Property Definitions - Linear","name":"CPM-LLIN","rows":[{"U1Status":"Active","StiffU1":"7","DampU1":"1","DefLength":"250","DefArea":"40"}]}""");
+            var file = Path.Combine(Path.GetTempPath(), "cpm-link-" + Guid.NewGuid().ToString("N") + ".EDB");
+            try
+            {
+                using (var from = typeof(EdbSave).Assembly.GetManifestResourceStream("blank-etabs.edb")!) using (var to = File.Create(file + ".0")) from.CopyTo(to);
+                var made = EdbSave.Save(file + ".0", link().Model, file);
+                if (!made.Written || made.Refused.Count > 0) throw new Exception("not saved: " + string.Join("; ", made.Refused));
+                var open = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model, file);
+                string Rows(string table, string name) => string.Join(" ", HandModel.Tools["definition_data"].Invoke(JsonDocument.Parse("""{"file_links":true}""").RootElement, open)!["tables"]![table]!["rows"]!.AsArray().Where(r => (string?)r!["Name"] == name).Select(r => r!.ToJsonString()));
+                var rubber = Rows("Link Property Definitions - Isolator - Rubber", "CPM-LRUB"); var linear = Rows("Link Property Definitions - Linear", "CPM-LLIN");
+                foreach (var (has, want) in new[] { (rubber, "\"DefLength\":\"1000\""), (rubber, "\"DefArea\":\"1000000\""), (rubber, "\"TransYield\":\"300\""), (linear, "\"DefLength\":\"250\""), (linear, "\"DefArea\":\"40\"") })
+                    if (!has.Contains(want)) throw new Exception($"{want} is not in the form's rows: {has}");
+            }
+            finally { File.Delete(file); File.Delete(file + ".0"); }
+        }));
         yield return ("refused forms: ETABS's forms of fault F28 save or answer", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
         {
             var story = link().Model.Stories[^1].Name;

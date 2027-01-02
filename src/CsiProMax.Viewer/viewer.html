@@ -36937,7 +36937,7 @@ const etaLinkHysFields = {Pivot: [["PivotAlpha1", "α 1", "", 10], ["PivotBeta1"
 const etaLinkDefault = v => typeof v === "function" ? String(+(+v(hmU())).toPrecision(6)) : v === "1in" ? String(sapConv(1, {f: "kip", l: "in"}, hmU(), 0, 1, 0)) : String(v);
 
 async function etaLinks() {
-  const [pd, dd] = [(await hmRun("property_definitions", {}, true)).result, (await hmRun("definition_data", {}, true)).result || {tables: {}}]; if (!pd) return;
+  const [pd, dd] = [(await hmRun("property_definitions", {}, true)).result, (await hmRun("definition_data", {file_links: true}, true)).result || {tables: {}}]; if (!pd) return;
   const T = t => (dd.tables[t] || {}).rows || [];
   const names = [...new Set([...pd.links.map(l => l.name), ...etaLinkTypes.flatMap(t => T(etaLinkTable(t)).map(r => r.Name))])].sort((a, b) => a.localeCompare(b, undefined, {sensitivity: "base"}));
   const again = () => { document.querySelectorAll(".dlg").forEach(x => x.close && x.close()); etaLinks(); };
@@ -36970,6 +36970,8 @@ async function etaLinks() {
     return st;
   };
   const one = (n, copy) => {
+    // A type the Engine does not read from the file yet is not shown as Linear with default values (2027-01-02).
+    if (n && /^TYPE\d/.test((pd.links.find(x => x.name === n) || {}).type || "")) { const t = `Link property ${n} is of a type the Engine does not read from the file yet. Its values are kept in the file as they are; change them in the program itself.`, on = [...document.querySelectorAll(".dlg")].pop(); if (on) formError(on, t); return hmSay(t, true); }
     const st = n ? load(n) : {type: "Linear", gen: {}, dofs: {}, lin: {}, acc: null}, was = n && !copy ? st.type : null, u = hmU(), G = st.gen;
     let k = 1; while (names.includes("Link" + k)) k++;
     const name0 = !n ? "Link" + k : copy ? n + " copy" : n;
