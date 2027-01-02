@@ -23,7 +23,7 @@ public static partial class EdbSave
     /// (EdbEdits.SetFrameCurve). A longer Bezier is named.</summary>
     static bool WritableCurve(StructuralModel now, CurveData c)
     {
-        if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3 || c.Type == "Bezier Curve" && c.Points.Count != 4) return false;
+        if (c.Kind != "line" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3) return false;
         if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? SplineTension(c) is null : c.Extra.Count > 0) return false;
         if (now.Lines.Find(l => l.Label == c.Label) is not { Kind: LineKind.Beam } line || now.Point(line.PointI) is not { } i || now.Point(line.PointJ) is not { } j) return false;
         static bool At(double[] p, double x, double y) => Math.Abs(p[0] - x) <= 1e-6 && Math.Abs(p[1] - y) <= 1e-6;
@@ -35,8 +35,7 @@ public static partial class EdbSave
     /// k to k + 1, a circular arc (its ends then the arc's point) or a multilinear or spline curve (ends first and last).</summary>
     static bool WritableAreaCurve(StructuralModel now, CurveData c)
     {
-        // A Bezier edge: no save of the program's own shows one.
-        if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Type == "Bezier Curve" || c.Points.Count < 3) return false;
+        if (c.Kind != "area" || !EdbEdits.CurveTypes.ContainsKey(c.Type) || c.Points.Count < 3) return false;
         if (c.Type == "Circular Curve" ? c.Points.Count != 3 || c.Extra.Count > 0 : c.Type == "Spline Curve" ? SplineTension(c) is null : c.Extra.Count > 0) return false;
         if (now.Areas.Find(a => a.Label == c.Label) is { Kind: AreaKind.Wall }) return WritableWallCurve(now, c);
         if (now.Areas.Find(a => a.Label == c.Label) is not { Kind: AreaKind.Floor } area || c.Edge < 1 || c.Edge > area.PointNames.Count || area.StoriesBelow.Any(b => b != 0)) return false;
@@ -48,14 +47,46 @@ public static partial class EdbSave
 
     static void AreaCurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
     {
-        var had = (was.Curves ?? []).Where(c => c.Kind == "area").Select(c => (c.Label, c.Story, c.Edge)).ToHashSet();
-        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "area" && !had.Contains((c.Label, c.Story, c.Edge)) && WritableAreaCurve(now, c)))
+        // An edge made straight; a floor drawn again with other corners has no curve to take away.
+        foreach (var c in (was.Curves ?? []).Where(c => c.Kind == "area" && !(now.Curves ?? []).Exists(n => SameCurve(n, c)) && StraightenableCurve(now, c) && SameOutline(was, now, c.Label)))
+        {
+            var (label, story, edge) = (c.Label, c.Story, c.Edge);
+            Do($"edge {edge} of {label} at {story}: Straight Line",
+                e => e.SetAreaEdgeStraight(area(label, story) ?? throw new NotSupportedException($"straightening {label} at {story}, an area the file does not have"), edge));
+        }
+        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "area" && !CurveStands(was, now, c) && WritableAreaCurve(now, c)))
         {
             var (label, story, edge, type, pts) = (c.Label, c.Story, c.Edge, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList());
             var (tension, what) = (SplineTension(c) ?? 0, now.Areas.Find(a => a.Label == label) is { Kind: AreaKind.Wall } ? "wall" : "floor");
             Do($"edge {edge} of {what} {label} at {story}: {c.Type} through {pts.Count} points",
                 e => e.SetAreaEdgeCurve(area(label, story) ?? throw new NotSupportedException($"a curve on {label} at {story}, an area the file does not have"), edge, type, pts, tension));
         }
+    }
+
+    static bool SameCurve(CurveData a, CurveData b) => (a.Kind, a.Label, a.Story, a.Edge) == (b.Kind, b.Label, b.Story, b.Edge);
+    static string CurveText(CurveData c) => c.Type + "|" + string.Join(";", c.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(" ", c.Extra);
+
+    /// <summary>An area with the corners the file has: one with others is drawn again, its edges straight.</summary>
+    static bool SameOutline(StructuralModel was, StructuralModel now, string label) => was.Area(label) is { } a && now.Area(label) is { } b && a.PointNames.Count == b.PointNames.Count
+        && a.PointNames.Zip(b.PointNames).All(x => was.Point(x.First) is { } p && now.Point(x.Second) is { } q && Math.Abs(p.X - q.X) <= 1e-6 && Math.Abs(p.Y - q.Y) <= 1e-6);
+
+    /// <summary>A curve the file already holds as the model has it, so that no step writes it: the same one on the same object, or one that
+    /// moved with its story or was turned with its beam, which their own steps write.</summary>
+    static bool CurveStands(StructuralModel was, StructuralModel now, CurveData c)
+    {
+        if ((was.Curves ?? []).LastOrDefault(o => SameCurve(o, c)) is not { } old) return false;
+        if (LevelMoved(was, c)) return true;
+        if (CurveText(old) == CurveText(c)) return c.Kind == "line" || SameOutline(was, now, c.Label);
+        return CurveTurned(was, now, old, c);
+    }
+
+    /// <summary>A curved beam reversed: the same curve from its other end, which the reverse writes (B24 of REV1, ETABS 23.2, 2027-01-01).</summary>
+    static bool CurveTurned(StructuralModel was, StructuralModel now, CurveData? old, CurveData c)
+    {
+        if (c.Kind != "line" || old is null || was.Line(c.Label) is not { } o || now.Line(c.Label) is not { } n || o.PointI != n.PointJ || o.PointJ != n.PointI) return false;
+        var turned = new CurveData { Type = old.Type, Points = [.. old.Points], Extra = [.. old.Extra] };
+        EtabsObjects.Turn(turned);
+        return CurveText(turned) == CurveText(c);
     }
 
     /// <summary>A curve the file has, its points only up or down with their story: the story's own step takes them along
@@ -66,9 +97,10 @@ public static partial class EdbSave
         && o.Points.Zip(c.Points).All(p => Math.Abs(p.First[0] - p.Second[0]) <= 1e-6 && Math.Abs(p.First[1] - p.Second[1]) <= 1e-6)
         && o.Points.Zip(c.Points).Any(p => Math.Abs(p.First[2] - p.Second[2]) > 1e-9);
 
-    /// <summary>A beam's curve the Engine no longer has, the beam still there: made straight (EdbEdits.SetFrameStraight).</summary>
+    /// <summary>A beam's curve the Engine no longer has, the beam still there: made straight (EdbEdits.SetFrameStraight); a floor's or
+    /// wall's edge the same way (EdbEdits.SetAreaEdgeStraight, 2027-01-02).</summary>
     static bool StraightenableCurve(StructuralModel now, CurveData c) =>
-        c.Kind == "line" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.Lines.Find(l => l.Label == c.Label) is { Kind: LineKind.Beam }
+        c.Kind == "area" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.AreaOn(c.Label, c.Story) is not null || c.Kind == "line" && EdbEdits.CurveTypes.ContainsKey(c.Type) && now.Lines.Find(l => l.Label == c.Label) is { Kind: LineKind.Beam }
         && now.LineOn(c.Label, c.Story) is not null;
 
     static void CurvePlan(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do)
@@ -80,8 +112,13 @@ public static partial class EdbSave
             Do($"beam {label} at {story}: Straight Line",
                 e => e.SetFrameStraight(frame(label, story) ?? throw new NotSupportedException($"straightening {label} at {story}, a frame the file does not have")));
         }
-        var had = (was.Curves ?? []).Where(c => c.Kind == "line").Select(c => (c.Label, c.Story)).ToHashSet();
-        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && !had.Contains((c.Label, c.Story)) && WritableCurve(now, c)))
+        CurveWrites(was, now, frame, Do, had: false);
+    }
+
+    /// <summary>The beams' curves: those new on their beam, or, after the steps that move a beam, those the file has otherwise.</summary>
+    static void CurveWrites(StructuralModel was, StructuralModel now, Func<string, string, string?> frame, Action<string, Action<EdbEdits>> Do, bool had)
+    {
+        foreach (var c in (now.Curves ?? []).Where(c => c.Kind == "line" && (was.Curves ?? []).Exists(o => SameCurve(o, c)) == had && !CurveStands(was, now, c) && WritableCurve(now, c)))
         {
             var (label, story, type, pts, tension) = (c.Label, c.Story, EdbEdits.CurveTypes[c.Type], c.Points.Select(p => p.ToArray()).ToList(), SplineTension(c) ?? 0);
             Do($"beam {label} at {story}: {c.Type} through {pts.Count} points",
@@ -168,21 +205,14 @@ public static partial class EdbSave
             return now.Areas.Find(a => a.Label == label) is { Kind: AreaKind.Wall } ? "wall" : "floor";
         }
         static string Key(CurveData c) => $"{c.Kind}|{c.Label}|{c.Story}|{c.Edge}";
-        static string Text(CurveData c) => c.Type + "|" + string.Join(";", c.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(" ", c.Extra);
         var (a, b) = ((was.Curves ?? []).GroupBy(Key).ToDictionary(g => g.Key, g => g.Last()), (now.Curves ?? []).GroupBy(Key).ToDictionary(g => g.Key, g => g.Last()));
         const string noCurve = "no save of the program's own shows this curve (seen: a beam's circular, multilinear, spline and one-span Bezier curve, a floor edge's, a wall's circular edges, a curved beam made straight), so its record is not known";
         foreach (var (key, c) in b)
         {
-            if (a.TryGetValue(key, out var old) && Text(old) == Text(c)) continue;
+            if (a.TryGetValue(key, out var old) && CurveText(old) == CurveText(c)) continue;
             if (LevelMoved(was, c)) continue;
-            // A curved beam reversed: the same curve from its other end, which the reverse writes (B24 of REV1, ETABS 23.2, 2027-01-01).
-            if (c.Kind == "line" && old is not null && was.Line(c.Label) is { } o && now.Line(c.Label) is { } n && o.PointI == n.PointJ && o.PointJ == n.PointI)
-            {
-                var turned = new CurveData { Type = old.Type, Points = [.. old.Points], Extra = [.. old.Extra] };
-                EtabsObjects.Turn(turned);
-                if (Text(turned) == Text(c)) continue;
-            }
-            if (!a.ContainsKey(key) && (WritableCurve(now, c) || WritableAreaCurve(now, c))) continue; // CurvePlan / AreaCurvePlan write it
+            if (CurveTurned(was, now, old, c)) continue;
+            if (WritableCurve(now, c) || WritableAreaCurve(now, c)) continue; // CurvePlan / AreaCurvePlan write it
             var what = c.Kind == "line" ? $"{Kind("line", c.Label)} {c.Label} at {c.Story}" : $"edge {c.Edge} of {Kind("area", c.Label)} {c.Label} at {c.Story}";
             said.Add($"{(a.ContainsKey(key) ? "changing the curve of" : "curving")} {what} ({c.Type} through {c.Points.Count} points) is not written into the .EDB by the Engine yet: {noCurve}");
         }

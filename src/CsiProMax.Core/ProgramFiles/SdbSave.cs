@@ -5419,6 +5419,12 @@ public static partial class SdbSave
         // Ground displacements and frame gravity loads were here until the P1 save (2026-12-14) showed their records.
     ];
 
+    /// <summary>A hinge's hysteresis tables and their fields, in the order the file keeps the values.</summary>
+    static readonly string[] HysteresisTables = ["HINGES DEF 15 - HYSTERESIS PARAMETERS - CONCRETE", "HINGES DEF 16 - HYSTERESIS PARAMETERS - BRB HARDENING", "HINGES DEF 17 - HYSTERESIS PARAMETERS - DEGRADING"],
+        PivotFields = ["PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta"],
+        BrbFields = ["TensHardFac", "TensMaxPDef", "TensAccPDef", "TensProAcc", "CompHardFac", "CompMaxPDef", "CompAccPDef", "CompProAcc"],
+        DegradingFields = ["Tensf0", "Tensf1", "Tensf2", "Tensx1", "Tensx2", "TensADWtFac", "Compf0", "Compf1", "Compf2", "Compx1", "Compx2", "CompADWtFac"];
+
     /// <summary>The rows of a Moment M3 hinge as SAP2000 exports them (P9's CPM-H9, pc-captures/sap-forms, 2026-12-14; S14a, S14b
     /// and S10's FH7, 2026-12-22), in SAP2000's words; the overview row is the Engine's own (SAP2000 exports none).</summary>
     public static (string Table, (string Key, string Value)[][] Rows)[] HingeM3Rows(SdbEdits.HingeM3 h)
@@ -5431,12 +5437,22 @@ public static partial class SdbSave
         var turn = h.Curvature ? "MC" : h.ByForce ? "FD" : "MR";
         var by = h.Curvature ? "CuSF" : h.ByForce ? "DisSF" : "RoSF";
         if (!h.YieldDispl) { general.Add(($"{turn}Pos{by}", N(h.DisplSF))); general.Add(($"{turn}Neg{by}", N(h.NegDisplSF ?? h.DisplSF))); }
-        general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", h.Kinematic ? "Kinematic" : "Isotropic")]);
+        general.AddRange([("LengthType", h.Relative ? "Relative" : "Absolute"), (h.Relative ? "SSRelLen" : "SSAbsLen", N(h.Length)), ("HysType", SdbEdits.Hystereses[h.Hysteresis])]);
+        var own = new List<(string, (string, string)[][])>();
+        static string Same(bool same) => same ? "Yes" : "No";
+        switch (h.Hysteresis)
+        {
+            case 3: general.AddRange(PivotFields.Select((f, i) => (f, N(h.Pivot[i])))); break;
+            case 4: own.Add((HysteresisTables[0], [[("EnrgyDegFac", N(h.Concrete))]])); break;
+            case 5: own.Add((HysteresisTables[1], [[("IsSymmetric", Same(h.BrbSymmetric)), .. BrbFields.Take(h.BrbSymmetric ? 4 : 8).Select((f, i) => (f, N(h.Brb[i])))]])); break;
+            case 6: own.Add((HysteresisTables[2], [[("IsSymmetric", Same(h.DegradingSymmetric)), .. DegradingFields.Take(h.DegradingSymmetric ? 6 : 12).Select((f, i) => (f, N(h.Degrading[i]))), ("StiffWtFac", N(h.DegradingStiffness)), ("LrgSmlWtFac", N(h.DegradingLargerSmaller))]])); break;
+        }
         return [
             ("HINGES DEF 01 - OVERVIEW", [[("AssignHinge", "No"), ("DOFType", h.DofType), ("Behavior", "Deformation Controlled")]]),
             ("HINGES DEF 02 - NONINTERACTING - DEFORM CONTROL - GENERAL", [[.. general]]),
             ("HINGES DEF 03 - NONINTERACTING - DEFORM CONTROL - FORCE-DEFORM", [.. HingePoints.Select((p, i) => new[] { ("DOFType", h.DofType), ("FDPoint", p), ("Force", N(h.Force[i])), ("Displ", N(h.Displ[i])) })]),
             ("HINGES DEF 04 - NONINTERACTING - DEFORM CONTROL - ACCEPTANCE", [.. HingeLimits.Select((p, i) => new[] { ("DOFType", h.DofType), ("ACPoint", p), ("ACPos", N(h.Positive[i])), ("ACNeg", N(h.Negative[i])) })]),
+            .. own,
         ];
     }
 
@@ -5575,9 +5591,11 @@ public static partial class SdbSave
                 case "HINGES DEF 02":
                 {
                     var r = rows[0];
-                    if (rows.Count != 1 || !Only(r, "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType", "MCPosMoSF", "MCNegMoSF")
+                    if (rows.Count != 1 || !Only(r, "PivotAlpha1", "PivotAlpha2", "PivotBeta1", "PivotBeta2", "PivotEta", "Symmetric", "BeyondE", "FDType", "UseYldForce", "UseYldDispl", "MRPosMoSF", "MRNegMoSF", "MRPosRoSF", "MRNegRoSF", "FDPosForSF", "FDNegForSF", "FDPosDisSF", "FDNegDisSF", "MCPosCuSF", "MCNegCuSF", "LengthType", "SSAbsLen", "SSRelLen", "HysType", "MCPosMoSF", "MCNegMoSF")
                         || !Word(r, "BeyondE", "To Zero") && !Word(r, "BeyondE", "Extrapolated") || !Word(r, "FDType", h.ByForce ? "Force-Displ" : "Moment-Rot") && (h.ByForce || !Word(r, "FDType", "Moment-Curve"))
-                        || !Word(r, "HysType", "Isotropic") && !Word(r, "HysType", "Kinematic") || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
+                        || S(r, "HysType").Length > 0 && !SdbEdits.Hystereses.Contains(S(r, "HysType"), StringComparer.OrdinalIgnoreCase) || S(r, "LengthType") is not ("" or "Absolute" or "Relative")) return null;
+                    var pivot = (double[])h.Pivot.Clone();
+                    for (var i = 0; i < 5; i++) if (!Num(r, PivotFields[i], ref pivot[i])) return null;
                     double mp = 1, mn = 1, rp = 1, rn = 1;
                     var relative = S(r, "LengthType") == "Relative";
                     var length = relative ? 0.1 : 1.0;
@@ -5586,7 +5604,7 @@ public static partial class SdbSave
                     var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
                     if (Flag(r, "Symmetric", true)) (mn, rn) = (mp, rp); // made symmetric: its negative side is its positive one's
                     h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length,
-                        Extrapolated = S(r, "BeyondE") == "Extrapolated", Kinematic = S(r, "HysType") == "Kinematic", Curvature = curved,
+                        Extrapolated = S(r, "BeyondE") == "Extrapolated", Hysteresis = Math.Max(0, Array.FindIndex(SdbEdits.Hystereses, w => w.Equals(S(r, "HysType"), StringComparison.OrdinalIgnoreCase))), Pivot = pivot, Curvature = curved,
                         NegForceSF = yf || mp == mn ? null : mn, NegDisplSF = yd || rp == rn ? null : rn };
                     break;
                 }
@@ -5610,9 +5628,31 @@ public static partial class SdbSave
                         if (!Num(r, "ACNeg", ref h.Negative[p])) return null;
                     }
                     break;
+                case "HINGES DEF 15":
+                {
+                    var factor = h.Concrete;
+                    if (rows.Count != 1 || !Only(rows[0], "EnrgyDegFac") || !Num(rows[0], "EnrgyDegFac", ref factor)) return null;
+                    h = h with { Concrete = factor };
+                    break;
+                }
+                case "HINGES DEF 16":
+                case "HINGES DEF 17":
+                {
+                    // The compression side of one that is the same both ways is its tension side.
+                    var brb = table[12] == '6';
+                    var (r, fields, v, same) = (rows[0], brb ? BrbFields : DegradingFields, (double[])(brb ? h.Brb : h.Degrading).Clone(), Flag(rows[0], "IsSymmetric", true));
+                    double stiffness = h.DegradingStiffness, sizes = h.DegradingLargerSmaller;
+                    if (rows.Count != 1 || !Only(r, [.. fields, "IsSymmetric", .. brb ? Array.Empty<string>() : ["StiffWtFac", "LrgSmlWtFac"]]) || !Num(r, "StiffWtFac", ref stiffness) || !Num(r, "LrgSmlWtFac", ref sizes)) return null;
+                    var half = fields.Length / 2;
+                    for (var i = 0; i < fields.Length; i++) if (same && i >= half) v[i] = v[i - half]; else if (!Num(r, fields[i], ref v[i])) return null;
+                    h = brb ? h with { Brb = v, BrbSymmetric = same } : h with { Degrading = v, DegradingSymmetric = same, DegradingStiffness = stiffness, DegradingLargerSmaller = sizes };
+                    break;
+                }
                 default: return null;
             }
-        return h;
+        // Values of a type it has not are SAP2000's own again.
+        return h with { Pivot = h.Hysteresis == 3 ? h.Pivot : DefaultHingeM3.Pivot, Concrete = h.Hysteresis == 4 ? h.Concrete : 0, Brb = h.Hysteresis == 5 ? h.Brb : DefaultHingeM3.Brb, BrbSymmetric = h.Hysteresis != 5 || h.BrbSymmetric,
+            Degrading = h.Hysteresis == 6 ? h.Degrading : DefaultHingeM3.Degrading, DegradingSymmetric = h.Hysteresis != 6 || h.DegradingSymmetric, DegradingStiffness = h.Hysteresis == 6 ? h.DegradingStiffness : 0, DegradingLargerSmaller = h.Hysteresis == 6 ? h.DegradingLargerSmaller : 0 };
     }
 
     /// <summary>A hinge's rows, in SAP2000's words, for the kinds <see cref="SdbEdits.PutHingeRows"/> writes.</summary>

@@ -24,8 +24,19 @@ public sealed partial class SdbEdits
         public string DofType => HingeTypes[Direction];
         /// <summary>Past point E the hinge keeps its last slope (Extrapolated) in place of dropping to zero (V4b's CPM-HG2).</summary>
         public bool Extrapolated { get; init; }
-        /// <summary>Kinematic hysteresis in place of isotropic (V4b's CPM-HG5).</summary>
-        public bool Kinematic { get; init; }
+        /// <summary>The hysteresis type's place in <see cref="Hystereses"/>: isotropic, kinematic (V4b's CPM-HG5) and five others, by ETABS's numbers for the
+        /// same record (K01-hinges; not proven in SAP2000, 2027-01-02).</summary>
+        public int Hysteresis { get; init; }
+        /// <summary>Each type's own values: pivot's alpha 1 and 2, beta 1 and 2 and eta; the concrete energy factor; BRB hardening's four a side; the
+        /// degrading type's six a side; whether both sides are the same; the degrading stiffness and larger-smaller weights.</summary>
+        public double[] Pivot { get; init; } = [10, 10, 0.7, 0.7, 0];
+        public double Concrete { get; init; }
+        public double[] Brb { get; init; } = [1, 25, 50, 0, 1, 25, 50, 0];
+        public bool BrbSymmetric { get; init; } = true;
+        public double[] Degrading { get; init; } = [1, 1, 1, 5, 10, 0, 1, 1, 1, 5, 10, 0];
+        public bool DegradingSymmetric { get; init; } = true;
+        public double DegradingStiffness { get; init; }
+        public double DegradingLargerSmaller { get; init; }
         /// <summary>Moment and curvature in place of moment and rotation (V4b's CPM-HG6).</summary>
         public bool Curvature { get; init; }
         /// <summary>The negative side's scale factors when they are not the positive side's (X3a, 2026-12-22: moment 11 and 12,
@@ -36,7 +47,10 @@ public sealed partial class SdbEdits
 
     // Where the fields are in the 7410 bytes (S14a against S14b and P9; S10 FH7 for the rotation scale factor; P12 and X3a for the
     // four scale factors, moment and rotation, positive then negative).
-    const int HYieldForce = 37, HYieldDispl = 38, HScale = 39, HLength = 71, HRelative = 79, HCurve = 80, HDispl = 114, HForce = 191, HPositive = 350, HNegative = 379, HSymmetric = 461, HExtrapolated = 602, HKinematic = 646;
+    const int HYieldForce = 37, HYieldDispl = 38, HScale = 39, HLength = 71, HRelative = 79, HCurve = 80, HDispl = 114, HForce = 191, HPositive = 350, HNegative = 379, HSymmetric = 461, HExtrapolated = 602, HHysteresis = 646,
+        HPivot = 692, HBrb = 770, HBrbSame = 834, HConcrete = 835, HDegrading = 878, HDegradingSame = 974, HDegradingWeights = 975;
+    /// <summary>The hysteresis types of a hinge in SAP2000's words, by their numbers in the file.</summary>
+    internal static readonly string[] Hystereses = ["Isotropic", "Kinematic", "Takeda", "Pivot", "Concrete", "BRB Hardening", "Degrading"];
     // One whole number of each interaction surface says how the hinge was made: 2 and 3 by the window (P9, S10 FH6 to FH8), 4 by a table or the API.
     static readonly int[] HingeMadeBy = [3847, 4691, 5535, 5923];
 
@@ -46,9 +60,11 @@ public sealed partial class SdbEdits
         if (h.Items?[^1].Bytes is not { Length: 7410 } b) return null;
         double At(int k) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(k));
         double[] Some(int k, int n) => [.. Enumerable.Range(0, n).Select(i => At(k + 8 * i) + 0.0)]; // + 0.0: SAP2000 keeps -0 at -B
-        if (b[0] is not (>= 1 and <= 6) || b[HYieldForce] > 1 || b[HYieldDispl] > 1 || b[HRelative] > 1 || b[HSymmetric] > 1 || b[HExtrapolated] > 1 || b[HKinematic] > 1 || b[HCurve] is not (1 or 2)) return null;
+        if (b[0] is not (>= 1 and <= 6) || b[HYieldForce] > 1 || b[HYieldDispl] > 1 || b[HRelative] > 1 || b[HSymmetric] > 1 || b[HExtrapolated] > 1 || b[HHysteresis] >= Hystereses.Length || b[HBrbSame] > 1 || b[HDegradingSame] > 1 || b[HCurve] is not (1 or 2)) return null;
         var hinge = new HingeM3(b[HSymmetric] == 1, b[HYieldForce] == 1, b[HYieldDispl] == 1, At(HScale), At(HScale + 8), b[HRelative] == 1, At(HLength),
-            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3)) { Direction = b[0], Extrapolated = b[HExtrapolated] == 1, Kinematic = b[HKinematic] == 1, Curvature = b[HCurve] == 2,
+            Some(HForce, 9), Some(HDispl, 9), Some(HPositive, 3), Some(HNegative, 3)) { Direction = b[0], Extrapolated = b[HExtrapolated] == 1, Hysteresis = b[HHysteresis],
+            Pivot = Some(HPivot, 5), Concrete = At(HConcrete), Brb = Some(HBrb, 8), BrbSymmetric = b[HBrbSame] == 1, Degrading = Some(HDegrading, 12), DegradingSymmetric = b[HDegradingSame] == 1,
+            DegradingStiffness = At(HDegradingWeights), DegradingLargerSmaller = At(HDegradingWeights + 8), Curvature = b[HCurve] == 2,
             NegForceSF = At(HScale) == At(HScale + 16) ? null : At(HScale + 16), NegDisplSF = At(HScale + 8) == At(HScale + 24) ? null : At(HScale + 24) };
         var mine = (byte[])b.Clone();
         foreach (var k in HingeMadeBy) if (mine[k] is 3 or 4) mine[k] = 2;
@@ -81,11 +97,15 @@ public sealed partial class SdbEdits
         Some(HDispl, h.Displ); Some(HForce, h.Force); Some(HPositive, h.Positive); Some(HNegative, h.Negative);
         if (h.Displ[3] == 0) At(HDispl + 24, -0.0);
         b[HSymmetric] = (byte)(h.Symmetric ? 1 : 0);
-        b[HExtrapolated] = (byte)(h.Extrapolated ? 1 : 0); b[HKinematic] = (byte)(h.Kinematic ? 1 : 0); b[HCurve] = (byte)(h.Curvature ? 2 : 1);
+        b[HExtrapolated] = (byte)(h.Extrapolated ? 1 : 0); BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(HHysteresis), h.Hysteresis); b[HCurve] = (byte)(h.Curvature ? 2 : 1);
+        Some(HPivot, h.Pivot); At(HConcrete, h.Concrete); Some(HBrb, h.Brb); b[HBrbSame] = (byte)(h.BrbSymmetric ? 1 : 0);
+        Some(HDegrading, h.Degrading); b[HDegradingSame] = (byte)(h.DegradingSymmetric ? 1 : 0); At(HDegradingWeights, h.DegradingStiffness); At(HDegradingWeights + 8, h.DegradingLargerSmaller);
     }
 
-    static void Check(string name, HingeM3 h)
+    void Check(string name, HingeM3 h)
     {
+        if (h.Pivot.Append(h.Concrete).Concat(h.Brb).Concat(h.Degrading).Append(h.DegradingStiffness).Append(h.DegradingLargerSmaller).Any(v => !double.IsFinite(v))) throw Refused($"hinge property {name} with a hysteresis value that is not a number");
+        if (h.Hysteresis > 1) NotProven($"the {Hystereses[h.Hysteresis]} hysteresis of hinge property {name}");
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
         if (h.Curvature && h.Direction is not (5 or 6)) throw Refused($"hinge property {name} of {h.DofType} by curvature");
         if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");
