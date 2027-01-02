@@ -50,7 +50,8 @@ public sealed partial class SdbEdits
     /// <summary>A body constraint's six degrees of freedom, or null when the record is not one as P1 shows it.</summary>
     internal static bool[]? BodyDofs(Value c)
     {
-        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number != 0 || c.Items is not { Count: 13 } || c.Items[3].Items is not { Count: 6 } six) return null;
+        // An older file's body has axis 4 (Auto), 26.3's none: a body has no axis (2027-01-02).
+        if (c.Field("Type")?.Number != 1 || c.Field("Axis")?.Number is not (0 or 4) || c.Items is not { Count: 13 } || c.Items[3].Items is not { Count: 6 } six) return null;
         var rest = ConstraintRest(c);
         if (rest.Length != 18 + BodyRest.Length || !rest.AsSpan(22).SequenceEqual(BodyRest.AsSpan(4))) return null;
         var ints = six.Select(v => (byte)v.Number).Concat(rest.Take(18)).ToArray();
