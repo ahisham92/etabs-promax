@@ -1331,7 +1331,7 @@ public static partial class EdbSave
         // The run record's and the dimension record's items (EdbEdits.RunOptions.cs), rebar and tendon sizes changed, a strip moved.
         + @"|^analysis option |^tolerance |^rebar size .+: |^tendon section .+: |^strip .+: other points"
         // An area's assignments whose fields SAFE 20.1's record has with ETABS's values in them (RC-PN, 2026-12-24).
-        + @"|^area .+: (auto edge constraint|restraints added on its edges|local axis angle) "
+        + @"|^area .+: (auto edge constraint|restraints added on its edges|local axis angle|rib location) "
         // A load case changed (EdbEdits.CaseChanges.cs) and a line spring renamed or deleted (EdbEdits.LineSprings.cs).
         + @"|^add (modal Ritz|staged construction) case |^load case .+: (made |loads |starts from |geometric nonlinearity |MAXMODES |MINMODES |EIGEN|hyperstatic of |taken off )|^(rename|delete) line spring "
         // A combination of the file given another type, other loads or notes (EdbEdits.ChangeCombination), and the patterns' order.
@@ -4404,8 +4404,8 @@ public static partial class EdbSave
         // An object's rows as the .EDB can hold them (AssignRowsView): the ones written from the records (added mass,
         // partial fixity, insertion, a beam's LLRF) are compared there (AssignRowSteps, OverwritesReadBack).
         foreach (var a in m.PointAssigns) Add("joint", a.Point + "@" + a.Story, AssignRowsView(a.Tables));
-        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(SafeKept.WithoutKept(m, a.Tables)));
-        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(SafeKept.WithoutKept(m, a.Tables)));
+        foreach (var a in m.LineAssigns) Add("frame", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
+        foreach (var a in m.AreaAssigns) Add("area", a.Label + "@" + a.Story, AssignRowsView(a.Tables));
         return d;
     }
 

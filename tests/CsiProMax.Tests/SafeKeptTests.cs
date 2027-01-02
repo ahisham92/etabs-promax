@@ -240,6 +240,34 @@ static class SafeKeptTests
                 }
                 finally { Directory.Delete(dir, true); }
             });
+        if (Environment.GetEnvironmentVariable("CPM_SAFE22_FDB") is { Length: > 0 } raft && File.Exists(raft))
+            yield return ("safe22 gap 55: a real SAFE 22.7 file's cracked cases are read, and it takes a floor cracking analysis and a slab's rib location itself", () =>
+            {
+                var dir = Directory.CreateTempSubdirectory("cpm-kept-").FullName;
+                try
+                {
+                    var work = Path.Combine(dir, "a.FDB");
+                    File.Copy(raft, work); File.SetAttributes(work, FileAttributes.Normal);
+                    const string cracks = SafeKept.Prefix + SafeKept.CrackedCase;
+                    var engine = new OfflineEtabs(ProgramModelOpen.ReadItself(work)!.Model);
+                    string Cracked(StructuralModel m) => string.Join("\n", SafeKept.All(m).Where(x => x.Table == cracks && x.Name != "Cracked 55").Select(x => x.Name + "|" + string.Join(",", x.Row.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + "=" + kv.Value))));
+                    var was = Cracked(engine.Model);
+                    Check(was.Contains("Cracked (Short Term)", StringComparison.Ordinal) && was.Contains("Cracked (Long Term)", StringComparison.Ordinal) && was.Contains("Maximum Iterations=30", StringComparison.Ordinal) && was.Contains("Aging Coefficient=0.8", StringComparison.Ordinal) && was.Contains("Shrinkage Strain=0.0005", StringComparison.Ordinal), "its own cracked cases: " + was);
+                    Run(engine, "define_load_case", new { name = "Cracked 55", type = "Nonlinear Static", loads = new[] { new { pattern = engine.Model.LoadPatterns[0].Name, factor = 1.0 } } });
+                    Dictionary<string, string> row = new() { ["Cracking Analysis"] = "Cracked (Long Term)", ["Creep and Shrinkage Option"] = "From Material Properties", ["Age"] = "3650", ["Creep Coefficient"] = "2.2", ["Shrinkage Strain"] = "0.0004", ["Aging Coefficient"] = "0.7", ["Relative Convergence Tolerance"] = "0.01", ["Maximum Iterations"] = "40" };
+                    Run(engine, "define_table_rows", new { table = cracks, name = "Cracked 55", rows = new[] { row } });
+                    var slab = engine.Model.AreaAssigns.First(a => engine.Model.Area(a.Label)?.Kind == AreaKind.Floor); var at = slab.Label + "@" + slab.Story;
+                    Run(engine, "assign_shell_data", new { objects = new[] { at }, tables = new Dictionary<string, object> { [SafeKept.RibTable] = new[] { new { X = "1.25", Y = "-2.5" } } } });
+                    var said = engine.SaveIntoOpenedFile() ?? "";
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal) && said.Contains("rib location", StringComparison.Ordinal) && said.Contains("floor cracking analysis", StringComparison.Ordinal) && said.Contains("ot proven", StringComparison.Ordinal) && !File.Exists(SafeKept.FileFor(work)), "the save: " + said);
+                    var back = ProgramModelOpen.ReadItself(work)!.Model;
+                    var got = SafeKept.All(back).Single(x => x.Table == cracks && x.Name == "Cracked 55").Row;
+                    foreach (var (k, v) in row) Check(got.GetValueOrDefault(k) == v, $"{k} came back as {got.GetValueOrDefault(k)}, not {v}");
+                    Check(Cracked(back) == was, "its own cracked cases changed:\n" + was + "\n" + Cracked(back));
+                    Check(back.AreaAssigns.Where(a => a.Tables?.ContainsKey(SafeKept.RibTable) == true).ToList() is [var one] && one.Label == slab.Label && one.Tables![SafeKept.RibTable][0] is { } r && r["X"] == "1.25" && r["Y"] == "-2.5", "the rib location is not back on its slab alone");
+                }
+                finally { Directory.Delete(dir, true); }
+            });
         if (Environment.GetEnvironmentVariable("CPM_SAFE20_OWN") is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "safe20-RC-PN-asis.FDB"))) yield break;
         foreach (var t in InTheFile(folder)) yield return t;
         yield return ("safe20 kept 12-23: a .FDB takes the orthotropic slab and the line spring's options, and opens with them again", () =>

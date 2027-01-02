@@ -10797,10 +10797,12 @@ function etfRead(f, key) {
   for (const [label, ...n] of k[2]) { const i = col(F, ...n); if (i >= 0) out.ids.push(narrow(label, i)); }
   const at = n => { const i = col(F, n); return i < 0 ? -1 : i; }, loc = at("Location"), st = at("Station"), jt = at("Joint"), el = at("ShellElm");
   if (/^(Beam|Column|Brace) Force$/.test(f.type) && st >= 0 || f.type === "Pier Force" && loc >= 0) {
-    // ETABS asks for a distance along the object, relative first; the table has the object's stations, and a place between two of them is in no table.
+    // ETABS asks for a distance along the object, relative first; the table has the object's stations.
     const pier = f.type === "Pier Force", u = at("UniqueName"), m = P.model || {}, one = left[0] && left[0][0], fr = !pier && one && u >= 0 && (m.frames || []).find(x => String(x[0]) === String(one[u])), sy = pier && (m.stories || []).find(x => x.name === f.id.Story);
     const place = a => pier ? /^top$/i.test(a[0][loc]) ? 1 : 0 : +a[0][st], far = pier ? 1 : left.reduce((a, b) => Math.max(a, place(b)), 0), L = pier ? sy && sy.height || 1 : fr ? Math.hypot(fr[7] - fr[4], fr[8] - fr[5], fr[9] - fr[6]) || far : far || 1, rel = (f.id.lt = f.id.lt || "Relative Distance") === "Relative Distance"; if (!isNum(f.id.st)) f.id.st = "0";
-    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far); left = left.filter(a => Math.abs(place(a) - want) < 1e-3 * (pier ? 1 : L)).slice(0, 1); out.long = L;
+    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far), near = pier ? 1e-3 : all.reduce((a, b) => Math.min(a, Math.abs(b - want)), Infinity) + 1e-6 * L; out.long = L;
+    // Between two stations ETABS takes the nearest, and where two elements meet the one that begins there (B1 of RS1P at 0.1 and 0.13, 2027-01-02).
+    left = left.filter(a => Math.abs(place(a) - want) < near).slice(pier ? 0 : -1).slice(0, 1);
     if (!left.length && all.length) out.none = `ETABS's table has this ${f.type.split(" ")[0].toLowerCase()}'s forces at ${[...new Set(all)].sort((a, b) => a - b).map(x => +(rel && !pier ? x / L : pier && !rel ? x * L : x).toFixed(4)).join(", ")} only.`; // ETABS itself
     out.more.push(["Location Type", "lt", ["Relative Distance", "Absolute Distance"]], [rel ? "Relative Distance" : `Absolute Distance (${etrUnits().l})`, "st", null]);
   }
@@ -12301,7 +12303,7 @@ function gridHtml(rows, live) {
     const me = "r" + (id++), ed = live && r.edit, u = r.unit ? ` <span class="pgu">(${esc(r.unit)})</span>` : "", shut = r.kids && (r.head ? r.open === false : !r.open);
     const val = ed ? (r.edit.type === "select"
       ? `<select data-ed="${esc(r.edit.key)}">${opts(r.edit.options, String(r.v))}</select>`
-      : `<input data-ed="${esc(r.edit.key)}" value="${esc(r.v)}" ${r.edit.type === "num" ? 'inputmode="decimal"' : ""}>`) : live && r.form ? `<span class="pgv">${esc(r.v)}</span><button class="pgf" data-form="${esc(r.form)}" aria-label="${esc(r.n)}...">...</button>` : `<span class="${r.grey ? "pgg" : ""}">${esc(r.v)}</span>`;
+      : `<input data-ed="${esc(r.edit.key)}" value="${esc(r.v)}" ${r.edit.type === "num" ? 'inputmode="decimal"' : ""}>`) : live && r.form ? `<span class="pgv">${esc(r.v)}</span><button class="pgf" data-form="${esc(r.form)}" aria-label="${esc(r.n)}...">...</button>` : `<span class="${r.grey ? "pgg" : ""}">${esc(r.said ?? r.v)}</span>`;
     const mark = `<td class="pgm">${r.kids ? `<button class="pgx${shut ? " shut" : ""}" data-x="${me}" aria-label="${shut ? "Open" : "Close"}">${shut ? "▸" : "▾"}</button>` : ""}</td>`, pad = 4 + Math.max(0, depth - 1) * 22;
     if (r.head) html += `<tr class="pgh" data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}">${mark}<td colspan="2">${esc(r.n)}</td></tr>`;
     else html += `<tr data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}" ${r.unit ? `data-u="${esc(r.unit)}"` : ""} class="${r.grey ? "pgoff " : ""}${r.ro ? "pgro" : ""}">${mark}<td class="pgn" style="padding-left:${pad}px" title="${esc(r.n)}">${esc(r.n)}${u}</td><td>${val}</td></tr>`;
@@ -12457,7 +12459,7 @@ function infoPolar(v) {
 }
 const infoRo = {ro: true}, infoPick = (key, options) => ({key, type: "select", options}), infoYesNo = key => infoPick(key, ["No", "Yes"]);
 function infoJointRows(o, now, ends, labels) {
-  const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link) return labels[i].replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
+  const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link || program === "etabs") return String(labels[i] || "").replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
   const at = q => q.map(v => infoLenText(D.show(v))).join("; ") + (D.label ? " " + D.label : "");
   return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link || o.type === "f" && program === "etabs" && n ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
 }
@@ -12502,13 +12504,15 @@ function infoFrameRows(o, L, now) {
   const labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), yes = b => b ? "Yes" : "No", user = now.offset_user ?? !!(now.offset_i || now.offset_j), eo = tb("End Length Offsets"), slab = infoTable(now, "Area Assignments - Slab Line Releases")[0] || {};
   // Automatic end offsets: ETABS's own, kept in its file as shares of the length (C2 of C1.EDB: 0 and 600); blank when the file has none.
   const endsOf = now.worked_out || {}, whole = o.curve ? o.curve.slice(1).reduce((t, q, i) => t + len(sub(q, o.curve[i])), 0) : o.a && o.b ? len(sub(o.b, o.a)) : 0, autoEnd = e => endsOf.offset_i !== undefined ? infoNum(DS.show(endsOf["offset_" + e] * whole)) : "";
+  // An auto select list is said with the size in use before it, "W18X46 (A-CompBm)": the one of the last design in the file, else the list's start.
+  const list = (L.pd.frame_sections || []).find(s => s.name === o.section) || {}, size = etabs && /^auto select/i.test(list.shape || "") ? endsOf.size || (list.extras || {}).StartSect : "", sized = size ? `${size} (${o.section})` : o.section;
   const card = String(now.cardinal || 10), cards = cardinals.map((t, i) => [String(i + 1), t.replace(/^(\d+) (.*)$/, "$1 - $2")]), wall = o.kind === "column", U = (n, v, more) => pr(n, v, null, null, {...infoRo, ...more});
   return infoHead("Assignments", [
-    pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
+    pr("Section Property", o.section || "None", null, infoPick("section", (sections.includes(o.section) ? sections : ["None"].concat(sections)).map(s => s === o.section ? [s, sized] : s)), {said: sized}),
     // Neither of these two is in the pictures, whose frames have none: a frame that has one says so.
     conn && etabs ? pr("Moment Frame Beam Type", conn, null, null, {form: "fBeamConn"}) : null,
     infoModifiers(now, L.pd.frame_modifiers),
-    pr("End Releases", ri.length || rj.length ? "Yes" : "None", ends.map(k => pr(relName[k], startEnd(ri.includes(k), rj.includes(k)), [pr("Start", yes(ri.includes(k)), null, infoYesNo("reli:" + k)), pr("End", yes(rj.includes(k)), null, infoYesNo("relj:" + k)),
+    pr("End Releases", !(ri.length || rj.length) ? "None" : etabs ? ends.filter(k => ri.includes(k) || rj.includes(k)).map(k => k.replace(/^M([23])$/, "M$1$1")).join("; ") : "Yes", ends.map(k => pr(relName[k], startEnd(ri.includes(k), rj.includes(k)), [pr("Start", yes(ri.includes(k)), null, infoYesNo("reli:" + k)), pr("End", yes(rj.includes(k)), null, infoYesNo("relj:" + k)),
       ...fix.filter(([n]) => n.replace(/[ _]?(I|J|Start|End)$/i, "") === k).map(([n, v]) => U("Spring " + n, infoNum(v)))])), null, {form: "fReleases"}),
     etabs && o.kind === "beam" ? pr("Slab Line Releases", ["ShearL", "MomentL", "ShearR", "MomentR"].some(k => infoYes(slab[k])) ? "Yes" : "None", [["Left Vert. Disp. (Shear)", "ShearL"], ["Left Rotn. (Moment)", "MomentL"], ["Right Vert. Disp. (Shear)", "ShearR"], ["Right Rotn. (Moment)", "MomentR"]].map(([n, k]) => pr(n, yes(infoYes(slab[k])), null, infoYesNo("slr:" + k)))) : null,
     pr("End Length Offsets", user ? "User" : "Auto", [pr("Auto from Connectivity", yes(!user), null, null, {form: "fOffsets"}), ...["i", "j"].map(e => user ? pr("End " + e.toUpperCase(), infoNum(DS.show(now["offset_" + e] || 0)), null, {key: "offset_" + e, type: "num"}, {unit: DS.label}) : U("End " + e.toUpperCase(), autoEnd(e), {unit: DS.label})),
@@ -12553,11 +12557,11 @@ function infoOverwrites(o, L, now) {
   const col = o.kind === "column", tables = Object.keys(L.pd.assign_tables || {}).filter(t => /Overwrites - /.test(t)), of = re => tables.find(t => re.test(t) && (!/^Concrete (Beam|Column)/.test(t) || new RegExp(col ? "Column" : "Beam").test(t)));
   const sec = (L.pd.frame_sections || []).find(s => s.name === o.section) || {}, mat = ((L.defs.materials || []).find(m => m.name === sec.material) || {}).type || "", shape = String(sec.shape || sec.type || "");
   const had = Object.keys(now.designed || {})[0] || tables.find(t => infoTable(now, t).length && fams.some(f => f[1].test(t)));
-  const name = (fams.find(f => had && f[1].test(had)) || [])[0] || (/joist/i.test(shape) ? "Steel Joist Design" : /encased|filled/i.test(shape) ? "Composite Column Design" : /^concrete/i.test(mat) ? "Concrete Frame Design" : /^steel/i.test(mat) ? "Steel Frame Design" : "No Design");
+  const name = now.procedure || (ownColours.designed || {})[o.name] || (fams.find(f => had && f[1].test(had)) || [])[0] || (/joist/i.test(shape) ? "Steel Joist Design" : /encased|filled/i.test(shape) ? "Composite Column Design" : /^concrete/i.test(mat) ? "Concrete Frame Design" : /^steel/i.test(mat) ? "Steel Frame Design" : "No Design");
   const table = had || of((fams.find(f => f[0] === name) || [])[1] || /^$/), me = {...now, kindOf: o.kind}, items = table ? etgOverItems(table, L.pd, [me]) : [], was = items.map(x => [x.v, x.user]), st = {red: new Set(), picked: new Set(), cur: null}, tabs = /^Composite Beam/.test(table || "") ? etgOverTabs : null; let at = 0;
   items.forEach(x => { if (x.rowsOf) { const n = infoTable(now, x.rowsOf).length; x.v = String(n); x.user = n > 0; } });
   const html = `${etgOverCss}<div class="infOv ${tabs ? "etgComp" : ""}"><div style="min-width:0;height:100%;display:flex;flex-direction:column">${tabs ? `<div class="etgTabs">${tabs.map((t, i) => `<button type="button" data-ot="${i}" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` : ""}<div class="etgWrap" style="flex:1;min-height:0"></div></div><div class="etgDesc"></div></div>`;
-  return {tabs: [["Design", infoHead("Design", [pr("Design Procedure", name, null, null, {form: "@m:etg:procedure:"})])], ["Design Overwrites", table ? html : ""]],
+  return {tabs: [["Design", infoHead("Design", [pr("Design Procedure", name, null, null, {form: "@m:etg:procedure:"})])], ...(name === "Composite Beam Design" ? [] : [["Design Overwrites", table ? html : ""]])], // a composite beam's form has no such tab, designed or not (pictured 2027-01-02)
     save: () => { const list = items.filter(x => st.red.has(x)); return !list.length ? null : async () => { const row = {...(infoTable(now, table)[0] || {})}; for (const it of list) { if (it.put) it.put(row, it.v); else if (it.user) row[it.k] = it.v; else delete row[it.k]; }
       const j = await hmRun("assign_frame_data", {objects: [o.name], tables: {[table]: Object.values(row).some(x => x !== "") ? [row] : []}}, true); return j.ok ? null : j.error; }; },
     wire: d => { const w = d.querySelector(".infOv .etgWrap"); if (!w) return; const box = d.querySelector(".infOv .etgDesc"), pg = w.closest(".pgwrap"); pg.style.cssText += "border:0;background:none;overflow:hidden";
@@ -12986,7 +12990,7 @@ async function infoOpen(id, given) {
     extra.push(["Comments", notes.map(c => `<div class="card comment"><div class="who">${esc(c.by || "Reviewer")} · ${esc(String(c.at || "").replace("T", " ").slice(0, 16))}</div>${esc(c.text)}</div>`).join("") + `<div class="row"><textarea class="iText" placeholder="Write a review comment on ${esc(o.name)}"></textarea></div><button class="iAdd">Add comment</button>`]);
   }
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
-  const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
+  const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over && over.tabs.length > 1 ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
     id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, window.cpmLive ? "unique" : ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : o.type === "a" && live && now.opening && program === "etabs" ? [["Design", ""]] : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),

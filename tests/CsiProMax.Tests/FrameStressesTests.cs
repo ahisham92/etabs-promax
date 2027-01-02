@@ -17,14 +17,22 @@ static class FrameStressesTests
     static readonly string[] F6 = ["P", "V2", "V3", "T", "M2", "M3"];
 
     /// <summary>A program with frames B1 to B3 (one section), C1 (a general section, S11 only) and a tendon T1 that is not in its list of frames.</summary>
-    sealed class Sap(ICsiLink inner) : TesterBugTests.Forward(inner)
+    sealed class Sap(ICsiLink inner) : TesterBugTests.Forward(inner), ICsiLink
     {
         internal readonly List<string> Asked = [];
         internal Func<string, string, string, string> Changed = (_, _, v) => v;
         internal readonly Dictionary<string, double[][]> Forces = [];
         internal static readonly (string Frame, double Station)[] Places = [("B1", 0), ("B1", 2.5), ("B2", 0), ("B2", 1), ("B2", 1), ("B2", 2.35714285714), ("B2", 3), ("B3", 0), ("B3", 4), ("C1", 0), ("C1", 3), ("T1", 0), ("T1", 7)];
         public override CsiProgram Program => CsiProgram.Sap2000;
-        public override IReadOnlyList<FrameRow> Frames() => [.. new[] { ("B1", "B"), ("B2", "B"), ("B3", "B"), ("C1", "C") }.Select(f => new FrameRow(f.Item1, f.Item2, "", "beam", 0, 0, 0, 1, 0, 0))];
+        /// <summary>The frames each group held its rows were asked for, and whether the program gives rows by a group.</summary>
+        internal readonly List<string> ByGroup = [];
+        internal bool Groups, Listed;
+        public TableData? ReadTableOf(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, IReadOnlyCollection<string> frames)
+        {
+            ByGroup.Add(string.Join(",", frames.Order(StringComparer.Ordinal)));
+            return Groups && ReadTable(key, cases, combos) is var all ? new(all.Fields, all.Rows.Where(r => frames.Contains(r[0])).ToList()) : null;
+        }
+        public override IReadOnlyList<FrameRow> Frames() => [.. new[] { ("B1", "B"), ("B2", "B"), ("B3", "B"), ("C1", "C"), ("T1", "T") }.Where(f => Listed || f.Item1 != "T1").Select(f => new FrameRow(f.Item1, f.Item2, "", "beam", 0, 0, 0, 1, 0, 0))];
         public override IReadOnlyList<TableName> Tables() => [new(Pack.Stresses, Pack.Stresses, false, 0)];
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
@@ -272,6 +280,29 @@ static class FrameStressesTests
             }
         }));
 
+        yield return ("the frame stresses of a large model are learnt from and checked on some of its members, asked for by a group (S1's 97 s, 2027-01-02)", () => With((link, folder, cases) =>
+        {
+            var was = FrameStresses.WholeTo;
+            try
+            {
+                FrameStresses.WholeTo = 5;
+                (link.Groups, link.Listed) = (true, true);
+                string Make() { FrameStresses.Forget(folder); link.ByGroup.Clear(); return string.Join(" / ", FrameStresses.Make(link, Content(), folder, new HashSet<string> { "FrameForce" }, null, Defs)); }
+                var said = Make();
+                Check(said.Contains("is SAP2000's own", StringComparison.Ordinal) && said.Contains("checked on every value of 5 members", StringComparison.Ordinal) && link.ByGroup.Count >= 4, said + ": " + string.Join("; ", link.ByGroup));
+                foreach (var c in new[] { "DEAD", "LIVE", "TWIST", "WIND", "RS", "ULT", "ENV", "SPEC" })
+                    Same(link.Rows(c, c is "ULT" or "ENV" or "SPEC" ? "Combination" : "LinStatic"), NumericResults.Tables(folder, "S", [Pack.Stresses], [c], [], [], Defs)![Pack.Stresses]!.AsObject(), c);
+                link.Changed = (c, f, v) => c == "ENV" && f == "S11" ? "7" : v;
+                said = Make();
+                Check(said.Contains("ENV is not the same", StringComparison.Ordinal), "a wrong one is found: " + said);
+                // A program that gives no rows by a group is asked for whole load cases, once it has said so.
+                (link.Groups, link.Changed) = (false, (_, _, v) => v);
+                said = Make();
+                Check(said.Contains("checked on every value of ULT", StringComparison.Ordinal) && link.ByGroup.Count == 1, said);
+            }
+            finally { FrameStresses.WholeTo = was; }
+        }));
+
         if (Environment.GetEnvironmentVariable("CPM_ROUNDED_STRESSES") is { Length: > 0 } rounded)
             yield return ("the rounded frame stresses of a real SAP2000 model, made from its frame forces, are taken as its own", () => RealRounded(rounded));
 
@@ -279,8 +310,17 @@ static class FrameStressesTests
             yield return ("the frame stresses of a real SAP2000 model, made from its frame forces, are SAP2000's own rows", () => Real(real));
     }
 
-    sealed class RealSap(ICsiLink inner, Dictionary<string, List<string[]>> rows, List<FrameRow> frames) : TesterBugTests.Forward(inner)
+    sealed class RealSap(ICsiLink inner, Dictionary<string, List<string[]>> rows, List<FrameRow> frames) : TesterBugTests.Forward(inner), ICsiLink
     {
+        internal int Given;
+        public TableData? ReadTableOf(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, IReadOnlyCollection<string> only)
+        {
+            if (Environment.GetEnvironmentVariable("CPM_ROUNDED_WHOLE") is not null) return null;
+            var all = ReadTable(key, cases, combos);
+            TableData part = new(all.Fields, all.Rows.Where(r => only.Contains(r[0])).ToList());
+            Given += part.Rows.Count;
+            return part;
+        }
         public override CsiProgram Program => CsiProgram.Sap2000;
         public override IReadOnlyList<FrameRow> Frames() => frames;
         public override IReadOnlyList<TableName> Tables() => [new(Pack.Stresses, Pack.Stresses, false, 0)];
@@ -296,6 +336,7 @@ static class FrameStressesTests
         try
         {
             var rows = File.ReadLines(Path.Combine(from, "stresses.tsv")).Select(l => l.Split('\t')).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
+            if (Environment.GetEnvironmentVariable("CPM_ROUNDED_CASES")?.Split(',') is { } some) foreach (var c in rows.Keys.Except(some).ToList()) rows.Remove(c); // only some of its load cases
             var frames = File.ReadLines(Path.Combine(from, "frames.tsv")).Select(l => l.Split('\t')).Select(f => new FrameRow(f[0], f[1], "", "", 0, 0, 0, 1, 0, 0)).ToList();
             var cases = rows.Keys.ToArray();
             File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray("FrameForce"), ["complete"] = true }.ToJsonString());
@@ -307,9 +348,45 @@ static class FrameStressesTests
                 foreach (var n in (string[])["ObjSta", "ElmSta", "StepNum", .. F6]) one.Numbers.Add((n, lines.Skip(1).Select(r => double.Parse(r[Array.IndexOf(lines[0], n)], Inv)).ToArray()));
                 NumericResults.Keep(folder, "FrameForce", c, one);
             }
-            var said = string.Join(" / ", FrameStresses.Make(new RealSap(new OfflineEtabs(), rows, frames), Content(), folder, new HashSet<string> { "FrameForce" }));
-            Console.WriteLine("      " + said);
-            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal), said);
+            // its combination as SAP2000 makes it: the rounded stresses of two load cases times 1.2 and 1.7, rounded again (ULT, 22.81 at frame 1000)
+            static double N(string v) => double.TryParse(v, NumberStyles.Float, Inv, out var d) ? d : 0;
+            static string Two(double d) => d == 0 ? "0" : Math.Abs(d) >= 0.1 ? Math.Round(d, 2).ToString("0.##", Inv) : d.ToString("G4", Inv);
+            rows["ULT"] = rows[cases[0]].Zip(rows[cases[1]], (x, y) =>
+            {
+                var r = (string[])x.Clone();
+                (r[2], r[3]) = ("ULT", "Combination");
+                double On(int k) => 1.2 * N(x[k]) + 1.7 * N(y[k]);
+                double s = On(7), t = On(8) * On(8) + On(9) * On(9), q = Math.Sqrt(s * s / 4 + t);
+                double[] six = [s, On(8), On(9), s / 2 + q, s / 2 - q, Math.Sqrt(s * s + 3 * t)];
+                for (var k = 0; k < 6; k++) if (r[7 + k].Length > 0) r[7 + k] = Two(six[k]);
+                return r;
+            }).ToList();
+            var defs = new Dictionary<string, Combos.Def> { ["ULT"] = new("ULT", Combos.Kind("Linear Add"), [(cases[0], false, 1.2), (cases[1], false, 1.7)]) };
+            var sap = new RealSap(new OfflineEtabs(), rows, frames);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var said = string.Join(" / ", FrameStresses.Make(sap, Content(), folder, new HashSet<string> { "FrameForce" }, null, defs));
+            Console.WriteLine($"      {said} ({watch.Elapsed.TotalSeconds:0.0} s, {sap.Given:N0} of {rows.Values.Sum(r => r.Count):N0} rows asked for by a group)");
+            Check(said.Contains("is SAP2000's own", StringComparison.Ordinal) && said.Contains("of ULT", StringComparison.Ordinal) && !said.Contains("not given", StringComparison.Ordinal), said);
+            // Learnt from a part of the members, every row of every load case is looked at all the same: how far off the furthest is.
+            foreach (var c in cases.Append("ULT"))
+            {
+                var t = NumericResults.Tables(folder, "S", [Pack.Stresses], [c], [], [], defs)![Pack.Stresses]!.AsObject();
+                var at = t["fields"]!.AsArray().Select(f => f!.ToString()).ToList();
+                var mine = new Dictionary<string, JsonArray>();
+                foreach (var r in t["rows"]!.AsArray()) mine[r![at.IndexOf("FrameElem")] + "|" + Math.Round(double.Parse(r[at.IndexOf("ElemStation")]!.ToString(), Inv), 3) + "|" + r[at.IndexOf("Point")]] = r.AsArray();
+                var (off, seen, far, where) = (0.0, 0, 0, "");
+                foreach (var r in rows[c])
+                    if (mine.TryGetValue(r[25] + "|" + Math.Round(double.Parse(r[26], Inv), 3) + "|" + r[4], out var m))
+                        for (var k = 7; k < 13; k++)
+                        {
+                            if (r[k].Length == 0) continue;
+                            var d = Math.Abs(N(r[k]) - N(m[at.IndexOf(Fields[k])]!.ToString()));
+                            seen++;
+                            if (d > 0.0051 + 1e-4 * Math.Abs(N(r[k]))) far++;
+                            if (d > off) (off, where) = (d, $"frame {r[0]} at {r[1]}, point {r[4]}: {Fields[k]} {r[k]}, made {m[at.IndexOf(Fields[k])]}");
+                        }
+                Console.WriteLine($"      {c}: {seen:N0} values, {far} more than the last digit off, the furthest {off:0.0000} ({where})");
+            }
         }
         finally { Directory.Delete(folder, true); }
     }

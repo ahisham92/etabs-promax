@@ -177,8 +177,11 @@ internal static class EarlyTables
                 var n = m.Mode.ToString(CultureInfo.InvariantCulture);
                 string[] name = sap ? [called[c], "Mode", n] : [called[c], n];
                 string N(double v, int digits) => Math.Round(v, digits).ToString("G12", CultureInfo.InvariantCulture);
-                periods.Add([.. name, N(m.Period, 3), N(m.Frequency, 3), N(m.CircularFrequency, 4), N(m.Eigenvalue, 4)]);
-                if (modal.FromProgram) masses.Add([.. name, N(m.Period, 3), .. m.Ratio.Take(3).Concat(m.Sum.Take(3)).Concat(m.Ratio.Skip(3)).Concat(m.Sum.Skip(3)).Select(v => N(v, 4))]);
+                // SAP2000 writes six decimals, four digits of what is smaller than that, and five digits of the last three (S1, 2027-01-02)
+                string S(double v) => Math.Abs(v) < 1e-5 ? v.ToString("G4", CultureInfo.InvariantCulture) : N(v, 6);
+                string Five(double v) => v.ToString("G5", CultureInfo.InvariantCulture);
+                periods.Add(sap ? [.. name, S(m.Period), Five(m.Frequency), Five(m.CircularFrequency), Five(m.Eigenvalue)] : [.. name, N(m.Period, 3), N(m.Frequency, 3), N(m.CircularFrequency, 4), N(m.Eigenvalue, 4)]);
+                if (modal.FromProgram) masses.Add([.. name, sap ? S(m.Period) : N(m.Period, 3), .. m.Ratio.Take(3).Concat(m.Sum.Take(3)).Concat(m.Ratio.Skip(3)).Concat(m.Sum.Skip(3)).Select(v => sap ? S(v) : N(v, 4))]);
             }
         }
         string[] mode = sap ? ["OutputCase", "StepType", "StepNum"] : ["Case", "Mode"];

@@ -103,6 +103,9 @@ public static class DesignChoices
         rows.Add(new() { ["Kind"] = kind, ["Item"] = item, ["Value"] = value });
     }
 
+    /// <summary>The design procedure the user gave a frame, by its name in the form; null when it is the program's choice.</summary>
+    public static string? ProcedureOf(LineAssign a) => PropertyDefs.Value(a.Extra, ProcedureWord) is { } word ? Array.Find(Procedures, p => p.Word == E2kText.Unquote(word)).Name ?? E2kText.Unquote(word) : null;
+
     /// <summary>What the forms show of a design (or of "procedure" by frame, "pier_sections" by name).</summary>
     public static Dictionary<string, string> Read(StructuralModel m, string kind)
     {
@@ -111,7 +114,7 @@ public static class DesignChoices
         if (kind == "procedure")
         {
             foreach (var a in m.LineAssigns)
-                if (PropertyDefs.Value(a.Extra, ProcedureWord) is { } word) o[FrameName(a)] = Array.Find(Procedures, p => p.Word == E2kText.Unquote(word)).Name ?? E2kText.Unquote(word);
+                if (ProcedureOf(a) is { } own) o[FrameName(a)] = own;
             return o;
         }
         if (kind == "pier_sections")
