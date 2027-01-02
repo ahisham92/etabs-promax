@@ -18,6 +18,13 @@ static class CrashSafetyTests
         finally { CrashNotes.Close(); CrashNotes.Doing = ""; CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
     }
 
+    /// <summary>As if the window that left its copies had ended, and this is the next one.</summary>
+    internal static T AsAnother<T>(Func<T> work, int pid = 999_999)
+    {
+        AutoSave.MeOverride = (pid, 77); AutoSave.Alive = (p, _) => p == pid;
+        try { return work(); } finally { AutoSave.MeOverride = null; AutoSave.Alive = EngineWindows.Alive; }
+    }
+
     static OfflineEtabs Changed(string program)
     {
         var e = new OfflineEtabs();
@@ -125,7 +132,7 @@ static class CrashSafetyTests
             Check(Next(["--modeler", file], changed) == "--modeler|--model-for|sap2000", "a file is opened over the changes: " + Next(["--modeler", file], changed));
             AutoSave.Save(changed); // what the closing window does (Stop)
             var back = new OfflineEtabs();
-            Check(AutoSave.TakeBack(back) && back.Unsaved && back.Model.Title == "S051" && back.Model.Target == "sap2000", "the changes did not come back");
+            Check(AsAnother(() => AutoSave.TakeBack(back, Environment.ProcessId)) && back.Unsaved && back.Model.Title == "S051" && back.Model.Target == "sap2000", "the changes did not come back");
         }));
         // The PC's test of 2027-01-01: a .SDB double-clicked with no Engine open gave an empty ETABS window and no word.
         yield return ("Crash safety: a program's own file given at the start goes to the page, which opens it or says why not", () => InFolder(folder =>
@@ -156,9 +163,9 @@ static class CrashSafetyTests
             File.WriteAllText(F("modeler.cpm"), "a"); File.WriteAllText(F("modeler-rescue.cpm"), "b");
             File.SetLastWriteTimeUtc(F("modeler.cpm"), DateTime.UtcNow.AddMinutes(-1));
             File.WriteAllText(F("modeler-rescue.txt"), "C:\\m.EDB\nhalf");
-            Check(AutoSave.Copies()[0].File == F("modeler.cpm"), "the half changed copy is offered first");
+            Check(AutoSave.Copies("modeler")[0].File == F("modeler.cpm"), "the half changed copy is offered first");
             File.WriteAllText(F("modeler-rescue.txt"), "C:\\m.EDB\n");
-            Check(AutoSave.Copies()[0] == (F("modeler-rescue.cpm"), "C:\\m.EDB"), "the newer whole copy is not offered first");
+            Check(AutoSave.Copies("modeler")[0] == (F("modeler-rescue.cpm"), "C:\\m.EDB"), "the newer whole copy is not offered first");
         }));
         yield return ("Crash safety: a window that closed leaves nothing, one that crashed or froze leaves a plain report", () => InFolder(folder =>
         {

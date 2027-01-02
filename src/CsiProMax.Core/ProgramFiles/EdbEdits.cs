@@ -85,6 +85,9 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var stories = Stories();
         var story = StoryAt(stories, z);
+        // At the story's own level to the last digit, as a column's joints are (AddColumn): the model's sum of heights is another last
+        // digit for stories of 12 ft, and a floor over old and new joints was then taken as a sloping one (Ahmed's test of 0.5.3, 2027-01-02).
+        z = stories[story - 1].Field("Elevation")!.Double;
         // A floor ETABS exported to SAFE lies on the base level with no support there at all: a joint drawn on it is as free as its own.
         var atBase = story == stories.Count && !(IsSafe20 && joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null)
             && joints.All(j => j.Items![JRestraint].Class is null));
@@ -205,7 +208,7 @@ public sealed partial class EdbEdits
         var j = Find(joints, JName, jointJ, "joint", "Joint", 8);
         if (i == j) throw Refused("a frame from a joint to itself");
         var (fi, fj) = (i.Items!, j.Items!);
-        if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
+        if (fi[JStory].Number != fj[JStory].Number || !SamePlace(fi[JZ].Double, fj[JZ].Double))
             throw Refused("a frame between two levels (a column or a brace); the series added only a beam on one level");
         // A joint with nothing connected yet (just added for this frame) gets its lists of connected objects, of the
         // kinds another joint's lists hold, and is no longer a joint on its own (field 15 at 0, as a new column's joints).
@@ -568,7 +571,7 @@ public sealed partial class EdbEdits
     {
         var ends = new[] { jointI, jointJ }.Select(n => Find(List(ObjectsSection, JointList, "joints"), JName, n, "joint", "Joint", 8).Items!).ToList();
         // One whose ends are at two heights (F12 and F17 of refused-5, ETABS 23.2's own, 2027-01-01).
-        if ((IsEtabsFile || IsSafeFile) && (ends[0][JStory].Number != ends[1][JStory].Number || ends[0][JZ].Double != ends[1][JZ].Double)) return AddBrace(jointI, jointJ, section, beam: true);
+        if ((IsEtabsFile || IsSafeFile) && (ends[0][JStory].Number != ends[1][JStory].Number || !SamePlace(ends[0][JZ].Double, ends[1][JZ].Double))) return AddBrace(jointI, jointJ, section, beam: true);
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
         if (!IsNoSection(section) || sections.Exists(s => s.Field("Name")?.Text == section)) return AddFrame(jointI, jointJ, section);
         var beam = List(ObjectsSection, FrameList, "frames").Where(f => f.Items![FKind].Number == BeamKind && f.Items[FSection].Number > 0).Select(f => (int)f.Items![FSection].Number).FirstOrDefault(1);
@@ -839,7 +842,8 @@ public sealed partial class EdbEdits
         // story counted down from it on its bay, and measured in its own plane.
         var story = corners.Min(c => c.Items![JStory].Number);
         (double Cx, double Cy, double[] Up)? slope = null;
-        if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != corners[0].Items![JZ].Double))
+        // One level to the last digit (a story's own sum against a joint's, as AddWall allows).
+        if (corners.Any(c => c.Items![JStory].Number != story || !SamePlace(c.Items[JZ].Double, corners[0].Items![JZ].Double)))
             slope = (IsEtabsFile || IsSafeFile ? FreeArea(corners.Select(c => (c.Items![JNumber].Number, c.Items[JStory].Number, c.Items[JX].Double, c.Items[JY].Double, c.Items[JZ].Double)).ToArray()) : null)
                 ?? throw Refused("an area whose joints are not in one plane");
         // A corner with nothing connected yet (just added for this floor: replace floors, a slab on new corners) gets
@@ -1102,7 +1106,7 @@ public sealed partial class EdbEdits
         // keeps a wall, R41 2026-12-06): bottom, bottom on one level, top, top on the level above, each corner on a plan
         // point of its own, the bottom edge level and the top edge parallel to it.
         var sloped = !opening && odd is null && c.Select(x => x.Point).Distinct().Count() == 4 && c[0].Story == c[1].Story && c[2].Story == c[3].Story
-            && c[2].Story == c[0].Story - 1 && c[0].Z == c[1].Z && c[2].Z == c[3].Z && c[2].Z > c[0].Z
+            && c[2].Story == c[0].Story - 1 && SamePlace(c[0].Z, c[1].Z) && SamePlace(c[2].Z, c[3].Z) && c[2].Z > c[0].Z
             && Math.Abs((c[1].X - c[0].X) * (c[2].Y - c[3].Y) - (c[1].Y - c[0].Y) * (c[2].X - c[3].X)) <= 1e-9 * Math.Max(1, Math.Abs(c[1].X - c[0].X) + Math.Abs(c[1].Y - c[0].Y))
             && (c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0
             // A piece of a divided wall whose top corners are on plan points of their own (with DZ) right above its bottom
@@ -1114,13 +1118,13 @@ public sealed partial class EdbEdits
         {
             // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
             bool Same(int a, int b) => Math.Abs(c[a].X - c[b].X) <= 1e-9 * Math.Max(1, Math.Abs(c[a].X)) && Math.Abs(c[a].Y - c[b].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Y));
-            if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
+            if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || !SamePlace(c[0].Z, c[1].Z) || !SamePlace(c[2].Z, c[3].Z) || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
         else if (sloped || odd is not null) { }
         else if (c.Length != 4) free = FreeArea(c) ?? throw Refused("an area whose joints are not in one plane");
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
-            || c[2].Story >= c[0].Story || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
+            || c[2].Story >= c[0].Story || !SamePlace(c[0].Z, c[1].Z) || !SamePlace(c[2].Z, c[3].Z))
         {
             // A piece of a wall (Divide Walls for Openings), as ETABS 23.2 saved R37: bottom, bottom, top, top, a corner
             // between levels on a plan point of its own below its story's level, the bottom on that story or the one under.
@@ -4462,6 +4466,8 @@ public sealed partial class EdbEdits
                 case Kind.Single: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] }); break;
                 case Kind.Text: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = [] }); break;
                 case Kind.Raw: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size + f.Pad], Pad = f.Pad }); break;
+                // A block whose lists are all left out: each list is its 0 byte.
+                case Kind.RawWithLists: list.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] }); break;
                 case Kind.Absent: list.Add(RecordReader.NotThere(f.Items![0])); break;
                 case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
                 case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;

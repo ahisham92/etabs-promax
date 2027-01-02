@@ -26,7 +26,23 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public StructuralModel Model { get; private set; }
 
     /// <summary>The .e2k file the model is saved to ("" until it has been saved or opened).</summary>
-    public string Path { get; private set; }
+    public string Path { get => _path; private set { if (_path == value) return; _path = value; _textWritten = WrittenAt(value); } }
+    private string _path = "";
+    /// <summary>When the model's own text file was last written, as this window read or wrote it; null when it was not there.</summary>
+    private DateTime? _textWritten;
+
+    private static DateTime? WrittenAt(string path)
+    {
+        try { return path.Length > 0 && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    /// <summary>A file another Engine window has open is not written over by this one (2027-01-02), unless this one has the same file open too.</summary>
+    private void NotOverAnother(string path)
+    {
+        if (FilePath.Length > 0 && CsiProMax.Host.EngineWindows.Same(System.IO.Path.GetFullPath(FilePath), System.IO.Path.GetFullPath(path))) return;
+        if (CsiProMax.Host.EngineWindows.SaveRefused(path) is { } why) throw new EtabsException(why);
+    }
 
     /// <summary>Goes up with every change, so a view of the model knows when to draw again.</summary>
     public int Revision { get; private set; }
@@ -42,6 +58,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     public void Replace(StructuralModel model, string path)
     {
+        _textWritten = WrittenAt(path);
         // What this model still had to say (shown in other units, a change of the chat) comes before the step to the other one.
         if (_history is not null && !_replaced && (_shown || _seen != Revision)) NoteStep("Other change", false);
         Opens++; Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
@@ -987,6 +1004,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         path = System.IO.Path.GetFullPath(path);
         var name = System.IO.Path.GetFileName(path);
         if (OpenIn(path, own) is { } window) throw new EtabsException($"{name} is open in {window}, so the Engine does not write over it. Save under another name, or close it there first.");
+        NotOverAnother(path);
         // The base: the program file the model came from (its records kept as they are), or the program's empty one.
         var from = Model.OpenedFrom is { Path.Length: > 0 } o && File.Exists(o.Path) && System.IO.Path.GetExtension(o.Path).Equals(wanted, StringComparison.OrdinalIgnoreCase) ? o : null;
         if (from is not null && Math.Abs((File.GetLastWriteTimeUtc(from.Path) - from.WrittenUtc.ToUniversalTime()).TotalSeconds) > 2)
@@ -1026,7 +1044,19 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (!sapBlank && CsiProMax.ProgramFiles.EdbSave.Open(work) is var named && CsiProMax.ProgramFiles.BlankFiles.FreeStoryNames(named, Model)
                     && CsiProMax.ProgramFiles.EdbSave.Save(work, named, work) is { Written: false } not)
                     throw new EtabsException($"The empty {own.Name} file's stories could not be renamed: {string.Join("; ", not.Refused.Take(6))}.");
-                if (sapBlank) CsiProMax.ProgramFiles.BlankFiles.TakeMissing(Model, CsiProMax.ProgramFiles.SdbSave.Open(work));
+                if (sapBlank)
+                {
+                    // Shown in other units than its own, the model is saved from the copy kept in its own (ForSave): both take them, each in its units. In
+                    // U.S. units the saved one had none of them, and the save was refused (Ahmed 2027-01-02: no save is refused).
+                    var start = CsiProMax.ProgramFiles.SdbSave.Open(work);
+                    if (SavedUnits is { } saved && _own is { } kept && kept.Revision == Revision)
+                    {
+                        var inOwn = ModelFile.FromJson(kept.Json);
+                        CsiProMax.ProgramFiles.BlankFiles.TakeMissing(inOwn, ModelUnits.Convert(start, saved));
+                        _own = (ModelFile.ToJson(inOwn), Revision);
+                    }
+                    CsiProMax.ProgramFiles.BlankFiles.TakeMissing(Model, ModelUnits.Convert(start, Model.Units));
+                }
                 // The program names a model by its file, and its own new model has no title of its own: the Engine's
                 // title is the file's name from now on, and none is written into the file (none of the program's saves
                 // shows its title field changed).
@@ -1118,6 +1148,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public string SaveAs(string path)
     {
         if (!path.EndsWith(".e2k", StringComparison.OrdinalIgnoreCase)) path = System.IO.Path.ChangeExtension(path, ".e2k");
+        NotOverAnother(path);
+        // The same guard the program's own files have: a model open in two Engine windows, or changed by someone else, is not written over unseen.
+        if (Path.Length > 0 && string.Equals(path, Path, StringComparison.OrdinalIgnoreCase) && File.Exists(path) && (_textWritten is not { } read || Math.Abs((File.GetLastWriteTimeUtc(path) - read).TotalSeconds) > 2))
+            throw new EtabsException($"{System.IO.Path.GetFileName(path)} was changed by another window or program since this model was opened or saved here, so it was not written over. Save this model under another name, or open the file again to see what changed.");
         try
         {
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
@@ -1130,7 +1164,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             ProgramFile = WriteProgramFile(path, saved);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { throw new EtabsException($"The model could not be saved to {path}: {ex.Message}"); }
-        Path = path; Unsaved = false; Revision++;
+        Path = path; _textWritten = WrittenAt(path); Unsaved = false; Revision++;
         return path;
     }
 

@@ -19,7 +19,7 @@ public sealed partial class EdbEdits
         var j = Find(joints, JName, jointJ, "joint", "Joint", 8);
         if (i == j) throw Refused("a null line from a joint to itself");
         var (fi, fj) = (i.Items!, j.Items!);
-        if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
+        if (fi[JStory].Number != fj[JStory].Number || !SamePlace(fi[JZ].Double, fj[JZ].Double))
             return fi[JZ].Double < fj[JZ].Double ? AddBrace(jointI, jointJ, "None", name, line: true) : AddBrace(jointJ, jointI, "None", name, line: true);
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)

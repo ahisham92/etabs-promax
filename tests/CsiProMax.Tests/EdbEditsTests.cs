@@ -38,6 +38,7 @@ static partial class EdbEditsTests
         Kind.Single => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] },
         Kind.Text => new Value { Kind = f.Kind, Name = f.Name, Bytes = [] },
         Kind.Raw => new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] },
+        Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
         Kind.Absent => RecordReader.NotThere(f.Items![0]),
         Kind.ListNoFlag => new Value { Kind = f.Kind, Name = f.Name, Items = [] },
         Kind.Group => new Value { Kind = f.Kind, Name = f.Name, Items = Fields(f.Items!) },

@@ -85,7 +85,7 @@ static class StartPageTests
                 var ask = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
                 if (ask != "state") Check(page[page.IndexOf("window.stpAsk", StringComparison.Ordinal)..].Contains($"case \"{ask}\"", StringComparison.Ordinal), "the Engine does not answer " + ask);
             }
-            Check(html.Contains("html.dark {", StringComparison.Ordinal) && page.Contains("f.onload = stpDark", StringComparison.Ordinal) && page.Contains("function themeChanged() { stpDark();", StringComparison.Ordinal), "it stays light in the dark theme");
+            Check(html.Contains("html.dark {", StringComparison.Ordinal) && page.Contains("f.onload = () => { stpDark();", StringComparison.Ordinal) && page.Contains("function themeChanged() { stpDark();", StringComparison.Ordinal), "it stays light in the dark theme");
             Check(page.Contains("new XMLSerializer().serializeToString(t.content.firstChild)", StringComparison.Ordinal), "a template's picture that repeats a word is not drawn");
             var s = StartPage.State("0.0.0", null);
             Check(((JsonArray)s["news"]!).Count > 0 && ((JsonArray)s["handbook"]!).Count > 5, "no news or handbook");
@@ -130,7 +130,7 @@ static class StartPageTests
                 Check(!(bool)Post("""{"on":false,"minutes":5}""")["on"]! && AutoSavePrefs.Load() is { Enabled: false, IntervalMinutes: 5 }, "it was not turned off");
                 foreach (var text in new[] { "", "{ \"", "null", "{\"IntervalMinutes\":9999}" }) { File.WriteAllText(Path.Combine(folder, "backup.json"), text); Check(AutoSavePrefs.Load() is { Enabled: true, IntervalMinutes: 1 or 240 }, "a damaged setting stops the backup: " + text); }
 
-                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = Path.Combine(folder, "modeler.cpm");
+                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = AutoSave.CopyFile;
                 AutoSave.SaveSoon(link).GetAwaiter().GetResult();
                 Check(File.Exists(file) && ModelFile.Load(file).Grids.Count == 6, "no copy was written");
                 AutoSave.Save(new OfflineEtabs());

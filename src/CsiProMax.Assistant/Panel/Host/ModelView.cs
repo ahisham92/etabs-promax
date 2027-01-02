@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? ManualsAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? ManualsAsync(body) : path == "windows" ? Task.Run(() => ((byte[] Body, string ContentType)?)Windows(body)) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -149,7 +149,12 @@ internal static class ModelView
         {
             CrashNotes.Doing = CrashNotes.Words(tool); // what a crash report says the window was doing
             try { return HandModel.Handle(app.Link, element); }
-            finally { CrashNotes.Doing = ""; }
+            finally
+            {
+                CrashNotes.Doing = "";
+                // Another file opened, or saved under another name: the other Engine windows know it from this moment.
+                if (App.Modeler && app.Link is OfflineEtabs mine) { if (tool == "open_model_file") EngineWindows.Opening = ""; EngineWindows.Say(mine.FilePath); }
+            }
         }).ConfigureAwait(false);
         // An edit unlocks the model: a run's pack of it is removed at once (EngineRun.Changed does nothing when it did not change).
         if (await dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false) is { } edited) _ = Task.Run(() => EngineRun.Changed(edited));
@@ -195,6 +200,15 @@ internal static class ModelView
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static async Task<(byte[] Body, string ContentType)?> ManualsAsync(byte[] body) =>
         (Encoding.UTF8.GetBytes((await Manuals.AnswerAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
+
+    /// <summary>{"show":path}: the other Engine window that has this file open comes forward (EngineWindows).</summary>
+    private static (byte[] Body, string ContentType) Windows(byte[] body)
+    {
+        var path = "";
+        try { path = JsonNode.Parse(body)?["show"]?.GetValue<string>() ?? ""; } catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
+        var error = EngineWindows.HeldBy(path) is not { } window ? "That window has closed the file meanwhile. Open it again here." : EngineWindows.Surface(window) ? null : EngineWindows.NotAnswering;
+        return (Encoding.UTF8.GetBytes(new JsonObject { ["ok"] = error is null, ["error"] = error }.ToJsonString()), "application/json");
+    }
 
     private static async Task<(byte[] Body, string ContentType)?> PickAsync(byte[] body) =>
         (Encoding.UTF8.GetBytes((await FilePicker.ShowAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
@@ -310,10 +324,6 @@ internal static class ModelView
     /// <summary>Starts the Modeler in a window of its own: the same program, with no ETABS behind it.</summary>
     public static void StartModeler()
     {
-        var dotnet = Environment.ProcessPath ?? throw new InvalidOperationException("This program's own path is not known.");
-        var info = new ProcessStartInfo(dotnet) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "CsiProMax.dll"));
-        info.ArgumentList.Add("--modeler");
-        Process.Start(info)?.Dispose();
+        EngineWindows.Start();
     }
 }

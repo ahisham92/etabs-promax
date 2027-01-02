@@ -155,7 +155,7 @@ public static class BlankFiles
         var sections = m.FrameSections.Select(x => x.Name).Concat(m.ShellSections.Select(x => x.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tables in new[] { m.Kept, m.DefinitionTables })
             foreach (var key in tables?.Keys.Where(k => k.Contains("Section Prop", StringComparison.OrdinalIgnoreCase)).ToList() ?? [])
-                if (tables![key].RemoveAll(r => r.GetValueOrDefault("SectionName") is { } own && !sections.Contains(own)) > 0 && tables[key].Count == 0) tables.Remove(key);
+                if (tables![key].RemoveAll(r => (r.GetValueOrDefault("SectionName") ?? r.GetValueOrDefault("Section")) is { } own && !sections.Contains(own)) > 0 && tables[key].Count == 0) tables.Remove(key);
         m.Materials.AddRange(file.Materials.Where(f => !m.Materials.Exists(x => x.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))); // the file's cable, solid and links name them
         foreach (var x in m.Materials)
             if (file.Materials.Find(f => f.Name.Equals(x.Name, StringComparison.OrdinalIgnoreCase)) is { Tables: { } held }) x.Tables = With(x.Tables, held);

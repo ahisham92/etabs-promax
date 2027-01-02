@@ -240,7 +240,7 @@ public sealed partial class EdbEdits
         // there); no save of SAFE's own shows a story added (Ahmed 2026-12-23).
         foreach (var f in frames) if (!Is(f, "Frame", FrameFormat)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
         foreach (var s in shells) if (!Is(s, "Shell", ShellFormat)) throw Refused($"area {s.Items![SName].Text} of format {s.Format}");
-        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) { if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}"); NoEccentricityList(a); }
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
 
         // An object from the story below or lower up across the new level stays one object (S02 of the run copy, ETABS
@@ -476,7 +476,7 @@ public sealed partial class EdbEdits
         var kept = k == 0 ? [] : joints.Where(j => j.Items![JStory].Number == number && used.Contains(joints.IndexOf(j) + 1)).ToList();
         if (kept.FirstOrDefault(j => j.Items![JRestraint].Class is not null) is { } supported) throw Refused($"deleting story {name}, whose joint {supported.Items![JName].Text} has a support; S05 had none");
         if (lone.FirstOrDefault(n => joints[n - 1].Items![JRestraint].Class is not null) is > 0 and var fixedJoint) throw Refused($"deleting story {name}, whose joint {joints[fixedJoint - 1].Items![JName].Text} has a support; ETABS's own delete of such a joint is not proven");
-        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) { if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}"); NoEccentricityList(a); }
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
 
         // A column or brace that runs past the deleted story from above reaches one story less far down, which its bay counts (InsertStory
