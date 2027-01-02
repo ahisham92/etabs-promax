@@ -80,6 +80,22 @@ static class StepResultsTests
             console.log(out.join());
             """, "1/1/1,0/1/0.1,0/1/0.2,//,0/1/0.1"));
 
+        // The third value of a button keeps its form open: for an OK that closes it by itself once the answer is in. Define Groups and 16 more had it
+        // and never closed it, so the change was made and the form stood there until Cancel (the PC, 2027-01-02).
+        yield return ("forms: an OK that keeps its form open closes it itself, hands it on or says what is wrong", () =>
+        {
+            var stuck = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, @"\}, true\], \[""Cancel"""))
+            {
+                int at = m.Index, depth = 0;
+                for (; at >= 0; at--) { if (html[at] == '}') depth++; else if (html[at] == '{' && --depth == 0) break; }
+                var head = html[Math.Max(0, at - 40)..Math.Max(0, at)]; if (!head.EndsWith("=> ", StringComparison.Ordinal) || !head.Contains("[\"OK\"", StringComparison.Ordinal)) continue;
+                var body = html[at..(m.Index + 1)];
+                if (!System.Text.RegularExpressions.Regex.IsMatch(body, @"close\(\)|submit\(|[sS]ave\(|return false;\s*\}$")) stuck.Add($"line {html[..m.Index].Count(c => c == '\n') + 1}");
+            }
+            Check(stuck.Count == 0, "never closed: " + string.Join(", ", stuck));
+        });
+
         yield return ("model alive: the run waits until the form is closed, and another model opened turns it off (2027-01-02)", () => Same("""
             let due = null, open = true; const runs = [], hm = {busy: false}, window = {cpmLive: true}, etn = {alive: true}, document = {querySelector: s => s === ".veil" && open, querySelectorAll: () => []}, clearTimeout = () => { due = null; }, setTimeout = f => { due = f; return 1; }, engineStart = () => runs.push(1);
             const go = () => { const f = due; due = null; if (f) f(); };

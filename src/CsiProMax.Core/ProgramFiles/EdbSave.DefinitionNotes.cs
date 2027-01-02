@@ -124,7 +124,18 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>Each group's colour the Engine's own line gives (GROUP "name" COLOR "Blue"); a group read from the file has none.</summary>
+    /// <summary>Puts each group's colour in the file into the model read from it: the text the model is read from has none, and every group
+    /// showed red in Define Groups (CUTA is blue in ETABS, Group1 yellow: W78u at the PC, 2027-01-02).</summary>
+    public static void TakeGroupColours(StructuralModel model, ProgramModel records)
+    {
+        var colours = EdbEdits.GroupColours(records);
+        foreach (var s in model.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
+            for (var i = 0; i < s.Lines.Count; i++)
+                if (E2k.E2kText.Tokenize(s.Lines[i]) is { Count: 2 } t && t[0] == "GROUP" && colours.TryGetValue(E2k.E2kText.Unquote(t[1]), out var k))
+                    s.Lines[i] = $"  GROUP {t[1]} COLOR {E2k.E2kText.Quote(EdbModel.ColourNames.GetValueOrDefault(k, k.ToString(System.Globalization.CultureInfo.InvariantCulture)))}";
+    }
+
+    /// <summary>Each group's colour the model's own line gives (GROUP "name" COLOR "Blue").</summary>
     static Dictionary<string, int> GroupColours(StructuralModel m)
     {
         var colours = new Dictionary<string, int>(StringComparer.Ordinal);

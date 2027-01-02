@@ -17141,7 +17141,7 @@ async function etgAct(s) {
     case "punching": return etgPunching();
     case "resetPunching": {
       const xd = (await hmRun("extra_definitions", {}, true)).result || {}, all = xd.punching_overwrites || [];
-      return box("Reset all punching overwrites to their default values?", [["OK", () => { (async () => { for (const c of all) { const r = await hmRun("set_punching_overwrite", {point: c.point, story: c.story, delete: true}, true); if (!r.ok) return hmSay(r.error, true); } hmSay(`Reset ${all.length} punching overwrite(s).`); })(); }, true], ["Cancel"]]);
+      return box("Reset all punching overwrites to their default values?", [["OK", () => { (async () => { for (const c of all) { const r = await hmRun("set_punching_overwrite", {point: c.point, story: c.story, delete: true}, true); if (!r.ok) return hmSay(r.error, true); } hmSay(`Reset ${all.length} punching overwrite(s).`); })(); }], ["Cancel"]]);
     }
     case "api": return hmSay("This window is now the active instance for the API: the assistant and plug-ins attach to it.");
     case "plugins": return etgPlugins();
@@ -19021,7 +19021,7 @@ async function sapGeometryForm() {
       const r = j.result || {}, n = v => (+v || 0).toPrecision(4) + " " + mu;
       if (engine.res) engineClear();
       setTimeout(() => hmSay(`${r.joints_moved} joint${r.joints_moved === 1 ? "" : "s"} moved, ${n(r.largest_move)} at most${how === "target" ? `; before this the loaded shape was ${n(r.left_to_target_before)} from the target at most` : ""}. ${how === "reinstate" ? "The original geometry is back." : "Run the analysis again."}`), 60);
-    }, true], ["Cancel"]], {width: 620});
+    }], ["Cancel"]], {width: 620});
   const steps = () => { const s = [...(rows.get(q(d, "#ugC").value) || {steps: new Map()}).steps.keys()]; q(d, "#ugS").innerHTML = opts(s, s[s.length - 1]); d.querySelectorAll(".ugSl").forEach(x => { x.style.display = s.length < 2 ? "none" : ""; }); };
   const modes = () => { q(d, "#ugN").innerHTML = opts([...(rows.get(q(d, "#ugM").value) || {steps: new Map()}).steps.keys()], null); };
   const sync = () => { const v = (q(d, "[name=ug]:checked") || {}).value; for (const [k, on] of [[".ugA", v === "target"], [".ugB", v === "mode"]]) { const g = q(d, k); g.style.opacity = on ? "" : ".5"; g.querySelectorAll("input,select").forEach(x => { x.disabled = !on; }); } };
@@ -19849,7 +19849,7 @@ function sapLabelsForm() {
       const out = {};
       sapLabelRows.forEach(([k]) => { const f = n => q(d, `[data-k="${k}"][data-f="${n}"]`).value.trim(); out[k] = {prefix: f("prefix"), next: Math.max(1, Math.round(+f("next") || 1)), inc: Math.max(1, Math.round(+f("inc") || 1)), set: !!f("prefix") || +f("next") !== 1 || +f("inc") !== 1}; });
       hm.sapLabels = out; return true;
-    }, true], ["Cancel"]], {width: 380});
+    }], ["Cancel"]], {width: 380});
 }
 // The name New Labels gives the next drawn object of a kind (none when New Labels was left as SAP2000's default).
 function sapNextLabel(kind) {
@@ -19870,7 +19870,7 @@ async function sapGrlForm() {
       if (!name) return true;
       hm.grl = {name, discLength: sapM(3), discAngle: 5, color: "Magenta", visible: true}; hm.chain = [];
       setTimeout(() => act("d:sgrl"), 0); return true;
-    }, true], ["Cancel"]], {width: 420});
+    }], ["Cancel"]], {width: 420});
   if (!d) return;
   const ok = [...d.querySelectorAll(".df button")].find(x => x.textContent === "OK");
   const paint = () => { q(d, "#grL").innerHTML = opts(lines.map(l => l.name).concat(added && !lines.some(l => l.name === added) ? [added] : []), added || (lines[0] || {}).name || ""); if (ok) ok.textContent = added ? "Draw" : "OK"; };
@@ -20314,7 +20314,7 @@ function sapPathForm(then) {
       if (pts.some(r => !r.slice(3).every(isFinite) || !(r[6] > 0 && r[7] > 0))) { formError(d, "Twist and skew are degrees, and a scale is more than 0."); return false; }
       if (pts.length < 2) { formError(d, "A path has two points at least."); return false; }
       hm.sapPath = pts.map(r => r.slice(0, 3).map(toM).concat(r.slice(3).every((v, i) => v === (i < 3 ? 0 : 1)) ? [] : r.slice(3))); if (then) then(hm.sapPath);
-    }, true], ["Cancel"]], {width: 640});
+    }], ["Cancel"]], {width: 640});
   function read() {
     d.querySelectorAll("#epT tr[data-i]").forEach(tr => {
       const v = [...tr.querySelectorAll("input")].map(x => x.value.trim());
@@ -25575,7 +25575,7 @@ function sapAutoHinge(now) {
     let done = false;
     const d = dialog("Auto Hinge Assignment Data", `${sapFormCss}<div class="sapF"><fieldset><legend>Auto Hinge Type</legend><select id="ahT" style="width:100%">${opts(Object.keys(sapAutoTypes), type)}</select></fieldset>
       <fieldset id="ahTb"><legend>Select a Hinge Table</legend><select id="ahS" style="width:100%"></select></fieldset><div id="ahB" style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px"></div></div>`,
-      [["OK", x => { const o = read(); if (!o) return false; done = true; res(o); return true; }, true], ["Cancel", () => { if (!done) res(null); return true; }]], {width: 730});
+      [["OK", x => { const o = read(); if (!o) return false; done = true; res(o); return true; }], ["Cancel", () => { if (!done) res(null); return true; }]], {width: 730});
     const kind = () => (sapAutoTypes[type].find(t => sapAutoT + t[2] === table) || sapAutoTypes[type][0])[1];
     const rad = (name, list, v, cols) => `<div style="display:grid;${cols > 1 ? "grid-template-rows:repeat(3,auto);grid-auto-flow:column" : ""};gap:2px 18px;justify-content:start">${list.map(([val, l]) => `<label><input type="radio" name="${name}" value="${esc(val)}" ${val === v ? "checked" : ""}> ${l}</label>`).join("")}</div>`;
     const fs = (legend, html, id) => `<fieldset ${id ? `id="${id}"` : ""} style="min-height:80px"><legend>${legend}</legend>${html}</fieldset>`;
@@ -29912,7 +29912,7 @@ function hmEtabsGenDispl(all) {
         if (n && n !== name) { const j0 = await hmRun("define_table_rows", {table: T, name: n, rows: []}, true); if (!j0.ok) { formError(d, j0.error); return false; } }
         const j = await hmRun("define_table_rows", {table: T, name, rows: out}, true); if (!j.ok) { formError(d, j.error); return false; }
         again(); return true;
-      }, true], ["Cancel"]], {width: 780});
+      }], ["Cancel"]], {width: 780});
     const body = q(d, "#gG tbody");
     const read = () => { rows = [...body.querySelectorAll("tr")].map(tr => [...tr.querySelectorAll("input")].map(i => i.value.trim())); };
     const paint = () => {
@@ -29953,7 +29953,7 @@ async function hmEtabsLoadSets(all) {
         if (n && !copy && n !== name) { const j0 = await hmRun("define_table_rows", {table: T, name: n, rows: []}, true); if (!j0.ok) { formError(d, j0.error); return false; } }
         const j = await hmRun("define_table_rows", {table: T, name, rows: rows.map(r => ({LoadPattern: r[0], LoadValue: String(DP.back(+r[1] || 0))}))}, true); if (!j.ok) { formError(d, j.error); return false; }
         again(); return true;
-      }, true], ["Cancel"]], {width: 380});
+      }], ["Cancel"]], {width: 380});
     const body = q(d, "#lsG tbody");
     const read = () => { rows = [...body.querySelectorAll("tr")].map(tr => [tr.querySelector("select").value, tr.querySelector("input").value]); };
     const paint = () => {
@@ -36013,7 +36013,7 @@ async function etaLinks() {
           if ((mine.length || T(etaLinkAccept(kind)).some(r => r.Name === nm || r.Name === n)) && !await run(etaLinkAccept(kind), nm, mine)) return false;
         }
         again(); return true;
-      }, true], ["Cancel"]], {width: 800});
+      }], ["Cancel"]], {width: 800});
     const dofRow = (dk, lin) => `<div style="display:grid;grid-template-columns:${lin ? "66px 48px" : "66px 48px 72px 160px"};align-items:center;height:26px"><label><input type="checkbox" data-on="${dk}"> ${dk}</label><input type="checkbox" data-fx="${dk}" style="justify-self:start">${lin ? "" : `<input type="checkbox" data-nl="${dk}" style="justify-self:center"><button data-ms="${dk}">Modify/Show for ${dk}...</button>`}</div>`;
     const head = lin => `<div style="display:grid;grid-template-columns:${lin ? "66px 48px" : "66px 48px 72px 160px"};color:#333"><span>Direction</span><span>Fixed</span>${lin ? "" : `<span>NonLinear</span><span style="text-align:center">Properties</span>`}</div>`;
     const paint = () => {
@@ -36627,7 +36627,7 @@ function hmEtabsSoilProfile(all, names, n, copy, after) {
       if (n && !copy && nm !== n) { const j0 = await hmRun("define_table_rows", {table: T, name: n, rows: []}, true); if (!j0.ok) { formError(d, j0.error); return false; } }
       const j = await hmRun("define_table_rows", {table: T, name: nm, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
       after(); return true;
-    }, true], ["Cancel"]], {width: 960});
+    }], ["Cancel"]], {width: 960});
   const body = q(d, "#soG tbody");
   const read = () => { layers = [...body.querySelectorAll("tr")].map((tr, i) => [...[...tr.querySelectorAll("input")].map(x => x.value.trim()), layers[i][8]]); };
   const draw = () => {
@@ -36686,7 +36686,7 @@ async function hmEtabsFootings() {
         if (n && !copy && nm !== n) { const j0 = await hmRun("define_table_rows", {table: T, name: n, rows: []}, true); if (!j0.ok) { formError(d, j0.error); return false; } }
         const j = await hmRun("define_table_rows", {table: T, name: nm, rows: [row]}, true); if (!j.ok) { formError(d, j.error); return false; }
         again(); return true;
-      }, true], ["Cancel"]], {width: 480});
+      }], ["Cancel"]], {width: 480});
     etColorWire(d, "fCol", () => color, c => color = c);
     q(d, "#fNo").onclick = () => etNotes("Property Notes", () => notes, v => notes = v);
     const paint = () => { const on = q(d, "[name=fE]:checked").value === "User Defined"; q(d, "#fU").disabled = !on; if (!on) q(d, "#fU").value = ""; else if (q(d, "#fU").value === "") q(d, "#fU").value = DL.show(r["User Embedment"] ?? etInM(48, DL, u)); q(d, "#fUu").style.color = on ? "" : "#999"; };
@@ -36782,7 +36782,7 @@ function hmEtabsPanelZone(all, nlRows, pd, n, copy, after) {
       let j = await hmRun("define_table_rows", {table: pzT, name: nm, rows: [row]}, true); if (!j.ok) { formError(d, j.error); return false; }
       j = await hmRun("define_table_rows", {table: pzNT, name: nm, rows: nlOut}, true); if (!j.ok) { formError(d, j.error); return false; }
       after(); return true;
-    }, true], ["Cancel"]], {width: 860});
+    }], ["Cancel"]], {width: 860});
   q(d, "#zNo").onclick = () => etNotes("Property Notes", () => notes, v => notes = v);
   const scaled = () => { const x = dirs.Major || dirs.Minor; return x && x.type !== "Linear" && (/^y/i.test(x.gen.UseYldForce || "") || /^y/i.test(x.gen.UseYldDispl || "")) ? "Auto Scaling" : "No Auto Scaling"; };
   const paint = () => {
@@ -36998,7 +36998,7 @@ async function hmSapRodSections(kind, xd, dd) {
         const j = await hmRun("define_table_rows", {table: K.table, name: n, rows: [Object.fromEntries(Object.entries(r).filter(([, v]) => v !== "" && v != null))]}, true);
         if (!j.ok) { formError(d, j.error); return false; }
         again();
-      }, true], ["Cancel"]], {width: 380});
+      }], ["Cancel"]], {width: 380});
     let units = u, dia = 0, area = 0, J = 0, I = 0, As = 0;
     const calc = () => {
       if (kind === "solid") return;
@@ -37579,7 +37579,7 @@ async function hmStructure(kind) {
           for (const r of rows) { const g = sd.groups.find(x => x.name === r.was); if (g && g.name === r.name.trim() && g.color === r.color) continue; if (!g && r.fixed) continue;
             const j = await hmRun("define_group", Object.assign({name: r.name.trim(), color: r.color}, g && g.name !== r.name.trim() ? {was: g.name} : {}), true); if (!j.ok) { formError(d, j.error); return false; } }
           if (hm.defs) hm.defs = null; if (gone.length) hmSay(`Deleted: ${gone.join("; ")}.`); return true;
-        }, true], ["Cancel"]], {width: 330});
+        }], ["Cancel"]], {width: 330});
       const body = q(d, "#gG tbody");
       const paint = () => {
         body.innerHTML = rows.map((r, i) => `<tr style="${i === sel ? "background:#0078d7;color:#fff" : ""}"><td><input data-i="${i}" value="${esc(r.name)}" ${r.fixed || /^all$/i.test(r.was || "") ? "readonly" : ""} style="${i === sel ? "background:#0078d7;color:#fff" : ""}"></td><td data-c="${i}" style="background:${matColorCss(r.color)};cursor:default"></td></tr>`).join("");
@@ -38057,7 +38057,7 @@ async function hmSapGridSystems() {
           const j = await hmRun("define_table_rows", {table: "Grid Lines", name: sys, rows}, true); if (!j.ok) { formError(d, j.error); return false; }
         }
         again();
-      }, true], ["Cancel"]], {width: 860});
+      }], ["Cancel"]], {width: 860});
     const cols = dir => `<tr><th>Grid ID</th><th>${spacing ? "Spacing" : "Ordinate"} (${cyl && dir === "Y" ? "deg" : u.l})</th><th>Line Type</th><th>Visible</th><th>Bubble Loc</th>${dir === "Z" ? "" : "<th>Grid Color</th>"}</tr>`;
     const paint = dir => {
       const L = T[dir];
@@ -42060,7 +42060,7 @@ function etdOutputOptions(o) {
       const r = n => d.querySelector(`[name="${n}"]:checked`).value;
       Object.assign(o, {userBase: r("ooB") === "Yes", bx: q(d, "#ooX").value, by: q(d, "#ooY").value, bz: q(d, "#ooZ").value, allModes: r("ooM") === "Yes", m1: q(d, "#ooM1").value, m2: q(d, "#ooM2").value,
         allBuck: r("ooK") === "Yes", b1: q(d, "#ooB1").value, b2: q(d, "#ooB2").value, multi: r("ooS"), nl: r("ooN"), modal: r("ooH"), direct: r("ooD"), combo: r("ooC"), steady: r("ooSS"), steadyPart: q(d, "#ooSP").value, psd: r("ooP")});
-    }, true], ["Cancel"]], {width: 780});
+    }], ["Cancel"]], {width: 780});
   // Program Determined greys X, Y, Z; All Modes greys the mode range (pictured Database Table Output Options).
   const sync = () => {
     const r = n => d.querySelector(`[name="${n}"]:checked`).value;
@@ -47090,7 +47090,7 @@ async function sapSoilProfile(all, names, n, copy, after) {
       if (j.ok && old && old !== name) { for (const r of users) { const x = {...r, SoilProfile: name}; delete x.Case; j = await sapPut(SSI, r.Case, [x]); if (!j.ok) break; } if (j.ok) j = await sapPut(T, old, []); }
       if (!j.ok) return formError(d, j.error), false;
       after(); return true;
-    }, true], ["Cancel"]], {width: 560});
+    }], ["Cancel"]], {width: 560});
   const read = () => q(d, "#spB").querySelectorAll("tr").forEach((tr, i) => { const [nm, mt, th] = tr.querySelectorAll("input,select"); layers[i].LayerName = nm.value.trim(); layers[i].Material = mt.value; layers[i].Thickness = th.value; });
   const paint = () => {
     q(d, "#spB").innerHTML = layers.map((l, i) => `<tr><td><input value="${esc(l.LayerName || "")}" style="width:110px"></td><td><select>${opts(mats, l.Material)}</select></td><td><input type="number" step="any" value="${esc(l.Thickness || "")}" style="width:90px"></td><td data-c="${i}" style="background:${matColorCss(l.Color || "Blue")};width:40px;cursor:default" title="${esc(l.Color || "Blue")}"></td><td><button data-x="${i}" ${layers.length > 1 ? "" : "disabled"}>Delete</button></td></tr>`).join("");
@@ -51823,7 +51823,7 @@ function archLayers() {
       archSet(archHere().map(o => { const off = new Set(o.off || []), colors = {...(o.colors || {})}, own = new Set((((arch.files.get(o.path) || {}).g || {}).layers || []).map(l => l.name));
         names.forEach((n, i) => { if (!own.has(n)) return; if (q(d, `[data-v="${i}"]`).checked) off.delete(n); else off.add(n); const c = q(d, `[data-c="${i}"]`).value; if (c !== rows.get(n).color) colors[n] = c; });
         return {...o, off: [...off], colors, color: Object.keys(colors).length > Object.keys(o.colors || {}).length ? "" : o.color}; })); menus();
-    }, true], ["Cancel"]], {width: 470});
+    }], ["Cancel"]], {width: 470});
   for (const [id, on] of [["#alA", true], ["#alN", false]]) q(d, id).onclick = () => d.querySelectorAll("[data-v]").forEach(b => { b.checked = on; });
 }
 // Where each plan stands, which windows show it, its text: the program's form has none of these once a plan is in, so they are
