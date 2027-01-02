@@ -621,7 +621,9 @@ public static partial class SdbSave
         if (retyped.Count > 0)
         {
             var names = retyped.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
-            was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList() : t.Value, was.Comparer);
+            was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList()
+                // The new one is in no design's automatic combinations until it is put there (one-file test, 2027-01-02).
+                : t.Key.StartsWith("AUTO COMBINATION OPTION DATA 02", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "LCName"))).ToList() : t.Value, was.Comparer);
         }
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
         // SAP2000's analysis options say which way the geometry is changed; it follows what Modify Undeformed Geometry did (UG1 to UG3).
@@ -2924,6 +2926,19 @@ public static partial class SdbSave
             owned.Add(("Tendon", name)); owned.Add(("Frame", name));
             Delete($"delete tendon {name}", e => e.DeleteTendon(name));
         }
+        // Generalized displacements: those of a joint that goes lose it first; what is new or changed goes in when every joint is there (below).
+        static bool SameTerms(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) => a.Count == b.Count && a.Zip(b).All(x => Row(x.First) == Row(x.Second));
+        var (genWas, genNow) = (new[] { SdbEdits.GeneralizedTranslation, SdbEdits.GeneralizedRotation }.Select(t => T(was, t).ToList()).ToArray(), new[] { SdbEdits.GeneralizedTranslation, SdbEdits.GeneralizedRotation }.Select(t => T(now, t).ToList()).ToArray());
+        var genChanged = !SameTerms(genWas[0], genNow[0]) || !SameTerms(genWas[1], genNow[1]);
+        if (genChanged)
+        {
+            for (var k = 0; k < 2; k++) foreach (var x in genWas[k].Concat(genNow[k])) Handled(k == 0 ? SdbEdits.GeneralizedTranslation : SdbEdits.GeneralizedRotation, x);
+            if (genWas.Any(g => g.Exists(x => !nowJoints.ContainsKey(S(x, "Joint")))))
+            {
+                var left = genWas.Select(g => g.Where(x => nowJoints.ContainsKey(S(x, "Joint"))).ToList()).ToArray();
+                Delete("generalized displacements without the deleted joints", e => e.SetGeneralizedDisplacements(left[0], left[1]));
+            }
+        }
         foreach (var name in wasJoints.Keys.Where(n => !nowJoints.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
             Handled("JOINT COORDINATES", wasJoints[name]);
@@ -4565,6 +4580,11 @@ public static partial class SdbSave
                 var at = e.FindRow("LOAD CASE DEFINITIONS", "Case", name);
                 foreach (var (field, value) in chosen) e.SetField("LOAD CASE DEFINITIONS", at, field, value);
             });
+        }
+        if (genChanged)
+        {
+            var names = genNow.SelectMany(g => g).Select(x => S(x, "GenDispl")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Do(names.Count == 0 ? "no generalized displacements" : $"generalized displacements: {string.Join(", ", names)}", e => e.SetGeneralizedDisplacements(genNow[0], genNow[1]));
         }
         // The cases in the automatic design combinations, of any design: put in, or taken out (a deleted case goes with its case).
         const string limitStates = "AUTO COMBINATION OPTION DATA 02 - USER DATA";

@@ -2003,9 +2003,25 @@ public sealed partial class SdbEdits
         }
         FoundationsAfter(kind, place);
         // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing), and so do its loads.
-        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (Model-B D07)
+        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); LanesAfter(place); } // loads, offsets, steel overwrites (Model-B D07)
         else if (kind == AreaObject) AreaGone(place);
         GroupsAfter(kind, place);
+    }
+
+    /// <summary>After a frame left its place: no lane runs on it any more, and a later frame's place in a lane moves down one. Without it the lanes of a bridge
+    /// read the frame after their own, and the save was refused (one-file test, 2027-01-02).</summary>
+    void LanesAfter(int place)
+    {
+        foreach (var lane in root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [])
+        {
+            if (lane.Field("Frames") is not { Items: { } on } list) continue;
+            if (on.RemoveAll(f => f.Field("Frame")!.Number == place) > 0)
+            {
+                lane.Field("NumFrames")!.Number = on.Count;
+                if (on.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
+            }
+            foreach (var f in on) if (f.Field("Frame")!.Number > place) f.Field("Frame")!.Number--;
+        }
     }
 
     /// <summary>The object lists of every group for one kind of object (joints 19, frames, cables and tendons 20, areas 21: x004; solids 22, links 23).</summary>

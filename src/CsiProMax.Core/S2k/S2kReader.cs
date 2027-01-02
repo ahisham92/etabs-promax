@@ -353,6 +353,19 @@ public static partial class S2kReader
             if (S(r, "SpecialJt").Equals("Yes", StringComparison.OrdinalIgnoreCase) && joints.ContainsKey(S(r, "Joint")) && !used.Contains(S(r, "Joint"))) PointOf(S(r, "Joint"));
         Diaphragms(m, Use, joints, areaAt, areaJoints, storyNames, PointOf, notes);
 
+        // Define > Generalized Displacements, as the form has them: one table for both types, a joint as label@story.
+        foreach (var (table, pre, type) in new[] { (ProgramFiles.SdbEdits.GeneralizedTranslation, "Trans", "Translational"), (ProgramFiles.SdbEdits.GeneralizedRotation, "Rot", "Rotational") })
+            foreach (var r in Use(table))
+            {
+                if (!joints.ContainsKey(S(r, "Joint"))) { notes.Add($"The generalized displacement {S(r, "GenDispl")} names joint {S(r, "Joint")}, which is not in the file; that row was left out."); continue; }
+                var (level, point) = Where(S(r, "Joint"));
+                m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                if (!m.DefinitionTables.TryGetValue("Generalized Displacement Definitions", out var list)) m.DefinitionTables["Generalized Displacement Definitions"] = list = [];
+                var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = S(r, "GenDispl"), ["Type"] = type, ["PointName"] = point.Name + "@" + storyNames[level] };
+                foreach (var f in ProgramFiles.SdbEdits.GeneralizedFactors) row[pre + f] = S(r, f, "0");
+                list.Add(row);
+            }
+
         Releases(m, Use, frameAt, notes);
         Patterns(m, Use, notes);
         Functions(m, t, Use, notes);

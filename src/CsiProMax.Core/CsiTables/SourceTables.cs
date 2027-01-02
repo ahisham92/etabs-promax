@@ -443,6 +443,9 @@ public static class SourceTables
     private static Kind? KindOf(string table, string field, Row row)
     {
         var t = table.ToUpperInvariant();
+        // A generalized displacement's joint is one of the file's as well: under the Engine's own number the row went to another joint when a frame
+        // before it was deleted (2027-01-02).
+        if (field.Equals("Joint", StringComparison.OrdinalIgnoreCase) && t.StartsWith("GENERALIZED DISPLACEMENT DEFINITIONS", StringComparison.Ordinal)) return Kind.Joint;
         // "Frame Hinge Assigns 02 - User Defined Properties" is the frames' own table: taken for a list of properties, it kept the Engine's
         // B3_Story0 beside the file's B3, and no hinge changed in a file was ever written (C2g, form check 2026-12-23).
         if (!t.StartsWith("FRAME HINGE ASSIGNS", StringComparison.Ordinal)

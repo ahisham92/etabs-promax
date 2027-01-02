@@ -316,6 +316,7 @@ public static class SdbModel
             CoordinateSystems();
             ReferenceLines();
             KeptOnly();
+            GeneralizedDisplacements();
             Materials();
             SoilProfiles();
             RebarSizes();
@@ -841,7 +842,6 @@ public static class SdbModel
                 var n = List(model, list).Count;
                 if (n > 0) notes.Add(n == 1 ? $"{one} stays in the file as it is and is not shown." : $"{n} {many} stay in the file as they are and are not shown.");
             }
-            Said("GeneralizedDisplacements", "A generalized displacement", "generalized displacements");
             Said("ReferenceLines", "A reference line of an older version", "reference lines of an older version");
         }
 
@@ -2523,6 +2523,23 @@ public static class SdbModel
                 }
                 if (type == 2) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
             }
+        }
+
+        /// <summary>Define > Generalized Displacements: a row for each joint of each, in the table of its type.</summary>
+        void GeneralizedDisplacements()
+        {
+            var (names, terms, points) = (List(model, "GeneralizedDisplacements"), List(model, "GeneralizedDisplacementTerms"), List(model, "Points"));
+            for (var k = 0; k < names.Count; k++)
+                for (var i = 0; i < terms.Count; i++)
+                {
+                    if (terms[i].Field("Displacement")!.Number != k + 1) continue;
+                    var (t, from) = (terms[i], $"GeneralizedDisplacementTerms[{i}]");
+                    var row = Row(names[k].Field("Type")!.Number == 2 ? SdbEdits.GeneralizedRotation : SdbEdits.GeneralizedTranslation);
+                    Add(row, "GenDispl", names[k].Field("Name")!.Text, $"GeneralizedDisplacements[{k}].Name");
+                    Add(row, "Joint", Object(points, t.Field("Joint")!.Number, "A generalized displacement's joint"), from + ".Joint");
+                    var factors = t.Field("Factors")!.Items ?? [];
+                    for (var f = 0; f < factors.Count && f < SdbEdits.GeneralizedFactors.Length; f++) Add(row, SdbEdits.GeneralizedFactors[f], N(factors[f].Double), $"{from}.Factors[{f}]");
+                }
         }
 
         /// <summary>A frame's P-delta forces and its wave and open structure wind parameters (SR07 to SR10, SAP2000 26.3, 2027-01-02).</summary>
