@@ -1331,6 +1331,16 @@ static class RunMonitorTests
             Check(string.Join(" / ", back.Whole().Rows.Prepend(back.Whole().Fields.ToArray()).Select(r => string.Join(",", r))) == "Case,Step,F / Dead,,1 / Modal,2,3", "a later column");
         });
 
+        yield return ("engine run: a Run's memory is given back once its work has returned, not from inside it (23 GB after the large Run, error 48, 2027-01-02)", () =>
+        {
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs")).Replace("\r\n", "\n");
+            var work = run.IndexOf("    private static void Work(", StringComparison.Ordinal);
+            var end = run.IndexOf("\n    }\n", work, StringComparison.Ordinal);
+            Check(work > 0 && end > work && !run[work..end].Contains("GiveBack("), "all that Work has read is still held while it runs, so nothing would go back");
+            Check(run.Contains("Post(() => { try { Work(") && run.Contains("finally { GiveBack(folder); } });"), "the worker gives it back after Work");
+            Check(run.Contains("lock (Gate) if (!_running) _made = new();"), "the tables made from the files are let go too");
+        });
+
         yield return ("run report: results that did not come back are named, never \"no warnings\" (large timed run, 2026-12-23)", () =>
         {
             Check(EngineRun.ResultsMissing([], "ETABS") is null, "nothing missing, nothing said");
