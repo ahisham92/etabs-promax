@@ -77,7 +77,8 @@ public static class EngineRun
     // The last analysis: the model it was of, its revision, and the program's own file holding its results.
     private static OfflineEtabs? _analysedModel;
     private static int _analysedRevision = -1;
-    private static string _analysedFile = "", _analysedProgram = "";
+    private static string _analysedFile = "", _analysedProgram = "", _analysedOf = "";
+    private static int _analysedOpens = -1;
 
     // What the run tells the engineer once, without stopping (a model run in an older version than its own).
     private static JsonObject? _notice;
@@ -313,6 +314,7 @@ public static class EngineRun
         IScratchWindow? window = null;
         Packs.PackHelpers? helpers = null;
         EarlyResults? early = null;
+        string? ours = null; // the run copy, once it is known to hold nobody else's work
         var mon = _mon!;
         var ctx = new FieldContext(program, folder, _model!);
         ctx.Offer(ProgramTools.Chat(program));
@@ -333,11 +335,18 @@ public static class EngineRun
             // The analysed file can be gone by the time the job starts (0.4.57 full test: SAP2000 was given
             // cpm-field-test-3795ee.sdb, which no longer existed, and waited on its "Open Model File" box). The model is
             // then written again and analysed first, never handed to the program as a missing file.
+            // A run copy someone saved since the last run is theirs now, and stays under a name of its own (Ahmed has worked in one himself, 2027-01-02).
+            var runCopy = mustAnalyse ? Path.Combine(folder, ScratchProgram.RunCopyName(RunName(_model!)) + ScratchProgram.ModelExtension(program)) : file;
+            if (!KeepTheirs(runCopy, out var theirs)) { Fail(theirs); return; }
+            if (theirs.Length > 0) { lock (Gate) Lines.Add(theirs); mon.Notice(theirs); }
+            ours = runCopy;
+            StartNote(runCopy);
             if (!mustAnalyse && !File.Exists(file))
             {
                 try { file = _model!.WriteForRun(Path.Combine(folder, RunName(_model) + ".e2k")); }
                 catch (EtabsException ex) { Fail($"The analysed {program.Name} model file is gone and the model could not be written again: {ex.Message}"); return; }
                 mustAnalyse = true;
+                ours = Path.Combine(folder, ScratchProgram.RunCopyName(RunName(_model)) + ScratchProgram.ModelExtension(program));
                 Say($"The analysed model file is gone, so {program.Name} analyses the model again first");
             }
             mon.ModelFile = file;
@@ -552,7 +561,7 @@ public static class EngineRun
                 lock (Gate)
                 {
                     Lines.Add($"{program.Name} already analysed this same model in the kept copy, and it is still locked with those results, so they are read again with no new analysis. Analyze > Unlock Model, then Run, analyses it afresh.");
-                    before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program);
+                    before = Replaced(); _analysedModel = _model; _analysedOpens = _startOpens; _analysedOf = _startFile; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program);
                 }
                 Forget(before, saved);
             }
@@ -641,13 +650,13 @@ public static class EngineRun
                     }
                 }
                 _answered = true;
-                if (copyName is not null && stamp is not null && !_cancel) KeepAnalysedStamp(folder, copyName, stamp);
+                if (copyName is not null && stamp is not null && !_cancel) { KeepAnalysedStamp(folder, copyName, stamp); if (ours is not null) NoteLeft(ours); } // also for an Engine closed while it reads
                 var trouble = RunLog.Trouble(mon.LogLines);
                 mon.End("analysis", trouble.Any(t => t?["level"]?.GetValue<string>() is "error" or "warning") ? "warning" : "done",
                     trouble.Count > 0 ? string.Join("; ", trouble.Select(t => t?["meaning"]?.GetValue<string>())) : RunLog.Complete(mon.LogLines) ? "analysis complete" : "");
                 var saved = window is ScratchProgram s2 ? s2.ModelPath : "";
                 string before;
-                lock (Gate) { before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program); }
+                lock (Gate) { before = Replaced(); _analysedModel = _model; _analysedOpens = _startOpens; _analysedOf = _startFile; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program); }
                 Forget(before, saved);
             }
             else
@@ -1005,6 +1014,7 @@ public static class EngineRun
                     Say("Saving the run copy to read the steel connection design");
                     var copy = window.Link.Info().File;
                     var before = File.GetLastWriteTimeUtc(copy);
+                    StartNote(copy);
                     window.Link.Save();
                     // The program answers before the file is whole: waited for, or the run said "no connection" of a file that had them all (2026-12-31).
                     var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), () => _cancel).Count;
@@ -1020,6 +1030,7 @@ public static class EngineRun
                     Say("Saving the run copy to read the columns' interaction surfaces");
                     var copy = window.Link.Info().File;
                     var before = File.GetLastWriteTimeUtc(copy);
+                    StartNote(copy);
                     window.Link.Save();
                     Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
                 }
@@ -1097,6 +1108,7 @@ public static class EngineRun
             if (window is ScratchProgram kept && keepOpen && !_cancel && kept.Reveal())
             {
                 try { kept.PutBackPlugIns(); } catch (Exception ex) when (ex is not OutOfMemoryException) { }
+                if (ours is not null) NoteLeft(ours);
                 lock (Gate)
                 {
                     _kept = kept; _keptName = program.Name; _keptOpen = true; _closed = false;
@@ -1114,6 +1126,7 @@ public static class EngineRun
                 // Closing is a must (Ahmed 2026-11-27): the licence is free only once the program's process has ended,
                 // so that is checked, never assumed from the window saying yes.
                 var ended = Ended(window);
+                if (ours is not null) NoteLeft(ours);
                 lock (Gate)
                 {
                     _closed = ended;
@@ -1123,7 +1136,7 @@ public static class EngineRun
                 }
                 mon.End("close", ended ? "done" : "failed", ended ? "the licence is free" : said);
             }
-            else { lock (Gate) _closed = true; mon.Skip("close", "the program was not started"); }
+            else { if (ours is not null) NoteLeft(ours); lock (Gate) _closed = true; mon.Skip("close", "the program was not started"); }
             watch.Dispose();
             tail.Read(mon);
             Notices(mon, window);
@@ -1589,6 +1602,7 @@ public static class EngineRun
         if (keptOnly) return new() { ["ok"] = false, ["ahead"] = false, ["error"] = "These results are not kept beside the run copy: they are read when they are shown." };
         if (!File.Exists(copy) || AnalysedStampOf(folder, copyName) is null)
             return No($"The analysed copy of the model ({Path.GetFileName(copy)}) is no longer in {folder}: run the model again to read these tables.");
+        if (SavedSince(copy) is true && !ReadingFrom(copy)) return No($"Someone saved {Path.GetFileName(copy)} after the run, so it may no longer be this model: run the model again to read these tables. The saved file is then kept under another name.");
         var done = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
         Post(() =>
         {
@@ -1598,6 +1612,9 @@ public static class EngineRun
         });
         return done.Task.GetAwaiter().GetResult();
     }
+
+    /// <summary>True while the window opened for tables read later holds this copy.</summary>
+    private static bool ReadingFrom(string copy) { lock (Gate) return _later is not null && string.Equals(_laterFile, copy, StringComparison.OrdinalIgnoreCase); }
 
     private static (string Stamp, SolvedResults Solved)? _cut;
 
@@ -1745,14 +1762,105 @@ public static class EngineRun
     /// <summary>True when the job's program process has ended (waited for up to a minute after it was told to close).</summary>
     internal static bool Ended(IScratchWindow window) => window is not ScratchProgram sp || sp.Ended(TimeSpan.FromMinutes(1));
 
+    /// <summary>
+    /// The last analysis of this window when it was of the model that runs now: its title may have changed since, and with it the copy's name. Another file's, or that of
+    /// the file this one was saved from, is that file's own and stays: until 0.5.2 a Run took away the analysis of the model run before it (the PC's test, 2027-01-02).
+    /// </summary>
+    private static string Replaced() => SameRun(_analysedFile, _analysedOpens == _startOpens && string.Equals(_analysedOf, _startFile, StringComparison.OrdinalIgnoreCase)) ? _analysedFile : "";
+
+    /// <summary>The field test's own scratch models are replaced whichever came before.</summary>
+    internal static bool SameRun(string before, bool sameModel) => sameModel || Path.GetFileNameWithoutExtension(before).StartsWith("cpm-field-test-", StringComparison.Ordinal);
+
     /// <summary>The files of an earlier analysis this one replaces (the program's model and its result files, one name), in the run folder only.</summary>
     private static void Forget(string before, string now)
     {
         if (before.Length == 0 || string.Equals(before, now, StringComparison.OrdinalIgnoreCase)) return;
         var stem = Path.GetFileNameWithoutExtension(before);
         if (!(stem.StartsWith("cpm-field-test-", StringComparison.Ordinal) || stem.EndsWith(ScratchProgram.RunMark, StringComparison.Ordinal)) || Path.GetDirectoryName(before) is not { } dir || !Directory.Exists(dir)) return;
+        if (stem.EndsWith(ScratchProgram.RunMark, StringComparison.Ordinal))
+        {
+            var safe = KeepTheirs(before, out var theirs);
+            if (theirs.Length > 0) lock (Gate) Lines.Add(theirs);
+            if (!safe) return;
+        }
         foreach (var f in Directory.EnumerateFiles(dir, stem + ".*"))
             try { File.Delete(f); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The file beside the run copy that says how the last run left it: its size and when it was written.</summary>
+    internal static string LeftFile(string copy) => Path.ChangeExtension(copy, ".cpm-left");
+
+    /// <summary>Notes the run copy as the run leaves it, so a later save by someone else is seen (<see cref="KeepTheirs"/>).</summary>
+    internal static void NoteLeft(string copy)
+    {
+        try
+        {
+            var f = new FileInfo(copy);
+            if (f.Exists) File.WriteAllText(LeftFile(copy), FormattableString.Invariant($"{f.Length} {f.LastWriteTimeUtc.Ticks}"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>The run itself is about to write the copy: what an earlier run noted of it is no longer true, should this one be cut off.</summary>
+    private static void StartNote(string copy)
+    {
+        try { File.Delete(LeftFile(copy)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>True when the run copy was saved by someone after the run that left it, false when it is as it was left, null when no run noted it (versions to 0.5.2, or a run cut off).</summary>
+    internal static bool? SavedSince(string copy)
+    {
+        var (file, note) = (new FileInfo(copy), LeftFile(copy));
+        if (!file.Exists) return false;
+        if (File.Exists(note) && File.ReadAllText(note).Split(' ') is [var size, var ticks] && long.TryParse(size, out var bytes) && long.TryParse(ticks, out var at))
+            return file.Length != bytes || Math.Abs(file.LastWriteTimeUtc.Ticks - at) > 2 * TimeSpan.TicksPerSecond;
+        // Before 0.5.3: written long after the run's own last note, it is someone's; else it can't be told.
+        var last = new[] { ".cpm-analysed", ".cpm-mesh" }.Select(e => Path.ChangeExtension(copy, e)).Where(File.Exists).Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MaxValue).Max();
+        return last != DateTime.MaxValue && file.LastWriteTimeUtc - last > TimeSpan.FromMinutes(10) ? true : null;
+    }
+
+    /// <summary>
+    /// Before a run writes over or removes a run copy: one that someone saved since the last run moves, with its results, to a free name beside it; one
+    /// of which that can't be told is copied there. <paramref name="said"/> is the Run Report's line. False when it could not be kept: the file is then not to be touched.
+    /// </summary>
+    internal static bool KeepTheirs(string copy, out string said)
+    {
+        said = "";
+        var stem = Path.GetFileNameWithoutExtension(copy);
+        if (!stem.EndsWith(ScratchProgram.RunMark, StringComparison.Ordinal) || Path.GetDirectoryName(copy) is not { Length: > 0 } dir || !File.Exists(copy)) return true;
+        try
+        {
+            if (SavedSince(copy) is not { } saved) saved = false;
+            else if (!saved) return true;
+            // Without the run's mark, so its window is never taken for the run's own.
+            var name = stem[..^ScratchProgram.RunMark.Length] + " (kept " + DateTime.Now.ToString("yyyy-MM-dd HH.mm", System.Globalization.CultureInfo.InvariantCulture);
+            var free = name + ")";
+            for (var n = 2; Directory.EnumerateFiles(dir, free + ".*").Any(); n++) free = $"{name}, {n})";
+            var target = Path.Combine(dir, free + Path.GetExtension(copy));
+            if (!saved)
+            {
+                File.Copy(copy, target);
+                said = $"The run copy {Path.GetFileName(copy)} was left by an earlier version of CSI ProMax, or by a run that was cut off, so it can't be told if someone saved work in it: a copy of it is kept as {Path.GetFileName(target)}.";
+                return true;
+            }
+            File.Move(copy, target); // the model first: nothing else moves unless it did
+            foreach (var f in Directory.EnumerateFiles(dir, stem + ".*").ToList())
+                if (string.Equals(Path.GetFileNameWithoutExtension(f), stem, StringComparison.OrdinalIgnoreCase))
+                    try
+                    {
+                        if (Path.GetExtension(f).StartsWith(".cpm-", StringComparison.OrdinalIgnoreCase)) File.Delete(f); // the run's notes are not of this file any more
+                        else File.Move(f, Path.Combine(dir, free + Path.GetExtension(f)));
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            said = $"Someone saved {Path.GetFileName(copy)} after the last run, so it is kept as {Path.GetFileName(target)} and the run makes a copy of its own.";
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            said = $"{Path.GetFileName(copy)} may hold work someone saved after the last run, and it could not be kept under another name ({ex.Message}), so the file is left as it is. Close it where it is open, or save it under another name, then Run again.";
+            return false;
+        }
     }
 
     /// <summary>True when the program's own result files stand beside the copy, so an analysis of it finished.</summary>

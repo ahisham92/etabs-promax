@@ -118,6 +118,12 @@ static class SapFoundationsTests
             double[][] own = [[0.5981, 0.672, 5.7523], [7.0974, 1.5959, 4.717], [3.4019, 3.328, 6.2477], [-3.0974, 2.4041, 7.283]], area = [[0, 0, 3], [4, 0, 3], [4, 4, 3], [0, 4, 3]];
             for (var c = 0; c < 4; c++)
                 Check(Near(SapPathExtrude.Turned(area[c], bent, 1, [2, 2, 3]), own[c][0], own[c][1], own[c][2]) && Near(SapPathExtrude.Turned(area[c], bent, 2, [2, 2, 3]), own[c][0] + 2, own[c][1], own[c][2] + 2), $"EX4, corner {c + 1}");
+            // EX20 to EX23 (2027-01-02): a skew together with a twist or a scale, and a path that bends twice with twists or scales, where the object follows each bend, also at a point without any.
+            void Ex(string name, double[][] way, params double[][] ends) { for (var k = 1; k < way.Length; k++) Check(Near(SapPathExtrude.Turned([0, 0, 3], way, k, mid), ends[k - 1][0], ends[k - 1][1], ends[k - 1][2]) && Near(SapPathExtrude.Turned(end, way, k, mid), ends[k - 1][3], ends[k - 1][4], ends[k - 1][5]), $"{name}, point {k}"); }
+            Ex("EX20", [up, [0, 0, 3, 30, 20, 0, 1, 1], [0, 0, 6, 30, 0, 0, 1, 1]], [0.26795, -1, 5.65798, 3.73205, 1, 6.34202], [0.26795, -1, 9, 3.73205, 1, 9]);
+            Ex("EX21", [up, [0, 0, 3, 0, 0, 20, 2, 1], [0, 0, 6, 0, 0, 0, 2, 1]], [-2, 0, 7.36808, 6, 0, 4.63192], [-2, 0, 9, 6, 0, 9]);
+            Ex("EX22", [up, [0, 0, 3, 20, 0, 0, 1, 1], [2, 0, 5, 20, 0, 0, 1, 1], [2, 3, 6, 50, 0, 0, 1, 1]], [0.10295, -0.63197, 5.95736, 3.89705, 0.63197, 6.04264], [3.48196, -1.75251, 8.81262, 4.51804, 1.75251, 7.18738], [4.32462, 1.067, 9.39767, 3.67538, 4.933, 8.60233]);
+            Ex("EX23", [up, [0, 0, 3, 0, 0, 0, 2, 1], [2, 0, 5, 0, 0, 0, 1, 1], [2, 3, 6, 0, 0, 0, 1.5, 1]], [-1.70711, 0, 6.70711, 5.70711, 0, 5.29289], [2.9317, -1.43328, 8.8969, 5.0683, 1.43328, 7.1031], [2.57052, 1.08215, 10.59568, 5.42948, 4.91785, 7.40432]);
             var two = SapPathExtrude.Middle([[0, 0, 3], [4, 0, 3], [4, 0, 3], [4, 4, 3]]);
             Check(Near(SapPathExtrude.Turned([4, 4, 3], [up, [0, 0, 3, 30, 0, 0, 1, 1]], 1, two), 2.7321, 4.7321, 6), "EX13: two beams turn about the middle of the box round both");
 

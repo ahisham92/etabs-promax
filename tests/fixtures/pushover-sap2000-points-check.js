@@ -47,4 +47,10 @@ for (const {kind, case: of, name, p, fd, soil, at, steps} of R28.sets) { const t
   if (!r.vals !== !at) throw new Error(`${kind} ${name} of ${of}: ${r.vals ? "a point SAP2000 does not find" : "no point"}`); if (!at) lost.push(kind.slice(0, 4) + name);
   for (const [f, w] of Object.entries(at || {})) eq(r.vals[f], w, f); for (const [k, x] of Object.entries(steps || {})) for (const [f, w] of Object.entries(x)) eq(r.rows[k][f], w, `${f} at step ${k}`); }
 if (R28.sets.length !== 80 || lost.sort().join() !== "ASCEA3,ATC4A3,ATC4B3,ATC4C3,ATC4C3,ATC4C4,FEMAA3,FEMAA4,FEMAC3,FEMAC3" || more < 1500) throw new Error(`softening: ${R28.sets.length} sets, none for ${lost}, ${more} numbers`);
+// Your own C2, C3 and Cm in FEMA 356, from the pictures of SAP2000's Calculated Items on the same frame (site class A, Ss 1, S1 0.4, 2027-01-02).
+for (const [name, own, want] of [["C2", {UserC2: "Yes", C2: "1.3"}, {C0: 1.2681, C1: 1, C2: 1.3, C3: 1, Cm: 1, Sa: 0.7657, Alpha: 0.126, R: 1.6271, Vy: 423.2495, TDShear: 470.187, TDDispl: 0.054}],
+  ["C3", {UserC3: "Yes", C3: "1.2"}, {C0: 1.2645, C1: 1, C2: 1, C3: 1, Cm: 1, Alpha: 0.2579, R: 1.7133, Vy: 401.9431, TDShear: 455.668, TDDispl: 0.042}],
+  ["all three", {UserC2: "Yes", C2: "1.3", UserC3: "Yes", C3: "1.2", UserCm: "Yes", Cm: "0.9"}, {C0: 1.2679, C1: 1, C2: 1.2, C3: 1, Cm: 0.9, Alpha: 0.1465, R: 1.4785, Vy: 419.2008, TDShear: 465.387, TDDispl: 0.05}]]) {
+  const {o, why, fresh} = rwnSapAsk("FEMA356", {Beff: "0.05", DemandFrom: "FEMA356", Ss: "1", S1: "0.4", SiteClass: "A", ...own}, {g, ft: 3.280839895, spectrum: {a: 0.8, b: 0.32, sa: T => rwn7(T, 0.8, 0.32, 8)}}), v = why ? {} : rwnSapTarget(Z.S, o).vals;
+  for (const [f, w] of Object.entries(want)) if (!(Math.abs(v[f] - w) <= (/^TD/.test(f) ? 5.1e-4 : 5.1e-5)) || fresh.length) throw new Error(`own ${name}, ${f}: ${v[f]}, SAP2000 ${w}`); }
 console.log("ok");
