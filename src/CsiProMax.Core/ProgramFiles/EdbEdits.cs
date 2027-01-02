@@ -1277,7 +1277,7 @@ public sealed partial class EdbEdits
         else
         {
             var design = shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items;
-            if (IsSafe227) design = null; // SAFE 22.7's Shell@29 ends before it
+            if (IsSafe227 || shell.Field("SlabDesign")?.Absent == true) design = null; // SAFE 22.7's Shell@29, as ETABS 20.0 to 22.7's, ends before it
             else if (design is not { Count: > 8 }) throw NoTemplate("an area's slab design record");
             else
             {

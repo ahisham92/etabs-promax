@@ -482,8 +482,8 @@ public static partial class EdbModel
                         var length = f.Field("Length")!.Double;
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
-                        // SAFE 20.1's Frame@14, and SAFE 20.3's 15, field for field the same: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets).
-                        if (SafeFile && f.Format is (14 or 15) && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
+                        // SAFE 20.1's Frame@14, and SAFE 20.3's 15, field for field the same: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets); ETABS 20.0 to 22.0's 14 to 16 too (2027-01-02).
+                        if (f.Format is >= 14 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
                     }
                     else if (auto.Number == 0)
                     {
@@ -496,6 +496,9 @@ public static partial class EdbModel
                     }
                     else if (!SafeFile && f.Format >= 17 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 17, 8)])) is var zone && zone is > 0 and <= 1)
                         words.AddRange(["RIGIDZONE", N(zone)]); // automatic lengths with a factor (AS1c's B29: RIGIDZONE 0.6 alone)
+                    // The same factor in ETABS 20.0 to 22.0's own record, where it stands after OffsetJ (2027-01-02).
+                    else if (!SafeFile && f.Format is >= 14 and <= 16 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var own && own is > 0 and <= 1)
+                        words.AddRange(["RIGIDZONE", N(own)]);
                     // The labels list of six eight-byte slots (field 64): the releases in the first three (EdbEdits.SetFrameReleases;
                     // P, V2, V3 and T were left out until 2026-12-23), the pier and spandrel labels in the sixth.
                     // Frame@14 to 16 keep the six slots eight places earlier, at 56 (safe20-edits4/07; ETABS 20.2's own Default file, whose

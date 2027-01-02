@@ -7,7 +7,7 @@ public static partial class EdbModel
     internal sealed partial class Writer
     {
         /// <summary>SAFE's file, or ETABS 23.2's, whose section record is SAFE 22.7's.</summary>
-        bool TeeFile(Value f) => SafeFile || f.Format == 19 && program.Trim().StartsWith("ETABS", StringComparison.OrdinalIgnoreCase); // ETABS itself
+        bool TeeFile(Value f) => SafeFile || f.Format is >= 14 and <= 19 && program.Trim().StartsWith("ETABS", StringComparison.OrdinalIgnoreCase); // ETABS itself
 
         /// <summary>A concrete tee of SAFE's or ETABS's own file (EdbEdits.SafeShapes.cs).</summary>
         bool SafeTee(Value f) => TeeFile(f) && f.Field("Shape")!.Number == EdbEdits.ConcreteTeeShape && MaterialType(I(f, 6)) == 2;
@@ -19,7 +19,7 @@ public static partial class EdbModel
         List<string> EtabsFlangeWords(Value f)
         {
             var (two, three) = EdbEdits.MirrorsOf(f);
-            return ["TWB", N(D(f, 16)), "IGNOREFLANGEAREA", Q(EdbEdits.FlangeIgnored(f) ? "Yes" : "No"), .. two ? ["MIRROR2", Q("Yes")] : Array.Empty<string>(), .. three ? ["MIRROR3", Q("Yes")] : Array.Empty<string>()];
+            return ["TWB", N(D(f, !SafeFile && f.Format <= 17 ? 17 : 16)), "IGNOREFLANGEAREA", Q(EdbEdits.FlangeIgnored(f) ? "Yes" : "No"), .. two ? ["MIRROR2", Q("Yes")] : Array.Empty<string>(), .. three ? ["MIRROR3", Q("Yes")] : Array.Empty<string>()];
         }
 
         /// <summary>The shape and sizes of a SAFE file's Concrete Tee or General section, or null for any other.</summary>

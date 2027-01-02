@@ -12,6 +12,7 @@ Frame@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d 
 Frame@15: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*28 -b i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection o:MomentBeam o:LateralBrace o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh -g
 Frame@16: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*28 -b i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection o:MomentBeam o:LateralBrace o:Hinge L(o):PointLoads L(o):DistributedLoads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh g
 FrameHingeAssign@1: s:Guid -i i L(o):Hinges o:Overwrite -o:Property -d -d -b -i -i -d -i -b
+GenWallHingeAssign@3: s:Guid b b b b o o o o i i i o:Overwrite V2105(b)
 FrameSection@14: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*5 -d x5 -i -L:BuiltUpItems -i -L:JoistSpans x6 A(x34) (-i -i):Roots -i -i -i i L(o):Polygons i L(o):Rebars b b i i i L(d) -L:JoistCapacities i g i o:CoreBraceBRB o:TimeDependent -d -d -o:CompositeWall
 FrameSection@15: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*5 -d x5 -i -L:BuiltUpItems -i -L:JoistSpans x6 A(x34) (-i -i):Roots -i -i -i i L(o):Polygons i L(o):Rebars b b i i i L(d) -L:JoistCapacities i g i o:CoreBraceBRB o:TimeDependent d d -o:CompositeWall
 FrameSection@16: s:Name s:ImportName s s:Guid s s:FileSection i:ShapeType o:Concrete i:Shape i s:LibraryFile s:Library d:T3 d:T2 d*2 A(d) d*17 d:Area d d:J d:I33 d:I22 d:I23 d:As2 d:As3 d:S33_1 d:S33_2 d:S22_1 d:S22_2 d:Z33 d:Z22 d:R33 d:R22 d d:IMajor d:IMinor d:PrincipalAngle d d d L(d):Modifiers i i i L(i):AutoSelectList b i i:Color b i b i d s i s d*6 x5 i L(o):BuiltUpItems i L(d):JoistSpans x6 (i i):Roots i i -i i L(o):Polygons i L(o):Rebars b b i i i L(d) L(o:JoistCapacity):JoistCapacities i g i o:CoreBraceBRB o:TimeDependent d d -o:CompositeWall
@@ -30,3 +31,15 @@ StressStrainCurve@6: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d 
 PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i:Option i:Soil i:Footing d:Period i d d d d i) -i   # files of ETABS 20.3 have 4 (Ahmed's PC 2027-01-02)
 AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d A(d i i) d d d d   # as SAFE 20.1's own save puts its values: the last four are 23.2's (EdbSafeValues.Spring)
 PunchResult@1: o b*202 -b*73 L(i) L(i) o o   # 73 fewer bytes of a joint's punching results, which of them is not known: read by nothing but the two lists after them (the joint's connected objects)
+HingeOverwrite@2: b d b -b d
+S_StripStationCutDesign@5: d d d d d d b b i b*162 -b*32 i L(o)
+S_StripSpanResult@2: b*96 L(o) L(o) L(o) L(o) -d
+# The lists of bays: ETABS 20 and 21 have none of the links (list 5), so the walls, floors and null areas come one place earlier there.
+Section.19.16@3: L(o)*5 -L L(o)*3
+Section.19.18@3: L(o)*5 -L L(o)*3
+Section.20.01@3: L(o)*5 -L L(o)*3
+Section.20.04@3: L(o)*5 -L L(o)*3
+Section.21.03@3: L(o)*5 -L L(o)*3
+Section.21.05@3: L(o)*5 -L L(o)*3
+Section.21.20@3: L(o)*5 -L L(o)*3
+Section.21.21@3: L(o)*5 -L L(o)*3
