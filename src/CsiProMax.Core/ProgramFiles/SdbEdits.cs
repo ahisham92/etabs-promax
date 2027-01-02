@@ -6364,6 +6364,9 @@ public sealed partial class SdbEdits
         Clear("ConcreteDesignResults", "ConcretePreferences", 1);
         // The steel design's list goes the same way; its byte is the one before "has overwrites" (Records.cs, 2026-12-30).
         Clear("SteelDesignResults", "SteelPreferences", 2);
+        // And the aluminum and the cold-formed design's (RM and RMEC, 2027-01-02).
+        Clear("AluminumDesignResults", "AluminumPreferences", 1);
+        Clear("ColdFormedDesignResults", "ColdFormedPreferences", 1);
         // A concrete design also leaves the interaction curves of its columns' drawn sections, and the concrete shell design of each area in the area itself. Both go back
         // to what an area or section never designed holds: nothing, its 52 bytes 0 and one byte more after it (DM of 2027-01-01, the same model before and after its shell design).
         foreach (var section in root.Field("SDSections")?.Items ?? [])
