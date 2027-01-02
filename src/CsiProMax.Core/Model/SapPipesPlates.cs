@@ -6,29 +6,32 @@ namespace CsiProMax.Model;
 
 /// <summary>
 /// SAP2000 26.3's File > New Model > Pipes and Plates (its "Plates and Pipes Templates" form, which SAP2000 runs in a
-/// second window of its own). Only what was captured on Ahmed's PC is built: a Straight pipe (2026-12-04,
+/// second window of its own). What was captured on Ahmed's PC is a Straight pipe (2026-12-04,
 /// pc-captures/templates/batch3/tpl-pipesplates.s2k and the form pictures beside it). The pipe runs along X from 0 to
 /// its length; its rings are in the Y-Z plane, starting at the top (0, 0, D/2) and turning towards +Y; each ring has the
 /// radial meshes, each length the mesh size along it; one shell section T{thickness} of A992Fy50, load pattern DEAD,
 /// no supports. Added to a model (SF1-pipe, 2026-12-23) it is the same joints and areas, its section Cyan, and no grid
-/// lines or coordinate system of its own. The other pipe types, tubes, transitions, plates and connections are refused until SAP2000's own
-/// output of each is captured (Ahmed 2026-12-04: no formats from memory). Lengths in m.
+/// lines or coordinate system of its own. The other pipe types, tubes, transitions, plates and connections are built from their
+/// own sizes (SapPipeMesh) and named as not compared with SAP2000, whose form stops answering on them. Lengths in m.
 /// </summary>
 public static class SapPipesPlates
 {
     public const string Kind = "sap_pipes_plates";
-    public static readonly string[] Types = ["Straight Pipe"];
+    public static readonly string[] Types = ["Straight Pipe", .. SapPipeMesh.Types];
+
+    /// <summary>What an answer says of a component SAP2000 has no model of: nothing for the Straight pipe with open ends.</summary>
+    public static string? NotProven(SapTemplates.Form f) => string.IsNullOrWhiteSpace(f.Type) || f.Type.Equals(Types[0], StringComparison.OrdinalIgnoreCase) && f.N("close_ends", 0) == 0 ? null
+        : "Its sizes are the form's; its mesh is the Engine's own and has not been compared with SAP2000, whose own form stopped answering on this component.";
 
     public static StructuralModel Build(SapTemplates.Form f, string type)
     {
+        var meshed = type == Types[0] ? null : SapPipeMesh.Make(f, type);
         double d = f.Len("diameter", 0.3), length = f.Len("length", 0.6), t = f.Len("thickness", 0.01), size = f.Len("mesh_size", 0.06);
         var radial = f.Count("radial_meshes", 24, 3);
-        // Close Ends was captured as No only.
-        if (f.N("close_ends", 0) != 0) throw new ArgumentException("Close Ends is not matched to SAP2000 yet; leave it at No (its default).");
         // The pipe is cut into whole spaces of the mesh size (0.6 / 0.06 = 10 in the export); a length that is not a whole
         // number of them was not captured, so it is refused rather than rounded a guessed way.
         var along = length / size;
-        if (Math.Abs(along - Math.Round(along)) > 1e-6 || along < 0.5) throw new ArgumentException("The pipe's length must be a whole number of mesh sizes along it.");
+        if (meshed is null && Math.Abs(along - Math.Round(along)) > 1e-6 || meshed is null && along < 0.5) throw new ArgumentException("The pipe's length must be a whole number of mesh sizes along it.");
         var n = (int)Math.Round(along);
         var r = d / 2;
 
@@ -49,16 +52,29 @@ public static class SapPipesPlates
         double X(int i) => i == n ? length : i * (length / n);
         // Each area as SAP2000 orders its corners: along the pipe, then round the ring.
         var areas = new List<int[]>();
-        for (var i = 0; i < n; i++)
+        var thick = new List<double>();
+        foreach (var (c, own1) in meshed ?? []) { areas.Add([.. c.Select(p => J(p.X, p.Y, p.Z)).Distinct()]); thick.Add(own1); }
+        for (var i = 0; meshed is null && i < n; i++)
             for (var k = 0; k < radial; k++)
             {
                 var (y0, z0) = Ring(k);
                 var (y1, z1) = Ring(k + 1);
                 areas.Add([J(X(i), y0, z0), J(X(i + 1), y0, z0), J(X(i + 1), y1, z1), J(X(i), y1, z1)]);
+                thick.Add(t);
             }
+        // Close Ends: a plate over each end, in rings of the mesh size round its middle. No save of SAP2000's has one (NotProven).
+        if (meshed is null && f.N("close_ends", 0) != 0)
+            for (var (e, rings) = (0, Math.Max(1, (int)Math.Ceiling(r / size - 1e-6))); e < 2; e++)
+                for (var i = 0; i < rings; i++)
+                    for (var k = 0; k < radial; k++)
+                    {
+                        int At(int q, int s) { var (y, z) = Ring(s); return J(X(e * n), y * q / rings, z * q / rings); }
+                        int[] c = [At(i, k), At(i + 1, k), At(i + 1, k + 1), At(i, k + 1)];
+                        areas.Add([.. c.Distinct()]); thick.Add(t);
+                    }
 
         // The section's name is its thickness in the units the form shows; a model it is added to has its own.
-        var section = "T" + Num(f.Host is { } host ? Math.Round(host.FromMetres(t), 9) : t);
+        string Section(double t) => "T" + Num(f.Host is { } host ? Math.Round(host.FromMetres(t), 9) : t);
         var tb = new Tables();
         tb.Add("PROGRAM CONTROL", "ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"");
         tb.Add("ACTIVE DEGREES OF FREEDOM", "UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes");
@@ -84,7 +100,7 @@ public static class SapPipesPlates
             "Material=A992Fy50   Fy=344737.8944757889   Fu=448159.2628185256   EffFy=379211.6839233678   EffFu=492975.1891003782   SSCurveOpt=Simple   SSHysType=Kinematic   SHard=0.015   SMax=0.11   SRup=0.17   FinalSlope=-0.1   CoupModType=\"Von Mises\"");
         tb.Add("MATERIAL PROPERTIES 03B - CONCRETE DATA",
             "Material=4000Psi   Fc=27579.031558063114   eFc=27579.031558063114   LtWtConc=No   SSCurveOpt=Mander   SSHysType=Takeda   SFc=0.00221914   SCap=0.005   FinalSlope=-0.1   FAngle=0   DAngle=0   CoupModType=\"Modified Darwin-Pecknold\"");
-        tb.Add("AREA SECTION PROPERTIES", $"Section={section}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color={(f.Host is null ? "Blue" : "Cyan")}   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1");
+        tb.Add("AREA SECTION PROPERTIES", [.. thick.Distinct().Select(t => $"Section={Section(t)}   Material=A992Fy50   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness={Num(t)}   BendThick={Num(t)}   Color={(f.Host is null ? "Blue" : "Cyan")}   F11Mod=1   F22Mod=1   F12Mod=1   M11Mod=1   M22Mod=1   M12Mod=1   V13Mod=1   V23Mod=1   MMod=1   WMod=1")]);
         tb.Add("LOAD PATTERN DEFINITIONS", "LoadPat=DEAD   DesignType=Dead   SelfWtMult=1");
         tb.Add("LOAD CASE DEFINITIONS",
             "Case=DEAD   Type=LinStatic   InitialCond=Zero   DesTypeOpt=\"Prog Det\"   DesignType=Dead   DesActOpt=\"Prog Det\"   DesignAct=Non-Composite   AutoType=None   RunCase=Yes   CaseStatus=\"Not Run\"",
@@ -95,8 +111,8 @@ public static class SapPipesPlates
         tb.Add("MASS SOURCE", "MassSource=MSSSRC1   Elements=Yes   Masses=Yes   Loads=No   IsDefault=Yes");
         tb.Add("JOINT PATTERN DEFINITIONS", "Pattern=Default");
         tb.Add("JOINT COORDINATES", [.. places.Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt=No   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
-        tb.Add("CONNECTIVITY - AREA", [.. areas.Select((c, i) => $"Area={i + 1}   NumJoints=4   " + string.Join("   ", c.Select((j, k) => $"Joint{k + 1}={j}")))]);
-        tb.Add("AREA SECTION ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Section={section}   MatProp=Default")]);
+        tb.Add("CONNECTIVITY - AREA", [.. areas.Select((c, i) => $"Area={i + 1}   NumJoints={c.Length}   " + string.Join("   ", c.Select((j, k) => $"Joint{k + 1}={j}")))]);
+        tb.Add("AREA SECTION ASSIGNMENTS", [.. areas.Select((_, i) => $"Area={i + 1}   Section={Section(thick[i])}   MatProp=Default")]);
 
         var m = S2kReader.Read(tb.Text(), string.IsNullOrWhiteSpace(f.Title) ? "Model" : f.Title.Trim()).Model;
         m.Source = null;

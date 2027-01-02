@@ -16,10 +16,10 @@ public static partial class EdbSave
     /// J to I); nothing else in the wall changes. Only a circular wall curve is seen in a save, so the other types are named.</summary>
     static bool WritableWallCurve(StructuralModel now, CurveData c)
     {
-        if (c.Type != "Circular Curve" || c.Edge is not (1 or 3)) return false;
+        if (c.Edge is not (1 or 3)) return false;
         if (Physical.Areas(now).FirstOrDefault(a => a.Label == c.Label && a.Story == c.Story) is not { Kind: AreaKind.Wall, Corners.Count: 4 } w) return false;
         var (i, j) = (w.Corners[c.Edge - 1], w.Corners[c.Edge % 4]);
         static bool At(double[] p, Xyz q) => Math.Abs(p[0] - q.X) <= 1e-6 && Math.Abs(p[1] - q.Y) <= 1e-6 && Math.Abs(p[2] - q.Z) <= 1e-6;
-        return At(c.Points[0], i) && At(c.Points[1], j) && Math.Abs(c.Points[2][2] - i.Z) <= 1e-6 && Math.Abs(i.Z - j.Z) <= 1e-6;
+        return At(c.Points[0], i) && At(c.Type == "Circular Curve" ? c.Points[1] : c.Points[^1], j) && c.Points.All(p => Math.Abs(p[2] - i.Z) <= 1e-6) && Math.Abs(i.Z - j.Z) <= 1e-6;
     }
 }

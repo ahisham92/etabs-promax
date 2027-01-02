@@ -30,11 +30,11 @@ public sealed partial class SdbEdits
     /// <summary>The frames, areas and links whose advanced axes follow a line between two joints.</summary>
     IEnumerable<(string Kind, Value Record)> JointAxes()
     {
-        foreach (var (kind, list) in new[] { ("Frame", "Frames"), ("Area", "Areas"), ("Link", "Links") })
+        foreach (var (kind, list) in new[] { ("Frame", "Frames"), ("Area", "Areas"), ("Link", "Links"), ("Solid", "Solids") })
             foreach (var r in root.Field(list)?.Items ?? [])
             {
                 var at = AxesAt(kind);
-                if (r.Items is { } f && f.Count > at.Axes2 && f[at.Angle].Bytes is { Length: 9 } b && b[8] != 0
+                if (r.Items is { } f && f.Count > at.Axes2 && IsAdvanced(kind, r)
                     && (f[at.InPlane].Items?[0].Number == 2 || at.Axis is { } axis && f[axis].Items?[0].Number == 2)) yield return (kind, r);
             }
     }

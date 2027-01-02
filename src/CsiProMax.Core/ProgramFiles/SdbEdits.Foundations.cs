@@ -160,9 +160,14 @@ public sealed partial class SdbEdits
         // The reference's leading 1 is not the material's place: P22a's footing on the seventh material keeps it 1 too.
         if (at < 0) throw new InvalidDataException($"The model has no material {material} for foundation property {name}.");
         var matGuid = materials[at].Field("Guid")?.Text ?? "";
-        if (!Guid.TryParse(matGuid, out _)) throw Refused($"foundation property {name}: material {material} has no GUID (a file of SAP2000 24 or older)");
+        if (!Guid.TryParse(matGuid, out _))
+        {
+            // A material of a model begun in an older SAP2000 has no id of its own yet: given one, as SAP2000 gives each new material.
+            matGuid = Guid.NewGuid().ToString("D");
+            SetText(materials[at].Field("Guid") ?? throw NoTemplate("a material's id"), matGuid);
+        }
         var iso = row["Type"] == "Isolated Footing";
-        var p = Model.Layouts.ReadRecord(Convert.FromHexString(first ? FirstIsolatedFootingP7 : iso ? IsolatedFootingRecord01 : CombinedFootingRecord01), Model.Version);
+        var p = Model.Layouts.ReadRecord(Convert.FromHexString(first ? FirstIsolatedFootingP7 : iso ? IsolatedFootingRecord01 : CombinedFootingRecord01), ProvenVersion);
         if (!Is(p, "S_BridgeFoundationSpring", 2) || p.Field("Entity") is not { } entity || entity.Field("Xml") is not { Items: { } bytes } xmlList) throw NoTemplate("a foundation property");
         var guid = Guid.NewGuid().ToString("D");
         SetText(p.Field("Name")!, name);
@@ -326,7 +331,7 @@ public sealed partial class SdbEdits
         static Value Int(long n) => new() { Kind = Kind.Int32, Number = n };
         var points = SapFoundationAssemblies.Names(row, "Points").Select(p => Place("Points", p)).ToList();
         var objects = SapFoundationAssemblies.Kinds.SelectMany(k => SapFoundationAssemblies.Names(row, k.Field).Select(o => (k.Number, At: Place(k.List, o)))).ToList();
-        var a = Model.Layouts.ReadRecord(Convert.FromHexString(FoundationAssembly01), Model.Version);
+        var a = Model.Layouts.ReadRecord(Convert.FromHexString(FoundationAssembly01), ProvenVersion);
         SetText(a.Field("Name")!, name);
         a.Field("NumJoints")!.Number = points.Count;
         void Fill(string list, IEnumerable<long> values) { var f = a.Field(list)!; f.Items = values.Select(Int).ToList(); Count(f); }

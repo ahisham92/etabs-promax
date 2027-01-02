@@ -123,6 +123,7 @@ public static class PropertyDefs
         if (e <= 0) throw new ArgumentException("Give the modulus of elasticity E, above 0.");
         var u = Get("U", type == "Concrete" ? 0.2 : 0.3);
         if (!uniaxial && u >= 0.5) throw new ArgumentException("Poisson's ratio U must be below 0.5.");
+        var perDegree = ModelUnits.TempC(m.Units.Temperature); // the thermal expansions below are a degree Celsius; a model in Fahrenheit took them unchanged (2027-01-02)
         var lines = new List<List<string>>
         {
             // A material the file gives no grade (SAFE 20.1's RC-PN 4000Psi) keeps none: its type was put there, which the file
@@ -130,8 +131,8 @@ public static class PropertyDefs
             grade is null && old is not null && old.Type == type && old.Get("GRADE") is null
                 ? new() { "TYPE", Quote(type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) }
                 : new() { "TYPE", Quote(type), "GRADE", Quote(grade ?? old?.Get("GRADE") ?? type), "WEIGHTPERVOLUME", Number(Get("WEIGHTPERVOLUME", 0)) },
-            uniaxial ? new() { "SYMTYPE", Quote("Uniaxial"), "E", Number(e), "A", Number(Get("A", 1.17e-5)) }
-                     : new() { "SYMTYPE", Quote("Isotropic"), "E", Number(e), "U", Number(u), "A", Number(Get("A", type == "Concrete" ? 9.9e-6 : 1.17e-5)) },
+            uniaxial ? new() { "SYMTYPE", Quote("Uniaxial"), "E", Number(e), "A", Number(Get("A", 1.17e-5 * perDegree)) }
+                     : new() { "SYMTYPE", Quote("Isotropic"), "E", Number(e), "U", Number(u), "A", Number(Get("A", (type == "Concrete" ? 9.9e-6 : 1.17e-5) * perDegree)) },
         };
         if (type == "Concrete")
         {
@@ -832,6 +833,19 @@ public static class PropertyDefs
     /// analysis uses these; a nonlinear type's own curve goes in by Edit > Model Text).</summary>
     public sealed record LinkDef(string Name, string Type, Dictionary<string, (double Stiff, double Damp)> Dofs);
 
+    /// <summary>What the forms say of a link whose type the Engine does not read from the file yet (bilinear, friction spring and Sumitomo dampers, T/C
+    /// friction, triple pendulum, high damping rubber: TYPE and a number from an .EDB, the program's own word from an .e2k), or null. Its form showed it as Linear, and OK made it linear (2027-01-02):
+    /// until its record is read it is not changed here, so the file keeps every value of it.</summary>
+    public static string? UnreadLink(StructuralModel m, string name) => Links(m).Find(l => l.Name == name) is { } l && !LinkTypes.Contains(l.Type, StringComparer.OrdinalIgnoreCase)
+        ? $"Link property {name} is of a type the Engine does not read from the file yet, so its values are kept in the file as they are and nothing of it is changed here. Change it in the program itself." : null;
+
+    /// <summary>Whether a link's text lines say more than the Engine reads from them (a gap's stiffness and opening, points, mass, a fixed direction,
+    /// a coupled term): OK in the form would write the link again without it (2027-01-02), so the form leaves such a link alone.</summary>
+    public static bool LinkSaysMore(StructuralModel m, string name) => m.Passthrough.Where(r => r.Heading == LinkHeading).SelectMany(r => r.Lines).Select(Tokenize)
+        .Any(t => t.Count >= 2 && t[0].StartsWith("LINKPROP", StringComparison.Ordinal) && Unquote(t[1]) == name && (t[0] != "LINKPROP"
+            || Enumerable.Range(1, Math.Max(0, (t.Count - 1) / 2)).Select(i => t[2 * i].ToUpperInvariant()).Any(k => k is not ("TYPE" or "DOF" or "KE" or "CE")
+                && !(k.Length > 2 && LinkDofs.Contains(k[..2]) && k[2..] is ("STIFF" or "DAMP")))));
+
     public static List<LinkDef> Links(StructuralModel m)
     {
         var list = new List<LinkDef>();
@@ -873,11 +887,11 @@ public static class PropertyDefs
         return "LINEAR";
     }
 
-    public static void SetLink(StructuralModel m, string name, string type, IReadOnlyDictionary<string, (double Stiff, double Damp)> dofs)
+    public static void SetLink(StructuralModel m, string name, string type, IReadOnlyDictionary<string, (double Stiff, double Damp)> dofs, bool noDirection = false)
     {
         Name(name, "link property");
         type = LinkTypes.FirstOrDefault(x => x.Equals(type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"The link type is one of {string.Join(", ", LinkTypes)}.");
-        if (dofs.Count == 0) throw new ArgumentException("Give at least one direction (U1 to R3) with its stiffness.");
+        if (dofs.Count == 0 && !noDirection) throw new ArgumentException("Give at least one direction (U1 to R3) with its stiffness.");
         foreach (var (k, (st, dm)) in dofs)
         {
             if (!LinkDofs.Contains(k)) throw new ArgumentException($"A link's directions are {string.Join(", ", LinkDofs)}, not '{k}'.");

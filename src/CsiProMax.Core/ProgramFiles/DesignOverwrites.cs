@@ -85,7 +85,7 @@ public static partial class EdbModel
     /// that has them nowhere known. SAFE 22.7's record is the same one. SAFE 20.1's (format 28) has them seven fields on: RC-PN's
     /// slabs hold material 2, the covers 1.125 and 1.625 its preferences give, factor 1 and design 0, and SAFE's own .f2k of the
     /// same model says A615Gr60, From Preferences, 1 and No (Ahmed 2026-12-30).</summary>
-    internal static int? SlabOverwritesShift(Value shell) => shell.Class == "Shell" && shell.Format switch { 30 => 0, 28 => 7, _ => -1 } is >= 0 and var by && shell.Items is { } f && f.Count > 119 + by
+    internal static int? SlabOverwritesShift(Value shell) => shell.Class == "Shell" && (shell.Format, shell.Items?.Count) switch { (30, _) or (28 or 29, 164) => 0, (28, _) => 7, _ => -1 } is >= 0 and var by && shell.Items is { } f && f.Count > 119 + by
         && Enumerable.Range(SlabCoverPair + by, 6).All(i => f[i].Kind == Kind.Double) && f[118 + by].Kind != Kind.Double && f[119 + by].Kind != Kind.Double ? by : null;
 
     static readonly DesignOverwrite[] SlabOverwrites =
@@ -308,10 +308,10 @@ public static partial class EdbModel
         Designed[guid] = section + "\n" + table + "\n" + string.Join('\n', values);
     }
 
-    /// <summary>The program's own design values of a frame from the file, by the field of its overwrite table; none when the frame has
+    /// <summary>The program's own design values of a frame or shell from the file, by the field of its overwrite table; none when it has
     /// another section or its design another code since.</summary>
-    public static Dictionary<string, string> DesignedValues(string guid, LineAssign a, string table) =>
-        Designed.TryGetValue(guid, out var kept) && kept.Split('\n') is [var section, var of, .. var values] && section == (a.Section ?? "") && of.Equals(table, StringComparison.OrdinalIgnoreCase)
+    public static Dictionary<string, string> DesignedValues(string guid, string? its, string table) =>
+        Designed.TryGetValue(guid, out var kept) && kept.Split('\n') is [var section, var of, .. var values] && section == (its ?? "") && of.Equals(table, StringComparison.OrdinalIgnoreCase)
             ? values.Where(v => v.Contains('=')).ToDictionary(v => v[..v.IndexOf('=')], v => v[(v.IndexOf('=') + 1)..]) : [];
 
     // What ETABS worked out for an object itself, for its Information form: a frame's automatic end offsets as shares of its length (the file
@@ -364,6 +364,7 @@ public static partial class EdbModel
             if (record is null || OverwriteTable(kind, prefix, ProgramForms.Code(model, kind)) is not { } table || !AssignTables.Tables.TryGetValue(table, out var known)) return;
             var row = new Dictionary<string, string>();
             var own = new List<string>();
+            double LeastComposite() => PreferenceWords(s8, _ => [], "composite").Find(w => w.Word == "MIN%COMPOSITE").Value is { } least && E2kText.TryNumber(least, out var percent) ? percent : 0;
             foreach (var (key, _) in known.Fields)
             {
                 if (key is "Type" or "Damp3" || OverwriteOf(table, key) is not { } x || x.Of(record) is not { } v) continue;
@@ -373,10 +374,13 @@ public static partial class EdbModel
                 if (Array.Find(BeamLengths, y => y.Absolute == key) is { How: not null } l) { if (HasLength(record, l)) row[key] = v.Number == 1 ? "Yes" : "No"; continue; }
                 if (key == "FixedCamber" && record.Field("CalculateCamber")?.Items is not [{ Number: 0 }]) continue;
                 if (key is "za" or "zs" && record.Field(key + "ProgDet")?.Number != -1) continue;
-                if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } inner, ..]) continue; v = inner; }
+                var old = EdbEdits.OlderBeam(record);
+                // ETABS 20.1's floor is the user's with its sign turned, its least composite action when it is not the preferences' own.
+                if (old && EdbEdits.PlainNumber(v) && (key is "FloorWidth" or "FloorLength" && v.Double >= 0 || key == "MinPCCPercent" && Math.Abs(v.Double * 100 - LeastComposite()) < 1e-6)) continue;
+                if (x.Form == OverwriteForm.Own) { if (v.Items is [{ } inner, ..]) v = inner; else if (!old || !EdbEdits.PlainNumber(v) || v.Number == 0 && v.Double == 0) continue; }
                 var number = v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number;
-                var programs = x.Form == OverwriteForm.Turned && number >= 0; // the program's own value: shown in blue in its form, no overwrite
-                if (x.Form == OverwriteForm.Turned) number = Math.Abs(number);
+                var programs = x.Form == OverwriteForm.Turned && number >= 0 && !(old && EdbEdits.OlderUsers(x, number)); // the program's own value: shown in blue in its form, no overwrite
+                if (x.Form == OverwriteForm.Turned || old && x.Form == OverwriteForm.Own) number = Math.Abs(number);
                 var text = x.Type switch
                 {
                     OverwriteType.YesNo => x.Form == OverwriteForm.Turned ? number == 2 ? "Yes" : "No" : number == 1 ? "Yes" : "No",
@@ -429,6 +433,10 @@ public static partial class EdbModel
             if (d.Field("CShrDes")!.Number is (-1 or -2) and var shear) row["CShrDes"] = shear == -2 ? "Yes" : "No";
             if (d.Field("DesignSect")!.Number is < 0 and var at && -at <= shells.Count) row["DesignSect"] = shells[(int)-at - 1];
             if (d.Field("LongBarLayer")!.Number is < 0 and var layers) row["LongBarLayer"] = N(-layers);
+            // The covers, layers and section the program took itself are kept for the form, as a frame's are (20 mm and 2 layers on S2, F58, 2027-01-02).
+            var own = AssignTables.ShellPlaced[..4].Where(k => d.Field(k)!.Double > 0).Select(k => k + "=" + N(d.Field(k)!.Double)).ToList();
+            if (d.Field("LongBarLayer")!.Number is > 0 and var its) own.Add("LongBarLayer=" + N(its));
+            DesignedKeep(shell.Field("Guid")?.Text, a.Section, AssignTables.ShellOverwrites + ProgramForms.Code(model, "shell"), own);
             if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.ShellOverwrites + ProgramForms.Code(model, "shell")] = [row] });
         }
 
@@ -436,7 +444,7 @@ public static partial class EdbModel
         void PutSlabOverwrites(AreaAssign a, Value shell)
         {
             var safe = program.StartsWith("SAFE", StringComparison.Ordinal);
-            if (!safe && (!program.StartsWith("ETABS", StringComparison.Ordinal) || shell.Format != 30) || SlabOverwritesShift(shell) is not { } by) return; // ETABS itself
+            if (!safe && (!program.StartsWith("ETABS", StringComparison.Ordinal) || shell is not { Format: 30 } and not { Format: 28 or 29, Items.Count: 164 }) || SlabOverwritesShift(shell) is not { } by) return; // ETABS itself: 20.3 (28) and 22 (29) have 30's places (F4, 2027-01-02)
             var f = shell.Items!;
             var pair = BitConverter.DoubleToInt64Bits(f[SlabCoverPair + by].Double);
             var (material, own) = ((int)(pair & 0xFFFFFFFF), (int)(pair >> 32) == 1);
@@ -461,6 +469,15 @@ public sealed partial class EdbEdits
 
     internal static Value? FrameDesignOf(Value frame) => FrameDesign(frame) is { Items.Count: > 26 } d ? d : null;
 
+    /// <summary>A composite beam's record of ETABS 22.0 to 22.4 (formats 17 to 21; 20.1's format 16 has five of them: two added loads, the floor's length and width with a turned sign, and the least composite action): it keeps the user's value as it is, where 23.2 turns its sign, and an added
+    /// load as a plain number. ETABS 23.2's own export of such files says so (older-values, 2027-01-02): force composite, a stud of 57.2 kN, added loads.</summary>
+    internal static bool OlderBeam(Value record) => record.Class == "CompositeOverwrite" && (record.FileFormat ?? record.Format) is >= 16 and < 22;
+
+    internal static bool PlainNumber(Value v) => v.Items is null && v.Kind is Kind.Double or Kind.Int32 or Kind.Byte;
+
+    /// <summary>Whether a number an older beam keeps with its sign unturned is the user's: a choice past the first, or a size or load above 0.</summary>
+    internal static bool OlderUsers(DesignOverwrite x, double number) => x.Key != "Bracing" && (x.Type == OverwriteType.Choice ? number > 1 : x.Type == OverwriteType.Number && number > 0);
+
     /// <summary>A frame's overwrites: each one given is the user's; any other goes back to the program, which works its own out
     /// again.</summary>
     internal void SetFrameOverwrites(string frame, string kind, IReadOnlyDictionary<string, double> values, EdbModel.OverwriteNamesOf names)
@@ -476,13 +493,29 @@ public sealed partial class EdbEdits
         long BarNumber(double place) => EdbModel.PreferenceNames(Model, EdbModel.Pref.Bar).IndexOf(names.Bars[(int)place - 1]) is >= 0 and var at ? at + 1 : throw Refused($"the bar size {names.Bars[(int)place - 1]}, which the file has not");
         foreach (var x in EdbModel.OverwritesOf(kind).Where(x => x.Type is not (OverwriteType.UserDefined or OverwriteType.Shared)))
         {
-            var v = x.Of(d) ?? throw NoTemplate($"frame {frame}'s {x.Key} overwrite");
             var given = values.TryGetValue(x.Key, out var user);
+            if (x.Of(d) is not { } v) { if (!given && OlderBeam(d)) continue; throw NoTemplate($"frame {frame}'s {x.Key} overwrite"); }
             if (given && x.Type == OverwriteType.Section) user = SectionNumber(user);
             if (given && x.Type == OverwriteType.Deck) user = DeckNumber(user);
             if (given && x.Type == OverwriteType.Bar) user = BarNumber(user);
             var changed = false;
-            if (x.Form == OverwriteForm.Own)
+            var old = OlderBeam(d);
+            if (x.Form == OverwriteForm.Own && old && PlainNumber(v))
+            {
+                var now = v.Kind == Kind.Double ? v.Double : v.Number;
+                var to = x.Key is "FloorWidth" or "FloorLength" ? given ? -user : Math.Abs(now) : given ? user
+                    : x.Key == "MinPCCPercent" ? EdbModel.PreferenceWords(Model, "composite").Find(w => w.Word == "MIN%COMPOSITE").Value is { } least && E2kText.TryNumber(least, out var percent) ? percent / 100 : now : 0;
+                changed = to != now;
+                if (changed) { if (v.Kind == Kind.Double) SetDouble(v, to); else v.Number = (long)to; }
+            }
+            else if (old && x.Form == OverwriteForm.Turned && x.Type is (OverwriteType.Number or OverwriteType.Choice) && x.Key != "Bracing")
+            {
+                var now = v.Kind == Kind.Double ? v.Double : v.Number;
+                var to = given ? user : OlderUsers(x, now) ? x.Type == OverwriteType.Choice ? 1 : 0 : now;
+                changed = to != now;
+                if (changed) { if (v.Kind == Kind.Double) SetDouble(v, to); else v.Number = (long)to; }
+            }
+            else if (x.Form == OverwriteForm.Own)
             {
                 if (!given) { changed = v.Items is not null; v.Items = null; }
                 else
@@ -563,7 +596,7 @@ public sealed partial class EdbEdits
     const string SteelDesignHolder = "62D90D52-DE5C-423A-A7B1-ED30A2599826", SteelDesignRecord = "C7CA06FE-8519-42D1-B95F-15CF00FFCF38";
     const int CompositeBeamProcedure = 3, CompositeColumnProcedure = 13, SteelProcedure = 1;
 
-    static Value? SteelRecord(Value holder) => holder.Items is not { } f ? null : f.FirstOrDefault(v => SteelDesignRecord.Equals(v.Class, StringComparison.OrdinalIgnoreCase) && v.Format == 3) ?? f.Select(SteelRecord).FirstOrDefault(v => v is not null);
+    static Value? SteelRecord(Value holder) => holder.Items is not { } f ? null : f.FirstOrDefault(v => SteelDesignRecord.Equals(v.Class, StringComparison.OrdinalIgnoreCase) && v.Format is 2 or 3) ?? f.Select(SteelRecord).FirstOrDefault(v => v is not null);
 
     /// <summary>A frame's steel design record, in its auto mesh record as the concrete one is (OW00), or null.</summary>
     internal static Value? SteelDesignOf(Value frame) =>
@@ -642,6 +675,23 @@ public sealed partial class EdbEdits
     internal static Value? CompositeOverwriteOf(Value design, Value frame, bool column) =>
         frame.Items is { Count: > 12 } f && f[12].Kind == Kind.Double && Math.Abs(f[FDesignProcedure].Number) == (column ? CompositeColumnProcedure : CompositeBeamProcedure)
             && CompositeList(design, column)?.Items is { } list && CompositePlace(frame) is >= 1 and var p && p <= list.Count && list[p - 1].Class == (column ? "CompositeColumnData" : "CompositeOverwrite") ? list[p - 1] : null;
+
+    /// <summary>ETABS makes every composite beam's overwrites anew, the user's own lost, when one composite beam has none (a beam copied from
+    /// a composite one in a 22.5 file, 2027-01-02; no file ETABS saved has both). So where the file has the list, a new beam the program chose composite
+    /// design for starts as steel, which is what ETABS chooses for a beam outside a filled deck or with fixed ends; it chooses again itself.</summary>
+    internal List<string> BeamsOutsideTheCompositeList()
+    {
+        if (IsSafeFile || CompositeList(Model.Section(DesignSection), false)?.Items is not { Count: > 0 }) return [];
+        var changed = new List<string>();
+        foreach (var f in List(ObjectsSection, FrameList, "frames"))
+            if (f.Items is { Count: > 12 } v && v[FDesignProcedure].Number == CompositeBeamProcedure && v[12].Kind == Kind.Double && CompositePlace(f) == 0)
+            {
+                v[FDesignProcedure].Number = SteelProcedure;
+                changed.Add(v[FName].Text);
+            }
+        if (changed.Count > 0) Changed();
+        return changed;
+    }
 
     Value CompositeDesign(string frame, Value record, bool column)
     {

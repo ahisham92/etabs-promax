@@ -19,7 +19,7 @@ public sealed partial class EdbEdits
         var j = Find(joints, JName, jointJ, "joint", "Joint", 8);
         if (i == j) throw Refused("a null line from a joint to itself");
         var (fi, fj) = (i.Items!, j.Items!);
-        if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
+        if (fi[JStory].Number != fj[JStory].Number || !SamePlace(fi[JZ].Double, fj[JZ].Double))
             return fi[JZ].Double < fj[JZ].Double ? AddBrace(jointI, jointJ, "None", name, line: true) : AddBrace(jointJ, jointI, "None", name, line: true);
         foreach (var joint in new[] { i, j })
             if (Connections(joint).Types.Items is null)
@@ -97,7 +97,7 @@ public sealed partial class EdbEdits
     {
         var frames = List(ObjectsSection, FrameList, "frames");
         var f = Find(frames, FName, frame, "frame", "Frame", FrameFormat);
-        if (f.Field("Kind2")!.Number != NullLineKind2) throw Refused($"a slab line release on frame {frame}, which is not a null line (R27 proved one on a null line)");
+        // A beam in the slab holds the same two fields as a null line (ETABS's own L1 of forms-054, 2027-01-02).
         if (f.Items![FAt(129)].Items is not { Count: 2 } a || f.Items[FAt(130)].Items is not { Count: 2 } b) throw NoTemplate("a frame's slab line release fields");
         a[0].Number = shearLeft ? 1 : 0; a[1].Number = shearRight ? 1 : 0;
         b[0].Number = momentLeft ? 1 : 0; b[1].Number = momentRight ? 1 : 0;

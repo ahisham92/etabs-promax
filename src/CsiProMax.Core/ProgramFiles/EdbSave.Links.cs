@@ -378,6 +378,41 @@ public static partial class EdbSave
         return row;
     }
 
+    /// <summary>The form's rows of every link property the file holds that the Engine has no rows of its own for, by table. The model read from a
+    /// file keeps a link's type and effective values only, so the form showed ETABS's default length and area for springs and no nonlinear values,
+    /// and OK wrote those over the file's own (line 760 of the full test, 2027-01-02). A link changed in the Engine since is left out.</summary>
+    public static Dictionary<string, List<Dictionary<string, string>>> FileLinkRows(string path, StructuralModel m)
+    {
+        var all = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var links = PropertyDefs.Links(m).Where(l => !(m.DefinitionTables ?? []).Any(t => EtabsLinkTables.IsTypeTable(t.Key) && t.Value.Any(r => r.GetValueOrDefault("Name") == l.Name))).ToList();
+        if (links.Count == 0 || !File.Exists(path)) return all;
+        var file = ProgramModel.Open(ProgramFile.Read(path));
+        static double Of(Dictionary<string, string> r, string k) => E2kText.TryNumber(r.GetValueOrDefault(k) ?? "", out var x) ? x : 0;
+        static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1e-9, Math.Abs(b));
+        foreach (var l in links)
+        {
+            var type = file.Section(2).Field("Links")?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == l.Name)?.Items?[3].Number ?? 0;
+            var got = new Dictionary<string, List<Dictionary<string, string>>>();
+            if (type == 1) got = LinearRowsOf(file, l.Name)!;
+            else if (EdbEdits.NonlinearLinkTypes.FirstOrDefault(t => t.Value == type).Key is { } word && LinkRowsOf(file, l.Name, (int)type) is { Count: > 0 } rows)
+                got[EtabsLinkTables.Prefix + word] = rows;
+            var own = got.FirstOrDefault(t => EtabsLinkTables.IsTypeTable(t.Key));
+            if (own.Value is null || !StructureExtras.LinkTable(l.Type).Equals(own.Key, StringComparison.OrdinalIgnoreCase)) continue;
+            // The Engine's link still is the file's: each direction's effective stiffness and damping, a fixed one apart.
+            var same = l.Dofs.All(d => Array.IndexOf(LinkDirections, d.Key.ToUpperInvariant()) is >= 0 and var i && (type == 1
+                ? own.Value[0].GetValueOrDefault(LinkDirections[i] + "Status") is "Fixed" || own.Value[0].GetValueOrDefault(LinkDirections[i] + "Status") is "Active" && Near(Of(own.Value[0], "StiffU" + (i + 1)), d.Value.Stiff) && Near(Of(own.Value[0], "DampU" + (i + 1)), d.Value.Damp)
+                : own.Value.Find(r => r["Direction"] == LinkDirections[i]) is { } r && Near(Of(r, "TransKE"), d.Value.Stiff) && Near(Of(r, "TransCE"), d.Value.Damp)));
+            if (!same) continue;
+            // The form reads a rotation by ETABS's own column names.
+            if (type != 1)
+                foreach (var r in own.Value.Where(r => r["Direction"][0] == 'R'))
+                    foreach (var k in r.Keys.Where(k => k.StartsWith("Trans", StringComparison.Ordinal) || k is "Displ" or "Force").ToList())
+                        if (r.Remove(k, out var v)) r[k switch { "Displ" => "Rotation", "Force" => "Moment", _ => "Rot" + k[5..] }] = v;
+            foreach (var (t, list) in got) { if (!all.TryGetValue(t, out var to)) all[t] = to = []; to.AddRange(list); }
+        }
+        return all;
+    }
+
     /// <summary>The written link record read back as its form's rows (the inverse of AddNonlinearLink), for the proof.</summary>
     static List<Dictionary<string, string>>? LinkRowsOf(ProgramModel file, string name, int type)
     {

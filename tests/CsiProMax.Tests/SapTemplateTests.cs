@@ -70,9 +70,193 @@ static class SapTemplateTests
                     var m = link.Model;
                     Check(m.Target == "sap2000", $"{type}: the model is for SAP2000");
                     var g = RoundTrip(m, type);
+                    var solids = SapOtherObjects.List(m).Count(o => o.Kind == "solid");
                     // SAP2000's Straight pipe has no supports (its export, 2026-12-04); every other template has some.
-                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count > 0 && (g.Restrained.Count > 0 || kind == SapPipesPlates.Kind), $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
+                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count + solids > 0 && (g.Restrained.Count > 0 || kind == SapPipesPlates.Kind), $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
                 }
+        });
+
+        yield return ("sap2000 templates: every other component of Pipes and Plates has its exact surface, joined at every joint, and says it is not compared with SAP2000", () =>
+        {
+            const double pi = Math.PI;
+            double U(double l, double w) => l * w;
+            // The exact surface of each with the form's own values, and the length of its free edges (pipe ends, plate edges, holes).
+            var tilt = pi * 0.15 * 0.15;
+            foreach (var (type, surface, free, near) in new (string, double, double, double)[]
+            {
+                ("Pipes: Bent Sharply", pi * 0.3 * 1.5, 2 * pi * 0.3, 0.01), ("Pipes: Bent Arc", pi * 0.3 * (1.5 + 0.6 * pi / 3), 2 * pi * 0.3, 0.01),
+                ("Pipes: Unequal S Bend", pi * 0.3 * (1.5 + 2 * pi * 0.6), 2 * pi * 0.3, 0.01), ("Pipes: Single U Bend", pi * 0.3 * (2.1 + pi * 0.6), 2 * pi * 0.3, 0.01),
+                ("Tubes: Straight", 0.6, 2, 1e-9), ("Tubes: Bent Sharply", 1.5, 2, 1e-9),
+                ("Transitions: Pipe to Pipe", pi * (0.3 * 0.3 + 0.2 * 0.45 + 0.25 * Math.Sqrt(0.15 * 0.15 + 0.05 * 0.05)), pi * 0.5, 0.01),
+                ("Rectangular Plates: Without Hole", U(0.6, 0.4), 2, 1e-9), ("Rectangular Plates: With Rectangular Hole", U(0.6, 0.4) - U(0.3, 0.2), 3, 1e-9), ("Rectangular Plates: With Circular Hole", 0.24 - tilt, 2 + pi * 0.3, 0.01),
+                ("Circular Plates: Without Hole", pi * 0.09, pi * 0.6, 0.01), ("Circular Plates: With Rectangular Hole", pi * 0.16 - 0.04, pi * 0.8 + 0.8, 0.01), ("Circular Plates: With Circular Hole", pi * 0.07, pi * 1.4, 0.01),
+                ("Connections: Pipe and Rectangular Plate", 0.48 - tilt + pi * 0.3 * 0.6, 2.8 + pi * 0.3, 0.01), ("Connections: Pipe and Circular Plate", pi * 0.09 - tilt + pi * 0.3 * 0.3, pi * 0.9, 0.02),
+                ("Connections: Pipe with Two Pipe Branches", double.NaN, 2 * pi * 0.3 + 2 * pi * 0.2, 0.01),
+            })
+            {
+                var link = new OfflineEtabs(ModelEdit.New("x")); New(link, "sap_pipes_plates", new { type });
+                var t = Tables(S2kWriter.Write(link.Model, "a.s2k").Text);
+                double V(Dictionary<string, string> r, string k) => double.Parse(r[k], CultureInfo.InvariantCulture);
+                var at = t["JOINT COORDINATES"].ToDictionary(r => r["Joint"], r => new[] { V(r, "XorR"), V(r, "Y"), V(r, "Z") });
+                double[] D(string a, string b) => [.. at[a].Zip(at[b], (p, q) => q - p)];
+                double Size(double[] v) => Math.Sqrt(v.Sum(x => x * x));
+                double Triangle(string a, string b, string c) { var (u, v) = (D(a, b), D(a, c)); return Size([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]) / 2; }
+                double area = 0; var edges = new Dictionary<(string, string), int>();
+                foreach (var r in t["CONNECTIVITY - AREA"])
+                {
+                    var c = Enumerable.Range(1, 4).Select(i => r.GetValueOrDefault("Joint" + i)).OfType<string>().ToArray();
+                    var one = Triangle(c[0], c[1], c[2]) + (c.Length > 3 ? Triangle(c[0], c[2], c[3]) : 0); Check(one > 1e-7, $"{type}: an element without a surface"); area += one;
+                    for (var i = 0; i < c.Length; i++) { var (a, b) = (c[i], c[(i + 1) % c.Length]); var k = string.CompareOrdinal(a, b) < 0 ? (a, b) : (b, a); edges[k] = edges.GetValueOrDefault(k) + 1; }
+                }
+                // An edge with one element is a free one: everywhere else the parts share their joints.
+                var open = edges.Where(e => e.Value == 1).Sum(e => Size(D(e.Key.Item1, e.Key.Item2)));
+                Check(Math.Abs(open - free) <= free * Math.Max(near, 1e-6), $"{type}: free edges of {open:0.####} m, {free:0.####} by its sizes");
+                if (!double.IsNaN(surface)) Check(Math.Abs(area - surface) <= surface * Math.Max(near, 1e-6), $"{type}: a surface of {area:0.#####} m2, {surface:0.#####} by its sizes");
+            }
+            // Added to a model: two thicknesses are two sections, its answer says what is not proven, the Straight pipe's does not.
+            var on = new OfflineEtabs(ModelEdit.New("x")); New(on, "sap_beam", new { });
+            JsonNode Add(object sap) => JsonNode.Parse(EditTools.All.Single(x => x.Name == "add_template").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { kind = "sap_pipes_plates", sap })).RootElement, on).ToJsonString())!;
+            Check(Add(new { type = "Connections: Pipe and Circular Plate", origin = new[] { 0.0, 5, 0, 0, 0, 0 } })["note"]?.ToString().Contains("not been compared") == true, "said as not compared");
+            Check(on.Model.ShellSections.Exists(s => s.Name == "T0.04") && on.Model.ShellSections.Exists(s => s.Name == "T0.01"), "the plate's and the pipe's own sections");
+            Check(Add(new { type = "Straight Pipe", origin = new[] { 0.0, 9, 0, 0, 0, 0 } })["note"] is null, "the Straight pipe is SAP2000's own");
+        });
+
+        yield return ("sap2000 templates: Underground Concrete is added to an open model as SAP2000 26.3 adds its Riser (S9ug), stands where it is put, and the model's own names stay", () =>
+        {
+            var link = new OfflineEtabs(ModelEdit.New("x")); New(link, "sap_beam", new { });
+            JsonNode Add(object sap) => JsonNode.Parse(EditTools.All.Single(x => x.Name == "add_template").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { kind = "sap_underground", sap })).RootElement, link).ToJsonString())!;
+            double V(Dictionary<string, string> r, string k) => double.Parse(r[k], CultureInfo.InvariantCulture);
+            Dictionary<string, List<Dictionary<string, string>>> Now() => Tables(S2kWriter.Write(link.Model, "a.s2k").Text);
+            var before = Now();
+            var r = Add(new { type = "Riser", origin = new[] { 0.0, 20, 0, 0, 0, 0 } });
+            var t = Now();
+            Check((int)r["joints"]! == 180 && (int)r["areas"]! == 144 && r["coordinate_system"]!.ToString() == "CSYS1", r.ToJsonString());
+            // SAP2000's own numbers in S9ug: the sums of its joint loads, the pattern values at the foot, COMB1 and the patterns.
+            foreach (var (pattern, sum) in new[] { ("TRAFFIC", -28.9132841088), ("TOP", -169.03238736), ("COVSOIL", -532.3773136038) })
+                Check(Math.Abs(t["JOINT LOADS - FORCE"].Where(x => x["LoadPat"] == pattern).Sum(x => V(x, "F3")) - sum) < 1e-6, $"{pattern}: {sum}");
+            foreach (var (pattern, foot) in new[] { ("LatWater", 17.92644624), ("LatSubmSoil", 42.3476580528), ("LatSoil", 30.336939072) })
+                Check(Math.Abs(t["JOINT PATTERN ASSIGNMENTS"].Where(x => x["Pattern"] == pattern).Max(x => V(x, "Value")) - foot) < 1e-9, $"{pattern}: {foot} at the foot");
+            Check(t["AREA LOADS - SURFACE PRESSURE"].Count == 432 && t["AREA LOADS - UNIFORM"].Count == 144 && t["JOINT LOADS - FORCE"].Count == 108, "as many loads as S9ug");
+            Check(string.Join(" ", t["COMBINATION DEFINITIONS"].Select(x => x["CaseName"] + x["ScaleFactor"])) == "SELF1.4 WATER1.7 TRAFFIC1.7 TOP1.7 LATSOIL1.7 LAT_SUBM_SOIL0 LAT_UNI1.7 COVSOIL1.7", "COMB1 as S9ug's");
+            var patterns = t["LOAD PATTERN DEFINITIONS"].Select(x => x["LoadPat"]).ToList();
+            Check(string.Join(" ", patterns) == string.Join(" ", before["LOAD PATTERN DEFINITIONS"].Select(x => x["LoadPat"]).Concat(["SELF", "WATER", "LAT_SUBM_SOIL", "TRAFFIC", "TOP", "LATSOIL", "LAT_UNI", "COVSOIL"])), $"its patterns after the model's own ({string.Join(" ", patterns)})");
+            Check(t["AREA SECTION PROPERTIES"].Any(x => x["Section"] == "WALL" && x["Material"] == "4000Psi") && t["JOINT COORDINATES"].Count == before["JOINT COORDINATES"].Count + 180
+                && t["JOINT COORDINATES"].Skip(before["JOINT COORDINATES"].Count).All(x => V(x, "Y") > 20 - 1e-9), "on its own section, at Y 20");
+            // A second one with thicker walls: its section beside the first, the next combination, no pattern twice.
+            Add(new { type = "3-Sided Bridge", values = new { wall_thickness = 0.3 }, origin = new[] { 30.0, 0, 2, 90, 0, 0 } });
+            t = Now();
+            Check(t["AREA SECTION PROPERTIES"].Any(x => x["Section"] == "WALL-1" && Math.Abs(V(x, "Thickness") - 0.3) < 1e-9) && t["AREA SECTION PROPERTIES"].Any(x => x["Section"] == "WALL" && Math.Abs(V(x, "Thickness") - 0.1524) < 1e-9), "WALL and WALL-1");
+            Check(t["LOAD PATTERN DEFINITIONS"].Count == patterns.Count && t["COMBINATION DEFINITIONS"].Exists(x => x["ComboName"] == "COMB2"), "the same patterns, COMB2");
+            // File > New Model with Locate Origin...: the same structure turned and moved, its lines in CSYS1.
+            StructuralModel Made(object sap) { var l = new OfflineEtabs(ModelEdit.New("x")); New(l, "sap_underground", sap); return l.Model; }
+            var (a, b) = (Tables(S2kWriter.Write(Made(new { type = "Top Section" }), "a.s2k").Text), Tables(S2kWriter.Write(Made(new { type = "Top Section", origin = new[] { 10.0, 5, 1, 90, 0, 0 } }), "b.s2k").Text));
+            Check(a["JOINT COORDINATES"].Zip(b["JOINT COORDINATES"]).All(p => Math.Abs(V(p.Second, "XorR") - (10 - V(p.First, "Y"))) < 1e-6 && Math.Abs(V(p.Second, "Y") - (5 + V(p.First, "XorR"))) < 1e-6 && Math.Abs(V(p.Second, "Z") - 1 - V(p.First, "Z")) < 1e-6), "every joint turned 90 degrees and moved");
+            List<string> Lines(Dictionary<string, List<Dictionary<string, string>>> t, string system) => [.. t["GRID LINES"].Where(x => x["CoordSys"] == system && x["AxisDir"] != "Z").Select(x => $"{x["AxisDir"]}{V(x, "XRYZCoord"):0.######}")];
+            Check(b["COORDINATE SYSTEMS"].Exists(x => x["Name"] == "CSYS1" && V(x, "AboutZ") == 90 && V(x, "X") == 10) && Lines(b, "CSYS1").SequenceEqual(Lines(a, "GLOBAL")) && Lines(b, "GLOBAL").Count == 0, "its grid lines in CSYS1");
+            Check(a["AREA LOADS - SURFACE PRESSURE"].Count == b["AREA LOADS - SURFACE PRESSURE"].Count && a["JOINT RESTRAINT ASSIGNMENTS"].Count == b["JOINT RESTRAINT ASSIGNMENTS"].Count, "its loads and supports with it");
+        });
+
+        // The full test of 0.5.3's templates 7 and 8 (2027-01-02), against SAP2000 26.3's own texts.
+        yield return ("sap2000 templates: a Riser with Locate Origin in a new model has its traffic, top and cover loads (F134), and the last template's support holds a joint two share", () =>
+        {
+            StructuralModel Made(object sap) { var l = new OfflineEtabs(ModelEdit.New("x")); New(l, "sap_underground", sap); return l.Model; }
+            var t = Tables(S2kWriter.Write(Made(new { type = "Riser", origin = new[] { 10.0, 0, 0, 90, 0, 0 } }), "a.s2k").Text);
+            Check(string.Join(" ", t["LOAD PATTERN DEFINITIONS"].Select(x => x["LoadPat"])) == "SELF WATER LAT_SUBM_SOIL TRAFFIC TOP LATSOIL LAT_UNI COVSOIL" && t["JOINT LOADS - FORCE"].Count == 108 && t["COMBINATION DEFINITIONS"].Count == 8, "the patterns, joint loads and COMB1 of SAP2000's");
+            t = Tables(S2kWriter.Write(Made(new { type = "Riser" }), "a.s2k").Text);
+            Check(t["LOAD PATTERN DEFINITIONS"].Count == 5 && !t.ContainsKey("JOINT LOADS - FORCE"), "without it, as before");
+            var link = new OfflineEtabs(ModelEdit.New("x")); New(link, "sap_underground", new { type = "Riser" });
+            string Corner() { var (rows, at) = (Tables(S2kWriter.Write(link.Model, "a.s2k").Text), ""); at = rows["JOINT COORDINATES"].Single(x => new[] { "XorR", "Y", "Z" }.All(k => Math.Abs(double.Parse(x[k], CultureInfo.InvariantCulture)) < 1e-6))["Joint"]; return string.Join(" ", rows["JOINT RESTRAINT ASSIGNMENTS"].Single(x => x["Joint"] == at).Where(c => c.Value == "Yes").Select(c => c.Key)); }
+            Check(Corner() == "U1 U3", "the Riser's corner: " + Corner());
+            EditTools.All.Single(x => x.Name == "add_template").Invoke(JsonDocument.Parse("""{"kind":"sap_underground","sap":{"type":"3-Sided Bridge"}}""").RootElement, link);
+            Check(Corner() == "U1 U2 U3", "the 3-Sided Bridge's at the same corner: " + Corner());
+        });
+
+        yield return ("sap2000 templates: a new model takes the sections of the form's \"+\" and the lines of Edit Grid...", () =>
+        {
+            // As the form sends it: a SAP2000 model on the definitions of SAP2000's own new file.
+            var link = new OfflineEtabs(ModelEdit.New("x"));
+            void Sap(string template, object sap) => ModelerTools.All.Single(x => x.Name == "new_model").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { title = "T", program = "sap2000", template, sap })).RootElement, link);
+            Sap("sap_2d_frames", new { type = "Portal", sections = new { beams = "MINE", columns = "COL" }, grid = new { x = new[] { 0.0, 4, 12 }, y = new[] { 2.0 }, z = new[] { 0.0, 5, 8 } },
+                new_sections = new object[] { new { kind = "frame", name = "MINE", shape = "Steel I/Wide Flange", material = "A992Fy50", dims = new { D = 0.4, B = 0.2, TF = 0.016, TW = 0.01, BBOTTOM = 0.2, TFBOTTOM = 0.016 } }, new { kind = "frame", name = "COL", shape = "Concrete Rectangular", material = "4000Psi", dims = new { D = 0.6, B = 0.3 } } } });
+            var g = Geometry(S2kWriter.Write(link.Model, "a.s2k").Text);
+            Check(g.Joints.SetEquals(new[] { 0, 4, 12 }.SelectMany(x => new[] { 0, 5, 8 }.Select(z => $"({x},2,{z})"))), string.Join(" ", g.Joints));
+            Check(link.Model.LineAssigns.Count(l => l.Section == "MINE") == 4 && link.Model.LineAssigns.Count(l => l.Section == "COL") == 6 && link.Model.FrameSections.Find(s => s.Name == "MINE")?.Number("D") == 0.4, "its frames are on the new sections");
+            Check(link.Model.Grids.Count(x => x.Direction == "X") == 3 && link.Model.Grids.Exists(x => x.Direction == "X" && x.Coordinate == 12), "and its grid lines where they were put");
+            Sap("sap_wall", new { sections = new { areas = "W30" }, new_sections = new[] { new { kind = "area", name = "W30", material = "4000Psi", thickness = 0.3 } } });
+            Check(link.Model.AreaAssigns.TrueForAll(x => x.Section == "W30") && Tables(S2kWriter.Write(link.Model, "a.s2k").Text)["AREA SECTION PROPERTIES"].Exists(x => x["Section"] == "W30" && x["Thickness"] == "0.3"), "a wall on its new section");
+            // Solid Models' "+": a solid property on a material added with the "+" in its form (the coordinator for Ahmed, 2027-01-02).
+            Sap(SapSolids.Kind, new { type = "Prism 1", sections = new { solids = "Rock" }, new_sections = new object[] { new { kind = "material", name = "C30", type = "Concrete", grade = "C30/37", values = new { E = 33e6, U = 0.2, A = 1e-5, WEIGHTPERVOLUME = 25, FC = 30000 } }, new { kind = "solid", name = "Rock", material = "C30", angle_a = 30, angle_b = 0, angle_c = 0, incompatible = false } } });
+            void Rock(StructuralModel m, string when)
+            {
+                var t = Tables(S2kWriter.Write(m, "a.s2k").Text);
+                Check(t["SOLID PROPERTY DEFINITIONS"].Exists(x => x["SolidProp"] == "Rock" && x["Material"] == "C30" && x["MatAngleA"] == "30" && x["InComp"] == "No") && t["SOLID PROPERTY DEFINITIONS"].Exists(x => x["SolidProp"] == "Solid1"), $"the solid property, {when}");
+                Check(t["SOLID PROPERTY ASSIGNMENTS"].Count == 60 && t["SOLID PROPERTY ASSIGNMENTS"].TrueForAll(x => x["SolidProp"] == "Rock"), $"all 60 solids on it, {when}");
+                Check(t["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"].Exists(x => x["Material"] == "C30" && Math.Abs(double.Parse(x["E1"], CultureInfo.InvariantCulture) / ModelUnits.Factor(ModelUnits.Dim.Stress, new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" }, m.Units) - 33e6) < 1), $"its material, {when}");
+            }
+            Rock(link.Model, "new");
+            var dir = Directory.CreateTempSubdirectory("cpm-rock-").FullName;
+            try { var to = Path.Combine(dir, "a.SDB"); link.SaveAsProgramFile(to); Rock(ProgramModelOpen.Open(to).Model, "saved as .SDB and read back"); }
+            finally { Directory.Delete(dir, true); }
+            try { Sap("sap_2d_frames", new { grid = new { x = new[] { 0.0, 4 } } }); Check(false, "refused"); } catch (Exception ex) { Check(ex.Message.Contains("has 3 lines along X, not 2"), ex.Message); }
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(page.Contains(": sapTplNewSection(f, u, b.dataset.plus, b.previousElementSibling));") && page.Contains("sap.new_sections = own; if (grid) sap.grid = grid;") && !page.Contains("SAP2000's grid form for a template is not in the Engine yet"), "the form has both");
+        });
+
+        yield return ("sap2000 templates: Solid Models makes SAP2000's four types, in a new model and added to one, and saves as .SDB", () =>
+        {
+            foreach (var (type, joints, solids, held) in new[] { ("Thick Arch", 924, 600, 164), ("Variable Arch", 1344, 900, 204), ("Prism 1", 120, 60, 24), ("Block", 594, 400, 54) })
+            {
+                var link = new OfflineEtabs(ModelEdit.New("x"));
+                ModelerTools.All.Single(x => x.Name == "new_model").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { title = "T", program = "sap2000", template = SapSolids.Kind, sap = new { type } })).RootElement, link);
+                void Same(StructuralModel m, string when)
+                {
+                    var all = SapOtherObjects.List(m).Where(o => o.Kind == "solid").ToList();
+                    var g = Geometry(S2kWriter.Write(m, "a.s2k").Text);
+                    Check(all.Count == solids && g.Joints.Count == joints && g.Restrained.Count == held, $"{type}, {when}: {all.Count} solids, {g.Joints.Count} joints, {g.Restrained.Count} held");
+                    // SAP2000's order of the corners (1 + x + 2y + 4z): the three edges from corner 1 are right-handed.
+                    foreach (var s in all)
+                    {
+                        double[] D(int i) => [.. s.Points[i].Zip(s.Points[0], (a, b) => a - b)];
+                        var (a, b, c) = (D(1), D(2), D(4));
+                        Check(a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]) > 0, $"{type}: solid {s.Name} is inside out");
+                    }
+                }
+                Same(link.Model, "new");
+                var dir = Directory.CreateTempSubdirectory("cpm-solid-").FullName;
+                try { var to = Path.Combine(dir, "a.SDB"); link.SaveAsProgramFile(to); Same(ProgramModelOpen.Open(to).Model, "saved and read back"); }
+                finally { Directory.Delete(dir, true); }
+                // The grid as in SAP2000's own files of 2027-01-02 (TA, VA, P1, BL): an arch makes GLOBAL cylindrical.
+                static string Grid(StructuralModel m)
+                {
+                    var t = S2kWriter.Write(m).Text;
+                    List<Dictionary<string, string>> Rows(string table) => [.. t.Split($"\"{table}\"")[1].Split("TABLE:")[0].Split('\n').Where(l => l.Contains('=')).Select(l => l.Trim().Split("   ").Select(f => f.Split('=', 2)).ToDictionary(f => f[0], f => f[1]))];
+                    return Rows("COORDINATE SYSTEMS")[0]["Type"] + " " + string.Join(" ", Rows("GRID LINES").Select(r => r["AxisDir"] + r["GridID"] + "=" + r[r["AxisDir"] == "T" ? "TAngle" : "XRYZCoord"]).Where(x => x[0] != 'T' || x.StartsWith("T2=") || x.StartsWith("T21=")));
+                }
+                var grid = type switch { "Thick Arch" => "Cylindrical RA=18 RB=20 T2=49.5 T21=135 ZZ1=0 ZZ2=20", "Variable Arch" => "Cylindrical RA=28 RB=36 RC=40 T2=49.5 T21=135 ZZ1=0 ZZ2=20 ZZ3=30",
+                    "Prism 1" => "Cartesian XA=-10 XC=-7 XD=8 XB=10 Y1=-15 Y3=-12 Y4=3 Y2=15 ZZ1=0 ZZ2=20", _ => "Cartesian XA=-20 XB=20 Y1=-20 Y2=20 ZZ1=0 ZZ2=50" };
+                Check(Grid(link.Model) == grid, $"{type}: the grid is {Grid(link.Model)}");
+                if (type == "Thick Arch")
+                {
+                    // Its lines and a level changed in the saved file.
+                    var at = Directory.CreateTempSubdirectory("cpm-round-").FullName;
+                    try
+                    {
+                        string Kept(string name) { var to = Path.Combine(at, name); link.SaveAsProgramFile(to); return Grid(ProgramModelOpen.Open(to).Model); }
+                        Check(Kept("a.SDB") == grid, "the cylindrical grid is not in the saved file");
+                        link = new OfflineEtabs(ProgramModelOpen.Open(Path.Combine(at, "a.SDB")).Model, Path.Combine(at, "a.SDB"));
+                        var rows = link.Model.DefinitionTables!["Grid Lines"];
+                        rows.RemoveAll(r => r["AxisDir"] == "T" && r["GridID"] != "2" && r["GridID"] != "21");
+                        rows.Insert(1, new(rows[0]) { ["GridID"] = "M", ["XRYZCoord"] = "19" });
+                        link.Model.Stories[1].Height = 21;
+                        Check(Kept("b.SDB") is "Cylindrical RA=18 RM=19 RB=20 T2=49.5 T21=135 ZZ1=0 ZZ2=21", "changed: " + Kept("c.SDB"));
+                    }
+                    finally { Directory.Delete(at, true); }
+                }
+                if (type != "Prism 1") continue;
+                EditTools.All.Single(x => x.Name == "add_template").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { kind = SapSolids.Kind, sap = new { type, origin = new[] { 100.0, 0, 0, 0, 0, 0 } } })).RootElement, link);
+                Check(SapOtherObjects.List(link.Model).Count(o => o.Kind == "solid") == 120, "the second prism is not beside the first");
+                RoundTrip(link.Model, "two prisms");
+            }
         });
 
         yield return ("sap2000 templates: Locate Origin and Add to Model From Template place the template on the model's own sections", () =>
@@ -99,8 +283,7 @@ static class SapTemplateTests
             RoundTrip(link.Model, "the model with all three");
             foreach (var (bad, says) in new (object, string)[] {
                 (new { kind = "sap_wall", sap = new { sections = new { areas = "No such" } } }, "no area section"),
-                (new { kind = "sap_wall", sap = new { sections = new { areas = shell }, origin = new[] { 0.0, 0, 0, 10, 10, 0 } } }, "one rotation at a time"),
-                (new { kind = "sap_underground", sap = new { type = "Riser" } }, "New Model") })
+                (new { kind = "sap_wall", sap = new { sections = new { areas = shell }, origin = new[] { 0.0, 0, 0, 10, 10, 0 } } }, "one rotation at a time") })
             {
                 string? why = null; try { Add(bad); } catch (Exception e) { why = e.Message; }
                 Check(why?.Contains(says) == true, $"refused by name: {says} ({why})");
@@ -331,7 +514,7 @@ static class SapTemplateTests
             Check(t["AREA SECTION PROPERTIES"].Single() is var sec && sec["Section"] == "T0.01" && sec["Material"] == "A992Fy50", "one section T0.01 of A992Fy50");
             Check(t["JOINT COORDINATES"].All(r => Math.Abs(Math.Sqrt(V(r["Y"]) * V(r["Y"]) + V(r["Z"]) * V(r["Z"])) - 0.15) < 1e-9 && V(r["XorR"]) > -1e-9 && V(r["XorR"]) < 0.6 + 1e-9), "every joint on the 0.15 m ring between x 0 and 0.6");
             Check(link.Model.LoadPatterns.Select(p => p.Name).SequenceEqual(["DEAD"]), "load pattern DEAD");
-            foreach (var refused in new object[] { new { values = new { close_ends = 1 } }, new { values = new { mesh_size = 0.07 } } })
+            foreach (var refused in new object[] { new { values = new { mesh_size = 0.07 } } })
             {
                 try { New(link, "sap_pipes_plates", refused); throw new Exception($"{JsonSerializer.Serialize(refused)} was not refused"); }
                 catch (ToolInputException) { }

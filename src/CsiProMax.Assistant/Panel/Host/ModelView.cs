@@ -28,7 +28,7 @@ internal static class ModelView
     /// so the two never change the model at once.
     /// </summary>
     internal static Task<(byte[] Body, string ContentType)?> PostAsync(string path, byte[] body) =>
-        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? ManualsAsync(body) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
+        path == "chat" ? ChatAsync(body) : path == "edit" ? EditAsync(body) : path == "check" ? CheckAsync(body) : path == "run" ? RunAsync(body) : path == "app" ? AppAsync(body) : path == "pick" ? PickAsync(body) : path == "capture" ? CaptureAsync(body) : path == "site" ? SiteLookup.AnswerAsync(body) : path == "start-page" ? StartAsync(body) : path == "backup" ? BackupAsync(body) : path == "manuals" ? ManualsAsync(body) : path == "windows" ? Task.Run(() => ((byte[] Body, string ContentType)?)Windows(body)) : path == "page-error" ? Task.FromResult<(byte[] Body, string ContentType)?>(PageError(body)) : Task.FromResult<(byte[] Body, string ContentType)?>(null);
 
     /// <summary>
     /// CSI ProMax Engine's Analyze > Run (EngineRun): the Run form's {"analyse","kinds","selected"} (or {"design":bool}) starts it, on the window's thread for the model;
@@ -44,7 +44,7 @@ internal static class ModelView
         JsonObject answer;
         if (Flag("status") || Flag("take"))
         {
-            answer = EngineRun.Status(Flag("take"));
+            answer = EngineRun.Status(Flag("take"), whole: true);
             // The Run form asks for the versions installed, to offer the choice when there is more than one.
             if (Flag("installs"))
             {
@@ -91,7 +91,7 @@ internal static class ModelView
                 {
                     try { return (string?)CsiProMax.Model.ModelFile.Stamp(model.Model); }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
-                }).GetAwaiter().GetResult())).ConfigureAwait(false);
+                }).GetAwaiter().GetResult(), whole: true)).ConfigureAwait(false);
         }
         else if (Flag("unlock") || Flag("changed"))
         {
@@ -121,7 +121,7 @@ internal static class ModelView
                 ? form ? EngineRun.Start(offline, analyse, kinds, selected: selected, keepOpen: keepOpen, stopOnErrors: Flag("stop_on_errors"), install: install) : EngineRun.Start(offline, design)
                 : new JsonObject { ["ok"] = false, ["error"] = "Run is the Engine's own: in a CSI program, run the analysis there." }).ConfigureAwait(false);
         }
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(LaterRows.Given(answer)), "application/json");
     }
 
     /// <summary>
@@ -134,7 +134,7 @@ internal static class ModelView
     {
         var dispatcher = App.Dispatcher;
         var answer = await dispatcher.InvokeAsync(app => StabilityTools.Window(app.Link, body)).ConfigureAwait(false);
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     // Apart from PostAsync and ChatAsync, which are reached without WPF (the tests and the field test, chat off).
@@ -145,15 +145,22 @@ internal static class ModelView
         using var request = System.Text.Json.JsonDocument.Parse(body);
         var element = request.RootElement.Clone();
         var tool = element.ValueKind == System.Text.Json.JsonValueKind.Object && element.TryGetProperty("tool", out var tv) && tv.ValueKind == System.Text.Json.JsonValueKind.String ? tv.GetString() : null;
-        var answer = await dispatcher.InvokeAsync(app =>
+        System.Text.Json.Nodes.JsonObject Do(CsiProMax.ETABS.EtabsApp app)
         {
             CrashNotes.Doing = CrashNotes.Words(tool); // what a crash report says the window was doing
             try { return HandModel.Handle(app.Link, element); }
-            finally { CrashNotes.Doing = ""; }
-        }).ConfigureAwait(false);
+            finally
+            {
+                CrashNotes.Doing = "";
+                // Another file opened, or saved under another name: the other Engine windows know it from this moment.
+                if (App.Modeler && app.Link is OfflineEtabs mine) { if (tool == "open_model_file") EngineWindows.Opening = ""; EngineWindows.Say(mine.FilePath); }
+            }
+        }
+        // A save of a large model takes half a minute: beside the window's thread, so the window goes on answering (F126, 2027-01-02).
+        var answer = await (tool is "save_model" or "save_model_as" ? dispatcher.InvokeAsideAsync(Do) : dispatcher.InvokeAsync(Do)).ConfigureAwait(false);
         // An edit unlocks the model: a run's pack of it is removed at once (EngineRun.Changed does nothing when it did not change).
         if (await dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false) is { } edited) _ = Task.Run(() => EngineRun.Changed(edited));
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     /// <summary>
@@ -182,7 +189,7 @@ internal static class ModelView
         }
         var ui = App.Ui ?? throw new InvalidOperationException("The CSI ProMax window is not open.");
         var answer = await ui.InvokeAsync(() => Chat.ChatPane.ForViewer(after, send));
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     private static int Revision(ICsiLink link) => link is OfflineEtabs offline ? offline.Revision : 0;
@@ -195,6 +202,15 @@ internal static class ModelView
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static async Task<(byte[] Body, string ContentType)?> ManualsAsync(byte[] body) =>
         (Encoding.UTF8.GetBytes((await Manuals.AnswerAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
+
+    /// <summary>{"show":path}: the other Engine window that has this file open comes forward (EngineWindows).</summary>
+    private static (byte[] Body, string ContentType) Windows(byte[] body)
+    {
+        var path = "";
+        try { path = JsonNode.Parse(body)?["show"]?.GetValue<string>() ?? ""; } catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException or FormatException) { }
+        var error = EngineWindows.HeldBy(path) is not { } window ? "That window has closed the file meanwhile. Open it again here." : EngineWindows.Surface(window) ? null : EngineWindows.NotAnswering;
+        return (Encoding.UTF8.GetBytes(new JsonObject { ["ok"] = error is null, ["error"] = error }.ToJsonString()), "application/json");
+    }
 
     private static async Task<(byte[] Body, string ContentType)?> PickAsync(byte[] body) =>
         (Encoding.UTF8.GetBytes((await FilePicker.ShowAsync(body).ConfigureAwait(false)).ToJsonString()), "application/json");
@@ -218,14 +234,16 @@ internal static class ModelView
                 var png = await app.Dispatcher.InvokeAsync(() =>
                 {
                     if (what == "screen") return CsiProMax.Tools.ScreenGrab.ScreenPng();
-                    var w = app.Windows.OfType<WebWindow>().FirstOrDefault(x => x.IsActive) ?? app.Windows.OfType<WebWindow>().FirstOrDefault()
+                    // The model stands in the main window; a window of its own (the big 3D view) only when it is the one in front (F99 of the full test of 0.5.3, 2027-01-02).
+                    var w = app.Windows.OfType<WebWindow>().FirstOrDefault(x => x.IsActive) ?? (System.Windows.Window?)app.Windows.OfType<MainWindow>().FirstOrDefault(x => x.HasModelView)
+                        ?? app.Windows.OfType<WebWindow>().FirstOrDefault()
                         ?? throw new InvalidOperationException("The Engine's window was not found.");
                     return CsiProMax.Tools.ScreenGrab.WindowPng(new System.Windows.Interop.WindowInteropHelper(w).Handle);
                 });
                 answer = new JsonObject { ["ok"] = true, ["png"] = Convert.ToBase64String(png) };
             }
             catch (InvalidOperationException ex) { answer = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     /// <summary>A fault in the page's own script, kept in errors.txt with CSI ProMax's other errors: {"what","where"}.</summary>
@@ -256,7 +274,7 @@ internal static class ModelView
         JsonObject ask;
         try { ask = JsonNode.Parse(body) as JsonObject ?? []; } catch (System.Text.Json.JsonException) { ask = []; }
         var answer = await (await App.Dispatcher.InvokeAsync(_ => AutoSave.Post(ask)).ConfigureAwait(false)).ConfigureAwait(false);
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     private static Task<(byte[] Body, string ContentType)?> AppAsync(byte[] body)
@@ -274,7 +292,11 @@ internal static class ModelView
         switch (path)
         {
             case "":
-                return (Encoding.UTF8.GetBytes(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
+                return (Encoding.UTF8.GetBytes(Pack.ScriptApart(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On))), "text/html; charset=utf-8");
+            case "page.js":
+                return (Pack.PageScript(), "text/javascript; charset=iso-8859-1");
+            case "rows": // a large table of the results, asked for as a view or a table needs it
+                return LaterRows.Answer(query) is { } rows ? (rows, "application/json") : null;
             case "start-page":
                 return (Encoding.UTF8.GetBytes(StartPage.Html()), "text/html; charset=utf-8");
             case "pending-open":
@@ -308,10 +330,6 @@ internal static class ModelView
     /// <summary>Starts the Modeler in a window of its own: the same program, with no ETABS behind it.</summary>
     public static void StartModeler()
     {
-        var dotnet = Environment.ProcessPath ?? throw new InvalidOperationException("This program's own path is not known.");
-        var info = new ProcessStartInfo(dotnet) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = AppContext.BaseDirectory };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "CsiProMax.dll"));
-        info.ArgumentList.Add("--modeler");
-        Process.Start(info)?.Dispose();
+        EngineWindows.Start();
     }
 }

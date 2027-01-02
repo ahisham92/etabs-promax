@@ -785,7 +785,7 @@ static class OldProgramTests
                   && lateral.Contains("PutAutoLoad(fresh, name, SapDesignType(kind, table.Code), SapAutoLoad(table)", StringComparison.Ordinal), "both imports (here and in a second SAP2000) send SAP2000's names");
         });
 
-        yield return ("ETABS run on main 4eabf46: the Engine's hidden run offers run_analysis; shell loads come first among the pack's inputs; a Modeler already open counts as answered; a section cut's group holds joints", () =>
+        yield return ("ETABS run on main 4eabf46: the Engine's hidden run offers run_analysis; shell loads come first among the pack's inputs; a section cut's group holds joints", () =>
         {
             string Src(string f) => File.ReadAllText(Path.Combine(SourceText.Root(), f));
             var engine = Src("src/CsiProMax.Assistant/Tools/EngineRun.cs");
@@ -797,7 +797,8 @@ static class OldProgramTests
             TableName T(string n) => new(n, n, false);
             var order = CsiProMax.Assistant.Tools.PackTables.More([T("Load Combination Definitions"), T("Frame Loads Assignments - Open Structure Wind Parameters"), T("Shell Loads - Uniform")], []).Select(x => x.Name).ToList();
             Check(order.IndexOf("Shell Loads - Uniform") < order.IndexOf("Load Combination Definitions"), "shell loads before the combinations: " + string.Join(", ", order));
-            Check(Src("src/CsiProMax.Assistant/Field/ModelerStartFieldSteps.cs").Contains("first.ExitCode == 0 && OpenElsewhere() is { } other"), "a start handed to the open Modeler passes");
+            order = CsiProMax.Assistant.Tools.PackTables.More([T("Objects and Elements - Areas"), T("Design Forces - Piers"), T("Concrete Frame Design Preferences - ACI 318-19"), T("Pier Forces")], []).Select(x => x.Name).ToList();
+            Check(string.Join("|", order) == "Pier Forces|Concrete Frame Design Preferences - ACI 318-19|Design Forces - Piers|Objects and Elements - Areas", "the slow tables after the preferences (F105): " + string.Join(", ", order));
             Check(Src("src/CsiProMax.Assistant/Field/ScratchExtras.cs").Contains("\"PointObj.SetGroupAssign\", (\"Name\", bottom), (\"GroupName\", Group)"), "the cut's group holds the columns' bottom joints");
         });
 

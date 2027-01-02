@@ -79,6 +79,10 @@ public sealed partial class EdbEdits
         if (areasOver.Find(a => a.Place.Number == at) is { Name: { } area }) throw Refused($"deleting material {name}, which area {area} is overwritten with");
         if (framesOver.Find(f => FrameMaterialOf(f) == at) is { } over) throw Refused($"deleting material {name}, which frame {over.Items![FName].Text} is overwritten with");
         later.AddRange(areasOver.Select(a => a.Place).Where(v => v.Number > at));
+        // The materials of a wall's hinge reinforcement (Assign > Shell > Reinforcement for Wall Hinge, 2027-01-02).
+        foreach (var a in ItemsAt(ObjectsSection, ShellList))
+            foreach (var v in WallHingeMaterials(a))
+                if (v.Number == at) throw Refused($"deleting material {name}, which the hinge reinforcement of wall {a.Items![SName].Text} is of"); else if (v.Number > at) later.Add(v);
         // The base material of a general pier section and the bars the wall and concrete shell preferences name (2026-12-30: a
         // material deleted before one of these left them on the next one of the list). The other wall records, of masonry and composite
         // walls, are left alone: ETABS itself leaves them on places of another list (OW03's is on the
@@ -403,7 +407,7 @@ public sealed partial class EdbEdits
     /// <summary>The table sets of the Show Tables form (section 10) name their load cases (list 3), combinations (4) and load
     /// patterns (5) by place: the one deleted goes out of them and a later one comes down one (Ehab's RC-PN, whose DB1 shows
     /// DCON2, 2026-12-23). No save shows what the program does with a set that showed it.</summary>
-    void LeaveTableSets(int list, int at, string what)
+    internal void LeaveTableSets(int list, int at, string what)
     {
         foreach (var places in TableSetPlaces(list))
         {

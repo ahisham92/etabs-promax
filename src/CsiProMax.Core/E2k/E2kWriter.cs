@@ -308,7 +308,7 @@ public static class E2kWriter
                         foreach (var line in MeshLines(u)) yield return line;
                 }
                 // A mesh whose area has no assignment line any more is left out: ETABS has nothing to put it on.
-                if (leftOut is not null) foreach (var a in m.AreaAssigns) foreach (var line in EtabsAssignText.EdgeReleases(a)) yield return line;
+                if (leftOut is not null) foreach (var a in m.AreaAssigns) foreach (var line in EtabsAssignText.EdgeReleases(a).Concat(WallHingeBars.Text(a, a.Tables?.ContainsKey(WallHingeBars.Table) == true ? GeneratedHinges.Length(m, a.Label) : null))) yield return line;
                 break;
             }
             case S.LoadPatterns:

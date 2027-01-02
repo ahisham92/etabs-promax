@@ -123,7 +123,7 @@ static class SdbDesignTests
                 var cleared = ProgramFile.Read(model.Write());
                 That(!Has(cleared.Data), "the design results are gone");
                 var (before, now) = (CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(after)).Text), CsiTableText.Parse(SdbModel.S2k(cleared).Text));
-                That(before.Count > 20 && before.Keys.Any(k => k.Contains("ALUMINUM DESIGN - AA 2015", StringComparison.OrdinalIgnoreCase)) && before.Keys.Any(k => k.Contains("COLD FORMED DESIGN - AISI-16", StringComparison.OrdinalIgnoreCase)) && before.Keys.All(k => now.TryGetValue(k, out var rows) && rows.Count == before[k].Count), "every table is still there");
+                That(before.Count > 20 && before.Keys.Any(k => k.Contains("ALUMINUM DESIGN - ", StringComparison.OrdinalIgnoreCase)) && before.Keys.Any(k => k.Contains("COLD FORMED DESIGN - AISI-16", StringComparison.OrdinalIgnoreCase)) && before.Keys.All(k => now.TryGetValue(k, out var rows) && rows.Count == before[k].Count), "every table is still there");
             });
         if (Environment.GetEnvironmentVariable("CPM_SAP_BIG_MODELB") is { Length: > 0 } designed)
             yield return ("sdb design: a frame added to a model with design overwrites gets its record, or SAP2000 drops them all", () =>

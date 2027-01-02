@@ -160,7 +160,7 @@ public static class DesignSelections
     /// <summary>A frame's rows of a bracing or stud table: on the frame in ETABS, in SAP2000's own table of all frames there (its file has
     /// no known place for it, so SapKept keeps the table beside the .SDB and the Run puts it in).</summary>
     public static IReadOnlyList<IReadOnlyDictionary<string, string>> Along(StructuralModel m, LineAssign a, string table) => !Sap(m) ? AssignTables.Rows(a, table)
-        : [.. (m.DefinitionTables?.GetValueOrDefault(table) ?? []).Where(r => r.GetValueOrDefault("Frame") == a.Label).Select(r => r.Where(f => f.Key != "Frame" && f.Value.Length > 0).ToDictionary())];
+        : [.. (m.DefinitionTables?.GetValueOrDefault(table) ?? []).Where(r => Names(r, a)).Select(r => r.Where(f => f.Key != "Frame" && f.Value.Length > 0).ToDictionary())];
 
     /// <summary>The fields of such a table, without the frame's.</summary>
     public static string[] AlongFields(StructuralModel m, string table) => Sap(m) ? [.. DefineTables.SapHinges[table].Where(f => f != "Frame")] : [.. AssignTables.Tables[table].Fields.Select(f => f.Key)];
@@ -171,7 +171,8 @@ public static class DesignSelections
     public static void SetAlong(StructuralModel m, LineAssign a, string table, IEnumerable<Dictionary<string, string>> rows)
     {
         if (!Sap(m)) { AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [table] = [.. rows.Select(r => new Dictionary<string, string>(r))] }); return; }
-        SetTable(m, table, r => r.GetValueOrDefault("Frame") == a.Label, rows.Select(r => new Dictionary<string, string>(r.Select(f => f.Key == "DistType" ? KeyValuePair.Create(f.Key, SapDistance(f.Value)) : f).Prepend(KeyValuePair.Create("Frame", a.Label)), StringComparer.OrdinalIgnoreCase)));
+        var frame = FileName(m, a);
+        SetTable(m, table, r => Names(r, a), rows.Select(r => new Dictionary<string, string>(r.Select(f => f.Key == "DistType" ? KeyValuePair.Create(f.Key, SapDistance(f.Value)) : f).Prepend(KeyValuePair.Create("Frame", frame)), StringComparer.OrdinalIgnoreCase)));
     }
 
     static void SetTable(StructuralModel m, string table, Predicate<Dictionary<string, string>> old, IEnumerable<Dictionary<string, string>> rows)
@@ -200,8 +201,15 @@ public static class DesignSelections
 
     public static string[] Procedures(StructuralModel m) => Sap(m) ? ["Program Determined", "No Design"] : ["Program Determined", .. DesignChoices.Procedures.Select(p => p.Name)];
 
-    static Dictionary<string, string>? SapRow(StructuralModel m, LineAssign a) =>
-        m.Kept?.GetValueOrDefault("sap2000|FRAME DESIGN PROCEDURES")?.Find(r => r.GetValueOrDefault("Frame") == a.Label);
+    /// <summary>The name of a frame in the SAP2000 file: its label where the file has it so, its label and level (B1_Story1) in a file the Engine made. A row for "B1"
+    /// named no frame there, and No Design was lost at the save without a message (form test, 2027-01-02).</summary>
+    static string FileName(StructuralModel m, LineAssign a) => Procedures(m, a.Label) is not null && Procedures(m, S2k.S2kWriter.Name(a.Label, a.Story)) is null ? a.Label : S2k.S2kWriter.Name(a.Label, a.Story);
+
+    static bool Names(Dictionary<string, string> row, LineAssign a) => row.GetValueOrDefault("Frame") is { } f && (f == a.Label || f == S2k.S2kWriter.Name(a.Label, a.Story));
+
+    static Dictionary<string, string>? Procedures(StructuralModel m, string frame) => m.Kept?.GetValueOrDefault("sap2000|FRAME DESIGN PROCEDURES")?.Find(r => r.GetValueOrDefault("Frame") == frame);
+
+    static Dictionary<string, string>? SapRow(StructuralModel m, LineAssign a) => Procedures(m, FileName(m, a));
 
     public static string ProcedureOf(StructuralModel m, LineAssign a) => Sap(m)
         ? SapRow(m, a)?.GetValueOrDefault("DesignProc") == "No Design" ? "No Design" : "Program Determined"
@@ -213,12 +221,14 @@ public static class DesignSelections
             throw new ArgumentException($"There is no design procedure '{procedure}'. The procedures: {string.Join(", ", Procedures(m))}.");
         if (Sap(m))
         {
+            if (m.Curves?.Exists(c => c.Kind == "line" && c.Label == a.Label && c.Story == a.Story) == true)
+                throw new ArgumentException($"{a.Label}@{a.Story} is a curved frame: {StructuralModel.TargetName(ProgramOptions.Sap2000)} keeps no design procedure for one.");
             if (SapRow(m, a) is { } row) row["DesignProc"] = name == "No Design" ? name : "From Material";
             else if (name == "No Design")
             {
                 m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
                 if (!m.Kept.TryGetValue("sap2000|FRAME DESIGN PROCEDURES", out var rows)) m.Kept["sap2000|FRAME DESIGN PROCEDURES"] = rows = [];
-                rows.Add(new() { ["Frame"] = a.Label, ["DesignProc"] = name });
+                rows.Add(new() { ["Frame"] = FileName(m, a), ["DesignProc"] = name });
             }
             return;
         }

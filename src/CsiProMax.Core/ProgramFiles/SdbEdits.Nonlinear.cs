@@ -41,7 +41,7 @@ public sealed partial class SdbEdits
         var cases = List("LoadCases");
         if (cases.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a load case {name}.");
         if ((root.Field("Combinations")?.Items ?? []).Any(c => c.Field("Name")?.Text == name)) throw Refused($"a load case named {name}, which a combination is named already");
-        var loadCase = Fresh(Model.Layouts.ReadRecord(NonlinearStaticSeed, Model.Version));
+        var loadCase = Fresh(Model.Layouts.ReadRecord(NonlinearStaticSeed, ProvenVersion));
         SetText(loadCase.Field("Name")!, name);
         var patterns = List("LoadPatterns");
         var like = loadCase.Field("Loads")!.Items![0];

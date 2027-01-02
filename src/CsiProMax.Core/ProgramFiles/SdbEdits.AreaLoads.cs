@@ -173,9 +173,19 @@ public sealed partial class SdbEdits
     public void AddAreaSpring(string area, IReadOnlyDictionary<string, string> row)
     {
         Unlocked();
+        var place = AreaPlace(area);
+        var r = Spring($"area {area}", row, List("Areas")[place - 1].Items![AJoints].Items?.Count ?? 0, Blank("TYSSpring", 1));
+        r.Field("Solid")!.Number = place;
+        Append("AreaSprings", r, "Solid", place, "an area spring", atEnd: true);
+    }
+
+    /// <summary>A spring's record as its row says, for an area or a solid (one record for both), into the blank one given.</summary>
+    Value Spring(string what, IReadOnlyDictionary<string, string> row, int faces, Value r)
+    {
+        var solid = what.StartsWith("solid", StringComparison.Ordinal);
         string S(string k) => row.GetValueOrDefault(k) ?? "";
         double D(string k) => double.TryParse(S(k), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-        InvalidDataException Unknown(string what) => new($"A spring on area {area} says {what}, which SAP2000 does not know ({string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value))}).");
+        InvalidDataException Unknown(string said) => new($"A spring on {what} says {said}, which SAP2000 does not know ({string.Join(" ", row.Select(kv => kv.Key + "=" + kv.Value))}).");
         var linked = S("Type") == "Link Property";
         if (!linked && S("Type") != "Simple") throw Unknown($"Type {S("Type")}");
         var kind = linked ? 0 : Array.FindIndex(SpringTypes, t => t.Equals(S("SimpleType"), StringComparison.OrdinalIgnoreCase)) + 1;
@@ -186,20 +196,17 @@ public sealed partial class SdbEdits
         if (way == 0) throw Unknown($"Dir1Type {S("Dir1Type")}");
         long axis = 0;
         if (way == 1 && (!long.TryParse(S("Dir"), out axis) || Math.Abs(axis) is < 1 or > 3)) throw Unknown($"Dir {S("Dir")}");
-        var place = AreaPlace(area);
-        if (face > (List("Areas")[place - 1].Items![AJoints].Items?.Count ?? 0)) throw new InvalidDataException($"Area {area} has no edge {face}.");
+        if (face > faces || solid && face < 1) throw new InvalidDataException(solid ? $"A solid has faces 1 to 6, not {S("Face")} ({what})." : $"{char.ToUpperInvariant(what[0])}{what[1..]} has no edge {face}.");
         var link = 0;
         if (linked && (link = (root.Field("LinkProperties")?.Items ?? []).FindIndex(l => l.Field("Name")?.Text == S("LinkProp")) + 1) == 0) throw new InvalidDataException($"The model has no link property {S("LinkProp")}.");
-        var r = Blank("TYSSpring", 1);
         r.Items![0].Number = 1;
         r.Field("Type")!.Number = linked ? 2 : 1;
         r.Field("LocalOneType")!.Number = way;
-        r.Items[8].Number = axis;
-        r.Items[SpringLink].Number = link;
+        if (!solid || way == 1) r.Items![8].Number = axis;
+        if (!solid || linked) r.Items![SpringLink].Number = link;
         // As Q1l's table import has them: the axis 2, the area's own axes and the vector along Y, which only the other directions use.
-        if (way == 2 && !linked) { r.Items[8].Number = 2; r.Items[SpringSystem].Number = -1; SetDouble(r.Field("VecY")!, 1); }
-        r.Field("Solid")!.Number = place;
-        r.Items[3].Number = kind;
+        if (way == 2 && !linked && !solid) { r.Items[8].Number = 2; r.Items[SpringSystem].Number = -1; SetDouble(r.Field("VecY")!, 1); }
+        r.Items![3].Number = kind;
         SetDouble(r.Field("Stiffness")!, linked ? 0 : D("Stiffness"));
         r.Field("Face")!.Number = face;
         r.Field("Outward")!.Number = way == 2 && S("NormalDir").Equals("Outward", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
@@ -207,10 +214,10 @@ public sealed partial class SdbEdits
         {
             r.Items[SpringSystem].Number = S("CoordSys") is "" or "Local" or SpringLocal ? -1 : SystemPlace(S("CoordSys"));
             foreach (var v in new[] { "VecX", "VecY", "VecZ" }) SetDouble(r.Field(v)!, D(v));
-            if (D("VecX") == 0 && D("VecY") == 0 && D("VecZ") == 0) throw new InvalidDataException($"The spring on area {area} is along a vector of no length.");
+            if (D("VecX") == 0 && D("VecY") == 0 && D("VecZ") == 0) throw new InvalidDataException($"The spring on {what} is along a vector of no length.");
         }
         if (linked) SetDouble(r.Field("Angle")!, D("Axis2Angle"));
-        Append("AreaSprings", r, "Solid", place, "an area spring", atEnd: true);
+        return r;
     }
 
     /// <summary>Where a spring's record keeps its link property's place (0 for none) and the place of the system its vector is in (-1 the

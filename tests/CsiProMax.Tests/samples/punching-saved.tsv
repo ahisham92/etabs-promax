@@ -1,0 +1,98 @@
+#Story	Point	GlobalX	GlobalY	ReinfType	Status	Ratio	NumRails	StudPerRail	Combo	ShrStrMax	ShrStrCap	ReinfPat	ReinfFy	ReinfDiam	Gamma_v2	Gamma_v3	Mu2	Mu3	Vu	UnbalMu2	UnbalMu3	Depth	Perimeter	Location
+Story3	1	0	0	None	Not Calculated																			
+Story3	2	0	5000	None	Not Calculated																			
+Story3	3	6000	0	None	Not Calculated																			
+Story3	4	6000	5000	None	Not Calculated																			
+Story3	6	12000	5000	None	Not Calculated																			
+Story2	1	0	0	None	Not Calculated																			
+Story2	2	0	5000	None	Not Calculated																			
+Story2	3	6000	0	None	Not Calculated																			
+Story2	4	6000	5000	None	Not Calculated																			
+Story2	8	6000	9000	None	Not Calculated																			
+Story1	1	0	0	None	Not Calculated																			
+Story1	2	0	5000	None	Not Calculated																			
+Story1	3	6000	0	None	Not Calculated																			
+Story1	4	6000	5000	None	Not Calculated																			
+Story1	7	0	9000	None	Not Calculated																			
+Story1	8	6000	9000	None	Not Calculated																			
+Story1	12	0	20000	None	Not Calculated																			
+Story1	13	7000	20000	None	Not Calculated																			
+Story1	14	0	25000	None	Not Calculated																			
+Story1	15	7000	25000	None	Not Calculated																			
+Story1	9	14000	20000	None	Not Calculated																			
+Story1	10	14000	25000	None	Not Calculated																			
+Base	1	0	0	None	OK	0.923757			DSlbS1	1.21	1.31				0.4	0.419634	11210939.74	-14698364.01	50400	4484375.89	-6167932.8	167	617.2	Corner
+Base	2	0	5000	None	OK	0.923757			DSlbS1	1.21	1.31				0.4	0.419634	-11210939.74	-14698364.01	50400	-4484375.89	-6167932.8	167	617.2	Corner
+Base	3	6000	0	None	OK	0.923757			DSlbS1	1.21	1.31				0.4	0.419634	11210939.74	14698364.01	50400	4484375.89	6167932.8	167	617.2	Corner
+Base	4	6000	5000	None	OK	0.923757			DSlbS1	1.21	1.31				0.4	0.419634	-11210939.74	14698364.01	50400	-4484375.89	6167932.8	167	617.2	Corner
+Base	5	12000	0	None	Not Calculated																			
+Base	6	12000	5000	None	Not Calculated																			
+Base	7	0	9000	None	Not Calculated																			
+Base	8	6000	9000	None	Not Calculated																			
+Base	12	0	20000	None	Not Calculated																			
+Base	13	7000	20000	None	Not Calculated																			
+Base	14	0	25000	None	Not Calculated																			
+Base	15	7000	25000	None	Not Calculated																			
+Base	9	14000	20000	None	Not Calculated																			
+Base	10	14000	25000	None	Not Calculated																			
+#Story	Label	UniqueName	Diaphragm	Restraints
+Story3	1	19	From Area	
+Story3	2	20	From Area	
+Story3	3	21	From Area	
+Story3	4	22	From Area	
+Story3	5	23	From Area	
+Story3	6	24	From Area	
+Story3	28	59	From Area	
+Story3	29	60	From Area	
+Story3	22	45	SEMI	
+Story2	1	13	From Area	
+Story2	2	14	From Area	
+Story2	3	15	From Area	
+Story2	4	16	From Area	
+Story2	5	17	From Area	
+Story2	6	18	From Area	
+Story2	8	29	From Area	
+Story2	23	46	SEMI	
+Story1	1	2	From Area	
+Story1	2	4	From Area	
+Story1	3	6	From Area	
+Story1	4	8	From Area	
+Story1	5	9	From Area	
+Story1	6	10	From Area	
+Story1	7	26	From Area	
+Story1	8	28	From Area	
+Story1	12	43	From Area	
+Story1	13	48	From Area	
+Story1	14	50	From Area	
+Story1	15	52	From Area	
+Story1	9	54	From Area	
+Story1	10	56	From Area	
+Story1	11	57	From Area	
+Story1	27	58	From Area	
+Story1	24	47	RIG	
+Story1	16	30	RIG	
+Story1	17	31	RIG	
+Story1	18	32	RIG	
+Story1	33	33	RIG	
+Story1	34	34	RIG	
+Story1	35	35	RIG	
+Story1	40	36	RIG	
+Story1	41	37	RIG	
+Story1	42	38	RIG	
+Story1	43	39	RIG	
+Story1	44	40	RIG	
+Story1	45	41	RIG	
+Base	1	1	From Area	UX; UY; UZ; RX; RY; RZ
+Base	2	3	From Area	UX; UY; UZ; RX; RY; RZ
+Base	3	5	From Area	UX; UY; UZ; RX; RY; RZ
+Base	4	7	From Area	UX; UY; UZ; RX; RY; RZ
+Base	5	11	From Area	UX; UY; UZ; RX; RY; RZ
+Base	6	12	From Area	UX; UY; UZ; RX; RY; RZ
+Base	7	25	From Area	UX; UY; UZ; RX; RY; RZ
+Base	8	27	From Area	UX; UY; UZ; RX; RY; RZ
+Base	12	42	From Area	UX; UY; UZ; RX; RY; RZ
+Base	13	44	From Area	UX; UY; UZ; RX; RY; RZ
+Base	14	49	From Area	UX; UY; UZ; RX; RY; RZ
+Base	15	51	From Area	UX; UY; UZ; RX; RY; RZ
+Base	9	53	From Area	UX; UY; UZ; RX; RY; RZ
+Base	10	55	From Area	UX; UY; UZ; RX; RY; RZ

@@ -20,16 +20,34 @@ public static partial class ModelOps
     /// <param name="areasFirst">A label both a frame and an area have on the story is the area's: SAP2000 numbers frames
     /// and areas apart, so frame 62 and area 62 are both on P01 (replace_floors picked the frame, 0.4.113 SAP2000 report
     /// bug 14, Ehab 2026-12-07). A command that works on areas only says so.</param>
+    /// <remarks>A name may say its kind, area:1@Story1 or frame:1@Story1: a frame 1 and an area 1 on one story are two objects,
+    /// and every command that took both kinds by label@story took the frame (found with the numbers new objects get, 2027-01-02).</remarks>
     public static Obj Find(StructuralModel m, string name, bool areasFirst = false)
     {
         var at = name.LastIndexOf('@');
         if (at <= 0) throw new ArgumentException($"'{name}' is not label@story.");
-        var (label, story) = (name[..at], name[(at + 1)..]);
+        var (kind, plain) = KindOf(m, name);
+        if (kind.Length > 0) at = plain.LastIndexOf('@');
+        var (label, story) = (plain[..at], plain[(at + 1)..]);
+        if (kind.Length > 0) return (kind == "frame" ? m.LineOn(label, story) is not null : m.AreaOn(label, story) is not null) ? new Obj(kind == "frame", label, story) : throw new ArgumentException($"There is no {(kind == "frame" ? "frame" : "slab or wall")} {plain}.");
         if (areasFirst && m.AreaOn(label, story) is not null) return new Obj(false, label, story);
         if (m.LineOn(label, story) is not null) return new Obj(true, label, story);
         if (m.AreaOn(label, story) is not null) return new Obj(false, label, story);
         throw new ArgumentException($"There is no frame, slab or wall {name}.");
     }
+
+    /// <summary>The kind a name says before its label ("frame", "area"; none is ""), and the name without it. A label the model has
+    /// as it is written stays whole.</summary>
+    public static (string Kind, string Name) KindOf(StructuralModel m, string name)
+    {
+        foreach (var kind in new[] { "area", "frame" })
+            if (name.StartsWith(kind + ":", StringComparison.OrdinalIgnoreCase) && name.LastIndexOf('@') is var at && at > kind.Length + 1
+                && m.LineOn(name[..at], name[(at + 1)..]) is null && m.AreaOn(name[..at], name[(at + 1)..]) is null) return (kind, name[(kind.Length + 1)..]);
+        return ("", name);
+    }
+
+    /// <summary>An object's name as an answer gives it: with its kind where a frame has the same one on that story.</summary>
+    public static string NameOf(StructuralModel m, Obj o) => !o.Line && m.LineOn(o.Label, o.Story) is not null ? "area:" + o : o.ToString();
 
     private static T Clone<T>(T x) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(x))!;
 
@@ -152,6 +170,11 @@ public static partial class ModelOps
         return CopyMapped(m, o, m.Stories[to].Name, false, (p, below) => m.PointAt(p.X + dx, p.Y + dy, m.Elevation(to - below) - (m.Elevation(from - below) - p.Below + dz)));
     }
 
+    /// <summary>Whether an end or corner of the object stands at (x, y) in plan.</summary>
+    public static bool HasCorner(StructuralModel m, Obj o, double x, double y) =>
+        (o.Line ? [m.Line(o.Label)!.PointI, m.Line(o.Label)!.PointJ] : (IEnumerable<string>)m.Area(o.Label)!.PointNames)
+        .Any(n => m.Point(n) is { } p && Math.Abs(p.X - x) <= ModelEdit.Tolerance * 10 && Math.Abs(p.Y - y) <= ModelEdit.Tolerance * 10);
+
     /// <summary>
     /// Draw > Reshape Object: moves the corners or ends of one object that stand at (fromX, fromY) in plan to
     /// (toX, toY), on its own story only, keeping its section, assignments, loads and hinges. A column moves whole
@@ -162,7 +185,7 @@ public static partial class ModelOps
         if (Math.Abs(fromX - toX) < ModelEdit.Tolerance && Math.Abs(fromY - toY) < ModelEdit.Tolerance) throw new ArgumentException("Give a new place for the point: it is where it was.");
         var names = o.Line ? new List<string> { m.Line(o.Label)!.PointI, m.Line(o.Label)!.PointJ } : m.Area(o.Label)!.PointNames;
         bool At(PlanPoint p) => Math.Abs(p.X - fromX) <= ModelEdit.Tolerance * 10 && Math.Abs(p.Y - fromY) <= ModelEdit.Tolerance * 10;
-        if (!names.Select(n => m.Point(n)).Any(p => p is not null && At(p))) throw new ArgumentException($"{o} has no end or corner at ({fromX}, {fromY}).");
+        if (!HasCorner(m, o, fromX, fromY)) throw new ArgumentException($"{o} has no end or corner at ({fromX}, {fromY}).");
         // An object on its own story only (every SAP2000 frame and area is) keeps its label: its end or corner goes to the
         // new place, as SAP2000's Align Points and Move keep the object's name (S00 align_joints, button test qc-1715,
         // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).
@@ -1076,17 +1099,96 @@ public static partial class ModelOps
         var assign = m.AreaAssigns.First(a => a.Label == objects[0].Label && a.Story == story);
         var loads = m.AreaLoads.Where(l => l.Object == objects[0].Label && l.Story == story).ToList();
         var made = new List<Obj>();
-        foreach (var ol in outlines)
+        // The curved edges of the floors, each with its two ends in plan.
+        var curved = objects.SelectMany(o => (m.Curves ?? []).Where(c => c.Kind == "area" && c.Label == o.Label && c.Story == o.Story && c.Points.Count >= 3 && c.Edge >= 1 && c.Edge <= m.Area(o.Label)!.PointNames.Count)
+            .Select(c => (Curve: c, A: m.Point(m.Area(o.Label)!.PointNames[c.Edge - 1])!, B: m.Point(m.Area(o.Label)!.PointNames[c.Edge % m.Area(o.Label)!.PointNames.Count])!))).ToList();
+        foreach (var outline in outlines)
         {
+            var (ol, bent) = EdgesKept(outline, curved);
             var names = ol.Select(p => m.PointAt(p.X, p.Y, Below(p.X, p.Y)).Name).ToList();
-            var na = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), Prefix(first.Label, "F")), Kind = first.Kind, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList(), Extra = [.. first.Extra] };
-            m.Areas.Add(na);
+            var had = m.Areas.Count;
+            var na = m.AreaShape(first.Kind, names, [.. names.Select(_ => 0)], story, Prefix(first.Label, "F"));
+            if (m.Areas.Count > had) na.Extra = [.. first.Extra];
             var g = Clone(assign); g.Label = na.Label; m.AreaAssigns.Add(g);
             foreach (var l in loads) { var c = Clone(l); c.Object = na.Label; m.AreaLoads.Add(c); }
+            if (bent.Count > 0) { m.Curves!.RemoveAll(c => c.Kind == "area" && c.Label == na.Label && c.Story == story); foreach (var c in bent) { c.Label = na.Label; c.Story = story; m.Curves.Add(c); } }
             made.Add(new Obj(false, na.Label, story));
         }
         foreach (var o in objects) Remove(m, o);
         return made;
+    }
+
+    /// <summary>An edge that stays an edge of the new outline keeps its curve, and one split in its middle (Split Shell Edges) has its new corner
+    /// on the curve, each half a curve of its own: until 2027-01-02 the floor lost its curve (the two refused saves Ahmed wanted closed in 0.5.4).</summary>
+    private static (List<(double X, double Y)> Outline, List<CurveData> Curves) EdgesKept(IReadOnlyList<(double X, double Y)> outline, List<(CurveData Curve, PlanPoint A, PlanPoint B)> curved)
+    {
+        var (ol, kept, n) = (outline.ToList(), new List<CurveData>(), outline.Count);
+        static bool At((double X, double Y) p, double x, double y) => Math.Abs(p.X - x) <= ModelEdit.Tolerance && Math.Abs(p.Y - y) <= ModelEdit.Tolerance;
+        static CurveData Of(CurveData c, int edge, string type, List<double[]> points) => new() { Kind = "area", Edge = edge, Type = type, Points = points, Extra = type == c.Type ? [.. c.Extra] : [] };
+        foreach (var (c, a, b) in curved)
+            for (var i = 0; i < n; i++)
+            {
+                var (p, q, s) = (outline[i], outline[(i + 1) % n], outline[(i + 2) % n]);
+                var back = At(p, b.X, b.Y);
+                if (!back && !At(p, a.X, a.Y)) continue;
+                var (x, y) = back ? (a.X, a.Y) : (b.X, b.Y);
+                var turned = Of(c, i + 1, c.Type, [.. c.Points.Select(v => v.ToArray())]);
+                if (back) EtabsObjects.Turn(turned);
+                if (At(q, x, y)) { kept.Add(turned); break; }
+                if (n < 4 || !At(s, x, y) || !At(q, (a.X + b.X) / 2, (a.Y + b.Y) / 2)) continue;
+                var (one, two) = Halves(turned);
+                ol[(i + 1) % n] = (one[^1][0], one[^1][1]);
+                var type = c.Type == "Circular Curve" ? c.Type : "Multilinear Curve";
+                // A circular curve keeps its two ends first, then its third point.
+                if (c.Type == "Circular Curve") (one, two) = ([one[0], one[2], one[1]], [two[0], two[2], two[1]]);
+                kept.Add(Of(c, i + 1, type, one)); kept.Add(Of(c, (i + 1) % n + 1, type, two));
+                break;
+            }
+        return (ol, kept);
+    }
+
+    /// <summary>A curve cut at the middle of its length, each half from its start to its end: three points of a circular one, the run of the others.</summary>
+    private static (List<double[]>, List<double[]>) Halves(CurveData c)
+    {
+        var run = EtabsObjects.Polyline(c);
+        double[] Along(double part)
+        {
+            double Len(int k) => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => Math.Pow(run[k + 1][d] - run[k][d], 2)));
+            var left = Enumerable.Range(0, run.Count - 1).Sum(Len) * part;
+            for (var k = 0; k < run.Count - 1; k++)
+            {
+                if (Len(k) is var l && left <= l * (1 + 1e-9)) return [.. Enumerable.Range(0, 3).Select(d => run[k][d] + (l > 0 ? left / l : 0) * (run[k + 1][d] - run[k][d]))];
+                left -= l;
+            }
+            return [.. run[^1]];
+        }
+        if (c.Type == "Circular Curve")
+        {
+            // On the arc itself, not on the chords that draw it.
+            double[] On(double part)
+            {
+                var (p, q, t) = (c.Points[0], c.Points[1], c.Points[2]);
+                double ax = q[0] - p[0], ay = q[1] - p[1], bx = t[0] - p[0], by = t[1] - p[1], det = 2 * (ax * by - ay * bx);
+                if (Math.Abs(det) < 1e-12) return Along(part);
+                double ux = (by * (ax * ax + ay * ay) - ay * (bx * bx + by * by)) / det, uy = (ax * (bx * bx + by * by) - bx * (ax * ax + ay * ay)) / det, r = Math.Sqrt(ux * ux + uy * uy);
+                var (cx, cy, at) = (p[0] + ux, p[1] + uy, Along(part));
+                var d = Math.Sqrt(Math.Pow(at[0] - cx, 2) + Math.Pow(at[1] - cy, 2));
+                return d > 0 ? [cx + (at[0] - cx) * r / d, cy + (at[1] - cy) * r / d, at[2]] : at;
+            }
+            var mid = On(0.5);
+            return ([c.Points[0], On(0.25), mid], [[.. mid], On(0.75), c.Points[1]]);
+        }
+        var (total, one, two, gone, m) = (Enumerable.Range(0, run.Count - 1).Sum(k => Math.Sqrt(Enumerable.Range(0, 3).Sum(d => Math.Pow(run[k + 1][d] - run[k][d], 2)))), new List<double[]>(), new List<double[]>(), 0.0, Along(0.5));
+        for (var k = 0; k < run.Count; k++)
+        {
+            if (k > 0) gone += Math.Sqrt(Enumerable.Range(0, 3).Sum(d => Math.Pow(run[k][d] - run[k - 1][d], 2)));
+            if (Math.Abs(gone - total / 2) <= total * 1e-9) continue;
+            (gone < total / 2 ? one : two).Add([.. run[k]]);
+        }
+        one.Add(m); two.Insert(0, [.. m]);
+        // A half that is one straight length has a point in its middle, as a multilinear curve has three or more.
+        foreach (var half in new[] { one, two }) if (half.Count == 2) half.Insert(1, [.. half[0].Zip(half[1], (u, w) => (u + w) / 2)]);
+        return (one, two);
     }
 
     /// <summary>

@@ -9,7 +9,8 @@ using CsiProMax.ProgramFiles;
 /// Every drawing and edit an engineer makes on objects, each alone on a fresh copy of one small model, saved into the
 /// SAP2000 and the SAFE file and read back (Ahmed 2027-01-01: no refusal left in SAP2000 and SAFE either). The model is
 /// built here from the file each program starts with, so the test needs no outside file. CPM_SWEEP_REPORT=a file
-/// writes what each edit answered; CPM_SWEEP_KEEP=a folder keeps each saved file for the program to open.
+/// writes what each edit answered; CPM_SWEEP_KEEP=a folder keeps each saved file for the program to open. CPM_SWEEP_START=a real
+/// SAFE file: the model is drawn into a copy of it instead, so each edit is tried in the version that file has (2027-01-02).
 /// </summary>
 static class SapSafeEditSweepTests
 {
@@ -39,13 +40,25 @@ static class SapSafeEditSweepTests
     static double[][] Rect(double x, double y, double w, double d, double z) => [A(x, y, z), A(x + w, y, z), A(x + w, y + d, z), A(x, y + d, z)];
     static double[][] Wall(double x, double y, double w, double z0, double z1) => [A(x, y, z0), A(x + w, y, z0), A(x + w, y, z1), A(x, y, z1)];
 
-    static OfflineEtabs Build(string program, string file)
+    static OfflineEtabs Build(string program, string file, bool into = false)
     {
-        var link = new OfflineEtabs();
+        var link = into ? new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read by CSI ProMax itself")).Model) : new OfflineEtabs();
         var safe = program == "safe";
-        ModelerTools.All.Single(x => x.Name == "new_model").Run(JsonDocument.Parse($$"""{"title":"S","program":"{{program}}","template":"empty"}""").RootElement, link);
-        while (link.Model.Stories.Count < 4) link.Edit(m => { m.AddStory("Story" + m.Stories.Count, 3); return 0; });
-        var mat = link.Model.Materials.First(x => x.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
+        var real = safe && Environment.GetEnvironmentVariable("CPM_SWEEP_START") is { Length: > 0 } given ? given : null;
+        if (real is not null)
+        {
+            File.Copy(real, file, true);
+            File.SetAttributes(file, FileAttributes.Normal);
+            link = new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read by CSI ProMax itself")).Model);
+            link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+            link.Edit(m => { m.Stories[0].Elevation = 0; foreach (var st in m.Stories.Skip(1)) st.Height = 3; return 0; });
+        }
+        else if (into) link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+        else ModelerTools.All.Single(x => x.Name == "new_model").Run(JsonDocument.Parse($$"""{"title":"S","program":"{{program}}","template":"empty"}""").RootElement, link);
+        if (into) Do(link, "define_stories", new { base_elevation = 0, stories = Enumerable.Range(1, 3).Select(k => new { name = "SW" + k, height = 3 }) });
+        else while (link.Model.Stories.Count < 4) link.Edit(m => { m.AddStory("Story" + m.Stories.Count, 3); return 0; });
+        if (into) Do(link, "define_material", new { name = "SWMAT", fc = 30000, elastic_modulus = 25000000, unit_weight = 25, poisson = 0.2 });
+        var mat = into ? "SWMAT" : link.Model.Materials.First(x => x.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
         Do(link, "add_section", $$"""{"name":"SWB","kind":"beam","depth":0.6,"width":0.3,"material":"{{mat}}"}""");
         Do(link, "add_section", $$"""{"name":"SWC","kind":"column","depth":0.5,"width":0.5,"material":"{{mat}}"}""");
         Do(link, "define_shell_section", $$"""{"name":"SWS","kind":"slab","thickness":0.2,"material":"{{mat}}"}""");
@@ -79,10 +92,11 @@ static class SapSafeEditSweepTests
         Do(link, "assign_frame_data", new { objects = new[] { B(5) }, release_i = new[] { "M3" }, offset_i = 0.2, offset_j = 0.3, rigid_zone = 0.5 });
         Do(link, "set_loads", new { areas = new[] { S(m0, Rect(0, Y0 + 15, 6, 6, 3)) }, pattern = dead, value = 3 });
         Do(link, "set_supports", """{"type":"fixed","at_base":true}""");
+        var hinges = Environment.GetEnvironmentVariable("CPM_SWEEP_NO_HINGES") is null; // without, to see which part a program stops at
         if (!safe)
         {
-            Do(link, "assign_frame_data", $$"""{"objects":["{{B(3)}}"],"hinges":[{"at":0.1,"dof":"M3"},{"at":0.9,"dof":"M3"}]}""");
-            Do(link, "assign_frame_data", $$"""{"objects":["{{F(m0, 60, Y0 + 5, 3, 66, Y0 + 5, 3)}}"],"hinges":[{"at":0.1,"dof":"M3"}]}""");
+            if (hinges) Do(link, "assign_frame_data", $$"""{"objects":["{{B(3)}}"],"hinges":[{"at":0.1,"dof":"M3"},{"at":0.9,"dof":"M3"}]}""");
+            if (hinges) Do(link, "assign_frame_data", $$"""{"objects":["{{F(m0, 60, Y0 + 5, 3, 66, Y0 + 5, 3)}}"],"hinges":[{"at":0.1,"dof":"M3"}]}""");
             Do(link, "define_link", """{"name":"SWL","type":"Linear","dofs":{"U1":{"stiffness":1000}}}""");
             Do(link, "draw_sap_object", $$"""{"kind":"link","name":"L1","property":"SWL","points":[[0,{{N(Y0 + 30)}},3],[2,{{N(Y0 + 30)}},3]]}""");
             Do(link, "draw_sap_object", $$"""{"kind":"link","name":"L2","property":"SWL","points":[[4,{{N(Y0 + 30)}},3],[6,{{N(Y0 + 30)}},3]]}""");
@@ -91,7 +105,12 @@ static class SapSafeEditSweepTests
             string c(double x, double y, double z) => $"[{N(20 + x)},{N(Y0 + 30 + y)},{N(z)}]";
             Do(link, "draw_sap_object", $$"""{"kind":"solid","name":"SO1","points":[{{c(0, 0, 0)}},{{c(1, 0, 0)}},{{c(0, 1, 0)}},{{c(1, 1, 0)}},{{c(0, 0, 1)}},{{c(1, 0, 1)}},{{c(0, 1, 1)}},{{c(1, 1, 1)}}]}""");
         }
-        try { link.SaveAsProgramFile(file); } catch (Exception ex) { throw new Exception("the start model: " + ex.Message.Replace("; ", "\n")); }
+        if (real is not null)
+        {
+            if (link.SaveIntoOpenedFile() is var was && was?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception("the start model: " + was?.Replace("; ", "\n"));
+            return link;
+        }
+        try { if (!into) link.SaveAsProgramFile(file); else if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said); } catch (Exception ex) { throw new Exception("the start model: " + ex.Message.Replace("; ", "\n"), ex); }
         return link;
     }
 
@@ -304,6 +323,164 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("edit sweep: a solid, a link and every frame and area deleted from a .sdb whose staged case adds the solid and the link, and a joint in two diaphragms keeps both (lines 907 and 910 of the 0.5.3 test, 2027-01-02)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-staged-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "h.sdb");
+                Build("sap2000", file);
+                Dictionary<string, List<Dictionary<string, string>>> Tables() => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
+                static Dictionary<string, string> R(params string[] x) => x.Select(f => f.Split('=', 2)).ToDictionary(f => f[0], f => f[1], StringComparer.OrdinalIgnoreCase);
+                var now = Tables();
+                void Add(string table, params Dictionary<string, string>[] rows) => now[table] = [.. now.GetValueOrDefault(table) ?? [], .. rows];
+                Add("LOAD CASE DEFINITIONS", R("Case=SG", "Type=StagedConst"));
+                Add("CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS", R("Case=SG", "Stage=1", "Duration=7"), R("Case=SG", "Stage=2", "Duration=7"));
+                Add("CASE - STATIC 6 - NONLINEAR STAGE DATA", R("Case=SG", "Stage=1", "Operation=Add Structure", "ObjType=Group", "ObjName=ALL", "Age=3"), R("Case=SG", "Stage=1", "Operation=Add Structure", "ObjType=Solid", "ObjName=SO1", "Age=3"),
+                    R("Case=SG", "Stage=2", "Operation=Add Structure", "ObjType=Link", "ObjName=L1", "Age=3"));
+                // The link's joint drawn on its own stands in two diaphragms.
+                foreach (var d in new[] { "DA", "DB" })
+                {
+                    Add("CONSTRAINT DEFINITIONS - DIAPHRAGM", R("Name=" + d, "CoordSys=GLOBAL", "Axis=Z", "MultiLevel=No"));
+                    Add("JOINT CONSTRAINT ASSIGNMENTS", R("Joint=" + now["CONNECTIVITY - LINK"].First(l => l["Link"] == "L1")["JointI"], "Constraint=" + d));
+                }
+                if (SdbSave.Save(file, now, file) is { Written: false } no) throw new Exception("the staged case: " + string.Join(" | ", no.Refused.Take(3)));
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                Do(link, "draw_sap_object", """{"kind":"solid","delete":true,"objects":["SO1"]}""");
+                Do(link, "draw_sap_object", """{"kind":"link","delete":true,"objects":["L1"]}""");
+                Do(link, "delete_objects", new { frames = link.Model.LineAssigns.Select(x => x.Label + "@" + x.Story).ToArray(), areas = link.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).ToArray() });
+                if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said);
+                var back = Tables();
+                var left = back["CASE - STATIC 6 - NONLINEAR STAGE DATA"].Where(r => r["Case"] == "SG").Select(r => r["Stage"] + r["ObjName"]).ToList();
+                if (string.Join(" ", left) != "1ALL" || back["CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS"].Count(r => r["Case"] == "SG") != 2 || back.ContainsKey("CONNECTIVITY - FRAME")) throw new Exception("left: " + string.Join(" ", left));
+                if (back.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM")?.Count(r => r["Name"] is "DA" or "DB") != 2) throw new Exception("a diaphragm is gone");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        // SAP2000 numbers frames and areas apart, so a beam 1 and a floor 1 stand on one level. Each tool that takes both kinds by name took the beam for the floor (2027-01-02).
+        yield return ("edit sweep: a floor with a beam's number is the one moved, copied, reshaped, put in a group and given loads when its name says area:", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-kind-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "k.sdb");
+                Build("sap2000", file);
+                OfflineEtabs Open() { var l = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model); l.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" }); return l; }
+                JsonElement Run(OfflineEtabs l, string tool, object args) => JsonDocument.Parse(HandModel.Tools[tool].Invoke(JsonDocument.Parse(J(args)).RootElement, l).ToString()!).RootElement;
+                static string All(StructuralModel m) => string.Join(" ", Physical.Frames(m).Select(f => $"{f.Label}:{f.I.X:0.##},{f.I.Y:0.##},{f.I.Z:0.##}-{f.J.X:0.##},{f.J.Y:0.##},{f.J.Z:0.##}").Order());
+                static bool There(StructuralModel m, double[][] corners) { try { S(m, corners); return true; } catch (Exception) { return false; } }
+                var slab = Rect(0, Y0 + 15, 6, 6, 3);
+                var start = Open(); var name = S(start.Model, slab);
+                if (start.Model.LineOn(name.Split('@')[0], name.Split('@')[1]) is null) throw new Exception("no frame has the floor's name " + name);
+                var frames = All(start.Model);
+                void Same(OfflineEtabs l, string what) { if (All(l.Model) != frames) throw new Exception(what + " changed a frame"); }
+
+                var link = Open();
+                var moved = Run(link, "move_objects", new { objects = new[] { "area:" + name }, dx = 0, dy = 300 }).GetProperty("moved")[0].GetString()!;
+                if (There(link.Model, slab) || !There(link.Model, Rect(0, Y0 + 315, 6, 6, 3))) throw new Exception("the floor did not move");
+                if (ModelOps.Find(link.Model, moved).Line) throw new Exception("the answer names a frame: " + moved);
+                Same(link, "Move");
+                link = Open(); Run(link, "replicate_objects", new { objects = new[] { "area:" + name }, mode = "linear", dx = 0, dy = 300, number = 1 });
+                if (!There(link.Model, slab) || !There(link.Model, Rect(0, Y0 + 315, 6, 6, 3))) throw new Exception("the floor was not copied");
+                Same(link, "Replicate");
+                // Reshape knows the object by its corner, with the kind or without it.
+                foreach (var n in new[] { name, "area:" + name })
+                {
+                    link = Open(); Run(link, "reshape_object", new { @object = n, from = A(6, Y0 + 21), to = A(7, Y0 + 22) });
+                    if (!There(link.Model, [A(0, Y0 + 15, 3), A(6, Y0 + 15, 3), A(7, Y0 + 22, 3), A(0, Y0 + 21, 3)])) throw new Exception("the floor was not reshaped by " + n);
+                    Same(link, "Reshape");
+                }
+                link = Open(); Run(link, "assign_group_data", new { group = "G1", objects = new[] { "area:" + name, name } });
+                var group = link.Model.Passthrough.First(r => r.Heading == StructureTools.GroupHeading).Lines.Where(l => l.Contains("\"G1\"")).ToList();
+                if (group.Count(l => l.Contains(" AREA ")) != 1 || group.Count(l => l.Contains(" LINE ")) != 1) throw new Exception("the group: " + string.Join("; ", group));
+                link = Open(); var pattern = link.Model.LoadPatterns[0].Name; var other = S(link.Model, Rect(30, Y0 + 15, 6, 6, 3));
+                Run(link, "set_loads", new { areas = new[] { name }, pattern, value = 2.5 });
+                Run(link, "paste_object_loads", new { from = "area:" + name, objects = new[] { other }, types = new[] { "UNIFF" } });
+                if (!link.Model.AreaLoads.Exists(x => x.Object + "@" + x.Story == other)) throw new Exception("the floor's load was not pasted");
+                // Without the kind it is the frame, as before.
+                if (!ModelOps.Find(start.Model, name).Line || ModelOps.Find(start.Model, "area:" + name).Line || !ModelOps.Find(start.Model, "frame:" + name).Line) throw new Exception("the kind is not read");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        // A beam drawn in the Engine was B1_Story1 in the file, its label and level; SAP2000 gives the lowest free number, frames and areas each by themselves (Ahmed 2027-01-02).
+        yield return ("edit sweep: a beam and a floor drawn in a .sdb get the lowest free number of their kind, keep it over the next saves, and the file's own names stay", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-number-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "n.sdb");
+                Build("sap2000", file);
+                List<string> Names(string table, string key) => [.. SdbSave.Tables(SdbSave.Open(file)).GetValueOrDefault(table, []).Select(r => r[key]).Distinct()];
+                List<string> Frames() => Names("CONNECTIVITY - FRAME", "Frame");
+                void Save(OfflineEtabs of, string when) { if (of.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(when + ": " + said); }
+                void Is(List<string> names, IEnumerable<string> wanted, string when) { if (!names.ToHashSet().SetEquals(wanted)) throw new Exception($"{when}: {string.Join(" ", names)}"); }
+                var (frames, areas) = (Frames(), Names("CONNECTIVITY - AREA", "Area"));
+                Is(frames, Enumerable.Range(1, frames.Count).Select(k => k.ToString(CultureInfo.InvariantCulture)), "the frames drawn first");
+                Is(areas, Enumerable.Range(1, areas.Count).Select(k => k.ToString(CultureInfo.InvariantCulture)), "the areas drawn first");
+                // A name of another kind, as a file saved by 0.5.3 has, stays as it is; its number is free again.
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                Do(link, "relabel_objects", """{"frames":{"2":"B1_Story1"}}""");
+                Save(link, "a name of its own");
+                List<string> named = [.. frames.Where(f => f != "2"), "B1_Story1"];
+                Is(Frames(), named, "one renamed");
+                Do(link, "add_frames_by_points", new { frames = new[] { A(0, 200, 3, 6, 200, 3) }, section = "SWB" });
+                Do(link, "add_areas_by_points", new { areas = new[] { new[] { A(0, 210, 3), A(6, 210, 3), A(6, 216, 3), A(0, 216, 3) } }, section = "SWS", wall_section = "SWW" });
+                Save(link, "the new beam and floor");
+                Is(Frames(), [.. named, "2"], "a beam drawn");
+                Is(Names("CONNECTIVITY - AREA", "Area"), [.. areas, (areas.Count + 1).ToString(CultureInfo.InvariantCulture)], "a floor drawn");
+                // The same beam changed in the window still open stays the same one, under the file's name on the screen too.
+                var beam = F(link.Model, 0, 200, 3, 6, 200, 3);
+                if (!beam.StartsWith("2@", StringComparison.Ordinal)) throw new Exception("on the screen: " + beam);
+                Do(link, "set_section", new { frames = new[] { beam }, section = "SWC" });
+                Save(link, "its section");
+                if (SdbSave.Tables(SdbSave.Open(file))["FRAME SECTION ASSIGNMENTS"].Single(r => r["Frame"] == "2")["AnalSect"] != "SWC") throw new Exception("the section is not on frame 2");
+                Is(Frames(), [.. named, "2"], "its section changed");
+                // Deleted, and another drawn before the save: the old one goes, the new one is there once.
+                Do(link, "delete_objects", new { frames = new[] { F(link.Model, 0, 200, 3, 6, 200, 3) } });
+                Do(link, "add_frames_by_points", new { frames = new[] { A(0, 220, 3, 6, 220, 3) }, section = "SWB" });
+                Save(link, "another beam");
+                if (Frames() is var last && (last.Count != frames.Count + 1 || named.Exists(n => !last.Contains(n)) || last.Exists(n => n.Contains('_') && n != "B1_Story1"))) throw new Exception("another drawn: " + string.Join(" ", last));
+                Do(link, "delete_objects", new { frames = new[] { F(link.Model, 0, 220, 3, 6, 220, 3) } });
+                Save(link, "deleted");
+                Is(Frames(), named, "deleted");
+                // Cables and tendons are counted with the frames: SAP2000's own new file has frames 1 to 3 and cable or tendon 4, so a beam drawn in it is 5.
+                if (BlankFiles.For("sap2000") is { } blank)
+                {
+                    var (first, second) = (Path.Combine(folder, "b.sdb"), Path.Combine(folder, "b2.sdb"));
+                    File.WriteAllBytes(first, blank);
+                    var own = new OfflineEtabs(SdbSave.Open(first));
+                    own.AddFrame(0, 0, 3, 5, 0, 3, own.Model.FrameSections[0].Name);
+                    if (SdbSave.Save(first, own.Model, second) is { Written: false } no) throw new Exception("beside a cable: " + string.Join("; ", no.Refused));
+                    if (SdbSave.Tables(SdbSave.Open(second))["CONNECTIVITY - FRAME"].Select(r => r["Frame"]).ToList() is var list && !list.ToHashSet().SetEquals(["1", "2", "3", "5"])) throw new Exception("beside a cable: " + string.Join(" ", list));
+                }
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        // SAP2000 26.3 stopped at a message over the steel design overwrites on opening two files of the final test, each with one beam left without a section (2027-01-02).
+        yield return ("edit sweep: a beam given no section loses its steel design overwrite, and the others keep theirs", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-none-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "n.sdb");
+                Build("sap2000", file);
+                var model = ProgramModel.Open(ProgramFile.Read(file));
+                var edits = new SdbEdits(model);
+                List<Value> Frames(ProgramModel m) => m.Section(1).Field("Frames")!.Items!;
+                static Value? Find(Value v, string name) => v.Name == name ? v : (v.Items ?? []).Select(x => x.Kind is RecordLayouts.Kind.Group or RecordLayouts.Kind.Present || x.Name == name ? Find(x, name) : null).FirstOrDefault(x => x is not null);
+                var names = Frames(model).Where(f => f.Items![8].Number > 0).Take(3).Select(f => f.Items![0].Text!).ToList();
+                foreach (var n in names) edits.SetFrameOverwrites("Steel", n, new Dictionary<string, string>());
+                var before = Find(model.Section(1), "SteelOverwrites")!.Items!.Count;
+                edits.SetFrameSection(names[0], "None");
+                edits.CompleteFrameOverwrites();
+                var back = ProgramModel.Open(ProgramFile.Read(model.Write()));
+                var (frames, kept) = (Frames(back), Find(back.Section(1), "SteelOverwrites")!.Items!);
+                if (kept.Exists(o => frames[(int)o.Items![0].Number - 1].Items![0].Text == names[0])) throw new Exception("the overwrite of the beam without a section is still there");
+                if (kept.Where((o, k) => frames[(int)o.Items![0].Number - 1].Items![53].Number != k + 1).Any()) throw new Exception("a frame names another frame's overwrite");
+                if (before < 3 || names.Skip(1).Any(n => frames.First(f => f.Items![0].Text == n).Items![53].Number == 0)) throw new Exception($"{before} before, {kept.Count} after");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("edit sweep: a drawing's layers go into a .sdb as SAP2000's own import puts them: plain frames and an area, no support, a group a layer (L418-dxf, 2026-12-31)", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-dxf-").FullName;
@@ -355,6 +532,32 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // CPM_OLD_SDB=files of older SAP2000 versions, "|" between them: the sweep's objects drawn into a copy of each, saved in its own
+        // version, then every edit on that one (Ahmed 2027-01-02). CPM_OLD_KEEP=a folder keeps the files for SAP2000 to open.
+        if (Environment.GetEnvironmentVariable("CPM_OLD_SDB") is { Length: > 0 } olds)
+            foreach (var old in olds.Split('|'))
+                yield return ($"older sdb: every drawing and edit saves into {Path.GetFileName(old)} in its own version", () =>
+                {
+                    var folder = Directory.CreateTempSubdirectory("cpm-old-").FullName;
+                    try
+                    {
+                        var start = Path.Combine(folder, "start.sdb");
+                        File.Copy(old, start); File.SetAttributes(start, FileAttributes.Normal);
+                        Build("sap2000", start, into: true);
+                        if (Environment.GetEnvironmentVariable("CPM_OLD_KEEP") is { Length: > 0 } keep) File.Copy(start, Path.Combine(Directory.CreateDirectory(keep).FullName, "built-" + Path.GetFileName(old)), true);
+                        var (a, b) = (ProgramFile.Read(old), ProgramFile.Read(start));
+                        if (a.Version != b.Version || a.Version2 != b.Version2) throw new Exception($"the version went from {SafeVersions.Name(a)} to {SafeVersions.Name(b)}");
+                        var edits = Edits("sap2000").ToList();
+                        if (Environment.GetEnvironmentVariable("CPM_SWEEP_ONLY") is { Length: > 0 } only) edits = edits.Where(e => only.Split('|').Any(w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+                        if (Environment.GetEnvironmentVariable("CPM_SWEEP_TOGETHER") is { Length: > 0 } joined) { Together(start, edits, joined); return; }
+                        var answers = new string?[edits.Count];
+                        Parallel.For(0, edits.Count, k => answers[k] = Try(start, edits[k].Name, edits[k].Edit));
+                        var refused = edits.Select((e, k) => (e.Name, Answer: answers[k])).Where(x => x.Answer is not null).ToList();
+                        Console.WriteLine($"      {SafeVersions.Name(b)}: {edits.Count - refused.Count} of {edits.Count} saved");
+                        if (refused.Count > 0) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.GroupBy(x => x.Answer).OrderByDescending(g => g.Count()).Select(g => $"      {g.Count()}x {g.First().Name}: {g.Key}")));
+                    }
+                    finally { Directory.Delete(folder, true); }
+                });
         // In parts, so that several machines share them: one of the two alone took over ten minutes of a part of the checks (2027-01-01).
         foreach (var (program, part) in new[] { "sap2000", "safe" }.SelectMany(p => Enumerable.Range(1, Parts).Select(k => (p, k))))
             yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}, part {part} of {Parts}", () =>

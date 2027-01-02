@@ -18,7 +18,7 @@ public static class SapTemplates
 {
     /// <summary>The template keys, as the new_model tool takes them.</summary>
     public static readonly string[] Kinds =
-        ["sap_beam", "sap_2d_trusses", "sap_3d_trusses", "sap_2d_frames", "sap_3d_frames", "sap_wall", "sap_flat_slab", "sap_shells", "sap_staircases", "sap_storage", SapUnderground.Kind, SapPipesPlates.Kind];
+        ["sap_beam", "sap_2d_trusses", "sap_3d_trusses", "sap_2d_frames", "sap_3d_frames", "sap_wall", "sap_flat_slab", "sap_shells", "sap_staircases", "sap_storage", SapUnderground.Kind, SapPipesPlates.Kind, SapSolids.Kind];
 
     /// <summary>Each template's types, as its form's type list has them.</summary>
     public static readonly Dictionary<string, string[]> Types = new()
@@ -35,6 +35,7 @@ public static class SapTemplates
         ["sap_storage"] = ["Water Tower Type 1", "Water Tower Type 2", "Circular Silo"],
         [SapUnderground.Kind] = SapUnderground.Types,
         [SapPipesPlates.Kind] = SapPipesPlates.Types,
+        [SapSolids.Kind] = SapSolids.Types,
     };
 
     /// <summary>What the template form holds: its type, its boxes by key (lengths in m, angles in degrees), its section
@@ -55,8 +56,13 @@ public static class SapTemplates
         /// <summary>Locate Origin...: where the template's origin stands in the model and how it is turned (X, Y, Z in m,
         /// about global Z, Y, X in degrees); nothing for the model's own origin.</summary>
         public double[]? Origin { get; set; }
+        /// <summary>Use Custom Grid Spacing and Locate, Edit Grid...: where the template's own lines along X, Y and Z stand instead
+        /// (in m, as many as it has; nothing for the ones left even). Its members go with their lines.</summary>
+        public (double[]? X, double[]? Y, double[]? Z)? Grid { get; set; }
         /// <summary>The model the template is added to (Edit > Add to Model From Template): its sections are the ones picked.</summary>
         public StructuralModel? Host { get; set; }
+        /// <summary>Puts the sections defined with the form's "+" into a new model made without a start file, before the template picks them.</summary>
+        public Action<StructuralModel>? Define { get; set; }
         /// <summary>The host is a new model started from another file's definitions: "Default" is then its first section.</summary>
         public bool Fresh { get; set; }
 
@@ -83,18 +89,12 @@ public static class SapTemplates
         var types = Types[kind];
         var type = types.FirstOrDefault(t => t.Equals(f.Type, StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrWhiteSpace(f.Type) ? types[0]
             : throw new ArgumentException($"The {kind[4..].Replace('_', ' ')} type is one of {string.Join(", ", types)}, not '{f.Type}'."));
-        // These two are built from SAP2000's own tables of each default model, at the model's origin only.
-        if (kind == SapUnderground.Kind || kind == SapPipesPlates.Kind)
-        {
-            var pipe = kind == SapPipesPlates.Kind;
-            var what = pipe ? "Pipes and Plates" : "Underground Concrete";
-            if (f.Host is not null && !pipe) throw new ArgumentException($"Add to Model From Template: {what} brings materials, sections and loads of its own, and no SAP2000 save shows how it adds them to a model yet. Make it with File > New Model.");
-            if (Placed(f.Origin) && !pipe) throw new ArgumentException($"Locate Origin...: {what} is built at the model's origin only for now.");
-        }
+        // These two are built from SAP2000's own tables of each default model.
         if (kind == SapUnderground.Kind) return SapUnderground.Build(f, type);
         if (kind == SapPipesPlates.Kind) return SapPipesPlates.Build(f, type);
         var m = ModelEdit.New(string.IsNullOrWhiteSpace(f.Title) ? "Model" : f.Title.Trim());
         m.Target = "sap2000";
+        f.Define?.Invoke(m);
         var g = new Geo();
         string Sec(string key, string fallback, bool shell)
         {
@@ -139,11 +139,27 @@ public static class SapTemplates
             case "sap_flat_slab": FlatSlab(g, f, Sec("areas", "Slab1", true)); break;
             case "sap_shells": Shells(g, f, type, Sec("areas", "Slab1", true), type == "Hyperbolic Paraboloid" ? Sec("columns", "SteelCol", false) : ""); break;
             case "sap_staircases": Stairs(g, f, type, Sec("areas", "Slab1", true)); break;
+            case SapSolids.Kind:
+            {
+                var s = SapSolids.Make(f, type);
+                var at = s.Joints.Select(p => g.J(p.X, p.Y, p.Z)).ToArray();
+                g.Solids.AddRange(s.Solids.Select(c => c.Select(k => at[k]).ToArray()));
+                foreach (var (k, dofs) in s.Held) g.Hold(at[k], dofs);
+                g.Named = (s.Arch, s.GridX, s.GridY); g.Levels.AddRange(s.Levels);
+                break;
+            }
             case "sap_storage": Storage(g, f, type, Sec("areas", "Wall1", true)); break;
         }
         if (!f.Restraints) g.Restraints.Clear();
+        if (f.Grid is { } lines)
+        {
+            if (!(kind is "sap_beam" or "sap_2d_frames" or "sap_3d_frames" or "sap_wall" or "sap_flat_slab" || type is "Sloped Truss" or "Vertical Truss" or "Roof Truss")) throw new ArgumentException($"{type} has no Use Custom Grid Spacing and Locate in SAP2000.");
+            g.Regrid(lines.X, lines.Y, lines.Z);
+        }
         if (f.Host is null && Placed(f.Origin)) g.Place(f.Origin!);
         g.Into(m, f.Gridlines);
+        if (g.Solids.Count > 0)
+            SapOtherObjects.AddSolids(m, [.. g.Solids.Select(s => s.Select(j => g.Point(j)).Select(p => new[] { p.X, p.Y, p.Z }).ToArray())], SapSolids.Property(m, f));
         return m;
     }
 
@@ -169,20 +185,24 @@ public static class SapTemplates
 
     /// <summary>The rows of a coordinate system at <paramref name="o"/> and of a template's grid lines in it, as Define >
     /// Coordinate Systems/Grids keeps them.</summary>
-    private static void System(StructuralModel m, string name, double[] o, IEnumerable<(string Dir, string Id, double At)> lines)
+    private static void System(StructuralModel m, string name, double[] o, IEnumerable<(string Dir, string Id, double At)> given)
     {
+        // Lines along R and T are a cylindrical system's, a T line by its angle (Solid Models' arches, 2027-01-02).
+        var lines = given.ToList();
+        var cylindrical = lines.Exists(l => l.Dir is "R" or "T");
         static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
         var t = m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
         List<Dictionary<string, string>> Of(string table) => t.TryGetValue(table, out var rows) ? rows : t[table] = [];
-        Of("Coordinate Systems").Add(new() { ["Name"] = name, ["Type"] = "Cartesian", ["X"] = N(o[0]), ["Y"] = N(o[1]), ["Z"] = N(o[2]), ["AboutZ"] = N(o[3]), ["AboutY"] = N(o[4]), ["AboutX"] = N(o[5]) });
-        Of("Grid Lines").AddRange(lines.Select(l => new Dictionary<string, string> { ["CoordSys"] = name, ["AxisDir"] = l.Dir, ["GridID"] = l.Id, ["XRYZCoord"] = N(l.At), ["LineType"] = "Primary",
-            ["LineColor"] = "Gray8Dark", ["Visible"] = "Yes", ["BubbleLoc"] = l.Dir == "Y" ? "Start" : "End", ["AllVisible"] = "Yes", ["BubbleSize"] = "1.25" }));
+        if (!name.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) Of("Coordinate Systems").Add(new() { ["Name"] = name, ["Type"] = cylindrical ? "Cylindrical" : "Cartesian", ["X"] = N(o[0]), ["Y"] = N(o[1]), ["Z"] = N(o[2]), ["AboutZ"] = N(o[3]), ["AboutY"] = N(o[4]), ["AboutX"] = N(o[5]) });
+        Of("Grid Lines").AddRange(lines.Select(l => new Dictionary<string, string> { ["CoordSys"] = name, ["AxisDir"] = l.Dir, ["GridID"] = l.Id, [l.Dir == "T" ? "TAngle" : "XRYZCoord"] = N(l.At), ["LineType"] = "Primary",
+            ["LineColor"] = "Gray8Dark", ["Visible"] = "Yes", ["BubbleLoc"] = l.Dir is "Y" or "T" ? "Start" : "End", ["AllVisible"] = "Yes", ["BubbleSize"] = "1.25" }));
     }
 
     /// <summary>
     /// SAP2000 26.3's Edit > Add to Model From Template (pictured 2026-12-22): the template's joints, frames and areas with
     /// their releases, meshes and restraints added to the model at the origin given, on the model's own sections. A joint
-    /// the model has at a place is used (its own restraint stays). Its grid lines go into a new coordinate system, so the
+    /// the model has at a place is used (its own restraint stays; Underground Concrete's takes its place, as SAP2000 26.3 left U1 U2 U3
+    /// of a 3-Sided Bridge where a frame was fixed and where a Riser's corner was held U2 U3, 2027-01-02). Its grid lines go into a new coordinate system, so the
     /// model's own grid stays as it is. Answers the model and how many joints, frames and areas were added.
     /// </summary>
     public static (StructuralModel Model, int Joints, int Frames, int Areas, string System) AddTo(StructuralModel m, Form f)
@@ -208,7 +228,7 @@ public static class SapTemplates
         foreach (var (name, p) in sheet.Joints) there.TryAdd(Cell(p, tol), name);
         var held = sheet.Rows("JOINT RESTRAINT ASSIGNMENTS").Select(r => r.GetValueOrDefault("Joint") ?? "").ToHashSet(StringComparer.Ordinal);
         var joints = new Dictionary<string, string>(StringComparer.Ordinal);
-        var used = template.Rows("CONNECTIVITY - FRAME").Concat(template.Rows("CONNECTIVITY - AREA")).SelectMany(r => r.Where(c => c.Key.StartsWith("Joint", StringComparison.Ordinal)).Select(c => c.Value)).ToHashSet(StringComparer.Ordinal);
+        var used = template.Rows("CONNECTIVITY - FRAME").Concat(template.Rows("CONNECTIVITY - AREA")).Concat(template.Rows("CONNECTIVITY - SOLID")).SelectMany(r => r.Where(c => c.Key.StartsWith("Joint", StringComparison.Ordinal)).Select(c => c.Value)).ToHashSet(StringComparer.Ordinal);
         var added = 0;
         foreach (var (name, p) in template.Joints)
         {
@@ -218,20 +238,45 @@ public static class SapTemplates
             if (!there.TryGetValue(Cell(at, tol), out var j)) { there[Cell(at, tol)] = j = sheet.Joint(at); added++; }
             joints[name] = j;
         }
-        var objects = new Dictionary<string, Dictionary<string, string>> { ["Frame"] = new(StringComparer.Ordinal), ["Area"] = new(StringComparer.Ordinal) };
-        foreach (var (key, table) in new[] { ("Frame", "CONNECTIVITY - FRAME"), ("Area", "CONNECTIVITY - AREA") })
+        var objects = new Dictionary<string, Dictionary<string, string>> { ["Frame"] = new(StringComparer.Ordinal), ["Area"] = new(StringComparer.Ordinal), ["Solid"] = new(StringComparer.Ordinal) };
+        foreach (var (key, table) in new[] { ("Frame", "CONNECTIVITY - FRAME"), ("Area", "CONNECTIVITY - AREA"), ("Solid", "CONNECTIVITY - SOLID") })
             foreach (var r in template.Rows(table)) objects[key][r[key]] = sheet.Next(key.ToLowerInvariant(), table, key);
-        // A template with a section of its own (the pipe) brings it and its material when the model has none of that name, as
-        // SAP2000 brings an underground wall's WALL and 4000Psi (S9ug, 2026-12-23).
-        var section = template.Rows("AREA SECTION PROPERTIES").Find(r => f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase) && template.Rows("AREA SECTION ASSIGNMENTS").Exists(a => a.GetValueOrDefault("Section") == r.GetValueOrDefault("Section")));
-        if (section is not null && !m.ShellSections.Exists(x => x.Name == section["Section"]))
+        // A template with sections of its own (the pipe, Underground Concrete) brings them and their material when the model has none
+        // of that name, as SAP2000 brings an underground wall's WALL and 4000Psi (S9ug, 2026-12-23). One the model has with another
+        // thickness stays as it is, and the template's goes beside it under the next free name.
+        var ground = f.Kind.Equals(SapUnderground.Kind, StringComparison.OrdinalIgnoreCase);
+        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var brought = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var section in template.Rows("AREA SECTION PROPERTIES").Where(r => (ground || f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase)) && template.Rows("AREA SECTION ASSIGNMENTS").Exists(a => a.GetValueOrDefault("Section") == r.GetValueOrDefault("Section"))))
         {
+            static double Thick(Dictionary<string, string> r) => double.TryParse(r.GetValueOrDefault("Thickness"), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            var name = section["Section"];
+            if (sheet.Rows("AREA SECTION PROPERTIES").Find(r => r.GetValueOrDefault("Section") == name) is { } has)
+            {
+                if (Math.Abs(Thick(has) - Thick(section)) < 1e-6 * Math.Max(1, Thick(section))) continue;
+                var k = 1; while (m.ShellSections.Exists(x => x.Name == $"{name}-{k}")) k++;
+                renamed[name] = $"{name}-{k}";
+            }
             var material = section.GetValueOrDefault("Material") ?? "";
-            var bring = !m.Materials.Exists(x => x.Name == material);
+            var bring = !m.Materials.Exists(x => x.Name == material) && brought.Add(material);
             foreach (var (table, rows) in template.Have.Where(t => t.Key.StartsWith("AREA SECTION PROPERT", StringComparison.Ordinal) || bring && t.Key.StartsWith("MATERIAL PROPERTIES", StringComparison.Ordinal)))
                 foreach (var r in rows)
                     if (table.StartsWith("AREA", StringComparison.Ordinal) ? r.GetValueOrDefault("Section") == section["Section"] : r.GetValueOrDefault("Material") == material)
-                        sheet.Add(table, [.. r.Select(c => (c.Key, c.Value))]);
+                        sheet.Add(table, [.. r.Select(c => (c.Key, c.Key == "Section" ? renamed.GetValueOrDefault(c.Value, c.Value) : c.Value))]);
+        }
+        // Underground Concrete's load patterns, their cases, its joint patterns and COMB1 under SAP2000's own names (S9ug). Those the
+        // model has are used as they are, a COMB1 it has gets the next number. SAP2000's save has SELF where the new model had DEAD:
+        // here a pattern of the model is never taken away, so DEAD stays beside it.
+        if (ground)
+        {
+            foreach (var (table, key) in new[] { ("LOAD PATTERN DEFINITIONS", "LoadPat"), ("LOAD CASE DEFINITIONS", "Case"), ("JOINT PATTERN DEFINITIONS", "Pattern"), ("CASE - STATIC 1 - LOAD ASSIGNMENTS", "Case") })
+            {
+                var have = sheet.Rows(table.StartsWith("CASE -", StringComparison.Ordinal) ? "LOAD CASE DEFINITIONS" : table).Select(r => r.GetValueOrDefault(key) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var r in template.Rows(table)) if (!have.Contains(r.GetValueOrDefault(key) ?? "") && r.GetValueOrDefault(key) != "MODAL") sheet.Add(table, [.. r.Select(c => (c.Key, c.Value))]);
+            }
+            var combos = sheet.Rows("COMBINATION DEFINITIONS").Select(r => r.GetValueOrDefault("ComboName") ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var k = 1; while (combos.Contains("COMB" + k.ToString(CultureInfo.InvariantCulture))) k++;
+            foreach (var r in template.Rows("COMBINATION DEFINITIONS")) sheet.Add("COMBINATION DEFINITIONS", [.. r.Select(c => (c.Key, c.Key == "ComboName" ? "COMB" + k.ToString(CultureInfo.InvariantCulture) : c.Value))]);
         }
         foreach (var (table, rows) in template.Have)
         {
@@ -239,18 +284,18 @@ public static class SapTemplates
             if (key == "Joint")
             {
                 foreach (var r in rows)
-                    if (joints.TryGetValue(r["Joint"], out var j) && (table != "JOINT RESTRAINT ASSIGNMENTS" || held.Add(j)))
+                    if (joints.TryGetValue(r["Joint"], out var j) && (table != "JOINT RESTRAINT ASSIGNMENTS" || held.Add(j) || ground && sheet.Freed.Add(j)))
                         sheet.Add(table, [.. r.Select(c => (c.Key, c.Key == "Joint" ? j : c.Value))]);
             }
-            else if (key is "Frame" or "Area")
+            else if (key is "Frame" or "Area" or "Solid")
                 foreach (var r in rows)
                     if (objects[key].TryGetValue(r[key], out var name))
                         sheet.Add(table, [.. r.Where(c => !(table.StartsWith("CONNECTIVITY", StringComparison.Ordinal) && c.Key is "Length" or "CentroidX" or "CentroidY" or "CentroidZ" or "GUID"))
-                            .Select(c => (c.Key, c.Key == key ? name : table.StartsWith("CONNECTIVITY", StringComparison.Ordinal) && c.Key.StartsWith("Joint", StringComparison.Ordinal) ? joints[c.Value] : c.Value))]);
+                            .Select(c => (c.Key, c.Key == key ? name : table.StartsWith("CONNECTIVITY", StringComparison.Ordinal) && c.Key.StartsWith("Joint", StringComparison.Ordinal) ? joints[c.Value] : table == "AREA SECTION ASSIGNMENTS" && c.Key == "Section" ? renamed.GetValueOrDefault(c.Value, c.Value) : c.Value))]);
         }
         var now = SapFoundations.Read(m, sheet.Text(written));
         var system = "";
-        var grid = template.Rows("GRID LINES").Where(r => r.GetValueOrDefault("AxisDir") is "X" or "Y" or "Z").Select(r => (r["AxisDir"], r.GetValueOrDefault("GridID") ?? "", double.TryParse(r.GetValueOrDefault("XRYZCoord"), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0)).ToList();
+        var grid = template.Rows("GRID LINES").Where(r => r.GetValueOrDefault("AxisDir") is "X" or "Y" or "Z" or "R" or "T").Select(r => (r["AxisDir"], r.GetValueOrDefault("GridID") ?? "", double.TryParse(r.GetValueOrDefault(r["AxisDir"] == "T" ? "TAngle" : "XRYZCoord"), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0)).ToList();
         // The pipe brings no grid lines and no coordinate system to a model (SF1-pipe, 2026-12-23).
         if (f.Gridlines && !f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase) && grid.Exists(l => l.Item1 != "Z"))
         {
@@ -262,7 +307,7 @@ public static class SapTemplates
                 if (m.DefinitionTables?.GetValueOrDefault(t) is { } was) (now.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[t] = [.. was];
             System(now, system, origin, grid);
         }
-        return (now, added, objects["Frame"].Count, objects["Area"].Count, system);
+        return (now, added, objects["Frame"].Count, objects["Area"].Count + objects["Solid"].Count, system);
     }
 
     // ---- 2D Trusses (in the X-Z plane) ----
@@ -788,6 +833,8 @@ public static class SapTemplates
         private readonly Dictionary<(long, long, long), int> index = [];
         public readonly List<(int I, int J, string Section, Rel Release)> Frames = [];
         public readonly List<(int[] Corners, string Section)> Areas = [];
+        /// <summary>Solid Models: each solid's 8 joints in SAP2000's order.</summary>
+        public readonly List<int[]> Solids = [];
         public readonly Dictionary<int, string> Restraints = [];
         public readonly List<double> Levels = [];
         private readonly List<double> gridX = [], gridY = [];
@@ -826,8 +873,33 @@ public static class SapTemplates
         public void Pin(int j) { if (!Restraints.ContainsKey(j)) Restraints[j] = "UX UY UZ"; }
         public void Fix(int j) => Restraints[j] = "UX UY UZ RX RY RZ";
         public void Hold(int j, string dofs) => Restraints[j] = dofs;
+        /// <summary>Solid Models: its grid lines with SAP2000's own names, along R and T when Cylindrical.</summary>
+        public (bool Cylindrical, List<(string Id, double At)> X, List<(string Id, double At)> Y)? Named;
         public void GridX(IEnumerable<double> at) => gridX.AddRange(at);
         public void GridY(IEnumerable<double> at) => gridY.AddRange(at);
+
+        /// <summary>Edit Grid...: the template's lines moved to the places given, everything on them with them and what stands between
+        /// two lines in proportion.</summary>
+        public void Regrid(double[]? x, double[]? y, double[]? z)
+        {
+            static List<double> Own(IEnumerable<double> v) => [.. v.Select(Clean).Distinct().OrderBy(a => a)];
+            Func<double, double> To(string axis, List<double> was, double[]? now)
+            {
+                if (now is null) return v => v;
+                if (now.Any(v => !double.IsFinite(v)) || now.Zip(now.Skip(1)).Any(p => p.Second - p.First < 1e-6)) throw new ArgumentException($"Edit Grid...: the {axis} lines go up from one to the next.");
+                if (now.Length != was.Count) throw new ArgumentException($"Edit Grid...: the template has {was.Count} lines along {axis}, not {now.Length}. Change its number of bays, stories or divisions first.");
+                return v =>
+                {
+                    if (was.Count == 1) return v - was[0] + now[0];
+                    var i = Math.Clamp(was.FindLastIndex(a => a <= v + 1e-9), 0, was.Count - 2);
+                    return now[i] + (v - was[i]) / (was[i + 1] - was[i]) * (now[i + 1] - now[i]);
+                };
+            }
+            var fx = To("X", Own(gridX), x); var fy = To("Y", gridY.Count == 0 ? [0] : Own(gridY), y); var fz = To("Z", Own(Levels.Count > 0 ? Levels : Joints.Select(j => j.Z)), z);
+            for (var i = 0; i < Joints.Count; i++) Joints[i] = (Clean(fx(Joints[i].X)), Clean(fy(Joints[i].Y)), Clean(fz(Joints[i].Z)));
+            if (gridY.Count == 0 && y is not null) gridY.Add(0);
+            foreach (var (list, to) in new[] { (gridX, fx), (gridY, fy), (Levels, fz) }) for (var i = 0; i < list.Count; i++) list[i] = Clean(to(list[i]));
+        }
 
         private double[]? origin;
         private List<double> ownLevels = [];
@@ -871,11 +943,14 @@ public static class SapTemplates
                 var lines = gridX.Distinct().OrderBy(v => v).Select(x => ("X", "X" + (++n).ToString(CultureInfo.InvariantCulture), x)).ToList();
                 n = 0;
                 lines.AddRange(gridY.Distinct().OrderBy(v => v).Select(y => ("Y", "Y" + (++n).ToString(CultureInfo.InvariantCulture), y)));
+                if (Named is { } own)
+                    lines = [.. own.X.DistinctBy(l => Math.Round(l.At, 9)).OrderBy(l => l.At).Select(l => (own.Cylindrical ? "R" : "X", l.Id, Clean(l.At))), .. own.Y.DistinctBy(l => Math.Round(l.At, 9)).OrderBy(l => l.At).Select(l => (own.Cylindrical ? "T" : "Y", l.Id, Clean(l.At)))];
                 if (origin is not null)
                 {
                     n = 0;
                     System(m, "CSYS1", origin, lines.Concat(ownLevels.OrderBy(v => v).Select(z => ("Z", "Z" + (++n).ToString(CultureInfo.InvariantCulture), z))));
                 }
+                else if (Named is { Cylindrical: true }) System(m, "GLOBAL", new double[6], lines); // SAP2000's arch makes GLOBAL itself cylindrical
                 else foreach (var (dir, id, v) in lines) m.AddGrid(id, dir, v);
             }
 
@@ -910,6 +985,7 @@ public static class SapTemplates
                 var label = (kind == LineKind.Beam ? "B" : kind == LineKind.Column ? "C" : "D") + (++lineCount).ToString(CultureInfo.InvariantCulture);
                 m.Lines.Add(new LineObject { Label = label, Kind = kind, PointI = wi.Point.Name, PointJ = wj.Point.Name, StoriesBelowI = kind == LineKind.Beam ? 0 : wj.Level - wi.Level });
                 var assign = new LineAssign { Label = label, Story = names[wj.Level], Section = section, Extra = [ModelEdit.LineAssignDefaults(kind)] };
+                PropertyDefs.Remove(assign.Extra, "CARDINALPT"); // SAP2000's own templates: every frame at its centroid // SAP2000 itself
                 string[] ri = release switch { Rel.Pinned => ["M2", "M3"], Rel.Truss2D => ["T", "M3"], Rel.Truss3D => ["T", "M2", "M3"], _ => [] };
                 string[] rj = release switch { Rel.Pinned => ["M2", "M3"], Rel.Truss2D => ["M3"], Rel.Truss3D => ["M2", "M3"], _ => [] };
                 if (ri.Length + rj.Length > 0) PropertyDefs.SetReleases(assign, flip ? rj : ri, flip ? ri : rj);

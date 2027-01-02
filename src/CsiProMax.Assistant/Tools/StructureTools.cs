@@ -356,9 +356,10 @@ public static class StructureTools
         var objects = have is not null ? a.Texts("objects").Select(n => have.Contains(n) ? (kind.ToUpperInvariant(), n, "") : throw new ToolInputException($"There is no {kind} {n}.")).ToList() : Objects(a).Select(o =>
         {
             if (joints) return m0.Point(o.Label) is not null && m0.StoryIndex(o.Story) >= 0 ? ("POINT", o.Label, o.Story) : throw new ToolInputException($"There is no joint {o.Label}@{o.Story}.");
-            if (m0.LineOn(o.Label, o.Story) is not null) return ("LINE", o.Label, o.Story);
-            if (m0.AreaOn(o.Label, o.Story) is not null) return ("AREA", o.Label, o.Story);
-            throw new ToolInputException($"There is no frame, slab or wall {o.Label}@{o.Story}.");
+            // area:1@Story1 where a frame is 1 too: the frame was put in the group in the area's place (2027-01-02).
+            ModelOps.Obj found;
+            try { found = ModelOps.Find(m0, o.Label + "@" + o.Story); } catch (ArgumentException ex) { throw new ToolInputException(ex.Message); }
+            return (found.Line ? "LINE" : "AREA", found.Label, found.Story);
         }).ToList();
         var remove = a.Flag("remove");
         if (remove && !Groups(m0).Exists(g => g.Name == group)) throw new ToolInputException($"There is no group '{group}'.");

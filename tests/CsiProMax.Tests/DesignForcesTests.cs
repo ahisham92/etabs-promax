@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 /// <summary>
 /// The forces beams, columns and braces are designed for, made from the frame forces (Ahmed 2027-01-01: "Find a way of the slow on beam
@@ -168,8 +169,75 @@ static class DesignForcesTests
         return rows;
     }
 
+    /// <summary>
+    /// Four of the 145 design combinations of our small model W78t (ETABS 23.2): live load that is reduced, a wind of 12 steps, a second wind and a spectrum. The file has the
+    /// forces of their load cases and ETABS's own rows of both tables (fault F105, 2027-01-02).
+    /// </summary>
+    static void Walls()
+    {
+        var model = new StructuralModel(); var defs = new Dictionary<string, Combos.Def>(StringComparer.Ordinal); var tables = new JsonObject(); JsonArray? rows = null;
+        foreach (var p in File.ReadLines(Path.Combine(Path.GetDirectoryName(Small)!, "wall-design-forces.tsv")).Select(l => l.Split('\t')))
+            switch (p[0])
+            {
+                case "C": defs[p[1]] = new(p[1], p[2], [.. p[3..].Select(x => x.Split('*')).Select(x => (x[0], false, D(x[1])))]); break;
+                case "L":
+                    if (p[2].Length > 0) model.LoadPatterns.Add(new LoadPattern { Name = p[1], Type = p[2] });
+                    model.LoadCases.Add(new LoadCase { Name = p[1], Lines = [["TYPE", $"\"{p[3]}\""], p[2].Length > 0 ? ["LOADPAT", $"\"{p[1]}\"", "SF", "1"] : ["ACCEL", "\"U1\"", "FUNC", "\"F\"", "SF", "1"]] });
+                    break;
+                case "T": tables[p[1]] = new JsonObject { ["fields"] = new JsonArray([.. p[2..].Select(f => (JsonNode)f)]), ["rows"] = rows = [] }; break;
+                default: rows!.Add((JsonNode)new JsonArray([.. p[1..].Select(f => (JsonNode)f)])); break;
+            }
+        string[] names = ["Design Forces - Piers", "Design Forces - Spandrels"];
+        var theirs = names.ToDictionary(n => n, n => tables[n]!.AsObject()["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList());
+        var fields = names.ToDictionary(n => n, n => tables[n]!["fields"]!.ToJsonString());
+        foreach (var n in names) tables.Remove(n);
+        var content = new JsonObject { ["manifest"] = new JsonObject { ["left_out_for_time"] = new JsonArray([.. names.Select(n => (JsonNode)n)]) }, ["tables"] = tables };
+        var folder = Path.Combine(Path.GetTempPath(), "cpm-wall-forces-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray("Dead"), ["calls"] = new JsonArray("FrameForce") }.ToJsonString());
+            var said = DesignForces.Make(new Link(new OfflineEtabs(), []), content, folder, new HashSet<string>(), model, defs);
+            Check(content["manifest"]!["left_out_for_time"] is null && content["manifest"]!["deferred"]!.AsArray().Count == 2, string.Join(" / ", said));
+            foreach (var n in names)
+            {
+                var notes = new List<string>();
+                var t = NumericResults.Tables(folder, "S", [n], [.. defs.Keys], notes, [], defs)![n]!;
+                Check(t["fields"]!.ToJsonString() == fields[n] && notes.Count == 0, $"{n}: {t["fields"]!.ToJsonString()} {string.Join(" / ", notes)}");
+                var left = theirs[n].ToDictionary(r => string.Join(" ", r.Take(4)));
+                foreach (var r in t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()))
+                {
+                    Check(left.Remove(string.Join(" ", r.Take(4)), out var own), $"{n}: {string.Join(" ", r)} is no row of ETABS's");
+                    // the load cases' forces have two decimals in the table they come from
+                    var most = own![4..].Max(v => Math.Abs(D(v)));
+                    for (var i = 4; i < 10; i++) Check(Math.Abs(D(r[i]) - D(own[i])) <= 0.06 + 2e-7 * most, $"{n}: {string.Join(" ", r)} not {string.Join(" ", own)}");
+                }
+                Check(left.Count == 0, $"{n}: {left.Count} rows missing");
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("design forces of piers and spandrels are added up from the pier and spandrel forces as ETABS lists them (fault F105, 2027-01-02)", Walls);
+        yield return ("tables worked out in a Run: only a proof is read of the program, and one other value there brings its whole table (fault F105, 2027-01-02)", () =>
+        {
+            string[] fields = ["OutputCase", "CaseType", "StepType", "StepNumber", "FX"];
+            var cases = Enumerable.Range(1, 12).Select(i => $"P{i}").ToList(); var combos = Enumerable.Range(1, 12).Select(i => $"U{i}").ToList();
+            var defs = combos.Select((c, i) => new Combos.Def(c, "linear", [($"P{i + 1}", false, 2)])).ToDictionary(d => d.Name);
+            List<string[]> All(double more) => [.. cases.Select((c, i) => new[] { c, "LinStatic", "", "", (i + more).ToString(Inv) }), .. combos.Select((c, i) => new[] { c, "Combination", "", "", (2 * (i + more)).ToString(Inv) })];
+            var mine = new TableData(fields, [.. All(1).Where(r => r[0] is not "P3")]);
+            foreach (var wrong in new[] { false, true })
+            {
+                var asked = new List<string>();
+                var w = new WorkedTables(_ => mine, CsiProgram.Etabs, defs);
+                var t = w.Take("Base Reactions", cases, combos, (c, k) => { asked.AddRange(c.Concat(k)); return new(["OutputCase", "CaseType", "FX"], [.. All(wrong ? 1.5 : 1).Where(r => asked.Contains(r[0])).Select(r => new[] { r[0], r[1], r[4] })]); });
+                Check(asked.Contains("P3") && asked.Count is > 2 and < 6, "what was not made and a proof of each kind: " + string.Join(" ", asked));
+                if (wrong) Check(t is null && w.Proven.Count == 0 && w.Said["Base Reactions"].Contains("read in full", StringComparison.Ordinal), "a value that differs: the whole table is read");
+                else Check(t!.Rows.Select(r => r[0] + " " + r[^1]).SequenceEqual(All(1).Select(r => r[0] + " " + r[4])) && w.Proven.Single() == "Base Reactions", "the program's rows in its order: " + string.Join("; ", t!.Rows.Select(r => string.Join(" ", r))));
+            }
+        });
         yield return ("design forces of beams, columns and braces are made from the frame forces as ETABS lists them: steps, live load by turns, spectra, envelopes", () => With(Small, (s, folder, cases) =>
         {
             var content = Content(s);
@@ -186,6 +254,20 @@ static class DesignForcesTests
             var (notes, served) = (new List<string>(), new List<string>());
             var t = NumericResults.Tables(folder, "S", [Names[0]], ["U01", "Dead", "WA"], notes, served, s.Defs)![Names[0]]!;
             Check(t["rows"]!.AsArray().Count > 0 && served.Count == 3 && notes.Single().Contains("no rows for Dead, WA: no design of these members took them", StringComparison.Ordinal), string.Join(" / ", notes));
+        }));
+
+        // B9 of the model "design-engine" (ETABS 23.2, 2027-01-02): the only composite beam with live load of all the samples. ETABS takes 0.75 of the live load by
+        // turns, in shear and moment; it was taken whole here, after a beam without live load. The forces it is made from have the table's four decimals only.
+        yield return ("design forces of a composite beam take 0.75 of its live load by turns, as ETABS does (F19, 2027-01-02)", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-composite-live.tsv"), (s, folder, cases) =>
+        {
+            Make(s, folder, Content(s));
+            Check(Same(s, folder, cases, 3e-4) == 45, "every row was compared");
+            // a code whose factor can be changed has it in the model's text
+            var m = s.Model();
+            m.UnparsedLines["COMPOSITE DESIGN PREFERENCES"] = ["  COMPOSITEPREFERENCE  CODE \"AISC 360-05\"", "  COMPOSITEPREFERENCE  SHORED \"NO\"  %MIDDLERANGE 70  PATTERNLLF 0.6  SRLIMIT 1"];
+            File.Delete(Path.Combine(folder, "design forces.json"));
+            Make(s, folder, Content(s), m);
+            Check(JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "design forces.json")))!["tables"]!.AsObject().SelectMany(t => t.Value!.AsArray()).Single()!["pattern"]!.GetValue<double>() == 0.6, "the factor of the model's text");
         }));
 
         yield return ("design forces of an envelope turn at the station nearest to the middle of the whole member, its stiff ends too (the large model, 2027-01-01)", () =>
@@ -269,6 +351,40 @@ static class DesignForcesTests
                 Make(s, folder, content, model);
                 Check(Same(s, folder, cases, 2e-3) > 90, "every row was compared");
             }));
+        // W78t of ETABS 23.2: the joints and combinations of its saved run copy, and ETABS's own table of it (fault F105, 2027-01-02).
+        yield return ("punching: the whole table is made from the saved model as the program gives it, in its order, and not when one value of the proof differs", () =>
+        {
+            var samples = Path.GetDirectoryName(Small)!;
+            SavedPunching saved;
+            using (var packed = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(samples, "punching-saved.bin.gz")), System.IO.Compression.CompressionMode.Decompress)) saved = SavedPunching.Read(packed)!;
+            var tables = new List<TableData>();
+            foreach (var line in File.ReadLines(Path.Combine(samples, "punching-saved.tsv")))
+                if (line[0] == '#') tables.Add(new TableData(line[1..].Split('\t'), new List<string[]>())); else ((List<string[]>)tables[^1].Rows).Add(line.Split('\t'));
+            var (own, labels) = (tables[0], tables[1]);
+            var points = saved.Joints.Select(j => new PointRow(j.Name, j.X, j.Y, 0)).ToList();
+            var ask = PunchingTable.Proof(saved.Joints).Select(j => j.Name).ToList();
+            Check(ask.Count == 8, $"{ask.Count} joints are asked for");
+            var made = PunchingTable.Make(saved, labels, points, own, ask, "mm", out var said);
+            Check(made is not null, said);
+            Check(made!.Rows.Count == 36 && made.Rows.Zip(own.Rows).All(p => p.First.SequenceEqual(p.Second)), "every row is the program's: " + string.Join(" | ", made.Rows.Zip(own.Rows).Where(p => !p.First.SequenceEqual(p.Second)).Take(2).Select(p => string.Join(",", p.First) + " for " + string.Join(",", p.Second))));
+            // the same shown in kN and m
+            var inMetres = own.Rows.Select(r => r.ToArray()).ToList();
+            foreach (var r in inMetres)
+                foreach (var (name, by, digits) in new[] { ("GlobalX", 1e-3, 5), ("GlobalY", 1e-3, 5), ("ShrStrMax", 0, 2), ("ShrStrCap", 0, 2), ("Mu2", 1e-6, 4), ("Mu3", 1e-6, 4), ("Vu", 1e-3, 4), ("UnbalMu2", 1e-6, 4), ("UnbalMu3", 1e-6, 4), ("Depth", 1e-3, 3), ("Perimeter", 1e-3, 4) })
+                    if (own.Fields.ToList().IndexOf(name) is var c && r[c].Length > 0)
+                        r[c] = name == "ShrStrMax" ? "1208.45" : name == "ShrStrCap" ? "1308.19" : Math.Round(double.Parse(r[c], System.Globalization.CultureInfo.InvariantCulture) * by, digits).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var metres = PunchingTable.Make(saved, labels, [.. points.Select(p => new PointRow(p.Name, p.X / 1000, p.Y / 1000, 0))], new TableData(own.Fields, inMetres), ask, "m", out said);
+            Check(metres is not null && metres.Rows.Zip(inMetres).All(p => p.First.SequenceEqual(p.Second)), "in kN and m: " + said);
+            // one other value, and another combination
+            foreach (var (column, other) in new[] { ("Ratio", "0.923758"), ("Mu3", "14698366.01"), ("Combo", "DSlbS2"), ("NumRails", "4") })
+            {
+                var changed = own.Rows.Select(r => r.ToArray()).ToList();
+                changed.Last(r => r[own.Fields.ToList().IndexOf("Ratio")].Length > 0)[own.Fields.ToList().IndexOf(column)] = other;
+                Check(PunchingTable.Make(saved, labels, points, new TableData(own.Fields, changed), ask, "mm", out said) is null, $"another {column} is seen");
+            }
+            // the program writes the list once for each combination shown
+            Check(PunchingTable.Once(new TableData(own.Fields, [.. own.Rows, .. own.Rows, .. own.Rows])).Rows.Count == 36 && PunchingTable.Once(own).Rows.Count == 36, "the list is taken once");
+        });
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES6") is { Length: > 0 } whole)
             foreach (var (method, file) in new[] { ("Step-by-Step - All", "f1.tsv"), ("Envelopes - All", "f2.tsv") })
                 yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); Console.WriteLine($"  {Same(s, folder, cases, 2e-3)} rows"); }));

@@ -11,8 +11,17 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class EdbEdits
 {
+    /// <summary>An automatic seismic load can list eccentricities of its own per story and diaphragm (Overwrite Eccentricities).
+    /// Which number of the list is which is not proven yet, so an edit that renumbers stories or diaphragms is refused where one
+    /// is there, rather than leaving it on the wrong one (F4, 2027-01-02).</summary>
+    static void NoEccentricityList(Value seismic)
+    {
+        if (seismic.Field("EccOverrides")?.Items is { Count: > 0 }) throw Refused("an automatic seismic load with eccentricities of its own per diaphragm");
+    }
+
     public void DeleteDiaphragm(string name)
     {
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) NoEccentricityList(a);
         var diaphragms = Model.Section(1).Items![DiaphragmList].Items ?? throw NoTemplate("the diaphragm list");
         var at = DefinitionAt(diaphragms, d => d.Field("Name")?.Text, name, "diaphragm");
         var stories = Stories();

@@ -15,6 +15,25 @@ static class PackSpeedTests
         if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"{what}: expected {expected}, got {actual}");
     }
 
+    /// <summary>A program that gives a link table's combinations, with one column more than its load cases have.</summary>
+    sealed class CombinationsLink() : TesterBugTests.Forward(new MemoryEtabs())
+    {
+        public int Asked;
+        /// <summary>Combinations asked for without a load case give nothing of theirs: none (false) or the rows of the modal case (true).</summary>
+        public bool? Stale;
+        public override IReadOnlyList<TableName> Tables() => [new("Element Forces - Links", "Element Forces - Links", false, 0), new("Base Reactions", "Base Reactions", false, 0)];
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
+        {
+            Asked++;
+            if (Stale is { } modal && cases is not { Count: > 0 })
+                return key == "Base Reactions" ? new(["OutputCase", "StepType", "XCentroidFX"], modal ? [["Modal", "Mode", "3"]] : [])
+                    : new(["UniqueName", "OutputCase", "CaseType", "StepNumber", "FX"], modal ? [["1", "Modal", "LinModEigen", "1", "9"]] : []);
+            if (key == "Joint Design Reactions") return new(["UniqueName", "OutputCase", "CaseType", "FX"], [["1", "Dead", "LinStatic", "5"], ["1", "ADD", "Combination", "6"]]);
+            if (key == "Base Reactions") return new(["OutputCase", "StepType", "XCentroidFX"], [["ADD", "", "15.3"], ["ENV", "Max", "0"]]);
+            return new(["Link", "OutputCase", "StepType", "P"], [["K1", "ADD", "", "6"], ["K1", "ENV", "Max", "5"]]);
+        }
+    }
+
     sealed class CopyWindow(ICsiLink link, string path) : IScratchWindow
     {
         public int Closed;
@@ -26,6 +45,64 @@ static class PackSpeedTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("tables of the Run: a table that fails does not leave the next ones without their load cases, a soil pressure in N, mm has all its digits (F68, F69, 2027-01-02)", () =>
+        {
+            foreach (var follows in new[] { true, false })
+            {
+                var model = new CpmFakes.SoilModel(); model.Tables.Follows = follows;
+                using var link = new ComEtabs(CsiProgram.Sap2000, () => model);
+                var data = link.ReadTable("Soil Pressures", ["DEAD"], []);
+                Check(data.Rows[0][1] == (follows ? "-0.004208" : "-0.0042") && data.Rows[0][2] == "36000" && data.Rows[1][1] == "0" && model.Tables.Units == 9, string.Join("|", data.Rows[0]));
+                link.ReadTable("Soil Pressures", ["DEAD"], []);
+                Check(model.Tables.Selected == 1, "the same selection is set once");
+                try { link.ReadTable("Broken", ["DEAD"], []); Check(false, "it fails"); } catch (Exception ex) when (ex.Message != "it fails") { }
+                link.ReadTable("Soil Pressures", ["DEAD"], []);
+                Check(model.Tables.Selected == 2, "after a table that failed it is set again");
+            }
+        });
+
+        yield return ("tables of the Run: a case that did not finish is not asked of SAP2000's energy and plane tables, which stop at a message box (F131, 2027-01-02)", () =>
+        {
+            var model = new CpmFakes.SoilModel();
+            using var link = new ComEtabs(CsiProgram.Sap2000, () => model);
+            link.ReadTable("Element Nonlinear Energy By Group", ["DEAD", "NP2"], ["LIN", "ADD", "TOP"]);
+            Equal("DEAD|LIN", model.Tables.Chosen, "only what has results");
+            link.ReadTable("Joint Displacements", ["DEAD", "NP2"], ["ADD"]);
+            Equal("DEAD,NP2|ADD", model.Tables.Chosen, "the other tables as before");
+            Equal(0, link.ReadTable("Element Stresses - Area Planes", ["NP2"], ["ADD"]).Rows.Count, "nothing to ask for");
+            Equal("DEAD,NP2|ADD", model.Tables.Chosen, "and nothing was asked");
+        });
+
+        yield return ("tables of the Run: links, panel zones and layers get their combinations from the program, all at once (F67, 2027-01-02)", () =>
+        {
+            var link = new CombinationsLink();
+            var defs = Combos.Of([new() { Name = "ADD", Lines = [["TYPE", "\"Linear Add\""], ["LOADCASE", "\"Dead\"", "SF", "1.2"]] }, new() { Name = "ENV", Lines = [["TYPE", "\"Envelope\""], ["LOADCASE", "\"Dead\"", "SF", "1"]] }]);
+            var content = new System.Text.Json.Nodes.JsonObject { ["tables"] = new System.Text.Json.Nodes.JsonObject { ["Element Forces - Links"] = Pack.TableJson("Element Forces - Links", new TableData(["Link", "OutputCase", "P"], [["K1", "Dead", "5"]]), 100, [], null) } };
+            var said = JointTables.Combine(link, content, Path.GetTempPath(), defs);
+            var table = content["tables"]!["Element Forces - Links"]!;
+            Check(link.Asked == 1 && said.Count == 0 && table["fields"]!.ToJsonString() == "[\"Link\",\"OutputCase\",\"P\",\"StepType\"]"
+                && table["rows"]!.ToJsonString() == "[[\"K1\",\"Dead\",\"5\",\"\"],[\"K1\",\"ADD\",\"6\",\"\"],[\"K1\",\"ENV\",\"5\",\"Max\"]]", table.ToJsonString() + string.Join("/", said));
+            Check(JointTables.Combine(link, content, Path.GetTempPath(), defs).Count == 0 && link.Asked == 1, "they are there");
+            // where the base reactions of a combination act comes from the program too (F71), and its panel zones' own table is taken (F70)
+            content = new() { ["manifest"] = new System.Text.Json.Nodes.JsonObject { ["notes"] = new System.Text.Json.Nodes.JsonArray("'Base Reactions': XCentroidFX are where a resultant acts, not sums") },
+                ["tables"] = new System.Text.Json.Nodes.JsonObject { ["Base Reactions"] = Pack.TableJson("Base Reactions", new TableData(["OutputCase", "StepType", "FX", "XCentroidFX"], [["Dead", "", "5", "1"], ["ADD", "", "6", ""], ["ENV", "Max", "5", ""]]), 100, [], null) } };
+            JointTables.Combine(link, content, Path.GetTempPath(), defs);
+            Check(content["tables"]!["Base Reactions"]!["rows"]!.ToJsonString() == "[[\"Dead\",\"\",\"5\",\"1\"],[\"ADD\",\"\",\"6\",\"15.3\"],[\"ENV\",\"Max\",\"5\",\"0\"]]" && content["manifest"]!["notes"]!.AsArray().Count == 0, content.ToJsonString());
+            // a program that answers combinations asked for alone with the modal case's rows, or with none (F20 and F71 on the PC, 2027-01-02)
+            foreach (var modal in new[] { false, true })
+            {
+                link = new CombinationsLink() { Stale = modal };
+                content = new() { ["tables"] = new System.Text.Json.Nodes.JsonObject {
+                    ["Base Reactions"] = Pack.TableJson("Base Reactions", new TableData(["OutputCase", "StepType", "FX", "XCentroidFX"], [["Dead", "", "5", "1"], ["ADD", "", "6", ""], ["ENV", "Max", "5", ""]]), 100, [], null),
+                    ["Joint Design Reactions"] = Pack.TableJson("Joint Design Reactions", new TableData(["UniqueName", "OutputCase", "CaseType", "StepNumber", "FX"], [["1", "Dead", "LinStatic", "", "5"], ["1", "Modal", "LinModEigen", "1", "9"]]), 100, [], null) } };
+                said = JointTables.Combine(link, content, Path.GetTempPath(), defs);
+                Check(content["tables"]!["Base Reactions"]!["rows"]!.ToJsonString() == "[[\"Dead\",\"\",\"5\",\"1\"],[\"ADD\",\"\",\"6\",\"15.3\"],[\"ENV\",\"Max\",\"5\",\"0\"]]", content.ToJsonString());
+                Check(content["tables"]!["Joint Design Reactions"]!["rows"]!.ToJsonString() == "[[\"1\",\"Dead\",\"LinStatic\",\"\",\"5\"],[\"1\",\"Modal\",\"LinModEigen\",\"1\",\"9\"],[\"1\",\"ADD\",\"Combination\",\"\",\"6\"]]"
+                    && said.Any(l => l.StartsWith("Not read: Joint Design Reactions for ENV")), content.ToJsonString() + string.Join("/", said));
+            }
+            Equal("input", PackTables.Kind(new("Generated Panel Zone Properties", "Generated Panel Zone Properties", false, 0)), "the panel zones ETABS made");
+        });
+
         yield return ("pack speed: the large model of the field test is written for ETABS, SAP2000 and SAFE, with thousands of frames and slabs", () =>
         {
             var dir = Path.Combine(Path.GetTempPath(), "cpm-large-test-" + Guid.NewGuid().ToString("N"));
@@ -384,6 +461,47 @@ static class PackSpeedTests
 
 namespace CpmFakes
 {
+    /// <summary>SAP2000 and ETABS as 0.5.3's test found them: a table that fails leaves another selection, and a soil pressure has four decimals.</summary>
+    public sealed class SoilTables
+    {
+        public int Units = 9, Selected;
+        public bool Follows = true;
+        public string Chosen = "";
+        public int SetLoadCasesSelectedForDisplay(ref string[] list) { Selected++; Chosen = string.Join(",", list); return 0; }
+        public int SetLoadCombinationsSelectedForDisplay(ref string[] list) { Chosen += "|" + string.Join(",", list); return 0; }
+        public int SetLoadPatternsSelectedForDisplay(ref string[] list) => 0;
+        public int GetTableForDisplayArray(string key, ref string[] ask, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
+        {
+            if (key == "Broken") throw new InvalidOperationException("no answer");
+            fields = ["Joint", "SoilPressure", "GlobalX"]; records = 2;
+            data = Units == 9 || !Follows ? ["1", "-0.0042", "36000", "2", "0", "0"] : ["1", "-4208", "36", "2", "0", "0"];
+            return 0;
+        }
+    }
+    /// <summary>A model whose case NP2 could not start: ADD holds it, TOP holds ADD, and LIN does not.</summary>
+    public sealed class SoilAnalyze
+    {
+        public int GetCaseStatus(ref int NumberItems, ref string[] CaseName, ref int[] Status) { NumberItems = 2; CaseName = ["DEAD", "NP2"]; Status = [4, 2]; return 0; }
+    }
+    public sealed class SoilCombos
+    {
+        public int GetCaseList(string Name, ref int NumberItems, ref int[] CNameType, ref string[] CName, ref double[] SF)
+        {
+            NumberItems = 1; SF = [1]; CNameType = [Name == "TOP" ? 1 : 0]; CName = [Name switch { "TOP" => "ADD", "ADD" => "NP2", _ => "DEAD" }];
+            return 0;
+        }
+    }
+    public sealed class SoilModel
+    {
+        public object Analyze { get; } = new SoilAnalyze();
+        public object RespCombo { get; } = new SoilCombos();
+        public SoilTables Tables = new();
+        public object DatabaseTables => Tables;
+        public object LoadPatterns = new PackPatterns();
+        public string GetModelFilename(bool path) => "";
+        public int GetPresentUnits() => Tables.Units;
+        public int SetPresentUnits(int units) { Tables.Units = units; return 0; }
+    }
     public sealed class PackCountingTables
     {
         public int Listed, Read;

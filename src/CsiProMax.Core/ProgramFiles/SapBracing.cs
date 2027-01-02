@@ -14,14 +14,14 @@ public static class SapBracing
 {
     public const string Point = "FRAME DESIGN BRACING - POINT", Uniform = "FRAME DESIGN BRACING - UNIFORM";
 
-    /// <summary>One brace: T or B for the flange, and its place along the frame as a part of its length; To only for bracing along a length.</summary>
+    /// <summary>One brace: T or B for the flange, A for both (files of versions before 26, 2027-01-02), and its place along the frame as a part of its length; To only for bracing along a length.</summary>
     public sealed record Brace(char Flange, double From, double? To = null);
 
     // The record's items: 2 is 1 while the program works the bracing out and 2 once it is given; then a byte (0 in every save), the number of points and their
     // flanges and places; the same for the lengths. With none given each list has one empty item.
     const int Given = 2, PointByte = 3, Points = 4, UniformByte = 7, Lengths = 8;
 
-    static bool Is(Value o) => o is { Format: 11, Items: { Count: 14 } r } && r[Points + 1].Kind == Kind.List && r[Lengths + 1].Kind == Kind.List;
+    static bool Is(Value o) => o is { Class: "S_SteelData", Format: <= 11, Items: { Count: >= 14 } r } && r[Points + 1].Kind == Kind.List && r[Lengths + 1].Kind == Kind.List;
 
     /// <summary>The braces of a steel overwrite record; null, and why, when it holds them in a way no save has shown.</summary>
     public static (List<Brace>? Braces, string? Why) Of(Value record)
@@ -46,7 +46,7 @@ public static class SapBracing
         {
             if (n == 0) continue;
             List<Value> flanges = r[at].Items ?? [], from = r[at + 1].Items ?? [], to = along ? r[at + 2].Items ?? [] : [];
-            if (flanges.Count != n || from.Count != n || along && to.Count != n || flanges.Exists(f => f.Text is not ("T" or "B"))) return (null, "with a flange or a number no save has shown");
+            if (flanges.Count != n || from.Count != n || along && to.Count != n || flanges.Exists(f => f.Text is not ("T" or "B" or "A"))) return (null, "with a flange or a number no save has shown");
             for (var k = 0; k < n; k++) braces.Add(new(flanges[k].Text[0], from[k].Double, along ? to[k].Double : null));
         }
         return (braces, null);
@@ -134,10 +134,13 @@ public static class SapBracing
         return At("JointI") is { } a && At("JointJ") is { } b ? Math.Sqrt(a.Zip(b).Sum(x => (x.First - x.Second) * (x.First - x.Second))) : null;
     }
 
-    static bool Same(List<Brace> a, List<Brace> b) => a.Count == b.Count && a.TrueForAll(x => b.Exists(y => x.Flange == y.Flange && Near(x.From, y.From) && x.To is null == y.To is null && Near(x.To ?? 0, y.To ?? 0)));
+    // A brace of both flanges is the same as one of each, which is how the Engine writes it.
+    static bool Same(List<Brace> a, List<Brace> b) => Alike(Each(a), Each(b));
+    static List<Brace> Each(List<Brace> braces) => [.. braces.SelectMany(b => b.Flange == 'A' ? new[] { b with { Flange = 'T' }, b with { Flange = 'B' } } : [b]).Distinct()];
+    static bool Alike(List<Brace> a, List<Brace> b) => a.Count == b.Count && a.TrueForAll(x => b.Exists(y => x.Flange == y.Flange && Near(x.From, y.From) && x.To is null == y.To is null && Near(x.To ?? 0, y.To ?? 0)));
     static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-9;
 
-    static string Say(Brace b) => $"{(b.Flange == 'T' ? "top" : "bottom")} {E2kText.Number(b.From)}{(b.To is { } to ? " to " + E2kText.Number(to) : "")}";
+    static string Say(Brace b) => $"{(b.Flange == 'T' ? "top" : b.Flange == 'A' ? "both flanges" : "bottom")} {E2kText.Number(b.From)}{(b.To is { } to ? " to " + E2kText.Number(to) : "")}";
 
     /// <summary>The steps that bring the file's frames to these braces: only what differs.</summary>
     public static List<(string What, Action<SdbEdits> Step)> Steps(Dictionary<string, List<Brace>> was, Dictionary<string, List<Brace>> now, Func<string, bool> inModel)
@@ -154,7 +157,7 @@ public static class SapBracing
 
     /// <summary>The rows of SAP2000's two tables for these braces of a frame.</summary>
     public static IEnumerable<(string Table, List<(string Field, string Value)> Row)> Rows(string frame, IReadOnlyList<Brace> braces) => braces.Select(b => (b.To is null ? Point : Uniform,
-        new List<(string, string)> { ("Frame", frame), ("Type", b.Flange == 'T' ? "Top" : "Bottom"), ("DistType", "RelDist") }
+        new List<(string, string)> { ("Frame", frame), ("Type", b.Flange == 'T' ? "Top" : b.Flange == 'A' ? "All" : "Bottom"), ("DistType", "RelDist") }
             .Concat(b.To is { } to ? [("RelDistA", N(b.From)), ("RelDistB", N(to))] : new[] { ("RelDist", N(b.From)) }).ToList()));
 
     /// <summary>The bracing of these kept settings as the file holds it, in SAP2000's own words: what the Run asks SAP2000 for, and sends when it is not there.</summary>

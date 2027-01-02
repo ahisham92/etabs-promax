@@ -24,9 +24,46 @@ public sealed partial class EdbEdits
                 && new[] { 17, 18, 19 }.Any(k => c[k].Number == at)) throw Refused($"deleting rebar size {name}, which column section {s.Field("Name")?.Text} has");
         foreach (var sd in properties.Field("SDSections")?.Items ?? [])
             if (BarPlaces(sd).Contains(at)) throw Refused($"deleting rebar size {name}, which a shape of section designer section {sd.Field("Name")?.Text} has");
-        DeleteLastOf(list, name, "rebar size");
+        RemoveLast(list, DefinitionAt(list, d => d.Field("Name")?.Text, name, "rebar size"), name, "rebar size", () =>
+        {
+            // One before the end: every later bar is one place lower where the Engine knows a bar is named by its place. No save of the
+            // programs' own shows such a delete (the form test, 2027-01-02).
+            foreach (var v in BarNumbers())
+                if (Math.Abs(v.Number) == at) throw Refused($"deleting rebar size {name}, which a design preference or overwrite uses");
+                else if (Math.Abs(v.Number) > at) v.Number -= Math.Sign(v.Number);
+            if (Model.Section(1).All("RunArray").ToList() is [var run] && EdbModel.RunBytes(run) is { Length: >= 189 } now)
+            {
+                var fields = new RunFields(run.Items!.Skip(2));
+                foreach (var k in new[] { 125, 137 }) if (BitConverter.ToInt32(now, k) is var b && b > at && b <= list.Count + 1) fields.Put(k, BitConverter.GetBytes(b - 1));
+            }
+            NotProven($"rebar size {name} deleted before the end of the list");
+        });
 
-        static IEnumerable<long> BarPlaces(Value v) => v is { Class: "S_SDRebar", Items: { Count: > 1 } bar } ? [bar[1].Number] : (v.Items ?? []).SelectMany(BarPlaces);
+        static IEnumerable<long> BarPlaces(Value v) => SdBarNumbers(v).Select(n => n.Number);
+    }
+
+    static IEnumerable<Value> SdBarNumbers(Value v) => v is { Class: "S_SDRebar", Items: { Count: > 1 } bar } ? [bar[1]] : (v.Items ?? []).SelectMany(SdBarNumbers);
+
+    /// <summary>Every number of the file that is a rebar size's place in its list: the columns' three, the Section Designer's bars, the slab
+    /// design's preferred bar, the concrete frame design's, and the piers' and concrete frames' overwrites.</summary>
+    List<Value> BarNumbers()
+    {
+        var properties = Model.Section(PropertiesSection);
+        var found = new List<Value>();
+        foreach (var s in properties.Field("FrameSections")?.Items ?? [])
+            if (s.Field("Concrete") is { Class: "ConcreteProperties", Format: 6, Items: { Count: > 22 } c } && c[3].Number == 1) found.AddRange(new[] { 17, 18, 19 }.Select(k => c[k]));
+        found.AddRange((properties.Field("SDSections")?.Items ?? []).SelectMany(SdBarNumbers));
+        var design = Model.Section(DesignSection);
+        if (design.Field("ConcreteSlab")?.Items is { } slab && slab.ElementAtOrDefault(IsSafe20 ? Safe20PreferredBar : 114) is { } preferred) found.Add(preferred);
+        if (!IsSafe20)
+            foreach (var (kind, items) in EdbModel.Preferences)
+                if (EdbModel.PreferenceRecord(design, kind) is { } record)
+                    found.AddRange(items.Where(p => p.How is EdbModel.Pref.Bar or EdbModel.Pref.BarPlace && p.At != EdbModel.NoPlace).Select(p => EdbModel.PreferenceField(design, record, p)).OfType<Value>());
+        foreach (var w in design.All("WallOverwrite")) found.AddRange(EdbModel.WallOverwritesOf(true).Where(x => x.Type == OverwriteType.Bar).Select(x => x.Of(w)).OfType<Value>());
+        foreach (var f in List(ObjectsSection, FrameList, "frames"))
+            if (FrameDesign(f) is { } d) found.AddRange(EdbModel.OverwritesOf(BeamOverwriteTable).Where(x => x.Type == OverwriteType.Bar).Select(x => x.Of(d)).OfType<Value>());
+        found.AddRange(ItemsAt(ObjectsSection, ShellList).SelectMany(WallHingeBarSizes));
+        return [.. found.Where(v => v.Kind == Kind.Int32).Distinct()];
     }
 
     /// <summary>One before the end of its list goes too, and every tendon of a later one names a place one lower. ETABS 23.2 took the

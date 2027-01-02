@@ -42,7 +42,7 @@ public sealed partial class EdbEdits
             var others = frames.Where(o => o != f && o.Items![FKind].Number == g[FKind].Number && o.Field("Kind2")?.Number == f.Field("Kind2")?.Number && o.Items[FBay].Number == g[FBay].Number);
             if (g[FKind].Number == BeamKind)
             {
-                if (joints[(int)ends[1 - at].Number - 1].Items![JZ].Double != t[JZ].Double) throw Refused($"moving joint {joint}, the end of sloping beam {name}");
+                if (!SamePlace(joints[(int)ends[1 - at].Number - 1].Items![JZ].Double, t[JZ].Double)) throw Refused($"moving joint {joint}, the end of sloping beam {name}");
             }
             else if (g[FKind].Number == ColumnKind)
             {

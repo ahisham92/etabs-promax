@@ -25,14 +25,17 @@ namespace CsiProMax.ProgramFiles;
 /// (a composite beam's design overwrites). <c>Q()</c> is one no save has shown filled: a file that has it is refused.</item>
 /// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up
 /// to the next record of a class these layouts know, kept exactly as read (a few display and import settings whose
-/// length changes in a way not learnt yet); such bytes are never changed, only written back.</item>
+/// length changes in a way not learnt yet); such bytes are never changed, only written back. <c>p</c> the bytes up to the
+/// next text that is the program's own name with its version after it, none when it stands there at once: the levels, columns,
+/// beams and walls of a Revit model the file was made from (F4, 2027-01-02), kept as read.</item>
 /// <item><c>V2301(...)</c> fields only in files of format 23.01 or newer (the header's file version, 23.01 written
 /// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
-/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section). <c>Class&lt;Owner@2</c> is a line for a record
+/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section), <c>Class.to25.00@2</c> one for files of 25.00 and older. <c>Class&lt;Owner@2</c> is a line for a record
 /// read inside a record of class Owner; it wins over <c>Class@2</c> there. <c>Class&lt;Owner.3@2</c> is the same for
-/// owners of format 3 only (a composite column's Eurocode items before its format 4).</item>
+/// owners of format 3 only (a composite column's Eurocode items before its format 4). <c>Class&lt;Second@2</c> is the line of the
+/// record a field <c>o:Second</c> holds.</item>
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
@@ -42,7 +45,7 @@ namespace CsiProMax.ProgramFiles;
 /// temperature-dependent material writes its whole block of properties once per temperature this way (P4 save,
 /// 2026-12-14); with one temperature the record is the same as with <c>L(...)</c> and an empty <c>E(...)</c>.</item>
 /// <item><c>R(...)</c> a block of a fixed size with lists inside that are nearly always empty, read as one <c>xN</c> with
-/// each empty list's 0 byte in its place; a list that has items is kept in the block's Items, its place in the bytes in its
+/// each empty list's 0 byte (an <c>N(...)</c>'s count of 0) in its place; a list that has items is kept in the block's Items, its place in the bytes in its
 /// Number (a response spectrum case's eccentricity overrides, F7 save of 2026-12-22). What is known of the block by its
 /// place in the bytes stays true with and without the lists.</item>
 /// <item><c>D(...)</c> fields that are there only when the last byte of the design preferences record read before it is 1:
@@ -55,20 +58,22 @@ namespace CsiProMax.ProgramFiles;
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
 /// <item><c>x@S_HingeCurveData+432</c> is one block of bytes that ends that many bytes past the name of the next record of
 /// that class in it: a record made of others whose lists change its length.</item>
+/// <item><c>xT+83</c> is one block of bytes: a table of whole numbers (a mark, its rows and columns, its numbers) and 83 bytes after it. A solid has one
+/// with a row more than its end settings, 4 of them up to SAP2000 25.1.0 and 10 after that (2027-01-02).</item>
 /// </list>
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
 /// file is never read or written in part.
 /// </summary>
 public sealed partial class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten, Absent, Aside, Block }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, RawToProgram, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten, Absent, Aside, Block }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0, int Pad = 0);
 
     /// <summary>The bytes a field of an R(...) block takes with its lists empty.</summary>
     static int BlockSize(Field f) => f.Kind switch
     {
-        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single => 4, Kind.Int64 or Kind.Double => 8,
+        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single or Kind.ListNoFlag => 4, Kind.Int64 or Kind.Double => 8,
         _ => throw new FormatException($"A {f.Kind} has no place in an R(...) block."),
     };
 
@@ -80,7 +85,20 @@ public sealed partial class RecordLayouts
     public IReadOnlyList<Field>? Of(string cls, int format, int version = int.MaxValue)
     {
         Asked?.Add(cls);
+        // Class.to25.00@2: a line for files of format 25.00 and older.
+        if (version != int.MaxValue && (upTo ??= UpTo()).TryGetValue((cls, format), out var older) && version <= older.Last) return older.Fields;
         return (version == int.MaxValue ? null : layouts.GetValueOrDefault((cls + "." + VersionText(version), format))) ?? layouts.GetValueOrDefault((cls, format));
+    }
+
+    Dictionary<(string Class, int Format), (int Last, IReadOnlyList<Field> Fields)>? upTo;
+
+    Dictionary<(string, int), (int, IReadOnlyList<Field>)> UpTo()
+    {
+        var made = new Dictionary<(string, int), (int, IReadOnlyList<Field>)>();
+        foreach (var (key, fields) in layouts)
+            if (key.Item1.LastIndexOf(".to", StringComparison.Ordinal) is > 0 and var at && key.Item1.Length == at + 8 && int.TryParse(key.Item1.AsSpan(at + 3, 2), out var year) && int.TryParse(key.Item1.AsSpan(at + 6, 2), out var update))
+                made[(key.Item1[..at], key.Item2)] = (year * 100 + update, fields);
+        return made;
     }
 
     public IReadOnlyList<Field>? OfSection(int section, int version = int.MaxValue) =>
@@ -255,13 +273,25 @@ public sealed partial class RecordLayouts
                 fields.Add(new Field(Kind.RawPastRecord, t[2..plus], Size: int.Parse(t[(plus + 1)..], CultureInfo.InvariantCulture)));
                 continue;
             }
+            // x~S_HingeCurveData+55: bytes up to that many past the eight lists of the curve that record starts with. A hinge of an older version has them empty.
+            if (t.StartsWith("x~", StringComparison.Ordinal) && t.LastIndexOf('+') is > 2 and var after)
+            {
+                fields.Add(new Field(Kind.RawPastRecord, t[2..after], Size: int.Parse(t[(after + 1)..], CultureInfo.InvariantCulture), Pad: 1));
+                continue;
+            }
+            // xT+83: a table of whole numbers and 83 bytes after it.
+            if (t.StartsWith("xT+", StringComparison.Ordinal))
+            {
+                fields.Add(new Field(Kind.RawPastRecord, "", Size: int.Parse(t[3..], CultureInfo.InvariantCulture), Pad: 2));
+                continue;
+            }
             var colon = t.IndexOf(':');
             var type = colon < 0 ? t : t[..colon];
             var name = colon < 0 ? null : t[(colon + 1)..];
             fields.Add(new Field(type switch
             {
                 "b" => Kind.Byte, "h" => Kind.Int16, "i" => Kind.Int32, "q" => Kind.Int64, "f" => Kind.Single, "d" => Kind.Double,
-                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord, "g" => Kind.GuidRecord,
+                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord, "p" => Kind.RawToProgram, "g" => Kind.GuidRecord,
                 _ => throw new FormatException($"'{t}' is not a field type this reader knows."),
             }, name));
         }

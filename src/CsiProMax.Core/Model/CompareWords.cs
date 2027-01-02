@@ -31,7 +31,7 @@ static class CompareWords
         ["ECC"] = "Eccentricity ratio", ["TOPSTORY"] = "Top story", ["BOTTOMSTORY"] = "Bottom story", ["SHEARCOEFF"] = "Base shear coefficient", ["HEIGHTEXPONENT"] = "Building height exponent", ["SPEED"] = "Wind speed", ["EXPOSURE"] = "Exposure",
         // objects
         ["ANG"] = "Local axis angle", ["AUTOMESH"] = "Auto mesh", ["CARDINALPT"] = "Cardinal point", ["CARDINALPOINT"] = "Cardinal point", ["LENGTHOFFI"] = "End offset at I", ["LENGTHOFFJ"] = "End offset at J", ["RIGIDZONE"] = "Rigid zone factor",
-        ["MAXSTASPC"] = "Maximum station spacing", ["MINNUMSTA"] = "Minimum number of stations", ["MESHATINTERSECTIONS"] = "Mesh at intersections", ["RELEASE"] = "Releases", ["PIER"] = "Pier label", ["SPANDREL"] = "Spandrel label", ["OPENING"] = "Opening",
+        ["MAXSTASPC"] = "Maximum station spacing", ["NPCLEARLENGTH"] = "Nonprismatic clear length", ["NPSTARTRD"] = "Nonprismatic relative distance", ["MINNUMSTA"] = "Minimum number of stations", ["MESHATINTERSECTIONS"] = "Mesh at intersections", ["RELEASE"] = "Releases", ["PIER"] = "Pier label", ["SPANDREL"] = "Spandrel label", ["OPENING"] = "Opening",
         ["OBJMESHTYPE"] = "Mesh option", ["ADDRESTRAINT"] = "Add restraints on edges", ["TRANSFORMSTIFF"] = "Stiffness follows the offsets", ["TRANSFORMSTIFFNESSFOROFFSETS"] = "Stiffness follows the offsets", ["SPRINGPROP"] = "Spring property",
         ["MATOVERWRITE"] = "Material overwrite", ["EDGECONSTRAINT"] = "Auto edge constraint", ["INCLUDEINANALYSISMESH"] = "Include in the analysis mesh", ["PROPMOD"] = "Property modifiers",
         // other

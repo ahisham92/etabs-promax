@@ -151,7 +151,7 @@ public sealed partial class EdbEdits
     static Value? ConnectionField(ProgramModel model, string group, string item)
     {
         var record = model.Section(10).Field("AutoDB")?.Field("Model");
-        if (record is null || !Is(record, "AutoDeskModel", 13) || record.Items is not { Count: > 878 } f) return null;
+        if (record is null || !Is(record, "AutoDeskModel", 13) || record.Items is not { Count: > 529 } f) return null;
         if (group.Length == 0) return record.Field("SteelCode");
         if (group == "Schedule") return f.FindIndex(v => v.Name == "DepthOption") is var option and >= 0 ? f[option + (item == "Default Mode" ? 0 : item == "Horizontal" ? 1 : 2)] : null;
         if (ConnectionPlace(group, item) is not { } place) return null;
@@ -271,5 +271,5 @@ public sealed partial class EdbEdits
     string MaterialGuid(string name) => Model.Section(2).Field("Materials")?.Items?.Find(m => m.Field("Name")?.Text == name)?.Field("Guid")?.Text
         ?? throw Refused($"the steel connection plate material {name}: the file has no material of that name");
 
-    static readonly int[] RoundedOnOk = [457, 501, 544, 587, 709, 724, 751, 766, 793, 808, 835, 850];
+    static readonly int[] RoundedOnOk = [108, 152, 195, 238, 360, 375, 402, 417, 444, 459, 486, 501];
 }

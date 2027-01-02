@@ -164,6 +164,9 @@ public static class AssignTables
     public static IReadOnlyDictionary<string, List<Dictionary<string, string>>> Shown(Assign a)
     {
         var shown = ShownByOthers(a);
+        // What a saved file holds as words: the form opened on its defaults and could not take the value off again (2027-01-02).
+        foreach (var (table, row) in WordRows(a))
+            if (!shown.ContainsKey(table)) shown = new Dictionary<string, List<Dictionary<string, string>>>(shown, StringComparer.OrdinalIgnoreCase) { [table] = [row] };
         if (a is not LineAssign || shown.ContainsKey(MomentBeam.Table) || MomentBeam.Of(a) is not { } type) return shown;
         return new Dictionary<string, List<Dictionary<string, string>>>(shown, StringComparer.OrdinalIgnoreCase) { [MomentBeam.Table] = [type.Row()] };
     }
@@ -180,6 +183,26 @@ public static class AssignTables
         return new Dictionary<string, List<Dictionary<string, string>>>(a.Tables ?? [], StringComparer.OrdinalIgnoreCase) { [FrameInMesh] = [new() { ["MeshOption"] = include ? InMesh : NotInMesh }] };
     }
 
+    /// <summary>A frame's own nonprismatic parameters: the clear length and the relative distance its start has on it.</summary>
+    public const string Nonprismatic = "Frame Assignments - Advanced Nonprismatic Section Parameters";
+    const string Splice = "Frame Assignments - Column Splice Overwrites", FrameCreep = "Frame Assignments - Rebar Ratio For Creep Analysis", WallCreep = "Area Assignments - Wall Rebar Ratio for Creep Analysis";
+    public static readonly string[] NonprismaticWords = ["NPCLEARLENGTH", "NPSTARTRD"];
+    static readonly Dictionary<string, string[]> RowWords = new(StringComparer.OrdinalIgnoreCase)
+        { [Nonprismatic] = NonprismaticWords, [Splice] = ["COLSPLICEOVERWRITE", "COLSPLICEHEIGHT"], [FrameCreep] = ["REBARRATIOUSER"], [WallCreep] = ["REBARRATIOUSER"] };
+
+    /// <summary>The row of a frame's nonprismatic parameters, from its words; null when it has the default ones.</summary>
+    public static Dictionary<string, string>? NonprismaticRow(Assign a) => PropertyDefs.Value(a.Extra, "NPCLEARLENGTH") is { } clear
+        ? new() { ["ClearLength"] = clear, ["RelDist"] = PropertyDefs.Value(a.Extra, "NPSTARTRD") ?? "0" } : null;
+
+    static IEnumerable<(string Table, Dictionary<string, string> Row)> WordRows(Assign a)
+    {
+        if (a is LineAssign && NonprismaticRow(a) is { } own) yield return (Nonprismatic, own);
+        if (a is LineAssign && PropertyDefs.Value(a.Extra, "COLSPLICEOVERWRITE")?.Trim('"') is { } splice)
+            yield return (Splice, splice == "None" ? new() { ["SpliceOpt"] = "No Splice" } : new() { ["SpliceOpt"] = "User Splice Height", ["SpliceHt"] = PropertyDefs.Value(a.Extra, "COLSPLICEHEIGHT") ?? "0" });
+        if (PropertyDefs.Value(a.Extra, "REBARRATIOUSER") is { } ratio)
+            yield return a is LineAssign ? (FrameCreep, new() { ["RebarOpt"] = "User", ["UserRatio"] = ratio }) : (WallCreep, new() { ["RebarOption"] = "User", ["UserRatio"] = ratio });
+    }
+
     public const string PartialFixity = "Frame Assignments - Releases and Partial Fixity";
     public const string Insertion = "Frame Assignments - Insertion Point";
     public const string JointForceSize = "Joint Loads Assignments - Force";
@@ -187,7 +210,7 @@ public static class AssignTables
     public const string AreaTemperature = "Area Load Assignments - Temperature";
     public const string AreaLoadSet = "Area Load Assignments - Uniform Load Sets";
     // A method, not a field: the table catalogue above is built first (CS8601 trap of static field order).
-    private static (string, string)[] WallHingeRebarFields() => "ReinfOption=Reinforcement Option|VertRebar=Vertical Rebar Ratio|VertRebarMat=Vertical Rebar Material|HorizRebar=Horizontal Rebar Ratio|HorizRebarMat=Horizontal Rebar Material|WallDesignType=Wall Design Type|RebarMatFlex=Rebar Material Flexure|RebarMatShear=Rebar Material Shear|ClearCover=Clear Cover|StartZoneSize=Start Zone Size|EndZoneSize=End Zone Size|FlexBarSizeS=Flexural Rebar Size in Start Zone|FlexNumBarsS=Number of Flexural Rebars in Start Zone|FlexBarSizeC=Flexural Rebar Size in Center Zone|FlexBarSpacingC=Flexural Rebar Spacing in Center Zone|FlexBarSizeE=Flexural Rebar Size in End Zone|FlexNumBarsE=Number of Flexural Rebars in End Zone|FlexBarSizeT=Flexural Rebar Size at Top|FlexNumBarsT=Number of Flexural Rebars at Top|CoverToCenterT=Top Flexure Rebar Cover to Centre|FlexBarSizeB=Flexural Rebar Size at Bottom|FlexNumBarsB=Number of Flexural Rebars at Bottom|CoverToCenterB=Bototm Flexure Rebar Cover to Centre|ShearBarSizeS=Shear Rebar Size in Start Zone|ShearBarSpacingS=Shear Rebar Spacing in Start Zone|ShearRebarConfinedS=Shear Reinf. in Start Zone Confined?|ShearBarSizeC=Shear Rebar Size in Center Zone|ShearBarSpacingC=Number of Shear Rebars in Center Zone|ShearRebarConfinedC=Shear Reinf. in Central Zone Confined?|ShearBarSizeE=Shear Rebar Size in End Zone|ShearBarSpacingE=Shear Rebar Spacing in End Zone|ShearRebarConfinedE=Shear Reinf. in End Zone Confined?|ShearBarSizeSpand=Spandrel Shear Rebar Size|ShearBarSpacingSpand=Spandrel Shear Rebar Spacing"
+    private static (string, string)[] WallHingeRebarFields() => "ReinfOption=Reinforcement Option|VertRebar=Vertical Rebar Ratio|VertRebarMat=Vertical Rebar Material|HorizRebar=Horizontal Rebar Ratio|HorizRebarMat=Horizontal Rebar Material|WallDesignType=Wall Design Type|RebarMatFlex=Rebar Material Flexure|RebarMatShear=Rebar Material Shear|ClearCover=Clear Cover|StartZoneSize=Start Zone Size|EndZoneSize=End Zone Size|FlexBarSizeS=Flexural Rebar Size in Start Zone|FlexNumBarsS=Number of Flexural Rebars in Start Zone|FlexBarSizeC=Flexural Rebar Size in Center Zone|FlexBarSpacingC=Flexural Rebar Spacing in Center Zone|FlexBarSizeE=Flexural Rebar Size in End Zone|FlexNumBarsE=Number of Flexural Rebars in End Zone|FlexBarSizeT=Flexural Rebar Size at Top|FlexNumBarsT=Number of Flexural Rebars at Top|CoverToCenterT=Top Flexure Rebar Cover to Centre|FlexBarSizeB=Flexural Rebar Size at Bottom|FlexNumBarsB=Number of Flexural Rebars at Bottom|CoverToCenterB=Bototm Flexure Rebar Cover to Centre|ShearBarSizeS=Shear Rebar Size in Start Zone|ShearBarSpacingS=Shear Rebar Spacing in Start Zone|ShearRebarConfinedS=Shear Reinf. in Start Zone Confined?|ShearBarSizeC=Shear Rebar Size in Center Zone|ShearBarSpacingC=Number of Shear Rebars in Center Zone|ShearRebarConfinedC=Shear Reinf. in Central Zone Confined?|ShearBarSizeE=Shear Rebar Size in End Zone|ShearBarSpacingE=Shear Rebar Spacing in End Zone|ShearRebarConfinedE=Shear Reinf. in End Zone Confined?|ShearBarSizeSpand=Spandrel Shear Rebar Size|ShearBarSpacingSpand=Spandrel Shear Rebar Spacing|AddedBars=Additional Individual Bars"
         .Split('|').Select(f => f.Split('=')).Select(f => (f[0], f[1])).ToArray();
 
     /// <summary>The tables with a row per edge or corner of the object, not one row.</summary>
@@ -251,6 +274,8 @@ public static class AssignTables
                 SetFloorMesh(a, InFloorMesh(option));
                 continue;
             }
+            // These stand in the object's own words once the file is saved, so the row given, or none, takes the place of the words.
+            if (RowWords.TryGetValue(name, out var words)) foreach (var w in words) PropertyDefs.Put(a.Extra, w, null);
             if (name == EndOffsets) { SetEndOffsets(a, clean.FirstOrDefault()); continue; }
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
