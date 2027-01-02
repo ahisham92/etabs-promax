@@ -205,6 +205,16 @@ public static class SdbModel
             return null;
         }
 
+        // A material of an older file can have curve option 0, "user defined" in CSI's API, and no points of a curve (30 files, 2027-01-02). SAP2000 26.3
+        // says User Defined for it and makes a curve of its own, which the file has not (older-values): the Engine makes no such values, so it is named.
+        string? CurveWord(string kind, string name, long code, params (long Code, string Word)[] known)
+        {
+            if (code != 0) return Word(kind + " stress-strain curve", code, known);
+            lastWords = null;
+            notes.Add($"{kind} material {name} has stress-strain curve option 0 (user defined) without points of a curve: SAP2000 makes its own curve for it when it opens the file; the option stays in the file.");
+            return null;
+        }
+
         string? Color(string what, long code) => Colors.TryGetValue(code, out var word) ? word : Word(what + " colour", code);
 
         /// <summary>A colour as the export writes it: its name when it has one, else its number (a colour the user
@@ -630,8 +640,12 @@ public static class SdbModel
             for (var i = 0; i < list.Count; i++)
             {
                 var f = list[i];
-                if (f is not { Format: 3, Items: [_, { Kind: Kind.Raw, Bytes.Length: 107 } raw] }) { notes.Add($"Plot function {i + 1} is not the 107-byte record learnt; left out."); continue; }
+                if (f is not { Items: [_, { Kind: Kind.Raw, Bytes.Length: >= 56 } raw, ..] }) { notes.Add($"Plot function {i + 1} is of a shape no save shows; left out."); continue; }
                 var name = f.Field("Name")!.Text;
+                // SAP2000 up to 26.2 writes another tail; the first 56 bytes are the same in every version (59 older files, 2027-01-02): the
+                // type at byte 8 (1 energy; joint, area and link ones have others), its object's place at 12 and the component at 20. Up to
+                // then a joint's function of component 1 or 2 was shown as an energy one.
+                if (BitConverter.ToInt32(raw.Bytes, 8) != 1) { ObjectPlot(raw.Bytes, name, $"TimeFunctions[{i}]"); continue; }
                 var row = Row("FUNCTION - PLOT FUNCTIONS");
                 Add(row, "PlotFunc", name, $"TimeFunctions[{i}].Name");
                 var component = BitConverter.ToInt32(raw.Bytes, 20);
@@ -643,6 +657,30 @@ public static class SdbModel
                 Add(row, "Component", Word($"Plot function {name} component", component, (1, "Input"), (2, "Kinetic")), $"TimeFunctions[{i}].1 bytes 20-23");
                 if (component is 1 or 2) Add(row, "Mode", "All", "fixed: All on every plot function SAP2000 26.3 made (sap-vars w013, y003)");
             }
+        }
+
+        /// <summary>A plot function of a joint or an area, in the words of SAP2000 26.3's own text of a 25.0 file (older-values, 2027-01-02): a joint's RelDispU1 and
+        /// RelAccelU3, an area's F11 at one of its joints. Of the kinds no text shows, the acceleration of kind 7 (the absolute one, by its units) is written and
+        /// named as not proven; the rest stays in the file, named.</summary>
+        void ObjectPlot(byte[] b, string name, string from)
+        {
+            int At(int place) => BitConverter.ToInt32(b, place);
+            var (type, place, kind, direction) = (At(8), At(12), At(20), At(24));
+            var joint = type == 3 && direction is >= 1 and <= 6 ? kind switch { 1 => "RelDisp", 3 => "RelAccel", 7 => "AbsAccel", _ => null } : null;
+            var area = type == 5 && (kind, direction) == (1, 1) && place >= 1 && place <= areas.Count && At(48) == 1;
+            if (joint is null && !area) { notes.Add($"Plot function {name} is of a kind no save shows the words of; it stays in the file and is left out."); return; }
+            if (joint == "AbsAccel") notes.Add($"Plot function {name} is taken as an absolute acceleration, which is not proven in SAP2000.");
+            var row = Row("FUNCTION - PLOT FUNCTIONS");
+            Add(row, "PlotFunc", name, from + ".Name");
+            Add(row, "Type", area ? "AreaShell" : "Joint", from + ".1 bytes 8-11");
+            Add(row, "ObjectLabel", Object(area ? areas : points, place, $"Plot function {name}'s object"), from + ".1 bytes 12-15");
+            Add(row, "Component", area ? "F11" : joint + (direction > 3 ? "R" : "U") + (direction > 3 ? direction - 3 : direction).ToString(CultureInfo.InvariantCulture), from + ".1 bytes 20-27");
+            Add(row, "Mode", "All", "fixed: All on every plot function seen");
+            if (!area) return;
+            if (At(16) is >= 1 and var corner && List(areas[place - 1], "Joints") is var joints && corner <= joints.Count) Add(row, "RefItem", Object(points, joints[corner - 1].Number, $"Plot function {name}'s joint"), from + ".1 bytes 16-19");
+            Add(row, "CoordSys", "GLOBAL", from + ".1 bytes 48-51");
+            foreach (var axis in new[] { "OffsetX", "OffsetY", "OffsetZ" }) Add(row, axis, "0", "fixed: 0 on the one seen");
+            Add(row, "ClosestJt", "No", "fixed: No on the one seen");
         }
 
         /// <summary>A list kept inside the file's optional groups (W2600, Z: present or not), found by its name.</summary>
@@ -1055,7 +1093,7 @@ public static class SdbModel
                         Add(r, "Material", name, from + ".Name");
                         Temp(r);
                         foreach (var (k, f) in new[] { ("Fy", "Fy"), ("Fu", "Fu"), ("EffFy", "EffFy"), ("EffFu", "EffFu") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
-                        Add(r, "SSCurveOpt", Word("Steel stress-strain curve", s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
+                        Add(r, "SSCurveOpt", CurveWord("Steel", name, s.Field("SSCurveOpt")!.Number, (1, "Simple")), sf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", s.Field("SSHysType")!.Number, (1, "Kinematic"), (2, "Takeda")), sf + ".SSHysType");
                         foreach (var (k, f) in new[] { ("SHard", "StrainHardening"), ("SMax", "StrainMax"), ("SRup", "StrainRupture"), ("FinalSlope", "FinalSlope") }) Add(r, k, N(s.Field(f)!.Double), $"{sf}.{f}");
                         Add(r, "CoupModType", coupled, hf + "." + (22 - off));
@@ -1073,7 +1111,7 @@ public static class SdbModel
                         Add(r, "eFc", N(c.Field("EffFc")!.Double), cf + ".EffFc");
                         Add(r, "LtWtConc", Yes(c.Field("Lightweight")!.Number), cf + ".Lightweight");
                         if (c.Field("Lightweight")!.Number == 1) Add(r, "LtWtFact", N(c.Field("LightweightFactor")!.Double), cf + ".LightweightFactor"); // U07 (NPQ5, 2026-12-31): 0.83
-                        Add(r, "SSCurveOpt", Word("Concrete stress-strain curve", c.Field("SSCurveOpt")!.Number, (1, "Simple"), (2, "Mander")), cf + ".SSCurveOpt");
+                        Add(r, "SSCurveOpt", CurveWord("Concrete", name, c.Field("SSCurveOpt")!.Number, (1, "Simple"), (2, "Mander")), cf + ".SSCurveOpt");
                         Add(r, "SSHysType", Word("Hysteresis", c.Field("SSHysType")!.Number, (0, "Elastic"), (1, "Kinematic"), (2, "Takeda")), cf + ".SSHysType");
                         Add(r, "SFc", N(c.Field("StrainAtFc")!.Double), cf + ".StrainAtFc");
                         Add(r, "SCap", N(c.Field("UltimateStrain")!.Double), cf + ".UltimateStrain");
@@ -1276,6 +1314,7 @@ public static class SdbModel
             {
                 var l = links[i];
                 var name = l.Field("Name")!.Text;
+                if (SdbEdits.OlderLinkMark(l)) notes.Add($"Link property {name} holds a mark of older versions whose meaning is not known; the link is shown and the mark stays in the file.");
                 if (SdbEdits.ReadLink(l) is not { } link) { notes.Add($"Link property {name} is of a kind whose fields are not learnt yet, so it is left out."); continue; }
                 foreach (var (table, fields) in SdbEdits.LinkRows(name, link, Color($"Link {name}", link.Color)))
                 {
@@ -1860,7 +1899,7 @@ public static class SdbModel
             var hinges = br?.Field("HingeProperties")?.Items ?? [];
             for (var i = 0; i < hinges.Count; i++)
             {
-                var h = hinges[i];
+                var h = SdbEdits.WidenedHinge(hinges[i]);
                 var name = h.Field("Name")!.Text;
                 // A hinge SAP2000 generated for a frame (P12: kind 2 at byte 7395 of the record) is its own, not input.
                 if (SdbEdits.Generated(h)) continue;
@@ -2388,7 +2427,6 @@ public static class SdbModel
 
         void Areas()
         {
-            var unset = 0;
             for (var i = 0; i < areas.Count; i++)
             {
                 var a = areas[i];
@@ -2441,15 +2479,14 @@ public static class SdbModel
                 Add(s, "MatProp", mat == 0 ? "Default" : Name(materials, mat, $"Area {name}'s material overwrite"), from + ".8 -> Materials");
 
                 // Design procedure: byte 11 of the block after the name, 11 for concrete shell design, 9 for none (sap-vars v020).
+                // SAP2000 20 to 25 write 0 in most areas: 26.3 shows them as concrete shell design (older-values, 2027-01-02).
                 // An area whose section is a plane has no design procedure (sap-vars v023).
                 var section = a.Field("Section")!.Number;
                 if (section >= 1 && section <= shells.Count && BitConverter.ToInt32(At(shells[(int)section - 1], 12).Bytes, 0) != 0) continue;
-                if (At(a, 1).Bytes[11] == 0) { unset++; continue; } // SAP2000 20 to 25 write 0 in most areas: no export shows its word
                 var p = Row("AREA DESIGN PROCEDURES");
                 Add(p, "Area", name, from + ".Name");
-                Add(p, "DesignProc", Word($"Area {name} design procedure", At(a, 1).Bytes[11], (11, "Concrete Shell Design"), (9, "No Design")), from + ".1 byte 11");
+                Add(p, "DesignProc", Word($"Area {name} design procedure", At(a, 1).Bytes[11], (11, "Concrete Shell Design"), (0, "Concrete Shell Design"), (9, "No Design")), from + ".1 byte 11");
             }
-            if (unset > 0) notes.Add($"{unset} area(s) have design procedure code 0, which is not learnt yet; left out.");
         }
 
         /// <summary>Solids: their joints, property and edge constraint (sap-kinds-am S02 to S06, SAP2000 26.3, 2026-12-06:
@@ -2907,9 +2944,11 @@ public static class SdbModel
                 {
                     var l = loads[k];
                     var lf = $"{from}.Loads[{k}]";
+                    var loadType = l.Field("LoadType")!.Number;
+                    // A load whose pattern is gone (place 0) has no row: SAP2000 26.3 leaves it out of its own text too (older-values, 2027-01-02).
+                    if (loadType == 1 && l.Field("LoadPattern")!.Number == 0) { notes.Add($"Load case {name} has a load without a pattern; SAP2000 counts it as none, so it is left out."); continue; }
                     var r = Row("CASE - STATIC 1 - LOAD ASSIGNMENTS");
                     Add(r, "Case", name, from + ".Name");
-                    var loadType = l.Field("LoadType")!.Number;
                     Add(r, "LoadType", Word($"Load case {name} load type", loadType, (1, "Load pattern")), lf + ".LoadType");
                     if (loadType == 1) Add(r, "LoadName", Name(patterns, l.Field("LoadPattern")!.Number, $"Load case {name}'s pattern"), lf + ".LoadPattern -> LoadPatterns");
                     Add(r, "LoadSF", N(l.Field("ScaleFactor")!.Double), lf + ".ScaleFactor");
@@ -3937,6 +3976,8 @@ public static class SdbModel
                 if (rest.Length > 0) { Array.Clear(rest, SdbEdits.ConstraintSystem, 4); rest[SdbEdits.ConstraintMultiLevel] = rest[SdbEdits.ConstraintSemiRigid] = 0; }
                 var plain = (byte[])SdbEdits.DiaphragmZ.Clone();
                 Array.Clear(plain, SdbEdits.ConstraintSystem, 4);
+                // Older files have every direction's switch on for a diaphragm, 26.3 none; a diaphragm is said by its axis alone (2027-01-02).
+                if (rest.Length > 0 && Enumerable.Range(0, 4).All(k => BitConverter.ToInt32(rest, 2 + 4 * k) == 1)) Array.Clear(rest, 0, SdbEdits.ConstraintSystem);
                 if (c.Field("Type")?.Number != 2 || c.Field("Axis")?.Number is not (>= 1 and <= 4) || !rest.AsSpan().SequenceEqual(plain))
                 {
                     notes.Add($"Constraint {name} is of a kind not learnt yet (a record of another shape); left out.");

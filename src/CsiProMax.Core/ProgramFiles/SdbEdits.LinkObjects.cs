@@ -237,6 +237,8 @@ public sealed partial class SdbEdits
         // Up to SAP2000 25.1.0 a link has 4 of these marks, not 10, so a real 20.1 file's link was left out of the tables (2027-01-02).
         foreach (var k in new[] { 9, 10 })
             if (copy.Items![k].Items is { Count: 4 } four && four.Skip(1).All(m => m.Number == 1) && four[0].Number is 0 or 1) copy.Items[k] = seed.Items![k];
+        // Of the 4 in field 10 a CSI example of 20 to 22 has one or two set, the rest 0 (56 links, 2027-01-02): no table shows them.
+        if (copy.Items![10].Items is { Count: 4 } few && few.All(m => m.Number is 0 or 1)) copy.Items[10] = seed.Items![10];
         // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
         if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
         // The link a drawn foundation made keeps a 2 and the foundation's place at the end (sap2000-objects part 3 02-04); SAP2000's

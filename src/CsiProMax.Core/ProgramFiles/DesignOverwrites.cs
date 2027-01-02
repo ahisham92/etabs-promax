@@ -364,6 +364,7 @@ public static partial class EdbModel
             if (record is null || OverwriteTable(kind, prefix, ProgramForms.Code(model, kind)) is not { } table || !AssignTables.Tables.TryGetValue(table, out var known)) return;
             var row = new Dictionary<string, string>();
             var own = new List<string>();
+            double LeastComposite() => PreferenceWords(s8, _ => [], "composite").Find(w => w.Word == "MIN%COMPOSITE").Value is { } least && E2kText.TryNumber(least, out var percent) ? percent : 0;
             foreach (var (key, _) in known.Fields)
             {
                 if (key is "Type" or "Damp3" || OverwriteOf(table, key) is not { } x || x.Of(record) is not { } v) continue;
@@ -373,10 +374,13 @@ public static partial class EdbModel
                 if (Array.Find(BeamLengths, y => y.Absolute == key) is { How: not null } l) { if (HasLength(record, l)) row[key] = v.Number == 1 ? "Yes" : "No"; continue; }
                 if (key == "FixedCamber" && record.Field("CalculateCamber")?.Items is not [{ Number: 0 }]) continue;
                 if (key is "za" or "zs" && record.Field(key + "ProgDet")?.Number != -1) continue;
-                if (x.Form == OverwriteForm.Own) { if (v.Items is not [{ } inner, ..]) continue; v = inner; }
+                var old = EdbEdits.OlderBeam(record);
+                // ETABS 20.1's floor is the user's with its sign turned, its least composite action when it is not the preferences' own.
+                if (old && EdbEdits.PlainNumber(v) && (key is "FloorWidth" or "FloorLength" && v.Double >= 0 || key == "MinPCCPercent" && Math.Abs(v.Double * 100 - LeastComposite()) < 1e-6)) continue;
+                if (x.Form == OverwriteForm.Own) { if (v.Items is [{ } inner, ..]) v = inner; else if (!old || !EdbEdits.PlainNumber(v) || v.Number == 0 && v.Double == 0) continue; }
                 var number = v.Kind == RecordLayouts.Kind.Double ? v.Double : v.Number;
-                var programs = x.Form == OverwriteForm.Turned && number >= 0; // the program's own value: shown in blue in its form, no overwrite
-                if (x.Form == OverwriteForm.Turned) number = Math.Abs(number);
+                var programs = x.Form == OverwriteForm.Turned && number >= 0 && !(old && EdbEdits.OlderUsers(x, number)); // the program's own value: shown in blue in its form, no overwrite
+                if (x.Form == OverwriteForm.Turned || old && x.Form == OverwriteForm.Own) number = Math.Abs(number);
                 var text = x.Type switch
                 {
                     OverwriteType.YesNo => x.Form == OverwriteForm.Turned ? number == 2 ? "Yes" : "No" : number == 1 ? "Yes" : "No",
@@ -465,6 +469,15 @@ public sealed partial class EdbEdits
 
     internal static Value? FrameDesignOf(Value frame) => FrameDesign(frame) is { Items.Count: > 26 } d ? d : null;
 
+    /// <summary>A composite beam's record of ETABS 22.0 to 22.4 (formats 17 to 21; 20.1's format 16 has five of them: two added loads, the floor's length and width with a turned sign, and the least composite action): it keeps the user's value as it is, where 23.2 turns its sign, and an added
+    /// load as a plain number. ETABS 23.2's own export of such files says so (older-values, 2027-01-02): force composite, a stud of 57.2 kN, added loads.</summary>
+    internal static bool OlderBeam(Value record) => record.Class == "CompositeOverwrite" && (record.FileFormat ?? record.Format) is >= 16 and < 22;
+
+    internal static bool PlainNumber(Value v) => v.Items is null && v.Kind is Kind.Double or Kind.Int32 or Kind.Byte;
+
+    /// <summary>Whether a number an older beam keeps with its sign unturned is the user's: a choice past the first, or a size or load above 0.</summary>
+    internal static bool OlderUsers(DesignOverwrite x, double number) => x.Key != "Bracing" && (x.Type == OverwriteType.Choice ? number > 1 : x.Type == OverwriteType.Number && number > 0);
+
     /// <summary>A frame's overwrites: each one given is the user's; any other goes back to the program, which works its own out
     /// again.</summary>
     internal void SetFrameOverwrites(string frame, string kind, IReadOnlyDictionary<string, double> values, EdbModel.OverwriteNamesOf names)
@@ -480,13 +493,29 @@ public sealed partial class EdbEdits
         long BarNumber(double place) => EdbModel.PreferenceNames(Model, EdbModel.Pref.Bar).IndexOf(names.Bars[(int)place - 1]) is >= 0 and var at ? at + 1 : throw Refused($"the bar size {names.Bars[(int)place - 1]}, which the file has not");
         foreach (var x in EdbModel.OverwritesOf(kind).Where(x => x.Type is not (OverwriteType.UserDefined or OverwriteType.Shared)))
         {
-            var v = x.Of(d) ?? throw NoTemplate($"frame {frame}'s {x.Key} overwrite");
             var given = values.TryGetValue(x.Key, out var user);
+            if (x.Of(d) is not { } v) { if (!given && OlderBeam(d)) continue; throw NoTemplate($"frame {frame}'s {x.Key} overwrite"); }
             if (given && x.Type == OverwriteType.Section) user = SectionNumber(user);
             if (given && x.Type == OverwriteType.Deck) user = DeckNumber(user);
             if (given && x.Type == OverwriteType.Bar) user = BarNumber(user);
             var changed = false;
-            if (x.Form == OverwriteForm.Own)
+            var old = OlderBeam(d);
+            if (x.Form == OverwriteForm.Own && old && PlainNumber(v))
+            {
+                var now = v.Kind == Kind.Double ? v.Double : v.Number;
+                var to = x.Key is "FloorWidth" or "FloorLength" ? given ? -user : Math.Abs(now) : given ? user
+                    : x.Key == "MinPCCPercent" ? EdbModel.PreferenceWords(Model, "composite").Find(w => w.Word == "MIN%COMPOSITE").Value is { } least && E2kText.TryNumber(least, out var percent) ? percent / 100 : now : 0;
+                changed = to != now;
+                if (changed) { if (v.Kind == Kind.Double) SetDouble(v, to); else v.Number = (long)to; }
+            }
+            else if (old && x.Form == OverwriteForm.Turned && x.Type is (OverwriteType.Number or OverwriteType.Choice) && x.Key != "Bracing")
+            {
+                var now = v.Kind == Kind.Double ? v.Double : v.Number;
+                var to = given ? user : OlderUsers(x, now) ? x.Type == OverwriteType.Choice ? 1 : 0 : now;
+                changed = to != now;
+                if (changed) { if (v.Kind == Kind.Double) SetDouble(v, to); else v.Number = (long)to; }
+            }
+            else if (x.Form == OverwriteForm.Own)
             {
                 if (!given) { changed = v.Items is not null; v.Items = null; }
                 else
