@@ -17,6 +17,13 @@ public sealed class EtabsDispatcher
     private volatile bool _running, _stopped;
     private int _waiting;
 
+    // Work that waits for a save going on beside the window's thread (InvokeAsideAsync). Used on the window's thread only.
+    private readonly Queue<Action> _behind = new();
+    private volatile bool _aside;
+
+    /// <summary>True while a model is being saved beside the window's thread.</summary>
+    public bool IsAside => _aside;
+
     /// <summary>The link the window works on (null before it starts): the chat's tool list follows its model's program.</summary>
     public CsiProMax.Assistant.Etabs.ICsiLink? Link => _app?.Link;
 
@@ -60,15 +67,52 @@ public sealed class EtabsDispatcher
             return done.Task;
         }
         Interlocked.Increment(ref _waiting);
-        _ui.BeginInvoke(DispatcherPriority.Normal, () =>
+        void Turn()
         {
+            if (_aside) { _behind.Enqueue(Turn); return; } // one item at a time: after the save
             Interlocked.Decrement(ref _waiting);
             if (ct.IsCancellationRequested) { done.TrySetCanceled(ct); return; }
             _running = true;
             try { done.TrySetResult(work(_app)); }
             catch (Exception ex) { done.TrySetException(ex); }
             finally { _running = false; }
-        });
+        }
+        _ui.BeginInvoke(DispatcherPriority.Normal, Turn);
+        return done.Task;
+    }
+
+    /// <summary>
+    /// The same for work that takes long and touches no window: saving a large model held the whole window for 20 to 30 seconds (F126 of the full test of
+    /// 0.5.3, 2027-01-02). It keeps its place in the queue and nothing else is started until it is done, but the window goes on answering.
+    /// </summary>
+    public Task<T> InvokeAsideAsync<T>(Func<EtabsApp, T> work)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_stopped || _ui is null || _app is null)
+        {
+            done.SetException(new InvalidOperationException("CSI ProMax is closing."));
+            return done.Task;
+        }
+        var (ui, app) = (_ui, _app);
+        Interlocked.Increment(ref _waiting);
+        void Turn()
+        {
+            if (_aside) { _behind.Enqueue(Turn); return; }
+            Interlocked.Decrement(ref _waiting);
+            _running = _aside = true;
+            Task.Run(() =>
+            {
+                T? made = default; Exception? failed = null;
+                try { made = work(app); } catch (Exception ex) { failed = ex; }
+                ui.BeginInvoke(DispatcherPriority.Normal, () =>
+                {
+                    _running = _aside = false;
+                    if (failed is null) done.TrySetResult(made!); else done.TrySetException(failed);
+                    for (var n = _behind.Count; n > 0; n--) ui.BeginInvoke(DispatcherPriority.Normal, _behind.Dequeue());
+                });
+            });
+        }
+        ui.BeginInvoke(DispatcherPriority.Normal, Turn);
         return done.Task;
     }
 

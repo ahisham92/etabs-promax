@@ -18,7 +18,8 @@ public sealed partial class EdbEdits
         // wall (CPM-W8 from Wall1, Ehab 2026-12-06): its RC-PN's Wall1 and SLAB differ in fields 4, 6, the thicknesses and 43.
         var safe20 = IsSafe20 && Is(p, "ShellProperty", 8);
         var wall = shells.FirstOrDefault(s => s != p && (Is(s, "ShellProperty", 10) || safe20 && Is(s, "ShellProperty", 8)) && s.Items![4].Number == 3)
-            ?? throw Refused($"making {name} a wall in a model with no wall property to take the walls' slab thickness from");
+            ?? shapes?.Section(PropertiesSection).Field("Shells")?.Items?.FirstOrDefault(s => Is(s, "ShellProperty", safe20 ? 8 : 10) && s.Items![4].Number == 3)
+            ?? throw NoTemplate($"{name} as a wall: no wall property to take the walls' slab thickness from");
         p.Items[4].Number = 3;
         p.Items[6].Number = ModelingCode(modeling);
         foreach (var k in new[] { 8, 9, safe20 ? 39 : WallThickness }) SetDouble(p.Items[k], thickness);

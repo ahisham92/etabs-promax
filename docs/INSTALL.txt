@@ -19,16 +19,28 @@ CSI ProMax back to each closed program that lost it. What it did is in %LOCALAPP
 To uninstall (Tools menu entries, that task and the shortcuts; add -Files to delete the program files too):
 
    irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/uninstall.ps1 | iex
-Without the AI chat
-The same line, for CSI ProMax without the AI chat: the Modeler (modelling by hand in the 3D view, Define forms and
-Excel tables), the 3D view of an open model, review packs and the Viewer, with no Claude Code used or installed:
+
+Without the AI chat: CSI ProMax Engine only
+There are two installations. The line above is the one with AI: the Engine with the chat in it, and the assistant in
+each program's Tools menu. This line is the one without AI: the same Engine, with no chat, no Claude Code used or
+installed, and nothing in the Tools menu of ETABS, SAFE or SAP2000 (an entry an earlier install made is taken out):
 
    irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install-no-ai.ps1 | iex
 
-Everything else is the same: the same files, Tools > CSI ProMax in each program, and updates that go in without closing
-the program. Running the plain line again later keeps the choice. To turn the chat on or off afterwards, use the
-CSI ProMax menu in the window (Turn the AI chat on / off): CSI ProMax starts again with it, and the program and the
-model stay open. With the chat on, the 3D view (its own CSI ProMax window) has a Chat tab too: the same conversation as the window.
+Start it from the "CSI ProMax Engine" shortcut. To add the AI later (Windows PowerShell 5.1 or PowerShell 7):
+
+   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install.ps1))) -WithAI
+
+or use the CSI ProMax menu in the window (Turn the AI chat on / off). Models, settings and updates stay either way, and
+running the plain line again keeps the choice. With the chat on, the 3D view (its own CSI ProMax window) has a Chat tab
+too: the same conversation as the window.
+
+Several Engine windows
+Open as many as you want, each with its own model: start the Engine again, or double-click a model file (one that is
+open already comes to the front). This needs no CSI program and no licence. Run needs the program and its licence, and
+goes one model at a time in ETABS, in SAP2000 and in SAFE: a second Run waits its turn, says so, can be cancelled, and
+starts by itself with the model as it is then.
+
 Modelling and viewing work with or without ETABS, SAFE or SAP2000 on the PC. Without one, start the "CSI ProMax
 Modeler" shortcut (the install makes it), or double-click "Open the Modeler.cmd" in Documents\CSI ProMax.
 

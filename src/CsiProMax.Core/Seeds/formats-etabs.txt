@@ -1,0 +1,311 @@
+# The format number each of ETABS's records has in each file version, as CSI's own example files and our series have them (Ahmed 2027-01-02: a
+# file is saved in the version it has). Used for a record a file has none of yet: EdbEdits.Blank. Two numbers: a name used for two records.
+AAreabject: 2001-2305=1
+AExtendedData: 2001-2305=1
+ALayer: 2001-2305=1
+ALineObject: 2001-2305=1
+APointObject: 2001-2305=1
+ATextObject: 2001-2301=1
+AdditionalFrequency: 1904-2305=1
+AreaBay: 1904-2305=1
+AreaHingeProperty: 1916-2305=3
+AreaSpringProperty: 1904-2001=6 2301-2305=7
+AutoConstructionCaseFlags: 1904-2305=2
+AutoDeskModel: 1904=11 1916-2300=12 2301=12/13 2302-2305=13
+AutoSeismicLoad: 1904=8 2001=9 2250-2305=10
+AutoWindLoad: 1904=9 2001=10 2250-2305=11
+BEAMREBAR: 1904-2305=1
+BRBHardeningHysteresisParameters: 1904-2305=1
+CSI.ETABS.xWallDesigner+sWDParameterInTextSet: 2302-2305=1
+ChineseSpecialData: 1904-2305=4
+ChineseStoryModifyData: 1904-2305=2
+Colors: 1904-2121=5 2205-2305=6
+Combo: 1904-2004=8 2103-2301=9 2302-2305=10
+ComboLoad: 1904-2305=2
+CompositeColumnData: 2004=3 2121=3/4 2240-2305=4
+CompositeColumnPreferences: 1904-2001=1 2004-2120=2 2121=3/4 2205-2305=4
+CompositeDesign: 1904-2305=1
+CompositeEnvelope: 1916-2103=16 2120=17 2205-2250=22 2300-2305=23
+CompositeOverwrite: 1904-1916=16 2103-2120=17 2205-2206=21 2250=22 2300=25 2305=26
+CompositePreferences: 1904=18 1916-2004=19 2103-2121=20 2205=22 2206=23 2240=23/24 2250=24 2300-2301=25 2302-2305=26
+CompositeWallData: 2121-2205=1 2206-2305=2
+ConcreteEnvelope: 1904-1916=2
+ConcreteEnvelopeData: 1904-2001=9 2250-2305=12
+ConcreteOverwrite: 1904=9 1916=10
+ConcretePreferences: 1904=11 1916=13 2001-2240=14 2250=14/15 2300-2302=15 2305=16/18
+ConcreteProperties: 1904-2305=6
+ConcreteShellDesignRequest: 2302=1
+ConcreteShellDesignRequestData: 2302=1
+ConcreteSlabPreferences: 1904=8 1916=12 2001-2004=13 2103-2121=14 2205-2240=15 2250=15/16 2300-2305=16
+Constraint: 1904-2305=1
+ConstraintJoint: 1904-2305=1
+ContourColors: 1904-2001=2 2004-2305=3
+ControlDisplacement: 1904-2305=1
+CrackSec: 1904=4 1916=4/5 2001=5 2004=5/7 2103-2305=7
+CrackWidth: 1904-2305=1
+CreepTimeIntegrationControl: 1904-2305=1
+CurveData: 1904-2305=1
+DeckInfo: 1904-2305=1
+DegradingHysteresisParameters: 1904-2305=1
+DesignTable: 1904-2305=1
+DevelopedElevation: 1904-2305=2
+DevelopedLine: 1904-2305=1
+DiagphragmForceDisplay: 1904-2305=1
+Diaphragm: 1904-2305=1
+DimensionData: 1904=1 1916-2305=2
+DimensionLine: 1904-2305=2
+DisplacementOptimization: 2305=2
+Display: 1904-2000=3 2001=2/3 2002-2240=3 2250=2/3 2300=3 2301=2/3 2302=3 2305=2/3
+Energy: 1904-2305=1
+FiberDistFactor: 2305=1
+FiberFiber: 2305=1
+FiberHinge: 2250-2305=1
+FiberStressComponent: 2305=1
+FloorVibrationExcitationData: 2121=1 2305=2
+Frame: 1904-1916=14 2001-2004=15 2103-2301=16 2302=16/17 2305=17
+FrameConcentratedLoad: 1904-2305=1
+FrameCrackSecBeam: 2001=2
+FrameDistributedLoad: 1904-2305=1
+FrameFixity: 2305=1
+FrameHingeAssign: 1904-2103=1 2105-2305=2
+FrameLateralBrace: 2121=1
+FrameMass: 2121-2305=1
+FrameModifier: 1904-2305=2
+FrameOffset: 2001-2305=1
+FrameRebarRatio: 1904-2305=2
+FrameSection: 1904=13 1916-2004=14 2103-2120=15 2121=16/17 2205=17 2206=18 2240=18/19 2250-2305=19
+FrameVariableSection: 2305=1
+Function: 1904=10 1916-2004=11 2103=12 2105-2305=13
+Gauge: 2301=1
+GenWallHingeAssign: 1916-2305=3
+Grid: 1904-2305=1
+GridArea: 1904-2305=1
+GridLine: 1904-2305=3
+GridPoint: 1904-2305=1
+GridSystem: 1904-2305=2
+Group: 1904=4 1916-2001=5 2004-2301=6 2302-2305=7
+Guide: 1904-2305=2
+HingeASCE4113: 2105-2305=3
+HingeASCE4117: 2105-2305=5
+HingeASCE4123: 2121-2305=1
+HingeCaltrans: 2105-2305=1
+HingeCurveData: 2250-2305=1
+HingeInteractionSurface: 2250-2305=1
+HingeNonlinearProperty: 1904-2305=5
+HingeOverwrite: 1904-2301=2 2302=2/3 2305=3
+HingeParametricPM2M3Concrete: 2250-2305=2
+HingeParametricPM2M3Steel: 2250-2305=2
+HingeProperty: 2105-2120=9 2121=9/10 2205-2240=10 2250=3/10 2300=10 2301=3/10 2302=10 2305=3/10
+HingeSSCurve: 1904-2305=2
+HystereticDamping: 1904-2305=1
+Joint: 1904-2305=8
+JointForceLoad: 1904-2305=1
+JointGroundDisplacementLoad: 2001-2305=2
+JointMass: 2305=2
+JointRestraint: 1904-2305=1
+JoistCapacity: 2305=1
+LLRFCurve: 1904-2305=1
+LLRFPreferences: 1904-2305=1
+Limits: 1904-2305=2
+LinStaticFromRespSpec: 1904-2305=1
+LineBay: 1904-2305=1
+LineSpringProperty: 2001-2305=3
+Link: 2001=2 2250-2305=3
+LinkMultiLinearPoint: 2305=1
+LinkProperty: 1904-2305=8
+LoadAssignment: 1904-2305=2
+LoadCase: 1904-2305=13
+LoadPattern: 1904-2305=4
+MaterialAcceptanceCriteria: 1904-2305=2
+MaterialCurve: 1904-2305=1
+MaterialDamping: 1904-2305=1
+MaterialHeatTransfer: 1904-2305=1
+MaterialProperty: 1904-2305=3
+MaterialPropertyAluminum: 1904-2305=3
+MaterialPropertyColdFormed: 1904-2305=3
+MaterialPropertyConcrete: 1904=9 1916-2305=11
+MaterialPropertyHysteresisParameters: 1904-2305=4
+MaterialPropertyMasonry: 1904-2305=2
+MaterialPropertyOther: 1904-2305=3
+MaterialPropertyRebar: 1904-2305=4
+MaterialPropertySteel: 1904-2305=4
+MaterialPropertyTendon: 1904=4 1916-2305=5
+MaterialTemperature: 1904-2305=4
+MaxMin: 1904-2305=1
+MemberForce: 1904-2250=8 2300-2305=9
+MiscOptions: 1904-2305=6
+ModeShape: 1904-2305=1
+NLLinkAcceptanceCriteria: 1904-2305=1
+NamedFModifier: 2305=1
+NamedFRelease: 2305=1
+NamedShModifier: 2305=1
+Nonlinearity: 1904-2305=2
+PanelZoneProperty: 1904-2305=7
+PerformanceCheckDemandSet: 2305=1
+PerformanceCheckDisplay: 1904-2305=2
+PerformanceCheckNew: 2305=5
+PierSection: 1904-2305=5
+PointName: 1904-2305=1
+PointSpringProperty: 1904-2001=4 2305=5
+PointSpringPropertyLink: 1904-2305=1
+PrinterInfo: 1904-2305=1
+ProjectEnvironment: 1904-2305=1
+ProjectInformation: 1904=4 1916-2305=6
+ProjectStartup: 1904-2305=1
+ProportionalDampingData: 1904-2305=2
+PunchOpenings: 1904-2305=1
+PunchPerimeter: 1904-2305=1
+PunchResult: 1904-2121=1 2205-2305=3
+PunchResults: 1904-2305=2
+ReactionTable: 1916-2250=2 2300-2305=3
+RebarProperty: 1904-2305=1
+ReferencePlane: 2001-2305=2
+ReferencePoint: 2001-2305=2
+RunArray: 1904=10 1916-2305=11
+SDFiberHinge: 1904-2305=1
+SDProperties: 1904-2305=1
+S_ADXF: 1904-2305=2
+S_AnalysisModelInfo: 1904=3 1916-2305=4
+S_AutoDB: 1904-2305=2
+S_AutoDBItem: 1904-2305=1
+S_CaseAndCombos: 2302=1
+S_CompositeColumnDataEurocode4: 2004-2305=1
+S_CompositeColumnPreferencesEurocode4: 2004-2305=1
+S_ConcreteDesignEC2Serviceability: 2250-2302=1 2305=2
+S_ConcreteShellPreferences: 2302-2305=1
+S_ConcreteShellPreferencesEurocode2: 2302-2305=1
+S_CoreBraceBRBo: 1904-2305=1
+S_CoreBraceBRBx: 1904-2305=2
+S_DBTableNamedSet: 1904-2305=2
+S_DXSettings: 1904-2305=1
+S_FrameAutoMesh: 1904-2305=1
+S_MassSource: 1904-2305=4
+S_PTStressCheck: 1904-2305=1
+S_PTStressCheckData: 1904=1/2 1916-2305=2
+S_RebarLayer: 1904-2305=2
+S_RebarLayerNew: 1904-2305=2
+S_RebarSelectionRules: 1904-2305=1
+S_SDCaltransConcreteRegion: 2305=1
+S_SDCaltransConcreteRing: 2305=1
+S_SDCaltransObject: 1904-2305=1
+S_SDFiber: 1904-2305=1
+S_SDFiberHinge: 1904-2305=1
+S_SDFiberLayout: 1904-2305=1
+S_SDInteractionCurves: 1904-2305=2
+S_SDMaterialModel: 1904-2305=1
+S_SDPiePieArcObject: 1904-2305=1
+S_SDProperties: 2001=2 2250-2305=3
+S_SDRebar: 2001=1 2250-2305=2
+S_SDRebarEuro2004: 2001-2305=1
+S_SDRebarObject: 1904-2305=3
+S_SDRefObject: 1904-2305=1
+S_SDSection: 2001=4 2250-2305=5
+S_SDSectionObject: 1904-2305=2
+S_SDSolidObject: 2001=5 2250-2305=6
+S_SDStructSteelObject: 1904-2305=2
+S_SSCurve: 1904-2305=1
+S_SectTimeDependentParam: 1904-2305=1
+S_Span: 1904-2305=1
+S_StripSegment: 1904-2305=2
+S_StripSpan: 1904-2305=1
+S_StripSpanDesignData: 1904-2305=1
+S_StripSpanPoint: 1904-2305=1
+S_StripSpanResult: 1904=2 2302-2305=3
+S_StripStation: 1904-2305=2
+S_StripStationCut: 1904-2305=1
+S_StripStationCutDesign: 1904=5 2302-2305=6
+S_Support: 1904-2305=1
+S_TendonDatumOffsetForDisplay: 2302-2305=1
+S_TendonDrawingPoint: 2302-2305=1
+S_TendonLoad: 2302-2305=1
+S_TendonLossDetailed: 2302-2305=1
+S_TendonLossSimple: 2302-2305=1
+S_TendonObject: 2302-2305=4
+S_TendonSpan: 2302-2305=2
+S_TendonSupport: 2302-2305=1
+S_TimeDependentConcreteACI209R92: 1904-2305=1
+S_TimeDependentConcreteAS36002009: 1904-2305=2
+S_TimeDependentConcreteCEBFIP2010: 1904-2305=1
+S_TimeDependentConcreteCEBFIP90: 1904-2305=1
+S_TimeDependentConcreteEurocode22004: 1904-2305=1
+S_TimeDependentConcreteGL2000: 1904-2305=1
+S_TimeDependentConcreteNZS31012006: 1904-2305=2
+S_TimeDependentConcreteUser: 1904-2305=3
+S_TimeDependentConcreteUserCreep: 1904-2305=1
+S_TimeDependentConcreteUserCurvePoint: 1904-2305=1
+S_TimeDependentConcreteUserShrinkage: 1904-2305=1
+S_TimeDependentConcreteUserStiffness: 1904-2305=1
+S_WallHingeReinforcement: 1904=1 1916-2305=2
+S_WallPierAcceptance: 1904-2305=1
+S_WebOpening: 2206-2305=2
+SectionCut: 2305=1
+SectionCutQuad: 2305=1
+SectionPolygon: 1904-2305=1
+SectionPolygonPoint: 1904-2305=1
+SectionRebar: 1904-2305=2
+SelectedStory: 1904-2001=1 2301-2305=2
+SelectedStoryList: 1904-2305=1
+Shell: 1904=26 1916-2103=28 2120-2301=29 2302-2305=30
+ShellCrackSec: 2001=3
+ShellEdgeRelease: 1904-2305=1
+ShellJointOffset: 1904-2305=2
+ShellMass: 2121-2305=1
+ShellModifier: 2001-2305=1
+ShellNonUniformLoad: 2001-2305=2
+ShellProperty: 1904=7 1916-2120=8 2121=8/9 2205-2240=9 2250=9/10 2300-2305=10
+ShellPropertyLayer: 2305=4
+ShellRebarRatio: 1904-2305=2
+ShellTemperatureLoad: 1904-2305=2
+ShellUniformLoad: 1904-2305=1
+ShellUniformLoadSet: 1904-2305=1
+ShellUniformLoadSetLoad: 1904-2305=1
+ShellWindPressureLoad: 2305=1
+Show: 1904=22 1916-2250=24 2300-2305=25
+SlabDesign: 1904=1 1916-2305=2
+SolutionControl: 1904-2305=6
+SpandrelEnvelope: 2250=2 2301=3
+SpandrelOverwrite: 2001-2250=3 2301-2305=4
+Stage: 1904-2305=1
+Standard: 1904-2305=1
+Standards: 1904-2305=1
+StaticShape: 1904-2305=3
+SteelColors: 1904-2305=1
+SteelEnvelopes: 2001=2
+SteelJoistDesign: 1904-2305=1
+SteelJoistPreferences: 1904-2120=1 2121=1/4 2205-2305=4
+SteelOverwrite: 2001=8
+SteelPreferences: 1904=12 1916-2206=13 2240-2302=14 2305=15
+Story: 1904=2 1916-2305=3
+StoryDiaphragm: 1904-2305=1
+StoryStiffness: 1904-2305=1
+StressStrainCurve: 1904-2121=5 2205=6 2206-2305=7
+THSCALING: 1904-2305=3
+TargetForce: 1904-2305=1
+TemperatureLoad: 1904=1 2001-2305=2
+TendonProp: 1904-2305=1
+TimeIntegration: 1904-2305=1
+TimeOptimization: 2305=2
+TimeValuePair: 1904-2305=2
+Tower: 1904=1 1916-2305=3
+UndeformedGeometryData: 1904-2305=2
+UsageInfo: 1904-2305=1
+UserLateralLoadSet: 1904-2305=1
+VectorSpecification: 1904-2305=1
+WDEditedParts: 1904-2305=1
+WalkingVibration: 2305=3
+WallDesign: 1904-2305=1
+WallDesignerObject: 1904-2305=2
+WallEnvelope: 2001=7 2250-2301=13 2302=15/16 2305=16
+WallLegArray: 1904-1916=3 2001-2305=4
+WallLegGeometryArray: 2305=2
+WallLegMaterialArray: 1904-2305=1
+WallOverwrite: 1904-2001=5 2250=9 2301=9/10 2302-2305=10
+WallPier: 1904-2305=3
+WallPreferences: 1904=6 1916-2120=7 2121=7/8 2205=8 2206-2250=9 2300=10 2301=10/11 2302-2305=11
+WallSection: 1904-2001=2 2250-2305=3
+WallSpandrel: 1904-2305=3
+WindExposure: 1904-2305=1
+WindExposureSet: 1904-2305=1
+WindOverwrite: 1904-2305=1
+WindowState: 1904-2305=10
+ju+i: 2250-2305=1

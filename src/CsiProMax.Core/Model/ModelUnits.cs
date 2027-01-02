@@ -85,7 +85,10 @@ public static partial class ModelUnits
         ["SLABRIBWIDTHTOP"] = Dim.Len, ["SLABRIBWIDTHBOTTOM"] = Dim.Len, ["SLABRIBSPACING"] = Dim.Len, ["SLABRIBSPACING1"] = Dim.Len, ["SLABRIBSPACING2"] = Dim.Len, ["SLABRIBSPACINGDIR1"] = Dim.Len, ["SLABRIBSPACINGDIR2"] = Dim.Len, ["OVERALLDEPTH"] = Dim.Len,
         ["WALLLENGTH"] = Dim.Len, ["TOTALTHICK"] = Dim.Len, ["PLATETHICK"] = Dim.Len, ["FLANGEPLATETHICK"] = Dim.Len, ["TIEBARDIAMETER"] = Dim.Len, ["TIEBARSPACING"] = Dim.Len,
         ["SHEARSTUDDIAM"] = Dim.Len, ["SHEARSTUDHEIGHT"] = Dim.Len, ["MEMBRANETHICKNESS"] = Dim.Len, ["BENDINGTHICKNESS"] = Dim.Len, ["DIA"] = Dim.Len,
-        ["ANCHORSLIP"] = Dim.Len, ["LENGTHOFFI"] = Dim.Len, ["LENGTHOFFJ"] = Dim.Len, ["MAXSTASPC"] = Dim.Len, ["FLOORMESHMAXSIZE"] = Dim.Len,
+        ["ANCHORSLIP"] = Dim.Len, ["LENGTHOFFI"] = Dim.Len, ["LENGTHOFFJ"] = Dim.Len, ["MAXSTASPC"] = Dim.Len, ["NPCLEARLENGTH"] = Dim.Len, ["PZDOUBLER"] = Dim.Len, ["PZKMAJOR"] = Dim.Moment, ["PZKMINOR"] = Dim.Moment,
+        ["PZUSERMAJORNLLINEARSTIFFNESS"] = Dim.Moment, ["PZUSERMINORNLLINEARSTIFFNESS"] = Dim.Moment, ["PZUSERMAJORMOMENTSF"] = Dim.Moment, ["PZUSERMINORMOMENTSF"] = Dim.Moment,
+        ["IOMOMENTMAJOR"] = Dim.Moment, ["LSMOMENTMAJOR"] = Dim.Moment, ["CPMOMENTMAJOR"] = Dim.Moment, ["IOMOMENTMINOR"] = Dim.Moment, ["LSMOMENTMINOR"] = Dim.Moment, ["CPMOMENTMINOR"] = Dim.Moment,
+        ["FLOORMESHMAXSIZE"] = Dim.Len,
         ["WALLMESHMAXSIZE"] = Dim.Len, ["MERGETOL"] = Dim.Len, ["MINLONGSPACING"] = Dim.Len, ["MAXLONGSPACING"] = Dim.Len, ["MINTRANSSPACING"] = Dim.Len,
         ["MINDEPTHFORCAMBER"] = Dim.Len, ["MINWEBTHICKFORCAMBER"] = Dim.Len, ["MINSPANFORCAMBER"] = Dim.Len, ["CAMBERIGNORE"] = Dim.Len,
         ["CAMBERABSMAX"] = Dim.Len, ["CAMBERINTERVAL"] = Dim.Len, ["PTCGSTOP"] = Dim.Len, ["PTCGSBOTEXT"] = Dim.Len, ["PTCGSBOTINT"] = Dim.Len,
@@ -206,6 +209,11 @@ public static partial class ModelUnits
                 if (double.TryParse(system.Extra[i], NumberStyles.Float, Inv, out var v)) system.Extra[i] = Text(v * K(Dim.Len));
         }
         foreach (var p in m.Points) { p.X = S(p.X, Dim.Len); p.Y = S(p.Y, Dim.Len); p.Below = S(p.Below, Dim.Len); }
+        if (m.Undeformed is { } moved)
+        {
+            moved.Largest = S(moved.Largest, Dim.Len);
+            foreach (var j in moved.Joints) (j.Original, j.Now) = ([.. j.Original.Select(v => S(v, Dim.Len))], [.. j.Now.Select(v => S(v, Dim.Len))]);
+        }
         foreach (var w in m.WorkPlanes ?? []) w.Points = w.Points.Select(p => p.Select(v => S(v, Dim.Len)).ToArray()).ToList();
         // ETABS's other objects: curves, user meshes, reference points and planes, dimension lines, developed elevations.
         double[] L(double[] p) => p.Select(v => S(v, Dim.Len)).ToArray();
@@ -254,6 +262,10 @@ public static partial class ModelUnits
         m.Controls = m.Controls.Select(l => RawLine(l, "CONTROLS", K)).ToList();
         Tables(m.DefinitionTables, K);
         Tables(m.Kept, K);
+        // A drawn cable's, tendon's, link's or solid's new joints are their places (SapOtherObjects.Placeholder).
+        foreach (var r in SapOtherObjects.Kinds.SelectMany(k => SapOtherObjects.Kept(m, SapOtherObjects.Connectivity(k))))
+            foreach (var (k, v) in r.ToList())
+                if (SapOtherObjects.PlaceholderAt(v) is { } p) r[k] = SapOtherObjects.Placeholder([.. p.Select(c => c * K(Dim.Len))]);
         if (m.Carried is { } carried) Tables(carried.Rows, K);
         if (m.Extras is { } x)
         {
@@ -271,6 +283,7 @@ public static partial class ModelUnits
             }
         }
         m.Units = new Units { Force = to.Force, Length = to.Length, Temperature = to.Temperature };
+        m.GeneratedHinges = GeneratedHinges.WithBars(m, m.GeneratedHinges, model);
         return m;
     }
 
@@ -418,6 +431,9 @@ public static partial class ModelUnits
         Add(force, d.F); Add(length, d.L); Add("°" + (TempC(u.Temperature) == 1 ? "C" : "F"), d.T);
         return (over.Count == 0 ? "1" : string.Join("-", over)) + (under.Count == 0 ? "" : "/" + string.Join("/", under));
     }
+
+    /// <summary>A program's own tables in other units.</summary>
+    internal static void Tables(Dictionary<string, List<Dictionary<string, string>>> tables, Units from, Units to) => Tables(tables, d => Factor(d, from, to));
 
     private static void Tables(Dictionary<string, List<Dictionary<string, string>>>? tables, Func<Dim, double> k)
     {

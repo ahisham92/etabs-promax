@@ -460,6 +460,22 @@ internal static class NumericResults
             foreach (var (call, kind, at) in _few.Where(k => k.Call is "AreaForceShell" or "AreaJointForceShell").ToList())
             {
                 if (!Solved!.Has(call, cases[at])) continue;
+                // A very large model's: other elements than the first few, twice as many, instead of all. ETABS needs about half a minute for each load case of every
+                // element of the large building, and its own files give them all by the same rule (fault F105, 2027-01-02).
+                if (Solved.Sample(call, WiderSample) is { Count: > 0 } wider)
+                {
+                    var (some, asked) = Few(main, call, cases[at], wider, out var silent);
+                    if (asked.Count < Math.Min(LeastFew, wider.Count)) { said.Add($"{call} for {cases[at]} is checked for a few elements only: {main.Program.Name} did not give more ({silent ?? "no answer"})."); break; }
+                    var odd = Solved.Rest(call).Count;
+                    var other = Solved.Prove(call, kind, cases[at], some, asked);
+                    TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}, {asked.Count} more elements: {other ?? "the same"}");
+                    // a few of them differ: then every one is looked at, as before
+                    if (other is not null || Solved.Rest(call).Count == odd)
+                    {
+                        said.Add(other is null ? $"{call} worked out from the displacements is {main.Program.Name}'s own, checked on {asked.Count} more elements for {cases[at]}." : $"{call} is not {main.Program.Name}'s and is not shown for its {kind} load cases: what was worked out for {cases[at]} differs ({other}).");
+                        continue;
+                    }
+                }
                 if (!Read(main, call, [at], out var why, out _) || !InFolder(folder, call, at)) { said.Add($"{call} for {cases[at]} is not checked for every element: {main.Program.Name} did not give it ({why ?? _diskFull ?? "no answer"})."); break; }
                 var before = Solved.Rest(call).Count;
                 var differs = Solved.Prove(call, kind, cases[at], Load(folder, call, at));
@@ -504,7 +520,6 @@ internal static class NumericResults
                         TraceLine($"{c} ({kind}, {cases[at]}) worked out against {main.Program.Name} for {asked.Count} elements: {off ?? "the same"}");
                         said.Add(off is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row for {asked.Count} elements spread over the model."
                             : $"{c} for {cases[at]} is not {main.Program.Name}'s and is not shown: what was worked out differs ({off}).");
-                        if (off is null && OtherModes(main, c, at) is { } few) said.Add(few);
                         continue;
                     }
                     if (why is null && !InFolder(folder, c, at) && !Read(main, c, [at], out why, out _)) silent = why;
@@ -514,8 +529,12 @@ internal static class NumericResults
                     said.Add(differs is null ? $"{c} (modes load cases) worked out from the displacements is {main.Program.Name}'s own, checked on {cases[at]} row by row." : $"{c} for {cases[at]} is {main.Program.Name}'s: what was worked out is not the same ({differs}).");
                     // the worked out rows have every mode, the program's the first one: those are shown when they are the same
                     if (differs is null) WhenFree(() => File.Delete(CaseFile(folder, c, at)));
-                    if (differs is null && OtherModes(main, c, at) is { } others) said.Add(others);
                 }
+            // The elements that are not worked out, for every modal load case: a second one had none of them, as only the first is set against the program
+            // (the PC's full test of 0.5.3, 2027-01-02, fault F8: RS22's case MU, 1,416 rows of SAP2000's 1,488).
+            foreach (var c in Solved.Calls.OrderBy(c => Array.IndexOf(Order, c)).ToList())
+                for (var at = 0; at < cases.Count && silent is null; at++)
+                    if (Solved.MemberModes(c, cases[at]) && OtherModes(main, c, at) is { } others) said.Add(others);
             // A call read from the program whole has the first mode only, and every later mode was picked empty (an ETABS 21.2 example with a
             // deck and a steel beam, 2026-12-31: 40 rows of 480). Those are read again with every mode.
             foreach (var c in _calls.OrderBy(c => Array.IndexOf(Order, c)).ToList())
@@ -567,6 +586,8 @@ internal static class NumericResults
 
         /// <summary>The fewest elements of <see cref="SolvedResults.Sample"/> that say anything of a whole model, and how long one call's are asked for.</summary>
         private const int LeastFew = 10;
+        /// <summary>How many elements the last check takes of a model of so many that all would take ETABS minutes.</summary>
+        internal static int WiderSample { get; set; } = 120;
         internal static TimeSpan FewTime { get; set; } = TimeSpan.FromSeconds(60);
 
         /// <summary>
@@ -703,6 +724,33 @@ internal static class NumericResults
             { GiveUp(main, call, $"{odd.Count:N0} elements are not worked out ({Solved.OddWhy(call)}), and {(ex as TargetInvocationException)?.InnerException?.Message ?? ex.Message}"); }
         }
 
+        /// <summary>
+        /// The elements too flat to work out to every digit whose values are the program's all the same, to one in a hundred thousand of their largest, in a load case of each
+        /// kind: they are not read for every load case. On the large building the 39 flat shells of 120,365 took 67 s for 108 load cases (fault F105; Ahmed 2027-01-01: a
+        /// difference like 100.001 against 100 is fine).
+        /// </summary>
+        private List<string> Near(ICsiLink main, string call, IReadOnlyList<string> elements)
+        {
+            var names = Solved!.OneOfEach(call);
+            if (names.Count == 0 || elements.Count < 4) return [];
+            var mine = new Dictionary<string, Dictionary<string, Read>>(StringComparer.Ordinal);
+            try
+            {
+                foreach (var c in names) mine[c] = Solved.Of(call, c, elements);
+                var near = new List<string>();
+                foreach (var e in elements)
+                {
+                    var split = Split(Call(main, call, names, [], e, 1), names);
+                    if (names.All(c => mine[c].TryGetValue(e, out var m) && SolvedResults.Near(split[c], m, Solved.Times(call)))) near.Add(e);
+                }
+                TraceLine($"{call}: {near.Count} of {elements.Count} very flat elements are {main.Program.Name}'s own to one in {1 / SolvedResults.Close:N0} for {string.Join(", ", names)} ({_rest.ElapsedMilliseconds} ms so far)");
+                if (near.Count > 0) SolvedNotes.Add($"{call}: {near.Count} very flat element{(near.Count == 1 ? "" : "s")} worked out as the others: {main.Program.Name}'s own to one in {1 / SolvedResults.Close:N0}, checked on {string.Join(", ", names)}.");
+                return near;
+            }
+            catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or ArgumentException or KeyNotFoundException or TargetInvocationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or System.Runtime.InteropServices.COMException)
+            { return []; } // read as before, where any trouble is said
+        }
+
         /// <summary>How long the elements that differ are read for, all calls together, before the rest are only named.</summary>
         internal static TimeSpan RestTime { get; set; } = TimeSpan.FromSeconds(60);
         private readonly System.Diagnostics.Stopwatch _rest = new();
@@ -714,6 +762,12 @@ internal static class NumericResults
             // a call whose every load case is the program's own has no elements left to read
             if (elements.Count == 0 || at.Count == 0) return;
             _rest.Start();
+            if (!Solved.EachCase && Near(main, call, elements) is { Count: > 0 } near)
+            {
+                Solved.Settle(call, near);
+                elements = elements.Except(near).ToList();
+                if (elements.Count == 0) { _rest.Stop(); return; }
+            }
             var parts = at.ToDictionary(i => i, _ => new List<(string, Read)>());
             string? why = null;
             var read = new List<string>();
@@ -1506,7 +1560,7 @@ internal static class NumericResults
             foreach (var n in joint)
             {
                 var mine = new List<string>();
-                all[n] = ResultsCheck.IsFrameDesignForces(n) ? DesignForces.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : FrameStresses.Is(n) ? FrameStresses.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
+                all[n] = DesignForces.Is(n) ? DesignForces.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : FrameStresses.Is(n) ? FrameStresses.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos) : JointTables.Table(folder, stamp, index.Cases, n, cases, notes, mine, text, combos);
                 both = both.Intersect(mine).ToList();
             }
             served?.AddRange(both);

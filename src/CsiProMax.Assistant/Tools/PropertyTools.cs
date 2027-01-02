@@ -92,7 +92,7 @@ public static class PropertyTools
                 if (ToolPrograms.SafeShapeRefusal(link.Model, Was(a) ?? a.Need("name"), a.Need("shape")) is { } noShape) throw new ToolInputException(noShape);
                 var dims = Values(a, "dims", true); var mods = Values(a, "modifiers", true);
                 Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.FrameModifiers, mods); return 0; });
-                CheckExtras(a, PropertyDefs.FrameExtraFields(a.Need("shape")), "A " + a.Need("shape") + " section");
+                CheckExtras(a, [.. PropertyDefs.FrameExtraFields(a.Need("shape")), .. a.Need("shape") == "Auto Select" ? new[] { "Color" } : []], "A " + a.Need("shape") + " section");
                 var shape = a.Need("shape");
                 var fields = a.TryGetProperty("extras", out var ex0) && ex0.ValueKind == JsonValueKind.Object
                     ? ex0.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString()) : new Dictionary<string, string>();
@@ -302,6 +302,14 @@ public static class PropertyTools
             "SAP2000's Assign > Solid > Switch Faces (Modify Solid Faces): two faces (1 to 6) of the solids switched as SAP2000 26.3 does it (its corner order for each pair, P24); move (default true) keeps the surface springs' face numbers, false leaves them on the same corners under the face number those corners now make.",
             """{"type":"object","required":["objects","face","with"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"face":{"type":"integer"},"with":{"type":"integer"},"move":{"type":"boolean"}}}""",
             Ask.Changes, SwitchSolidFaces, a => "Switch solid faces"),
+        new("merge_duplicates",
+            "SAP2000's Edit > Merge Duplicates: of frames or areas on the same points the first of each group stays and the others are deleted. 'merge' lists what is added to the one that stays: point (frame point loads), distributed (frame distributed loads), mass (added mass); its other assignments stay its own.",
+            """{"type":"object","properties":{"frames":{"type":"array","items":{"type":"array","items":{"type":"string"}},"description":"groups of label@story, the one that stays first"},"areas":{"type":"array","items":{"type":"array","items":{"type":"string"}}},"merge":{"type":"array","items":{"type":"string","enum":["point","distributed","mass"]}}}}""",
+            Ask.Always, MergeDuplicates, a => "Merge duplicate objects"),
+        new("divide_solids",
+            "SAP2000's Edit > Edit Solids > Divide Solids: each solid cut into pieces along its own edges, 'between_2_and_4', 'between_1_and_3' and 'between_5_and_6' of them between those faces (2 each when left out). Every piece keeps the solid's property, assignments, loads and groups; a spring or pressure on a face stays on the pieces at that face.",
+            """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"between_2_and_4":{"type":"integer"},"between_1_and_3":{"type":"integer"},"between_5_and_6":{"type":"integer"}}}""",
+            Ask.Changes, DivideSolids, a => $"Divide {a.Texts("objects").Count} solids"),
         new("assign_joint_data",
             "Assigns to joints (point@story) what Assign > Joint offers: restraint (any of UX UY UZ RX RY RZ; [] frees the joint) and spring (a point spring property; \"\" takes it off); tables: rows of the program's own assignment tables the other fields do not cover, by full table name, e.g. {\"Joint Assignments - Additional Mass\": [{\"MassXY\": \"2\"}]} (property_definitions lists them under assign_tables; [] takes a table off). unique_name: a new unique name for one object, as typed over in its Information form. special true keeps a joint nothing stands on (the Information form's Special Joint).",
             """{"type":"object","required":["objects"],"properties":{"objects":{"type":"array","items":{"type":"string"}},"restraint":{"type":"array","items":{"type":"string"}},"spring":{"type":"string"},"tables":{"type":"object"},"unique_name":{"type":"string"},"special":{"type":"boolean"}}}""",
@@ -429,6 +437,9 @@ public static class PropertyTools
         return s;
     }
 
+    static bool HasHinge(StructuralModel m, string label, string story) => PropertyDefs.HingesOf(m, label, story).Count > 0
+        || m.LineOn(label, story)?.Tables?.Any(t => t.Value.Count > 0 && t.Key.StartsWith("Frame Hinge Assigns ", StringComparison.OrdinalIgnoreCase) && !t.Key.Contains("Overwrites", StringComparison.OrdinalIgnoreCase)) == true;
+
     private static JsonNode AssignFrames(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -455,6 +466,14 @@ public static class PropertyTools
         if (hingeLines is not null && m0.Target == "sap2000" && hingeLines.Any(x => x.TrimStart().StartsWith("AUTOHINGETYPE", StringComparison.OrdinalIgnoreCase)))
             throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), so these lines are not its own: give 'hinges' (M3 on a concrete beam is saved as ASCE 41-17's), its own hinge table in 'tables', or a user defined hinge (HINGEPROP).");
         var tables = AssignRows(a);
+        // A composite beam's or column's and a joist's overwrites are kept in the design the frame has: one designed another way was refused
+        // at the save, with no word of what to do (the form test, 2027-01-02).
+        if (m0.Target == ProgramOptions.Etabs)
+            foreach (var (words, design) in new[] { ("Composite Beam Design Overwrites - ", "Composite Beam Design"), ("Composite Column Design Overwrites - ", "Composite Column Design"), ("Steel Joist Design Overwrites - ", "Steel Joist Design") })
+                if (tables?.Any(t => t.Value.Count > 0 && t.Key.StartsWith(words, StringComparison.OrdinalIgnoreCase)) == true)
+                    foreach (var (label, story) in objects)
+                        if (m0.LineOn(label, story) is { } line && (DesignChoices.ProcedureOf(line) ?? (ObjectIds(m0).GetValueOrDefault(new(EdbObjectIds.Kind.Frame, label, story))?.Guid is { Length: > 0 } guid ? EdbModel.WorkedOut(guid, line.Section)?.Procedure : null)) is { } has && has != design)
+                            throw new ToolInputException($"{label} at {story} has {has}, so {design} has no overwrites for it: give it that design first in Design > Overwrite Frame Design Procedure.");
         var unique = UniqueName(a, m0, objects, EdbObjectIds.Kind.Frame);
         Dictionary<string, double>? fixity = Has(a, "partial_fixity") ? Values(a, "partial_fixity", true).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value, StringComparer.Ordinal) : null;
         var reverse = a.Text("reverse", "").Trim().ToLowerInvariant();
@@ -471,6 +490,15 @@ public static class PropertyTools
                 if (m0.LineAssigns.Count(y => y.Label == label) > 1) throw new ToolInputException($"{label} is on more than one story: reversing it would reverse every one of them. Select it on every story, or give it its own label first.");
             }
         if (tables is not null) Core(() => { AssignTables.Set(new LineAssign(), tables); return 0; });
+        // The programs keep these for a frame of a nonprismatic section only: ETABS took the row for another and kept nothing (forms-054, N1 and N2).
+        if (m0.Target != ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals(AssignTables.Nonprismatic, StringComparison.OrdinalIgnoreCase)) == true
+            && objects.FirstOrDefault(o => m0.FrameSections.Find(s => s.Name == m0.LineOn(o.Item1, o.Item2)?.Section)?.Shape != "Nonprismatic") is { Item1: { } plain })
+            throw new ToolInputException($"{plain} has no nonprismatic section: nonprismatic parameters are for frames of a nonprismatic section. Assign one first.");
+        // Hinge overwrites are about a frame's hinges: on a frame without one they were refused only at the save (form test, 2027-01-02).
+        if (m0.Target == ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals("Frame Hinge Assigns 09 - Hinge Overwrites", StringComparison.OrdinalIgnoreCase)) == true && hinges is not { Count: > 0 } && hingeLines is not { Count: > 0 }
+            && !tables.Any(t => t.Value.Count > 0 && t.Key.StartsWith("Frame Hinge Assigns 0", StringComparison.OrdinalIgnoreCase) && !t.Key.Contains("Overwrites", StringComparison.OrdinalIgnoreCase))
+            && objects.FirstOrDefault(o => !HasHinge(m0, o.Item1, o.Item2)) is { Item1: { } bare } none)
+            throw new ToolInputException($"{bare}@{none.Item2} has no hinge: hinge overwrites are for frames with hinges. Assign its hinges first (Assign > Frame > Hinges).");
         // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (Model-A's B1, 2026-12-24).
         if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
             && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })
@@ -556,6 +584,9 @@ public static class PropertyTools
         return list;
     }
 
+    static readonly HashSet<string> WallAssigns = new(StringComparer.OrdinalIgnoreCase)
+        { "Area Assignments - Wall Hinge Reinforcement", "Area Assignments - Wall Auto Mesh Options", "Area Assignments - Wall Rebar Ratio for Creep Analysis" };
+
     private static JsonNode AssignShells(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -571,6 +602,9 @@ public static class PropertyTools
         if (m0.Target == ProgramOptions.Safe && tables?.Keys.Any(t => t.Equals(SafeKept.RibTable, StringComparison.OrdinalIgnoreCase)) == true
             && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Floor) is { Item1: { } wall })
             throw new ToolInputException($"{wall} is not a slab: rib locations are a slab's only.");
+        // What only a wall has: the programs keep it for walls, so on a floor it was refused at the save (F28, 2027-01-02).
+        if (tables?.FirstOrDefault(t => t.Value.Count > 0 && WallAssigns.Contains(t.Key)) is { Key: { } wallOnly } && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Wall) is { Item1: { } floor })
+            throw new ToolInputException($"{floor} is not a wall: {wallOnly["Area Assignments - ".Length..].ToLowerInvariant()} are a wall's only.");
         Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.ShellModifiers, mods); return 0; });
         return Core(() => link.Edit(m =>
         {
@@ -582,7 +616,14 @@ public static class PropertyTools
                 // A wall of a stack or a floor repeated on other stories: the one made an opening gets a label of its own (SAFE, 2027-01-01).
                 if (opening == true && m.Target == ProgramOptions.Safe) SlabDefs.OwnLabel(m, x);
                 if (opening is { } op) PropertyDefs.Put(x.Extra, "OPENING", op ? "\"Yes\"" : null);
-                if (tables is not null) AssignTables.Set(x, tables);
+                // An opening keeps no section, so one made an area again has none until it is given one.
+                if (opening == false && string.IsNullOrEmpty(x.Section))
+                {
+                    x.Section = "None";
+                    var words = ModelEdit.AreaAssignDefaults(AreaKind.Null);
+                    for (var k = 0; k < words.Count; k += 2) if (PropertyDefs.Value(x.Extra, words[k]) is null) PropertyDefs.Put(x.Extra, words[k], words[k + 1]);
+                }
+                if (tables is not null) { AssignTables.Set(x, tables); if (m.Target is "" or "etabs" or "safe") SurfaceLoads.Take(m, x, tables.Keys); }
                 if (unique is not null) x.UniqueName = unique;
             }
             return (JsonNode)new JsonObject { ["assigned"] = objects.Count };
@@ -849,6 +890,8 @@ public static class PropertyTools
         var ksSi = layer1.Length > 1 && double.TryParse(layer1[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k1) ? k1 : 18000;
         var ks = a.TryGetProperty("ks", out _) ? a.Number("ks") : ksSi / fk * lm * lm * lm;
         var material = a.Text("material", prop.GetValueOrDefault("Material") ?? "4000Psi");
+        // A model without SAP2000's 4000Psi (an older file, one in metric units): its own first concrete, as a footing can't be saved without its material (2027-01-02). // SAP2000 itself
+        if (a.Text("material").Length == 0 && name.Length == 0 && !link.Model.Materials.Exists(x => x.Name.Equals(material, StringComparison.OrdinalIgnoreCase)) && link.Model.Materials.Find(x => x.IsConcrete) is { } concrete) material = concrete.Name;
         return Core(() => link.Edit(m =>
         {
             var (now, said) = kind == "strip"
@@ -1107,7 +1150,9 @@ public static class PropertyTools
             {
                 var (f, g) = (lines[i], lines[i + 1]);
                 // SAP2000 26.3 made area 103 on F1's I and J and F2's J and I (Ahmed's PC 2026-12-04).
-                var x = m.AddArea([f.I, f.J, g.J, g.I], section, diaphragm, null);
+                // Two lines drawn in opposite directions: the second is taken the other way round, or the area's sides cross (full test, 2027-01-02).
+                var opposite = (f.J.X - f.I.X) * (g.J.X - g.I.X) + (f.J.Y - f.I.Y) * (g.J.Y - g.I.Y) + (f.J.Z - f.I.Z) * (g.J.Z - g.I.Z) < 0;
+                var x = m.AddArea(opposite ? [f.I, f.J, g.I, g.J] : [f.I, f.J, g.J, g.I], section, diaphragm, null);
                 made.Add(x.Label + "@" + x.Story);
             }
             return (JsonNode)new JsonObject { ["areas"] = made, ["section"] = section };
@@ -1149,6 +1194,30 @@ public static class PropertyTools
         if (face is < 1 or > 6 || with is < 1 or > 6) throw new ToolInputException("A solid has faces 1 to 6.");
         var move = !a.TryGetProperty("move", out var mv) || mv.ValueKind != JsonValueKind.False;
         return Core(() => link.Edit(m => { SapOtherObjects.SwitchFaces(m, names, face, with, move); return (JsonNode)new JsonObject { ["switched"] = names.Count }; }));
+    }
+
+    private static JsonNode MergeDuplicates(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        List<IReadOnlyList<string>> Groups(string key) => a.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Array
+            ? v.EnumerateArray().Select(g => g.ValueKind == JsonValueKind.Array ? (IReadOnlyList<string>)g.EnumerateArray().Select(x => x.ToString()).ToList() : throw new ToolInputException($"'{key}' is a list of groups, each a list of label@story.")).ToList() : [];
+        var (frames, areas, merge) = (Groups("frames"), Groups("areas"), a.Texts("merge"));
+        if (frames.Concat(areas).All(g => g.Count < 2)) throw new ToolInputException("Give the groups of objects on the same points.");
+        bool On(string k) => merge.Contains(k);
+        // Checked on a copy first: a refusal leaves the model as it was.
+        int Do(StructuralModel m) => SapObjectLoads.Merge(m, false, frames, On("point"), On("distributed"), On("mass")) + SapObjectLoads.Merge(m, true, areas, false, false, On("mass"));
+        Core(() => Do(ModelFile.FromJson(ModelFile.ToJson(link.Model))));
+        return new JsonObject { ["merged"] = link.Edit(Do) };
+    }
+
+    private static JsonNode DivideSolids(JsonElement a, ICsiLink e)
+    {
+        var link = Offline(e);
+        var names = a.Texts("objects");
+        if (names.Count == 0) throw new ToolInputException("Give the solids.");
+        int[] n = [a.Whole("between_2_and_4", 2), a.Whole("between_1_and_3", 2), a.Whole("between_5_and_6", 2)];
+        if (n.Any(x => x is < 1 or > 100)) throw new ToolInputException("The numbers of solids are whole numbers from 1 to 100.");
+        return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["solids"] = new JsonArray(SapOtherObjects.Divide(m, names, n[0], n[1], n[2]).Select(s => (JsonNode)s).ToArray()) }));
     }
 
     /// <summary>The tables argument: rows by table name; true and false become Yes and No, as the tables hold them.</summary>
@@ -1254,6 +1323,13 @@ public static class PropertyTools
             for (var i = 0; i + 1 < line.Count; i += 2)
                 words[line[i]] = (words.TryGetValue(line[i], out var had) ? had + "," : "") + E2k.E2kText.Unquote(line[i + 1]);
         return new(words.Select(w => KeyValuePair.Create(w.Key, (JsonNode?)w.Value)));
+    }
+
+    // The rows an area's loads make, beside those of its assignments.
+    private static JsonNode WithLoads(Dictionary<string, List<Dictionary<string, string>>> loads, JsonNode tables)
+    {
+        foreach (var (table, rows) in loads) tables[table] = JsonSerializer.SerializeToNode(rows);
+        return tables;
     }
 
     private static JsonNode TablesOf(Assign a) => JsonSerializer.SerializeToNode(AssignTables.Shown(a)) ?? new JsonObject();
@@ -1407,9 +1483,9 @@ public static class PropertyTools
                 o["words"] = own is null ? new JsonObject() : WordsOf(own);
                 if (own is not null && kind != EdbObjectIds.Kind.Joint)
                 {
-                    // What the program itself worked out for the frame's design, for its overwrites form (from the .EDB last read).
-                    if (own is LineAssign line && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
-                        o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, line, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
+                    // What the program itself worked out for the object's design, for its overwrites form (from the .EDB last read).
+                    if (own is LineAssign or AreaAssign && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
+                        o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, (own as LineAssign)?.Section ?? (own as AreaAssign)?.Section, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
                     string? chosen = m.Target == ProgramOptions.Etabs && own is LineAssign its ? DesignChoices.ProcedureOf(its) : null;
                     // Its automatic end offsets (shares of its length) and the rebar ratio of its design, as ETABS keeps them in that .EDB. // ETABS itself
                     if (m.Target == ProgramOptions.Etabs && id?.Guid is { Length: > 0 } of && EdbModel.WorkedOut(of, (own as LineAssign)?.Section ?? (own as AreaAssign)?.Section) is var (endI, endJ, rebar, procedure, size))
@@ -1456,7 +1532,7 @@ public static class PropertyTools
                         ["diaphragm"] = ar.Diaphragm ?? "", ["opening"] = PropertyDefs.Value(ar.Extra, "OPENING") is { } op && op.Trim('"').Equals("Yes", StringComparison.OrdinalIgnoreCase),
                         ["angle"] = Num(PropertyDefs.Value(ar.Extra, "ANG")), ["mesh"] = PropertyDefs.Value(ar.Extra, "OBJMESHTYPE")?.Trim('"') ?? "",
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
-                        ["tables"] = TablesOf(ar),
+                        ["tables"] = m.Target is "" or "etabs" or "safe" ? WithLoads(SurfaceLoads.Rows(m, ar), TablesOf(ar)) : TablesOf(ar),
                     }, EdbObjectIds.Kind.Shell, label, story, ar));
                 else if (kind is "" or "joint" && m.PointOn(label, story) is { } p)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));

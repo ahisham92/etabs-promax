@@ -104,8 +104,7 @@ public static class WallOpenings
                     (double, double) P(double u) => (rect.X1 + cx * u, rect.Y1 + cy * u);
                     var (ax, ay) = P(us[i]); var (bx, by) = P(us[i + 1]);
                     var (top, names, below) = Place(m, [(ax, ay, zs[k]), (bx, by, zs[k]), (bx, by, zs[k + 1]), (ax, ay, zs[k + 1])], story);
-                    var piece = ModelEdit.NextName(m.Areas.Select(a => a.Label).Append(label), "W"); // never the divided wall's own label
-                    m.Areas.Add(new AreaObject { Label = piece, Kind = AreaKind.Wall, PointNames = names, StoriesBelow = below });
+                    var piece = m.AreaShape(AreaKind.Wall, [.. names], [.. below], top, "W", label).Label; // never the divided wall's own label
                     m.AreaAssigns.Add(new AreaAssign
                     {
                         Label = piece, Story = top, Section = assign.Section, Diaphragm = assign.Diaphragm,

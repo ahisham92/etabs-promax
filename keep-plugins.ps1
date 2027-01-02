@@ -34,6 +34,7 @@ param(
     [switch]$Register,
     [switch]$Unregister,
     [switch]$Remove,
+    [switch]$PassThru,      # with -Remove: what was found per program comes back as objects (install.ps1 says it)
     [switch]$Quiet,
     [int]$Every = 60,
     # For tests: folders that stand in for %LOCALAPPDATA%\Computers and Structures and %LOCALAPPDATA%\CsiProMax.
@@ -376,8 +377,17 @@ function Test-Installed { if (-not $Folder) { return $false }; foreach ($p in $p
 # Remembered per settings file between looks, so the log says once that a program is open and the list waits for it.
 $script:waiting = @{}
 
+# True on a PC that has CSI ProMax without the AI chat (ai.txt says off): that is the Engine alone, with nothing in the
+# Tools menu of any CSI program (Ahmed 2027-01-02: "the one without AI becomes just engine only").
+function Test-EngineOnly {
+    $file = if ($StateRoot) { Join-Path $StateRoot 'ai.txt' } else { $null }
+    if (-not $file -or -not (Test-Path -LiteralPath $file)) { return $false }
+    try { @('off', 'no', 'false', '0', 'no-ai', 'noai') -contains ([IO.File]::ReadAllText($file)).Trim().ToLowerInvariant() } catch { $false }
+}
+
 # One look at every program: CSI ProMax added back where it is missing.
 function Invoke-Look {
+    if (Test-EngineOnly) { Say 'This PC has CSI ProMax without the AI chat (the Engine alone), so nothing is added to the Tools menus.'; return @() }
     if ($StateRoot -and (Test-Path -LiteralPath (Join-Path $StateRoot 'keep-plugins-off.txt'))) { Say 'keep-plugins-off.txt is there, so the Tools menus are left as they are.'; return @() }
     if (-not (Test-Installed)) { Say "CSI ProMax's plug-in files are not in $Folder, so no Tools menu is changed."; return @() }
     $results = @()
@@ -745,7 +755,7 @@ function Invoke-Remove {
             $status = $edit.Status
             if ($edit.Text) {
                 if (Test-Open $item.Plugin.Program $item.Number) { $status = 'open' }
-                else { Write-Settings $item.Ini $read $edit.Text; Note "$($item.Label): CSI ProMax is taken out of the Tools menu (uninstall)." }
+                else { Write-Settings $item.Ini $read $edit.Text; Note "$($item.Label): CSI ProMax is taken out of the Tools menu." }
             }
             if ($status -ne 'open' -and $status -ne 'others') {
                 $cleared = Clear-SettingsList $item -Removing
@@ -774,7 +784,7 @@ function Show($results, [bool]$removing) {
     }
 }
 
-if ($Remove) { $r = @(Invoke-Remove); Show $r $true; return }
+if ($Remove) { $r = @(Invoke-Remove); Show $r $true; if ($PassThru) { $r }; return }
 if ($Unregister) { Invoke-Unregister; Say 'CSI ProMax no longer keeps the Tools menus.'; return }
 if ($Register) {
     $how = Invoke-Register

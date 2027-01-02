@@ -22,8 +22,68 @@ static class EdbSingleChangeTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // CPM_OLDER_SAVES = a folder, CPM_OLD_VERSIONS = a folder of older .EDBs: each saved in its own version with nothing changed, a new
+        // column, a new beam and a new pattern, for ETABS itself to open (2027-01-02: reading our own file back proves nothing about ETABS).
+        if (Environment.GetEnvironmentVariable("CPM_OLDER_SAVES") is { Length: > 0 } to && Environment.GetEnvironmentVariable("CPM_OLD_VERSIONS") is { Length: > 0 } from)
+            foreach (var path in Directory.EnumerateFiles(from).Order(StringComparer.Ordinal))
+                yield return ($"older saves: {Path.GetFileName(path)} for the program to open", () => OlderSaves(path, to));
         if (Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES") is not { Length: > 0 } folder || Environment.GetEnvironmentVariable("CPM_COMMANDS_MODEL") is not { Length: > 0 } model) yield break;
         yield return ("edb save: single changes, each alone in a model that has the definitions", () => Run(model, folder));
+    }
+
+    // Files of an older version, each changed in that version's own file, for the program itself to open (CPM_OLDER_SAVES, 2027-01-02).
+    static void OlderSaves(string path, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var name = Path.GetFileNameWithoutExtension(path);
+        string To(string what) => Path.Combine(folder, $"{name}-{what}.EDB");
+        File.Copy(path, To("0-original"), true);
+        var file = ProgramModel.Open(path);
+        for (var s = 1; s <= file.File.Sections!.Length; s++) _ = file.Section(s);
+        file.Write(To("1-nothing-changed"));
+        static string[] Real(StructuralModel m) => [m.Stories.Last(s => s.Height > 0).Name];
+        // The same sizes and strengths in every file, whatever its units: 600 x 600 mm, 30 MPa (the PC's question, 2027-01-02).
+        static double L(StructuralModel m, double metres) => metres / ModelUnits.LengthM(m.Units.Length)!.Value;
+        static double F(StructuralModel m, double kn, int perLength) => kn / ModelUnits.ForceKn(m.Units.Force)!.Value * Math.Pow(ModelUnits.LengthM(m.Units.Length)!.Value, perLength);
+        var concrete = ("define_material", (Func<StructuralModel, object>)(m => new { name = "E-CON", fc = F(m, 30000, 2), elastic_modulus = F(m, 3e7, 2), unit_weight = F(m, 25, 3) }));
+        var refused = new List<string>();
+        var singles = new (string, (string Tool, Func<StructuralModel, object> Args)[])[]
+        {
+            ("2-column", [("add_columns", m => new { points = new[] { new[] { L(m, 50.0), L(m, 50.0) } }, stories = Real(m), section = m.FrameSections[0].Name })]),
+            ("3-beam", [("add_beams", m => new { lines = new[] { new[] { L(m, 50.0), L(m, 50.0), L(m, 56.0), L(m, 50.0) } }, stories = Real(m), section = m.FrameSections[0].Name })]),
+            ("4-pattern", [("define_load_pattern", _ => new { name = "CPM-SDL", type = "Super Dead", self_weight = 0 })]),
+            ("5-slab", [concrete, ("define_shell_type", m => Shell("E-SLAB", "slab", "Slab", "ShellThin", "E-CON", L(m, 0.2))),
+                ("add_slabs", m => new { outlines = new[] { new[] { new[] { L(m, 60.0), L(m, 50) }, new[] { L(m, 66.0), L(m, 50) }, new[] { L(m, 66.0), L(m, 56) }, new[] { L(m, 60.0), L(m, 56) } } }, stories = Real(m), section = "E-SLAB" })]),
+            ("6-wall", [concrete, ("define_shell_type", m => Shell("E-WALL", "wall", "", "ShellThin", "E-CON", L(m, 0.25))),
+                ("add_walls", m => new { lines = new[] { new[] { L(m, 70.0), L(m, 50.0), L(m, 76.0), L(m, 50.0) } }, stories = Real(m), section = "E-WALL" })]),
+            ("7-sections", [concrete, ("define_frame_section", m => new { name = "E-COL", kind = "column", depth = L(m, 0.6), width = L(m, 0.6), material = "E-CON" }),
+                ("define_frame_section", m => new { name = "E-BM", kind = "beam", depth = L(m, 0.7), width = L(m, 0.3), material = "E-CON" }),
+                ("define_frame_shape", m => new { name = "E-TEE", shape = "Concrete Tee", material = "E-CON", dims = new { D = L(m, 0.7), B = L(m, 1.2), TF = L(m, 0.2), TW = L(m, 0.3) } })]),
+        };
+        // And all of them in one file, for one look in ETABS a version (Ahmed 2027-01-02).
+        foreach (var (what, steps) in singles.Append(("8-all", [.. singles.SelectMany(s => s.Item2).Where(s => s.Tool != "define_material").Prepend(concrete)])))
+            try
+            {
+                var engine = Engine(path);
+                foreach (var (tool, args) in steps) Tool(engine, tool, args(engine.Model));
+                var r = EdbSave.Save(path, engine.Model, To(what));
+                if (!r.Written || r.Refused.Count > 0) refused.Add(what + ": " + string.Join(" | ", r.Refused));
+            }
+            catch (Exception e) { refused.Add(what + ": " + e.Message); }
+        // What no file of an older version shows: a joint's own mass and temperature, and a hinge definition.
+        try
+        {
+            var model = ProgramModel.Open(path);
+            var edits = new EdbEdits(model);
+            var joint = edits.AddJoint(90, 90, Engine(path).Model.Stories.Max(s => s.Elevation));
+            edits.SetJointMass(joint, [1.5, 1.5, 0, 0, 0, 0]);
+            edits.AddJointTemperature(joint, Engine(path).Model.LoadPatterns[0].Name, 20);
+            edits.AddUserHinge("CPM-M3", new EdbEdits.UserHinge(6, 1, true, true, 0, 0, 0, 0, [(1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [(1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [2, 4, 6], [2, 4, 6], 1, false));
+            model.Write(To("9-assumed"));
+            _ = ProgramModelOpen.ReadItself(To("9-assumed"))!;
+        }
+        catch (Exception e) { refused.Add("9-assumed: " + e.Message); }
+        if (refused.Count > 0) throw new Exception(string.Join("\n", refused));
     }
 
     static void Tool(OfflineEtabs engine, string tool, object args) =>
@@ -48,6 +108,7 @@ static class EdbSingleChangeTests
         if (own.Count < 2) throw new Exception("the model has no two load patterns with cases of their own");
         var (dead, live) = (own[0], own[1]);
         var report = Path.Combine(folder, "single-changes.txt");
+        var firstRefused = new List<string>();
         var ready = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_START") is { Length: > 0 } kept ? kept : null;
         var done = ready is not null && File.Exists(report) ? File.ReadLines(report).Select(l => l.Split('\t')).Where(l => l.Length > 2).Select(l => l[0] + "\t" + l[1]).ToHashSet(StringComparer.Ordinal) : [];
         if (ready is not null) File.Copy(ready, start, true);
@@ -55,11 +116,29 @@ static class EdbSingleChangeTests
         {
             foreach (var (tool, args) in Start(concrete, steel, dead, live)) Tool(engine, tool, args);
             var made = EdbSave.Save(source, engine.Model, start);
-            if (!made.Written || made.Refused.Count > 0) throw new Exception("the start is refused: " + string.Join(" | ", made.Refused));
             File.WriteAllText(report, "");
+            if (!made.Written || made.Refused.Count > 0)
+            {
+                // An older version's file has no place for some: each alone then, the one refused named and left out (2027-01-02).
+                File.Copy(source, start, true);
+                foreach (var (tool, args) in Start(concrete, steel, dead, live))
+                    try
+                    {
+                        engine = Engine(start);
+                        Tool(engine, tool, args);
+                        var r = EdbSave.Save(start, engine.Model, output);
+                        if (!r.Written || r.Refused.Count > 0) throw new Exception(r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written");
+                        File.Move(output, start, true);
+                    }
+                    catch (Exception e)
+                    {
+                        firstRefused.Add("start " + tool);
+                        File.AppendAllText(report, $"start\t{tool} {string.Concat(JsonSerializer.Serialize(args).Take(60))}\tREFUSED\t{(e.Message.Length > 500 ? e.Message[..500] : e.Message).Replace('\n', ' ')}\n");
+                    }
+            }
         }
         // Then what the longer list changes (EdbSingleChangeMore), each saved alone: one that is refused is named and left out.
-        var refused = new List<string>();
+        var refused = new List<string>(firstRefused);
         // Saved in one go where every one is written, which a large model needs (half a minute a save); each alone otherwise, to name the one that is not.
         var atOnce = false;
         if (ready is null)

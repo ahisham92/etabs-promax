@@ -90,7 +90,9 @@ public static class PackTables
     /// The rule is for all three programs. An importable table (the program says so) is never one.
     /// </summary>
     internal static bool ProgramSummary(TableName t, string normalized) =>
-        t.Import <= 0 && (normalized.Contains("summary", StringComparison.Ordinal) || normalized.StartsWith("materiallist", StringComparison.Ordinal));
+        t.Import <= 0 && (normalized.Contains("summary", StringComparison.Ordinal) || normalized.StartsWith("materiallist", StringComparison.Ordinal)
+            // ETABS's "Generated Panel Zone Properties": what it made of the panel zones in the run (0.5.3's test, fault F70, 2027-01-02).
+            || normalized.StartsWith("generated", StringComparison.Ordinal));
 
     /// <summary>
     /// The analysis mesh: the program divides each floor and wall into shell elements and gives their forces at the
@@ -114,8 +116,14 @@ public static class PackTables
         System.Text.RegularExpressions.Regex.IsMatch(ResultTools.Norm(name), "^(joint|point|frame|line|beam|shell|area|slab|wall|surface|floor|tendon)loads?");
 
     /// <summary>
+    /// The tables ETABS needs minutes for on a large building: the mesh's, the joints' masses, the punching's and the piers' design forces (65 to 466 s each, fault F105,
+    /// 2027-01-02). They are read after every other, the preferences and overwrites too: what is asked for while ETABS is busy comes back empty.
+    /// </summary>
+    public static bool Slow(string name) => ResultTools.Norm(name) is var n && (IsMeshTable(n) || n.Contains("punchingsheardata", StringComparison.Ordinal) || n == "assembledjointmasses" || n.StartsWith("designforcespier", StringComparison.Ordinal) || n.StartsWith("designforcesspandrel", StringComparison.Ordinal));
+
+    /// <summary>
     /// The tables to take beyond <paramref name="already"/>, in the order they are read: results first (smaller kinds
-    /// before element tables, which are the big ones), then the inputs.
+    /// before element tables, which are the big ones), then the inputs, then the slow ones (<see cref="Slow"/>).
     /// </summary>
     public static IReadOnlyList<TableName> More(IReadOnlyList<TableName> known, IEnumerable<TableName> already)
     {
@@ -127,7 +135,7 @@ public static class PackTables
             _ => 1,
         };
         return known.Where(t => !t.Empty && !have.Contains(t.Key) && Kind(t) is not null)
-            .OrderBy(t => Kind(t) == "input" ? 1 : 0).ThenBy(t => IsLoadAssignment(t.Name) ? 0 : 1).ThenBy(Weight).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(t => Slow(t.Name) ? 2 : Kind(t) == "input" ? 1 : 0).ThenBy(t => IsLoadAssignment(t.Name) ? 0 : 1).ThenBy(Weight).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .DistinctBy(t => t.Key).ToList();
     }
 

@@ -137,14 +137,14 @@ public static partial class EdbModel
                     Say([Q("General"), .. GeneralWords.SelectMany(w => new[] { w.Word, N(D(f, w.At)) }), .. GeneralOffsets.Where(w => D(f, w.At) != 0).SelectMany(w => new[] { w.Word, N(D(f, w.At)) })]);
                     break;
                 case 27:
-                    Say([Q("Filled Steel Tube"), .. size, "TF", N(D(f, 14)), "TW", N(D(f, 15)), .. D(f, 20) != 0 ? ["R", N(D(f, 20))] : Array.Empty<string>(), .. I(f, 86) > 0 ? ["FILLMATERIAL", Q(Material(I(f, 86)))] : Array.Empty<string>()]);
+                    Say([Q("Filled Steel Tube"), .. size, "TF", N(D(f, 14)), "TW", N(D(f, 15)), .. D(f, 20) != 0 ? ["R", N(D(f, 20))] : Array.Empty<string>(), .. Filled(f) > 0 ? ["FILLMATERIAL", Q(Material(Filled(f)))] : Array.Empty<string>()]);
                     break;
                 case 29:
-                    Say([Q("Concrete Encasement Rectangle"), .. size, .. I(f, 87) > 0 ? ["ENCASEMENTMATERIAL", Q(Material(I(f, 87)))] : Array.Empty<string>()]);
+                    Say([Q("Concrete Encasement Rectangle"), .. size, .. Encased(f) > 0 ? ["ENCASEMENTMATERIAL", Q(Material(Encased(f)))] : Array.Empty<string>()]);
                     break;
-                case 28: Say([Q("Filled Steel Pipe"), "D", N(D(f, 12)), "T", N(D(f, 15)), .. I(f, 86) > 0 ? ["FILLMATERIAL", Q(Material(I(f, 86)))] : Array.Empty<string>()]); break;
+                case 28: Say([Q("Filled Steel Pipe"), "D", N(D(f, 12)), "T", N(D(f, 15)), .. Filled(f) > 0 ? ["FILLMATERIAL", Q(Material(Filled(f)))] : Array.Empty<string>()]); break;
                 case 30:
-                    Say([Q("Concrete Encasement Circle"), "D", N(D(f, 12)), .. I(f, 87) > 0 ? ["ENCASEMENTMATERIAL", Q(Material(I(f, 87)))] : Array.Empty<string>()]);
+                    Say([Q("Concrete Encasement Circle"), "D", N(D(f, 12)), .. Encased(f) > 0 ? ["ENCASEMENTMATERIAL", Q(Material(Encased(f)))] : Array.Empty<string>()]);
                     break;
                 // The shapes of ETABS's own forms, each made in it with its own sizes and saved both ways (SHAPES, 2026-12-31).
                 case 2 when Steel(): Profile("Steel Channel"); break;

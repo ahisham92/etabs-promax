@@ -63,16 +63,16 @@ internal static class DesignForces
     private static string Kind(string table) => table[(table.LastIndexOf(' ') + 1)..].TrimEnd('s');
 
     /// <summary>Makes the tables a Run does not ask the program for shown from the results folder. What was done, in words.</summary>
-    internal static List<string> Make(ICsiLink link, JsonObject content, string folder, IReadOnlySet<string> calls, StructuralModel model, IReadOnlyDictionary<string, Combos.Def> defs)
+    internal static List<string> Make(ICsiLink link, JsonObject content, string folder, IReadOnlySet<string> calls, StructuralModel model, IReadOnlyDictionary<string, Combos.Def> defs, Func<string, TableData?>? early = null)
     {
         var said = new List<string>();
         if (link.Program.Key != CsiProgram.Etabs.Key || content["manifest"] is not JsonObject manifest || manifest["left_out_for_time"] is not JsonArray cut || content["tables"] is not JsonObject tables) return said;
-        var names = cut.Select(n => n?.ToString() ?? "").Where(ResultsCheck.IsFrameDesignForces).Distinct(StringComparer.Ordinal).ToList();
-        if (names.Count == 0 || !calls.Contains(Call) || NumericResults.Index(folder) is not { } index) return said;
+        var names = cut.Select(n => n?.ToString() ?? "").Where(n => ResultsCheck.IsFrameDesignForces(n) && calls.Contains(Call) || WallForcesKept.Is(n)).Distinct(StringComparer.Ordinal).ToList();
+        if (names.Count == 0 || NumericResults.Index(folder) is not { } index) return said;
         // The program's own word for each frame: a column that leans is a column in its tables, and a brace by its shape alone.
         var kinds = RowsOf(tables["Frame Assignments - Summary"] as JsonObject, "UniqueName", "Type").GroupBy(r => r[0], StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First()[1], StringComparer.Ordinal);
         var lengths = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var f in link.Frames())
+        if (names.Exists(ResultsCheck.IsFrameDesignForces)) foreach (var f in link.Frames())
         {
             kinds.TryAdd(f.Name, f.Kind);
             lengths.TryAdd(f.Name, Math.Sqrt((f.X2 - f.X1) * (f.X2 - f.X1) + (f.Y2 - f.Y1) * (f.Y2 - f.Y1) + (f.Z2 - f.Z1) * (f.Z2 - f.Z1)));
@@ -90,10 +90,12 @@ internal static class DesignForces
             // Without a pick of the engineer's the program makes its own when the design starts.
             picked.AddRange(defs.Keys.Where(c => c.StartsWith(d.Auto, StringComparison.Ordinal) && c[d.Auto.Length..].All(char.IsAsciiDigit) && !model.Combos.Any(m => m.Name == c)).ToList());
             if (picked.Count == 0) { said.Add($"Not read: the design forces of {d.Word} design, as the combinations it took are not known."); continue; }
-            var pattern = d.Preferences is null ? 1 : // a composite beam's has no such part (RX2, 2027-01-01)
-                tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
+            // A composite beam's is that of its own preferences: a code whose factor can be changed has it in the model's text, and of the others ETABS's form
+            // shows 0.75, greyed (AISC 360-16; a beam with live load and fixed ends is equal with it, ETABS 23.2, 2027-01-02). It was 1 here, after a beam without live load.
+            var pattern = (d.Preferences is null ? CsiProMax.CsiTables.EtabsDesignRows.CompositePattern(model)
+                : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null)) ?? 0.75;
             var method = d.Preferences is null ? null : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => RowsOf(t.Value as JsonObject, "MultiMethod").FirstOrDefault()?[0]).FirstOrDefault(v => v is not null);
-            foreach (var name in names)
+            foreach (var name in names.Where(ResultsCheck.IsFrameDesignForces))
             {
                 var of = members.Where(m => string.Equals(kinds.GetValueOrDefault(m.Name), Kind(name), StringComparison.OrdinalIgnoreCase)).ToList();
                 if (of.Count == 0) continue;
@@ -104,22 +106,60 @@ internal static class DesignForces
                 });
             }
         }
+        var walls = names.Where(WallForcesKept.Is).ToList();
+        var lessened = walls.Count > 0 ? Walls(tables, model, defs, folder, index.Stamp, walls, made, said, early) : null;
         var ready = names.Where(n => made[ResultTools.Norm(n)]!.AsArray().Count > 0).ToList();
         if (ready.Count == 0) return said;
-        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["columns"] = AllOfColumns(model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))), ["types"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c)))) }.ToJsonString());
+        File.WriteAllText(Path.Combine(folder, StateFile), new JsonObject { ["stamp"] = index.Stamp, ["tables"] = made, ["reduced"] = Reductions(tables, model), ["walls"] = lessened, ["columns"] = AllOfColumns(model), ["loads"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)LoadsOf(model, c)))), ["types"] = new JsonObject(model.LoadCases.Select(c => KeyValuePair.Create(c.Name, (JsonNode?)AnalysisDefs.CaseType(c)))) }.ToJsonString());
         for (var i = cut.Count - 1; i >= 0; i--) if (ready.Contains(cut[i]?.ToString() ?? "")) cut.RemoveAt(i);
         if (cut.Count == 0) manifest.Remove("left_out_for_time");
         if (manifest["deferred"] is not JsonArray later) manifest["deferred"] = later = [];
         foreach (var n in ready) if (!later.Any(x => x?.ToString() == n)) later.Add((JsonNode)n);
-        said.Add($"{string.Join(", ", ready)}: made from the frame forces of the combinations each design took, without asking {link.Program.Name}, which takes many minutes for them.");
+        if (ready.Where(ResultsCheck.IsFrameDesignForces).ToList() is { Count: > 0 } frames) said.Add($"{string.Join(", ", frames)}: made from the frame forces of the combinations each design took, without asking {link.Program.Name}, which takes many minutes for them.");
+        if (ready.Where(WallForcesKept.Is).ToList() is { Count: > 0 } some) said.Add($"{string.Join(", ", some)}: made from the pier and spandrel forces of the combinations the wall design took, without asking {link.Program.Name}, which takes a minute for them.");
         return said;
+    }
+
+    /// <summary>
+    /// The piers' and spandrels' part: their forces kept for when the table is opened, and the combinations their design took. Returns what each pier's live load
+    /// is reduced by, all six forces of it, from the program's own table (a spandrel's isn't: W78t of ETABS 23.2, 2027-01-02); null when that is not known.
+    /// </summary>
+    private static JsonObject? Walls(JsonObject tables, StructuralModel model, IReadOnlyDictionary<string, Combos.Def> defs, string folder, string stamp, List<string> names, JsonObject made, List<string> said, Func<string, TableData?>? early)
+    {
+        TableData? Table(string n) => tables[n] is JsonObject t && t["rows"] is JsonArray rows && t["left_out"] is null ? new TableData([.. (t["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "")], PackRows.Texts(rows)) : early?.Invoke(n);
+        var picked = model.Combos.Where(c => DesignChoices.UsesOf(c, "Wall").Contains("Strength")).Select(c => c.Name).Where(defs.ContainsKey).ToList();
+        picked.AddRange(defs.Keys.Where(c => c.StartsWith("DWalS", StringComparison.Ordinal) && c.Length > 5 && c[5..].All(char.IsAsciiDigit) && !picked.Contains(c)).ToList());
+        if (picked.Count == 0) { said.Add($"{string.Join(", ", names)}: read from the program, as the combinations the wall design took are not known."); return null; }
+        var kept = WallForcesKept.Keep(folder, stamp, names.Select(Kind), Table);
+        foreach (var name in names.Where(n => kept.Contains(Kind(n))))
+        {
+            var kind = Kind(name);
+            foreach (var t in tables.Where(t => t.Key.StartsWith($"Shear Wall {kind} Design Summary - ", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                var of = RowsOf(t.Value as JsonObject, "Story", kind).Select(r => (Story: r[0], Label: r[1])).Distinct().ToList();
+                if (of.Count == 0) continue;
+                var method = RowsOf(tables.FirstOrDefault(p => p.Key.Equals("Shear Wall Design Preferences - " + t.Key[(t.Key.IndexOf(" - ", StringComparison.Ordinal) + 3)..], StringComparison.OrdinalIgnoreCase)).Value as JsonObject, "MultiMethod").FirstOrDefault()?[0];
+                if (method is null) { said.Add($"{name}: how the wall design takes load cases of several steps is not known, as its preferences were not read; it is taken as {StepByStep}."); method = StepByStep; }
+                ((JsonArray)made[ResultTools.Norm(name)]!).Add(new JsonObject
+                {
+                    ["word"] = "Wall", ["pattern"] = 1.0, ["method"] = method, ["crack"] = new JsonArray(), ["combinations"] = new JsonArray(picked.Select(c => (JsonNode)c).ToArray()),
+                    ["members"] = new JsonArray(of.Select(m => (JsonNode)new JsonArray(m.Story, m.Label, m.Story + WallForcesKept.Of + m.Label, 1.0)).ToArray()),
+                });
+            }
+        }
+        if (tables["Tributary Area and LLRF"] is not JsonObject table) return null;
+        var by = new JsonObject();
+        foreach (var r in RowsOf(table, "Type", "Story", "Label", "LLRF")) if (r[0] == "Pier" && double.TryParse(r[3], NumberStyles.Float, Inv, out var f)) by[r[1] + WallForcesKept.Of + r[2]] = f;
+        foreach (var t in tables) if (t.Key.StartsWith("Shear Wall Pier Design Overwrites", StringComparison.OrdinalIgnoreCase))
+            foreach (var r in RowsOf(t.Value as JsonObject, "Story", "Pier", "LLRF")) if (double.TryParse(r[2], NumberStyles.Float, Inv, out var own) && own > 0) by[r[0] + WallForcesKept.Of + r[1]] = own;
+        return by;
     }
 
     private static IEnumerable<string[]> RowsOf(JsonObject? table, params string[] names)
     {
         var fields = (table?["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
         var at = names.Select(n => fields.IndexOf(n)).ToArray();
-        return at.Any(a => a < 0) ? [] : (table!["rows"] as JsonArray ?? []).OfType<JsonArray>().Select(r => at.Select(a => r[a]?.ToString() ?? "").ToArray());
+        return at.Any(a => a < 0) ? [] : PackRows.Each(table!["rows"] as JsonArray).Select(r => at.Select(a => r[a]).ToArray());
     }
 
     private static IEnumerable<Member> Members(JsonObject? table) => RowsOf(table, "Story", "Label", "UniqueName").Select(r => new Member(r[0], r[1], r[2]));
@@ -361,7 +401,7 @@ internal static class DesignForces
             }
         }
 
-        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern, double whole)
+        public (double[] Stations, List<Set> Of)? For(string frame, bool beam, double pattern, double whole, string? wall = null)
         {
             if (!_at.Frames.TryGetValue(frame, out var rows)) return null;
             var s = rows.Select(i => _at.Stations[i]).ToArray();
@@ -370,7 +410,7 @@ internal static class DesignForces
             {
                 if (!_low.Frames.TryGetValue(frame, out var low) || low.Length != rows.Length || whole <= 0) return null;
                 var f = ForcesOf(_built);
-                var turn = s[Turn(s, whole)];
+                var turn = wall == "Pier" ? double.MaxValue : s[Turn(s, whole)]; // a spandrel's right end is turned against its left, a pier's two are as one
                 for (var n = 0; n < 8; n++)
                 {
                     var set = Zero(rows.Length);
@@ -397,6 +437,7 @@ internal static class DesignForces
             if (_live.Count == 0) return (s, [new Set(1, sum)]);
             var live = Zero(rows.Length);
             foreach (var (r, by) in _live) if (!Add(live, frame, s, r, by)) return null;
+            if (wall is not null) return (s, [new Set(1, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray())]); // no live load by turns
             sets.Add(new Set(1, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
             Turns(s, live, beam ? pattern : 0);
             sets.Add(new Set(2, sum.Zip(live, (a, b) => a.Zip(b, (x, y) => x + y).ToArray()).ToArray()));
@@ -414,8 +455,10 @@ internal static class DesignForces
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 
+    internal static bool Is(string name) => ResultsCheck.IsFrameDesignForces(name) || WallForcesKept.Is(name);
+
     /// <summary>Whether this table of this analysis is shown from the results folder this way.</summary>
-    internal static bool Serves(string folder, string stamp, string name) => ResultsCheck.IsFrameDesignForces(name) && State(folder, stamp)?["tables"]?[ResultTools.Norm(name)] is JsonArray { Count: > 0 };
+    internal static bool Serves(string folder, string stamp, string name) => Is(name) && State(folder, stamp)?["tables"]?[ResultTools.Norm(name)] is JsonArray { Count: > 0 };
 
     /// <summary>One such table for the design combinations asked, in the shape the Viewer reads; those given are added to <paramref name="served"/>.</summary>
     internal static JsonObject Table(string folder, string stamp, List<string> all, string name, IReadOnlyList<string> cases, List<string> notes, List<string> served, bool text, IReadOnlyDictionary<string, Combos.Def>? defs = null, Func<string, IReadOnlyList<NumericResults.Read>>? steps = null)
@@ -427,26 +470,29 @@ internal static class DesignForces
         var types = (state["types"] as JsonObject)?.ToDictionary(t => t.Key, t => t.Value!.ToString(), StringComparer.Ordinal);
         var loads = state["loads"]!.AsObject().ToDictionary(l => l.Key, l => l.Value!.ToString(), StringComparer.Ordinal);
         var whole = state["columns"]?.GetValue<bool>() == true;
-        var factors = (state["reduced"] as JsonObject)?.ToDictionary(f => f.Key, f => f.Value!.GetValue<double>(), StringComparer.Ordinal);
-        string[] fields = ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces];
+        var wall = WallForcesKept.Is(name) ? WallForcesKept.Load(folder, stamp, Kind(name)) ?? ([], []) : default((Dictionary<string, NumericResults.Read> Cases, Dictionary<string, List<NumericResults.Read>> Steps)?);
+        var factors = (state[wall is null ? "reduced" : "walls"] as JsonObject)?.ToDictionary(f => f.Key, f => f.Value!.GetValue<double>(), StringComparer.Ordinal);
+        string[] fields = wall is null ? ["Story", Kind(name), "UniqueName", "Combo", "Station", .. Forces] : ["Story", Kind(name), "Combo", "Location", .. Forces];
+        var places = WallForcesKept.Places(Kind(name));
         var rows = new List<string[]>();
         var solved = SolvedResults.Of(folder);
         var kept = new Dictionary<string, NumericResults.Read>(StringComparer.Ordinal);
         var lessened = new Dictionary<NumericResults.Read, NumericResults.Read>(ReferenceEqualityComparer.Instance);
         NumericResults.Read Load(string c)
         {
+            if (wall is { } w) return w.Cases.GetValueOrDefault(c) ?? throw new Combos.NotBuilt($"the wall forces of {c} were not kept in the run");
             if (kept.TryGetValue(c, out var r)) return r;
             var i = all.IndexOf(c);
             return i >= 0 && NumericResults.Have(folder, Call, i) ? kept[c] = NumericResults.Load(folder, Call, i) : throw new Combos.NotBuilt($"the frame forces of {c} were not read in the run");
         }
-        IReadOnlyList<NumericResults.Read> Steps(string c) => solved?.StepsShown(Call, c) is > 1 and var n ? [.. Enumerable.Range(1, n).Select(k => solved.Step(Call, c, k))] : [];
+        IReadOnlyList<NumericResults.Read> Steps(string c) => wall is { } w ? w.Steps.GetValueOrDefault(c) ?? [] : solved?.StepsShown(Call, c) is > 1 and var n ? [.. Enumerable.Range(1, n).Select(k => solved.Step(Call, c, k))] : [];
         // A column has its axial force reduced and nothing else, a beam all six forces, a brace none.
         NumericResults.Read Reduce(NumericResults.Read r)
         {
             if (lessened.TryGetValue(r, out var made)) return made;
             var of = Text(r, "Obj") ?? throw new Combos.NotBuilt("the frame forces are not in the form known");
             var by = of.Select(f => factors!.GetValueOrDefault(f, 1)).ToArray();
-            bool Takes(string field) => Kind(name) == "Beam" ? Forces.Contains(field) : Kind(name) == "Column" && (field == "P" || whole && Forces.Contains(field));
+            bool Takes(string field) => Kind(name) is "Beam" or "Pier" ? Forces.Contains(field) : Kind(name) == "Column" && (field == "P" || whole && Forces.Contains(field));
             return lessened[r] = new NumericResults.Read { Rows = r.Rows, Width = r.Width, Nonlinear = r.Nonlinear, Texts = r.Texts, Numbers = [.. r.Numbers.Select(n => Takes(n.Name) ? (n.Name, n.Values.Zip(by, (v, f) => v * f).ToArray()) : n)] };
         }
         static string N(double v) => (Math.Abs(v) < 5e-5 ? 0 : Math.Round(v, 4)).ToString(Inv);
@@ -488,7 +534,7 @@ internal static class DesignForces
                     return d.Word == "Composite" && made.Eight && Under(c, defs).Any(Nonlinear) ? Less(Nonlinear, Load) : made;
                 }
                 var one = By(of[0]);
-                if (one.Reduces && factors is null) throw new Combos.NotBuilt("it has a live load that is reduced, by a factor for each member that is not known here");
+                if (one.Reduces && factors is null && Kind(name) != "Spandrel") throw new Combos.NotBuilt("it has a live load that is reduced, by a factor for each member that is not known here");
                 var without = new List<string>();
                 var left = new List<string>();
                 
@@ -500,15 +546,16 @@ internal static class DesignForces
                     unsure |= sets.Unsure; // crack width combinations are as the others (RX5, 2027-01-01)
                     foreach (var m in d.Members)
                     {
-                        if (sets.Reduces && Kind(name) != "Brace" && !factors!.ContainsKey(m.Name)) { left.Add(m.Name); continue; }
-                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length) is not { } got) { without.Add(m.Name); continue; }
+                        if (sets.Reduces && Kind(name) is not ("Brace" or "Spandrel") && !factors!.ContainsKey(m.Name)) { left.Add(m.Name); continue; }
+                        if (sets.For(m.Name, Kind(name) == "Beam", d.Pattern, m.Length, wall is null ? null : Kind(name)) is not { } got) { without.Add(m.Name); continue; }
                         foreach (var set in got.Of)
-                            for (var i = 0; i < set.Forces.Length; i++) made.Add([m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]);
+                            for (var i = 0; i < set.Forces.Length; i++) made.Add(wall is null ? [m.Story, m.Label, m.Name, $"{c}-{set.Number.ToString(Inv)}", N(got.Stations[i]), .. set.Forces[i].Select(N)]
+                                : [m.Story, m.Label, $"{c}-{set.Number.ToString(Inv)}", places[(int)got.Stations[i]], .. set.Forces[i].Select(N)]);
                     }
                 }
                 rows.AddRange(made);
-                if (without.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", without.Take(8))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
-                if (left.Count > 0) notes.Add($"{name} for {c} is without frame {string.Join(", ", left.Take(8))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}: its live load is reduced there in a way that was not held against a design yet.");
+                if (without.Count > 0) notes.Add($"{name} for {c} is without {(wall is null ? "frame" : "wall")} {string.Join(", ", without.Take(8).Select(n => n.Replace(WallForcesKept.Of, ' ')))}{(without.Count > 8 ? $" and {without.Count - 8} more" : "")}: the run did not keep the forces there in each of its load cases.");
+                if (left.Count > 0) notes.Add($"{name} for {c} is without {(wall is null ? "frame" : "wall")} {string.Join(", ", left.Take(8).Select(n => n.Replace(WallForcesKept.Of, ' ')))}{(left.Count > 8 ? $" and {left.Count - 8} more" : "")}: its live load is reduced there in a way that was not held against a design yet.");
                 if (unsure) notes.Add($"{name} for {c}: not proven (it has a load of a kind that was not in the designs this was held against).");
                 served.Add(c);
             }

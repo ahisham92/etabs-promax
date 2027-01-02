@@ -183,9 +183,11 @@ static class LargeModelTests
             });
             string Rows(JsonObject content, string table) => content["tables"]![table] is { } t ? string.Join(" / ", t["rows"]!.AsArray().Select(r => string.Join("|", r!.AsArray().Skip(2).Select(x => x!.ToString())))) : "none";
             string[] all = ["Frame Loads Assignments - Distributed", "Frame Loads Assignments - Temperature", "Area Load Assignments - Temperature", "Area Load Assignments - Non-uniform", "Joint Loads Assignments - Force"];
-            JsonObject Built(StructuralModel? ran) { link.Asked.Clear(); return Pack.Build(link, [], [], [], null, null, zip: false, ran: ran).Content; }
+            JsonObject Built(StructuralModel? ran) { link.Asked.Clear(); link.Supports = 0; return Pack.Build(link, [], [], [], null, null, zip: false, instabilities: true, ran: ran).Content; }
 
             var own = Built(m);
+            var supports = link.Supports; // those the pack shows
+            Equal(Physical.Frames(m).Count(), own["instabilities"]!["checked"]!["frames"]!.GetValue<int>(), "frames checked");
             Equal("", string.Join(", ", link.Asked.Intersect(all)), "load tables asked of the program");
             Equal("77|Dead|Force|Gravity|Relative|0|1|0|6|4.5|4.5|| / 77|Live|Moment|Local-1|Relative|0.25|0.5|1.5|3|||2|3", Rows(own, all[0]), all[0]);
             Equal("77|Live|Temperature|20|No", Rows(own, all[1]), all[1]);
@@ -194,7 +196,9 @@ static class LargeModelTests
             Equal("99|Dead|7|0|0|0|0|-2|0|0", Rows(own, all[4]), all[4]);
 
             // A pack that is not of a large run asks the program for all of them.
-            Built(null);
+            var theirs = Built(null);
+            Equal(supports + link.Points().Count, link.Supports, "only another pack's instability check asks the program joint by joint");
+            Equal(theirs["instabilities"]!["errors"]!.GetValue<int>(), own["instabilities"]!["errors"]!.GetValue<int>(), "errors found either way");
             Equal(all.Length, link.Asked.Intersect(all).Count(), "load tables asked without the model");
             // A direction not seen in the program's own rows, and a joint the program does not name: those two tables are asked for.
             Beam("TYPE", "\"UNIFF\"", "DIR", "\"XPROJ\"", "LC", "\"Dead\"", "FVAL", "1");
@@ -482,6 +486,8 @@ static class LargeModelTests
     {
         internal readonly List<string> Asked = [];
         internal string? Force;
+        internal int Supports;
+        public override bool[] Restraint(string point) { Supports++; return base.Restraint(point); }
         private static readonly string[] Loads = ["Frame Loads Assignments - Distributed", "Frame Loads Assignments - Temperature", "Area Load Assignments - Temperature", "Area Load Assignments - Non-uniform", "Joint Loads Assignments - Force"];
         public override ModelInfo Info() => Force is null ? base.Info() : base.Info() with { Force = Force };
         public override IReadOnlyList<TableName> Tables() => [.. Loads.Concat(summaries.Keys).Select(n => new TableName(n, n, false, 2))];

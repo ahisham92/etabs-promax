@@ -392,7 +392,7 @@ internal static class FrameStresses
             var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
             int c = Field(fields, "OutputCase"), t = Field(fields, "CaseType");
             if (c < 0 || t < 0) continue;
-            foreach (var r in (table["rows"] as JsonArray ?? []).OfType<JsonArray>()) if (r.Count > Math.Max(c, t)) types.TryAdd(r[c]?.ToString() ?? "", r[t]?.ToString() ?? "");
+            foreach (var r in PackRows.Each(table["rows"] as JsonArray)) if (r.Length > Math.Max(c, t)) types.TryAdd(r[c], r[t]);
             if (cases.All(types.ContainsKey)) break;
         }
         return types;

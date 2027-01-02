@@ -417,6 +417,11 @@ public static class EtabsDesignRows
         return row;
     }
 
+    /// <summary>The composite beams' pattern live load factor in the model's text; null for a code whose factor is fixed, which has none there.</summary>
+    public static double? CompositePattern(StructuralModel m) =>
+        Value(Section(m, "COMPOSITE DESIGN PREFERENCES").Where(w => w.Count > 0 && w[0] == "COMPOSITEPREFERENCE"), "PATTERNLLF") is { } v
+        && double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var f) ? f : null;
+
     /// <summary>The lines of an .e2k section the model keeps as read, as words.</summary>
     private static IEnumerable<List<string>> Section(StructuralModel m, string heading)
     {

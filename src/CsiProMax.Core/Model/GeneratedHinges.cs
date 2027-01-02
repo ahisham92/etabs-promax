@@ -18,6 +18,8 @@ public sealed record GeneratedHinge(string Name, string Area, string AreaName, s
     public List<string>? CopyOf { get; init; }
     /// <summary>Taken out by Delete Property: kept only so that a save takes it out of the file.</summary>
     public bool Deleted { get; init; }
+    /// <summary>The wall's own bars (Wall Hinge Reinforcement) ETABS made it with; empty for From Current Design.</summary>
+    public string Bars { get; init; } = "";
     /// <summary>The hinge length as ETABS's text says it.</summary>
     public string LengthText { get; init; } = "HINGERELLENGTH 1";
     /// <summary>ETABS's own table of them.</summary>
@@ -32,7 +34,7 @@ public static class GeneratedHinges
     /// it, to 1 in 1000: a file saved before ETABS made them again is found by this too), with no hinge
     /// or bars given in the Engine since. One that is not is left out, so no fibers of an older wall are shown.</summary>
     public static List<GeneratedHinge> Current(StructuralModel m) => [.. (m.GeneratedHinges ?? []).Where(h => h.User ? !h.Deleted :
-        m.AreaAssigns.Find(a => a.Label == h.Area && a.Story == h.Story) is { } a && a.Section == h.Section && !HasRows(a)
+        m.AreaAssigns.Find(a => a.Label == h.Area && a.Story == h.Story) is { } a && a.Section == h.Section && !HasRows(a) && BarsOf(a) == h.Bars
         && Length(m, h.Area) is { } l && Same(l, h.Length)
         && m.ShellSections.Find(s => s.Name == h.Section)?.Thickness is { } t && Same(t, h.Thickness)
         && Math.Abs(h.Fibers.Sum(f => f.Area) - l * t) <= 1e-3 * l * t)];
@@ -107,7 +109,17 @@ public static class GeneratedHinges
             .Select(a => $"{a.Label} at {a.Story}")];
     }
 
-    static bool HasRows(Assign a) => AssignTables.Rows(a, Vertical).Count + AssignTables.Rows(a, General).Count + AssignTables.Rows(a, Rebar).Count > 0;
+    static bool HasRows(Assign a) => AssignTables.Rows(a, Vertical).Count + AssignTables.Rows(a, General).Count > 0;
+
+    /// <summary>A wall's own bars as one text. The file's rows are read too, so a hinge is an older wall's only when these differ from what it was made with.</summary>
+    static string BarsOf(Assign? a) => a is null ? "" : string.Join("|", AssignTables.Rows(a, Rebar).SelectMany(r => r.Where(v => v.Value.Length > 0).OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => v.Key + "=" + v.Value)));
+
+    /// <summary>The hinges with the bars their walls have in the model just read; or, given the same model before its units changed, those that still had them.</summary>
+    internal static List<GeneratedHinge>? WithBars(StructuralModel m, List<GeneratedHinge>? hinges, StructuralModel? was = null)
+    {
+        static AreaAssign? Wall(StructuralModel of, GeneratedHinge h) => of.AreaAssigns.Find(a => a.Label == h.Area && a.Story == h.Story);
+        return hinges?.Select(h => was is not null && BarsOf(Wall(was, h)) != h.Bars ? h : h with { Bars = BarsOf(Wall(m, h)) }).ToList();
+    }
     static bool Same(double a, double b) => Math.Abs(a - b) <= 1e-6 * Math.Max(1, Math.Abs(b));
 
     /// <summary>A wall's length on plan.</summary>

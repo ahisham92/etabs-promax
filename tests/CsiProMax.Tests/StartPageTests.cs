@@ -85,7 +85,7 @@ static class StartPageTests
                 var ask = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value;
                 if (ask != "state") Check(page[page.IndexOf("window.stpAsk", StringComparison.Ordinal)..].Contains($"case \"{ask}\"", StringComparison.Ordinal), "the Engine does not answer " + ask);
             }
-            Check(html.Contains("html.dark {", StringComparison.Ordinal) && page.Contains("f.onload = stpDark", StringComparison.Ordinal) && page.Contains("function themeChanged() { stpDark();", StringComparison.Ordinal), "it stays light in the dark theme");
+            Check(html.Contains("html.dark {", StringComparison.Ordinal) && page.Contains("f.onload = () => { stpDark();", StringComparison.Ordinal) && page.Contains("function themeChanged() { stpDark();", StringComparison.Ordinal), "it stays light in the dark theme");
             Check(page.Contains("new XMLSerializer().serializeToString(t.content.firstChild)", StringComparison.Ordinal), "a template's picture that repeats a word is not drawn");
             var s = StartPage.State("0.0.0", null);
             Check(((JsonArray)s["news"]!).Count > 0 && ((JsonArray)s["handbook"]!).Count > 5, "no news or handbook");
@@ -98,6 +98,9 @@ static class StartPageTests
             var list = Manuals.Of(Path.Combine(folder, "ETABS 23"));
             Check(list.Select(m => m.Path).SequenceEqual([help, steel, guide, other]), "the manuals: " + string.Join(", ", list.Select(m => m.Path)));
             Check(list[1] is { Folder: "Steel Design", Name: "Steel frames", Description: "How steel is designed" }, "the list's words are not used: " + list[1]);
+            // The program's own help stands first, whatever other help lies beside it: Help > ETABS Help opened the API's (F100, 2027-01-02).
+            Put("Two/CSI API ETABS v1.chm"); var own = Put("Two/ETABS.chm"); Put("Two/CSI_OAPI_Documentation.chm");
+            Check(Manuals.Of(Path.Combine(folder, "Two")) is { Count: 3 } two && two[0].Path == own, "Help does not open the program's own help file");
             Put("ETABS 23/Manuals/Deep/Plate.pdf"); Put("ETABS 23/Manuals/List.xml", "<r name='Documents'><f name='Verification'><f name='Analysis'><d name='Plate' file='Deep\\Plate.pdf'/><d name='Older plates' file='Deep\\Plate.pdf'/></f></f></r>");
             Check(Manuals.Of(Path.Combine(folder, "ETABS 23")).Where(m => m.Listed).ToList() is [var one, { Name: "Older plates" }] && one.Folders.SequenceEqual(["Verification", "Analysis"]), "the tree's folders, or a file named twice, are not kept");
             File.Delete(Path.Combine(folder, "ETABS 23", "Manuals", "Deep", "Plate.pdf"));
@@ -130,13 +133,66 @@ static class StartPageTests
                 Check(!(bool)Post("""{"on":false,"minutes":5}""")["on"]! && AutoSavePrefs.Load() is { Enabled: false, IntervalMinutes: 5 }, "it was not turned off");
                 foreach (var text in new[] { "", "{ \"", "null", "{\"IntervalMinutes\":9999}" }) { File.WriteAllText(Path.Combine(folder, "backup.json"), text); Check(AutoSavePrefs.Load() is { Enabled: true, IntervalMinutes: 1 or 240 }, "a damaged setting stops the backup: " + text); }
 
-                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = Path.Combine(folder, "modeler.cpm");
+                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = AutoSave.CopyFile;
                 AutoSave.SaveSoon(link).GetAwaiter().GetResult();
                 Check(File.Exists(file) && ModelFile.Load(file).Grids.Count == 6, "no copy was written");
                 AutoSave.Save(new OfflineEtabs());
                 Check(!File.Exists(file), "the copy stays though nothing is unsaved");
             }
             finally { CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        });
+        yield return ("Automatic backup: a copy comes back in the units it was shown in, and a changed model another takes the place of goes to the earlier copies", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-backup-" + Guid.NewGuid().ToString("N")); CrashNotes.FolderOverride = folder;
+            try
+            {
+                foreach (var rescue in new[] { false, true })
+                {
+                    var link = new OfflineEtabs(); link.Recover(Small("etabs"), ""); var own = link.Model.Units.Length;
+                    link.ShowIn(new CsiProMax.Model.Units { Force = "kip", Length = "ft", Temperature = "F" });
+                    var at = link.Model.Grids[1].Coordinate;
+                    if (rescue) AutoSave.Rescue(link); else AutoSave.Save(link);
+                    var back = new OfflineEtabs();
+                    Check(CrashSafetyTests.AsAnother(() => AutoSave.TakeBack(back, Environment.ProcessId)), "the copy was not taken back");
+                    Check(back.Unsaved && back.Model.Units.Length == "ft" && back.SavedUnits?.Length == own && Math.Abs(back.Model.Grids[1].Coordinate - at) < 1e-9, $"shown in ft at {at}, back in {back.Model.Units.Length} at {back.Model.Grids[1].Coordinate}");
+                    Check(back.FilePath.Length == 0, "the note's other lines were taken for the file: " + back.FilePath);
+                }
+                string[] Earlier() => Directory.Exists(AutoSave.EarlierFolder) ? Directory.GetFiles(AutoSave.EarlierFolder) : [];
+                var window = new OfflineEtabs(); window.Leaving += AutoSave.Leave;
+                window.Replace(Small("etabs"), ""); window.Replace(Small("etabs"), ""); AutoSave.WaitForLeft();
+                Check(Earlier().Length == 0, "a model with nothing unsaved was kept");
+                window.Recover(Small("sap2000"), Path.Combine(folder, "Tower A.sdb")); window.Replace(new(), ""); AutoSave.WaitForLeft();
+                Check(Earlier() is [var kept] && Path.GetFileName(kept).StartsWith("Tower A ") && ModelFile.Load(kept) is { Target: "sap2000", Grids.Count: 6 } && !window.Unsaved, "the model left was not kept: " + string.Join(", ", Earlier()));
+                // Closing: No to "Save current changes?" leaves nothing to ask about at the next start, and the work is still in the earlier copies.
+                window.Recover(Small("etabs"), Path.Combine(folder, "Tower B.EDB")); AutoSave.Save(window); Check(File.Exists(AutoSave.CopyFile), "no recovery copy");
+                AutoSave.SetAside(window); AutoSave.WaitForLeft();
+                Check(!File.Exists(AutoSave.CopyFile) && Earlier().Any(f => Path.GetFileName(f).StartsWith("Tower B ")), "after No the changes are asked about again, or gone: " + string.Join(", ", Earlier()));
+                AutoSave.Save(window); Check(File.Exists(AutoSave.CopyFile), "closed with no answer (Windows shuts down): the changes are not kept for the next start");
+            }
+            finally { CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        });
+        yield return ("edit: what the page finishes after a drawing (join) is undone together with it", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Join", [6, 6], [6, 6], 2, 3));
+            JsonObject Do(string ask) { var a = (JsonObject)JsonNode.Parse(CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(ask).RootElement).ToJsonString())!; Check((bool)a["ok"]!, ask + ": " + a["error"]); return a; }
+            var beam = link.Frames()[0].Name; var before = ModelFile.ToJson(link.Model);
+            foreach (var join in new[] { true, false })
+            {
+                Do($$"""{"tool":"assign_frame_data","args":{"objects":["{{beam}}"],"angle":30} }"""); var drawn = ModelFile.ToJson(link.Model);
+                Do($$"""{"tool":"assign_frame_data","args":{"objects":["{{beam}}"],"release_i":["M2","M3"],"release_j":["M2","M3"]}{{(join ? ",\"join\":true" : "")}} }"""); var after = ModelFile.ToJson(link.Model);
+                Check(after != drawn, "nothing was assigned");
+                Do("""{"undo":true}"""); Check(ModelFile.ToJson(link.Model) == (join ? before : drawn), $"join {join}: one Undo does not give the model from before");
+                if (join) { Do("""{"redo":true}"""); Check(ModelFile.ToJson(link.Model) == after, "one Redo does not bring both back"); }
+                Do("""{"undo":true}""");
+            }
+        });
+        yield return ("toolbar: the buttons that did nothing or something else than their menu line (F40 to F49)", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            foreach (var (fault, text) in new[] { ("F40", "if (name === \"eng:clear\") return window.cpmLive ? act(\"m:etn:lock\") : engineClear();"), ("F41", "if (name === \"print\") return window.print();"),
+                ("F42", "[\"tnd\", \"Set Named View\", live ? \"m:etv:named\" : \"\"]"), ("F43", "[\"story\", \"Story Response Plots\", \"dlg:storyPlot\", \"story\"]"), ("F45", "...(safe ? [] : [[\"dqbr\""),
+                ("F46", "if (name === \"r:model\" && $(\"colour\").value === \"ratio\")"), ("F47", "[\"tyz\", \"Set YZ View\", \"v:yz\"]"), ("F49", "return engineRun(\"design\", name.slice(11));") })
+                Check(page.Contains(text), fault + " is back");
         });
         yield return ("Automatic backup: the program's own Auto Save Model saves at its interval in the three programs", () =>
         {

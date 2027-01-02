@@ -24,7 +24,7 @@ public sealed partial class EdbEdits
 
     /// <summary>The place of the link bays in section 3, or -1 when the file has no such list (its last three lists are
     /// the area bays, so an ETABS file has nine).</summary>
-    int LinkBaysAt => Model.Section(BaysSection).Items is { Count: > LinkBayList + 3 } ? LinkBayList : -1;
+    int LinkBaysAt => Model.Section(BaysSection).Items is { Count: > LinkBayList + 3 } lists && !lists[LinkBayList].Absent ? LinkBayList : -1; // ETABS 20 and 21 have no list of them
 
     List<Value> LinkObjects()
     {

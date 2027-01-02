@@ -144,6 +144,12 @@ static class SdbHingeAssignTests
             var back = CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text);
             var row = back.GetValueOrDefault("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES")?.SingleOrDefault();
             Check(row is not null && row["Frame"] == "CPM-F1" && row["AssignProp"] == "CPM-HA" && row["RelDist"] == "0.25", "read back: " + (row is null ? "no row" : string.Join(", ", row)));
+            // The property's hinge taken off and the spread given with a length of its own, both in one OK of the form (line 1031 of the 0.5.3 test).
+            back.Remove("FRAME HINGE ASSIGNS 02 - USER DEFINED PROPERTIES");
+            back["FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE"] = [new(StringComparer.OrdinalIgnoreCase) { ["Frame"] = "CPM-F1", ["HgeDistrTyp"] = "Nonlinear Beam Column", ["IsHgeLenRel"] = "No", ["HgeLenAbs"] = "0.33" }];
+            var spread = SdbSave.Save(output, back, output);
+            Check(spread.Written, "the hinge length: " + string.Join(" | ", spread.Refused.Take(3)));
+            Check(CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(output)).Text)["FRAME HINGE ASSIGNS 00 - HINGE DISTRIBUTION TYPE"].Exists(x => x["Frame"] == "CPM-F1" && x["HgeLenAbs"] == "0.33"), "the hinge length read back");
             var concrete = was["CONNECTIVITY - FRAME"].Select(x => x["Frame"]).First(f => f != "CPM-F1");
             // A concrete frame takes one too: SAP2000 generates none for it and works the values out at the run (W14a2).
             var other = SdbSave.Save(start, With(concrete), output);

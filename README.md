@@ -28,11 +28,15 @@ irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install.ps1 | 
 
 CSI ProMax then keeps itself in those Tools menus: a task at every Windows sign-in that shows no window (`keep-plugins.ps1`, started through `keep-plugins.vbs`) adds it back to any program that lost it, also while a window of that program stays open. To uninstall: `irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/uninstall.ps1 | iex` (add `-Files` to delete the program files).
 
-Without the AI chat (the Modeler, modelling by hand, the 3D view, review packs and the Viewer, and no Claude Code), use this line instead. The chat can be turned on or off later in the window's CSI ProMax menu, without closing the program:
+There are two installations. The line above is the one **with AI**: CSI ProMax Engine with the chat in it, and the assistant in the Tools menus. The one **without AI** is CSI ProMax Engine only: no chat, no Claude Code, and nothing in the Tools menu of ETABS, SAFE or SAP2000:
 
 ```powershell
 irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install-no-ai.ps1 | iex
 ```
+
+To go from one to the other, run the other line (from without to with: `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/ahisham92/etabs-promax/main/install.ps1))) -WithAI`), or use the window's CSI ProMax menu. Models, settings and updates stay. Running the first line again keeps the choice the PC has.
+
+Both have the same Engine. Open as many Engine windows as you want, each with its own model, with no CSI program and no licence of one: start the Engine again, or double-click a model file (a file that is already open comes to the front). Only Run needs the program and its licence, and ETABS, SAP2000 and SAFE each run one model at a time: a second Run waits its turn, says what it waits for, can be cancelled, and starts by itself with the model as it is then.
 
 With the chat on, the 3D view (View > Open the 3D view, and the Modeler's own view, each in a CSI ProMax window of its own) has a Chat tab: the same conversation as the window.
 

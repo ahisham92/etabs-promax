@@ -7,7 +7,7 @@ public static partial class EdbModel
     internal sealed partial class Writer
     {
         /// <summary>SAFE's file, or ETABS 23.2's, whose section record is SAFE 22.7's.</summary>
-        bool TeeFile(Value f) => SafeFile || f.Format == 19 && program.Trim().StartsWith("ETABS", StringComparison.OrdinalIgnoreCase); // ETABS itself
+        bool TeeFile(Value f) => SafeFile || f.Format is >= 14 and <= 19 && program.Trim().StartsWith("ETABS", StringComparison.OrdinalIgnoreCase); // ETABS itself
 
         /// <summary>A concrete tee of SAFE's or ETABS's own file (EdbEdits.SafeShapes.cs).</summary>
         bool SafeTee(Value f) => TeeFile(f) && f.Field("Shape")!.Number == EdbEdits.ConcreteTeeShape && MaterialType(I(f, 6)) == 2;
@@ -15,11 +15,20 @@ public static partial class EdbModel
         /// <summary>A concrete L of SAFE's own file (Ehab's safe20-sections-l-tee).</summary>
         bool SafeEll(Value f) => TeeFile(f) && f.Field("Shape")!.Number == EdbEdits.ConcreteLShape && MaterialType(I(f, 6)) == 2;
 
+        // The material number in a filled tube and around an encased shape. ETABS 20.0 to 21.0 (formats 14 and 15) have them as the last eight
+        // bytes of a block read as ten numbers and five bytes (CSI's EC 4 example of 20.4, 2027-01-02).
+        static byte[] Block(Value f) => [.. f.Items![82].Bytes, .. f.Items.Skip(83).Take(5).Select(b => (byte)b.Number)];
+        static long Filled(Value f) => f.Format <= 15 ? BitConverter.ToInt32(Block(f), 5) : I(f, 86);
+        static long Encased(Value f) => f.Format <= 15 ? BitConverter.ToInt32(Block(f), 9) : I(f, 87);
+
+        // The web's thickness at its tip, one place later in ETABS 20.0 to 22.0's own record.
+        double Tip(Value f) => D(f, !SafeFile && f.Format <= 17 ? 17 : 16);
+
         /// <summary>What ETABS's own .e2k says after a tee's or L's sizes (TL3 and TL4 of TEEL, 2026-12-23).</summary>
         List<string> EtabsFlangeWords(Value f)
         {
             var (two, three) = EdbEdits.MirrorsOf(f);
-            return ["TWB", N(D(f, 16)), "IGNOREFLANGEAREA", Q(EdbEdits.FlangeIgnored(f) ? "Yes" : "No"), .. two ? ["MIRROR2", Q("Yes")] : Array.Empty<string>(), .. three ? ["MIRROR3", Q("Yes")] : Array.Empty<string>()];
+            return ["TWB", N(Tip(f)), "IGNOREFLANGEAREA", Q(EdbEdits.FlangeIgnored(f) ? "Yes" : "No"), .. two ? ["MIRROR2", Q("Yes")] : Array.Empty<string>(), .. three ? ["MIRROR3", Q("Yes")] : Array.Empty<string>()];
         }
 
         /// <summary>The shape and sizes of a SAFE file's Concrete Tee or General section, or null for any other.</summary>
@@ -134,11 +143,11 @@ public static partial class EdbModel
             if (shape >= EdbEdits.ConcreteBoxShape) return row;
             if (shape is EdbEdits.FilledTubeShape or EdbEdits.EncasedRectangleShape) row["t2"] = N(D(f, 13));
             if (shape is EdbEdits.FilledTubeShape) row["tf"] = N(D(f, 14));
-            if (shape is EdbEdits.FilledTubeShape or EdbEdits.FilledPipeShape) { row["tw"] = N(D(f, 15)); row["FillMat"] = Material(I(f, 86)); }
+            if (shape is EdbEdits.FilledTubeShape or EdbEdits.FilledPipeShape) { row["tw"] = N(D(f, 15)); row["FillMat"] = Material(Filled(f)); }
             else
             {
                 row["EmbedISect"] = Name(frameSections, (f.Field("Polygons")?.Items ?? []).Select(x => x.Items is { Count: > 8 } ? I(x, 8) : 0).FirstOrDefault(x => x > 0));
-                row["EncaseMat"] = Material(I(f, 87));
+                row["EncaseMat"] = Material(Encased(f));
             }
             if (shape is EdbEdits.FilledTubeShape && D(f, 20) != 0) row["CornerRad"] = N(D(f, 20));
             return row;
@@ -235,7 +244,7 @@ public static partial class EdbModel
             foreach (var f in Records(s2, 2))
             {
                 if (SafeShapeWords(f) is null || m.FrameSections.Find(x => x.Name == f.Field("Name")!.Text) is not { } section) continue;
-                Dictionary<string, string> row = SafeTee(f) || SafeEll(f) ? new[] { ("MirrorAbt2", EdbEdits.MirrorsOf(f).Two ? "Yes" : ""), ("MirrorAbt3", EdbEdits.MirrorsOf(f).Three ? "Yes" : ""), ("twb", D(f, 16) == D(f, 15) ? "" : N(D(f, 16))), ("IgnoreFlangeArea", EdbEdits.FlangeIgnored(f) ? "Yes" : "") }.Where(x => x.Item2.Length > 0).ToDictionary(x => x.Item1, x => x.Item2)
+                Dictionary<string, string> row = SafeTee(f) || SafeEll(f) ? new[] { ("MirrorAbt2", EdbEdits.MirrorsOf(f).Two ? "Yes" : ""), ("MirrorAbt3", EdbEdits.MirrorsOf(f).Three ? "Yes" : ""), ("twb", Tip(f) == D(f, 15) ? "" : N(Tip(f))), ("IgnoreFlangeArea", EdbEdits.FlangeIgnored(f) ? "Yes" : "") }.Where(x => x.Item2.Length > 0).ToDictionary(x => x.Item1, x => x.Item2)
                     : EdbEdits.GeneralFields.ToDictionary(x => x.Field, x => N(D(f, EdbEdits.SectionAt(f, x.At))));
                 if (row.Count > 0) (section.Tables ??= new(StringComparer.OrdinalIgnoreCase))[section.Shape] = [row];
             }

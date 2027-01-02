@@ -44,7 +44,7 @@ public sealed partial class EdbEdits
         if (dirs.Count == 0 || dirs.Select(d => d.Dof).Distinct().Count() != dirs.Count || dirs.Any(d => d.Dof is < 0 or > 5))
             throw Refused("a link without its directions, or with one twice");
         var nonlinear = dirs.Where(d => d.K is not null).ToList();
-        string Shape(string what) => $"a {what} link of this shape; ETABS's saves (I01 of batch I, GP4) showed {type switch { 6 => "a rubber isolator with U2 nonlinear", 7 => "a friction isolator with U2 or U3 and their friction values", 8 or 9 => "a multilinear link with two or more points in a translation", _ => "translations" }}";
+        string Shape(string what) => $"a {what} link of this shape; ETABS's saves (I01 of batch I, GP4) showed {type switch { 6 => "a rubber isolator with U2, U3 or both nonlinear, or none", 7 => "a friction isolator with U2 or U3 and their friction values", 8 or 9 => "a multilinear link with two or more points in a translation", _ => "translations" }}";
         switch (type)
         {
             case 2:
@@ -56,7 +56,8 @@ public sealed partial class EdbEdits
                 if (nonlinear.Any(d => d.Dof > 2 || d.Values.Count != (type == 5 ? 3 : 1))) throw Refused(Shape(type == 5 ? "plastic (Wen)" : type == 3 ? "gap" : "hook"));
                 break;
             case 6:
-                if (nonlinear.Count != 1 || nonlinear[0].Dof != 1 || nonlinear[0].Values.Count != 2) throw Refused(Shape("rubber isolator"));
+                // None nonlinear is H06's all linear one. U3 is the other shear direction, its values beside U2's as on a friction isolator (GP4; ETABS's own R2 and R3 of forms-054, 2027-01-02).
+                if (nonlinear.Any(d => d.Dof is not (1 or 2) || d.Values.Count != 2)) throw Refused(Shape("rubber isolator"));
                 break;
             case 7:
                 if (dirs.All(d => d.Dof == 0) || dirs.Any(d => d.Dof > 2 || d.Dof > 0 && d is not { K: not null, Values.Count: 4 } || d.Dof == 0 && (d.Values.Count > 1 || d.K is null && d.Values.Count > 0)))

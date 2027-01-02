@@ -483,6 +483,24 @@ static partial class SolvedResultsTests
                         // so few elements that differ are read from the program (the SAP2000 model has eight), more take the call off
                         Check(whole.Count == 2 && (wrong ? whole[0].Contains("is not shown") || w.Solved!.Rest("AreaForceShell").Count > 0 : whole[0].Contains("checked on every element")) && whole[1].Contains("checked on every element"), string.Join("; ", whole));
                     }
+                    // a very large model's: a few other elements at the end instead of all (fault F105, 2027-01-02)
+                    var (wide, size) = (SolvedResults.WideFrom, NumericResults.Writer.WiderSample);
+                    try
+                    {
+                        (SolvedResults.WideFrom, NumericResults.Writer.WiderSample) = (1, 4);
+                        foreach (var wrong in name == "m5" ? new[] { false, true } : []) // the SAP2000 model has eight shells
+                        {
+                            fake.Changed = (_, _) => 1;
+                            w = new NumericResults.Writer(results = Path.Combine(folder, "wider" + wrong), "S", cases, _ => { }) { YModel = Path.Combine(folder, name == "m5" ? "m5.EDB" : "s5.sdb") };
+                            w.Fast(link, calls); w.Prove(link, true); w.Prove(link, false); w.Probe(link, calls); w.Finish(link, []);
+                            if (wrong) fake.Changed = (call, _) => call == "AreaForceShell" ? 1.001 : 1;
+                            fake.Asked.Clear();
+                            var wider = w.ProveWhole(link);
+                            Check(wider.Count == 2 && wider[1].Contains("checked on 4 more elements") && (wrong ? wider[0].Contains("is not ") || w.Solved!.Rest("AreaForceShell").Count > 0 : wider[0].Contains("checked on 4 more elements")), string.Join("; ", wider));
+                            Check(wrong || fake.Asked.Count == 8 && fake.Asked.All(a => a.Name != "All"), "four elements a call, one at a time: " + fake.Asked.Count);
+                        }
+                    }
+                    finally { (SolvedResults.WideFrom, NumericResults.Writer.WiderSample) = (wide, size); }
                     fake.Changed = (_, _) => 1;
                     // a program that stops answering at the first check takes nothing off the model that was shown
                     results = Path.Combine(folder, "silent");
@@ -636,6 +654,40 @@ static partial class SolvedResultsTests
             NumericResults.Tables(results, "S", ["Joint Drifts"], ["LIN", "ENV"], said, given, defs);
             Check(given.SequenceEqual(["LIN"]) && said.Any(s => s.Contains("ENV is not given")), string.Join(" / ", said));
             Check(NumericResults.Tables(results, "OTHER", ["Joint Drifts"], ["Dead"], []) is null, "another model's are not shown");
+
+            // a small model's tables came whole for the load cases: the combinations are added to them, made or read from the program (F20, 2027-01-02)
+            foreach (var wrong in new[] { false, true })
+            {
+                var program = new JointTablesLink(plain);
+                // read from the program when what is made of the kind is not the same
+                if (wrong) program.Changed = (_, f, c, v) => c == "ENV" && f is "DriftX" or "FX" && c == "ENV" ? "7" : v;
+                var tables = new JsonObject();
+                foreach (var name in names)
+                {
+                    var all = program.All(name);
+                    tables[name] = Pack.TableJson(name, all with { Rows = [.. all.Rows.Where(r => r[all.Fields.ToList().IndexOf("CaseType")] != "Combination")] }, int.MaxValue, [], null);
+                }
+                var two = defs.Where(d => d.Key is "LIN" or "ENV").ToDictionary(d => d.Key, d => d.Value);
+                var small = new JsonObject { ["tables"] = tables };
+                lines = JointTables.Combine(program, small, results, two);
+                Check(lines.Count(l => l.Contains(wrong ? "1 combinations made from the joint results and 1 read" : "2 combinations made from the joint results and 0 read")) == names.Length && !lines.Any(l => l.StartsWith("Not read")), string.Join(" / ", lines));
+                foreach (var name in names)
+                    foreach (var c in two.Keys)
+                    {
+                        var fields = tables[name]!["fields"]!.AsArray().Select(f => f!.ToString()).ToList();
+                        string At(string[] r, string f) => r[fields.IndexOf(f)];
+                        var made = tables[name]!["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).Where(r => At(r, "OutputCase") == c).ToList();
+                        Check(made.All(r => At(r, "CaseType") == "Combination"), "the rows say what they are");
+                        var own = program.ReadTable(name, [], [c]);
+                        var off = JointTables.Differs(name, own, made.Select(r => (new[] { At(r, "Story"), At(r, "Label"), At(r, "UniqueName"), c, At(r, "StepType"), At(r, "StepNumber") },
+                            fields.Skip(7).Select(f => double.Parse(At(r, f), System.Globalization.CultureInfo.InvariantCulture)).ToArray())).ToList());
+                        Check(off is null, $"{name} {c}: {off}");
+                    }
+                // nothing more to add, and one the program does not give is said
+                Check(JointTables.Combine(program, new JsonObject { ["tables"] = tables.DeepClone() }, results, two).Count == 0, "the combinations are there");
+                lines = JointTables.Combine(program, new JsonObject { ["tables"] = tables.DeepClone() }, results, defs);
+                Check(lines.Count(l => l.StartsWith("Not read: ") && l.Contains("ABS")) == names.Length && lines.Any(l => l.StartsWith("Not read: Joint Drifts") && l.Contains("STEPS")), string.Join(" / ", lines));
+            }
         }));
 
         yield return ("a combination of a kind the run did not set against the program says not proven, and one it did says nothing (large model, 2026-12-24)", () => With((folder, fake, link) =>

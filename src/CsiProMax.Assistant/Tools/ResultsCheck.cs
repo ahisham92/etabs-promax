@@ -140,7 +140,7 @@ internal static class ResultsCheck
     {
         static string[] Texts(JsonNode? row) => (row as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray();
         var combos = e.Combos();
-        var given = new TableData(Texts(table["fields"]), (table["rows"] as JsonArray ?? []).Select(Texts).ToList());
+        var given = new TableData(Texts(table["fields"]), PackRows.Texts(table["rows"] as JsonArray));
         // Those that add nonlinear load cases step by step are asked of the program, and go in beside the load cases (Combos.Whole).
         var oc = given.Fields.ToList().IndexOf("OutputCase");
         if (oc >= 0 && Combos.Whole(defs).Where(c => combos.Contains(c) && !given.Rows.Any(r => r[oc] == c)).ToList() is { Count: > 0 } asked)
@@ -150,7 +150,7 @@ internal static class ResultsCheck
                 {
                     var all = new TablePieces();
                     all.Add(given);
-                    all.Add(new TableData(Texts(more["fields"]), rows.Select(Texts).ToList()));
+                    all.Add(new TableData(Texts(more["fields"]), PackRows.Texts(rows)));
                     given = all.Whole();
                 }
             }
@@ -192,7 +192,7 @@ internal static class ResultsCheck
             var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
             int oc = fields.IndexOf("OutputCase"), ct = fields.IndexOf("CaseType");
             if (oc < 0 || ct < 0) continue;
-            var rows = (table["rows"] as JsonArray ?? []).Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).Where(r => r[ct] != "Combination").ToList();
+            var rows = PackRows.Each(table["rows"] as JsonArray).Where(r => r[ct] != "Combination").ToList();
             var have = rows.Select(r => r[oc]).ToHashSet(StringComparer.Ordinal);
             // Those with a reaction first: the others most often have no row at all. Not the ones the program makes for itself ("~P-Delta",
             // "~LLRF"), which it lists in none of its tables: the large model's were named as not read (2026-12-31).
@@ -219,7 +219,7 @@ internal static class ResultsCheck
                 try { got = Pack.ReadLater(e, [name], left.Skip(read).Take(LeftAtOnce).ToList(), [], notes, tables); }
                 catch (EtabsException ex) { notes.Add($"'{name}' could not be read for more load cases ({ex.Message})."); break; }
                 if (got[name] is not JsonObject more) break; // why not is in the notes
-                if (more["rows"] is JsonArray { Count: > 0 } some) all.Add(new TableData((more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList(), some.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList()));
+                if (more["rows"] is JsonArray { Count: > 0 } some) all.Add(new TableData((more["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList(), PackRows.Texts(some)));
                 if (ComEtabs.TakeCuts() is { Count: > 0 } cuts) { notes.AddRange(cuts); break; }
                 var came = all.Whole() is var now && now.Fields.ToList().IndexOf("OutputCase") is var col ? now.Rows.Select(r => r[col]).ToHashSet(StringComparer.Ordinal) : [];
                 // One that ran (it has base reactions) and gives no row has no load.

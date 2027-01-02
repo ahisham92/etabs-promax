@@ -167,7 +167,7 @@ public static class AddTemplates2D
             m.Lines.Add(line);
         }
         var a = m.LineOn(line.Label, story);
-        if (a is null) m.LineAssigns.Add(a = new LineAssign { Label = line.Label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind, m.Units)] });
+        if (a is null) m.LineAssigns.Add(a = new LineAssign { Label = line.Label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind, m)] });
         a.Section = section;
         if (pinned) PropertyDefs.SetReleases(a, ["M2", "M3"], ["M2", "M3"]);
         return a.Label + "@" + story;

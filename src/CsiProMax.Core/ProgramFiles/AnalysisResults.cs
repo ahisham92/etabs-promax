@@ -71,7 +71,12 @@ public static class AnalysisResults
                     // and the run's last; every save into it was refused for the first (Ahmed 2026-12-17).
                     var at = hits.Count > 1 && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? hits[^1] : hits[0];
                     done.Add($"{name} {cls} removed");
-                    if (at == list.Items!.Count - 1) { list.Items.RemoveAt(at); Resize(list); continue; }
+                    if (at == list.Items!.Count - 1)
+                    {
+                        // A table set that lists it lets it go too, or the next pattern added would stand in its place (an ETABS 23.0 example, 2027-01-02).
+                        if (model.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) new EdbEdits(model).LeaveTableSets(cls == "LoadCase" ? 3 : 5, at + 1, name); // ETABS itself
+                        list.Items.RemoveAt(at); Resize(list); continue;
+                    }
                     // Others name patterns and cases by their place in the list. A pattern added to a model saved with its
                     // results stands after ~LLRF, and ETABS 23.2 brought it and its places down one on unlocking (U3 to U4,
                     // 2027-01-01), the same as deleting a pattern does. SAFE has no save that shows it.

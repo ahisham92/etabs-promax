@@ -139,7 +139,7 @@ internal sealed class WebPane : Border, IDisposable
 {
     private readonly string _address;
     private readonly WebPages.Kind _kind;
-    private readonly WebView2 _web = new();
+    private WebView2 _web;
     private readonly PageFailures _failures = new();
     private bool _said, _left; // the page is loaded again after a failure and says so; it was left and the user told
     private CoreWebView2Environment? _environment; // the browser the page runs in, shared by its panels' windows
@@ -155,9 +155,7 @@ internal sealed class WebPane : Border, IDisposable
         _kind = kind;
         // The page's own colour (ETABS's forms), so it never flashes white or black while it loads.
         Background = new SolidColorBrush(Color.FromRgb(0xF0, 0xF0, 0xF0));
-        _web.DefaultBackgroundColor = System.Drawing.Color.FromArgb(0xF0, 0xF0, 0xF0);
-        _web.CoreWebView2InitializationCompleted += Ready;
-        Child = _web;
+        Child = _web = NewWeb();
         var started = false;
         Loaded += async (_, _) =>
         {
@@ -165,6 +163,44 @@ internal sealed class WebPane : Border, IDisposable
             started = true;
             await StartAsync();
         };
+    }
+
+    private WebView2 NewWeb()
+    {
+        var web = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0xF0, 0xF0, 0xF0) };
+        web.CoreWebView2InitializationCompleted += Ready;
+        return web;
+    }
+
+    /// <summary>
+    /// The browser itself ended. Every CSI ProMax window on this PC shares one (the same data folder, so many Engine windows
+    /// stay light), and a control whose browser is gone cannot load anything: each window makes a new one and its page
+    /// comes back. The models are in the windows' own processes and are not touched (2027-01-02).
+    /// </summary>
+    private async Task AgainAsync()
+    {
+        foreach (var panel in Window.GetWindow(this)?.OwnedWindows.OfType<PanelWindow>().ToList() ?? []) panel.Close();
+        CsiProMax.UI.Brand.ThemeChanged -= ShowTheme;
+        var old = _web;
+        old.CoreWebView2InitializationCompleted -= Ready;
+        Child = _web = NewWeb();
+        try { old.Dispose(); } catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        await StartAsync();
+    }
+
+    /// <summary>The page says its window may close (MainWindow asks it first when the model has changes not saved).</summary>
+    public event Action? CloseAsked;
+
+    /// <summary>Asks the page to put "Save current changes?" to the engineer. False when it does not answer within three seconds.</summary>
+    public async Task<bool> AskToCloseAsync()
+    {
+        try
+        {
+            if (_web.CoreWebView2 is not { } core) return false;
+            var asked = core.ExecuteScriptAsync("!!(window.cpmAskClose && window.cpmAskClose())");
+            return await Task.WhenAny(asked, Task.Delay(3000)) == asked && await asked == "true";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { return false; }
     }
 
     public void Dispose()
@@ -253,6 +289,8 @@ internal sealed class WebPane : Border, IDisposable
                     if (m.AdditionalObjects?.OfType<CoreWebView2File>().FirstOrDefault() is { Path.Length: > 0 } dropped) ModelView.PendingOpens.Enqueue(dropped.Path);
                     return;
                 }
+                // File > Exit, or the answer to "Save current changes?" when the window is closing: it may close now.
+                if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.String && json.RootElement.GetString() == "cpm-close") { CloseAsked?.Invoke(); return; }
                 if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && json.RootElement.TryGetProperty("theme", out var theme))
                     CsiProMax.UI.Brand.SetTheme(theme.GetString() == "dark");
             }
@@ -292,7 +330,12 @@ internal sealed class WebPane : Border, IDisposable
             CsiProMax.Assistant.Program.NoteFrom("web window", new InvalidOperationException($"WebView2 {f.ProcessFailedKind} ({f.Reason}) on {_address}"));
             switch (_failures.Decide(f.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive, DateTime.UtcNow))
             {
-                case PageFailures.Act.Reload: _said = true; Reload(); break;
+                case PageFailures.Act.Reload:
+                    _said = true;
+                    // After the event: a control is not taken away inside its own event.
+                    if (f.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) _ = Dispatcher.BeginInvoke(new Action(() => _ = AgainAsync()));
+                    else Reload();
+                    break;
                 case PageFailures.Act.Leave:
                     if (_left) return;
                     _left = true;

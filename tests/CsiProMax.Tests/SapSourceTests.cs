@@ -216,6 +216,21 @@ static class SapSourceTests
             Check(before.All(b => after.Exists(a => a["Frame"] == b["Frame"] && a["JointI"] == b["JointI"] && a["GUID"] == b["GUID"])), "the file's frames are as they were");
         });
 
+        yield return ("SAP2000 file: a beam drawn between new joints gives them free numbers, and stands at its centroid as SAP2000's own (F128, 2027-01-02)", () =>
+        {
+            var m = S2kReader.Read(sap, "Drawn").Model;
+            m.Target = ProgramOptions.Sap2000;
+            var z = m.Elevation(m.Stories.Count - 1);
+            for (var k = 0; k < 4; k++) m.AddFrame(new(101 + k, 50, z), new(101 + k, 53, z), m.FrameSections[0].Name);
+            var back = S2kWriter.Write(m).Text;
+            var had = Rows(sap, "JOINT COORDINATES").Select(r => r["Joint"]).ToHashSet();
+            var names = Rows(back, "JOINT COORDINATES").Select(r => r["Joint"]).ToList();
+            var made = names.Where(n => !had.Contains(n)).ToList();
+            Check(made.Count == 8 && made.All(n => n.All(char.IsAsciiDigit)) && names.Distinct().Count() == names.Count, "eight new joints with numbers of their own: " + string.Join(", ", made));
+            var frames = Rows(sap, "CONNECTIVITY - FRAME").Select(r => r["Frame"]).ToHashSet();
+            Check(Rows(back, "FRAME INSERTION POINT ASSIGNMENTS").Where(r => !frames.Contains(r["Frame"])).All(r => r["CardinalPt"].StartsWith("10", StringComparison.Ordinal)), "the new beams at their centroid");
+        });
+
         yield return ("SAP2000 .sdb with no .$2k: its database tables are written as its .s2k, and that goes round with nothing lost", () =>
         {
             var tables = CsiTableText.Parse(sap).Where(t => t.Key != "PROGRAM CONTROL").Select(t =>

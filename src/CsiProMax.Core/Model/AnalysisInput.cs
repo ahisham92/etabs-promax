@@ -25,7 +25,10 @@ public static class AnalysisInput
 
     /// <summary>A table (or a section of the .e2k) of a design's own settings: "Steel Frame Design Preferences", "Overwrites - Concrete Design - ACI 318-19".
     /// Overwrites that are not of a design (a slab's thickness) are the analysis's.</summary>
-    public static bool IsDesign(string table) => table.Contains("Design", StringComparison.OrdinalIgnoreCase)
+    /// ETABS's concrete ones are without the word Design: "Concrete Beam Overwrites - ACI 318-19" (a design section took all results away, the PC's test, F21, 2027-01-02).
+    public static bool IsDesign(string table) => (table.Contains("Design", StringComparison.OrdinalIgnoreCase)
+            || (table.Contains(" Overwrites", StringComparison.OrdinalIgnoreCase) || table.Contains(" Preferences", StringComparison.OrdinalIgnoreCase))
+                && new[] { "Concrete ", "Steel ", "Composite ", "Masonry " }.Any(k => table.StartsWith(k, StringComparison.OrdinalIgnoreCase)))
         && !table.StartsWith("Function", StringComparison.OrdinalIgnoreCase) && !table.StartsWith("Load", StringComparison.OrdinalIgnoreCase) && !table.StartsWith("Auto ", StringComparison.OrdinalIgnoreCase);
 
     // The model without the load cases chosen to run and what is only drawn beside it.

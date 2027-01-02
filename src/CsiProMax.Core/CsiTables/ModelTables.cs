@@ -768,7 +768,7 @@ public static class ModelTables
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
                     if (x.Section.Length > 0 && !x.Section.Equals("None", StringComparison.OrdinalIgnoreCase) && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < Math.Abs(line.StoriesBelowI)) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
-                    var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
+                    var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     assigns.Add(a);
                 }
@@ -972,8 +972,8 @@ public static class ModelTables
         // Sections that the members used and that the import took away: keep the members, without a section.
         var frameSections = m.FrameSections.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
         var shellSections = m.ShellSections.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var a in m.LineAssigns.Where(a => a.Section is { } s && !frameSections.Contains(s))) { notes.Add($"Frame {a.Label} on {a.Story} uses '{a.Section}', which is not defined."); }
-        foreach (var a in m.AreaAssigns.Where(a => a.Section is { } s && !shellSections.Contains(s))) { notes.Add($"Area {a.Label} on {a.Story} uses '{a.Section}', which is not defined."); }
+        foreach (var a in m.LineAssigns.Where(a => a.Section is { } s and not "None" && !frameSections.Contains(s))) { notes.Add($"Frame {a.Label} on {a.Story} uses '{a.Section}', which is not defined."); }
+        foreach (var a in m.AreaAssigns.Where(a => a.Section is { } s and not "None" && !shellSections.Contains(s))) { notes.Add($"Area {a.Label} on {a.Story} uses '{a.Section}', which is not defined."); }
 
         // Combinations that name a case or combination no longer there lose that line.
         var cases = m.LoadCases.Select(c => c.Name).Concat(m.Combos.Select(c => c.Name)).ToHashSet(StringComparer.Ordinal);

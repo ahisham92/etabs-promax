@@ -666,8 +666,16 @@ public static class Combos
     {
         var lines = new List<string>();
         if (defs.Count == 0 || NumericResults.Index(folder) is not { } index) return lines;
-        NumericResults.Read Loader(string call, string lc) =>
-            index.Cases.IndexOf(lc) is var i && i >= 0 && NumericResults.Have(folder, call, i) ? NumericResults.Load(folder, call, i) : throw new KeyNotFoundException("not read in the run");
+        NumericResults.Read Loader(string call, string lc)
+        {
+            if (index.Cases.IndexOf(lc) is not (var i and >= 0) || !NumericResults.Have(folder, call, i)) throw new KeyNotFoundException("not read in the run");
+            var all = NumericResults.Load(folder, call, i);
+            // One shell object is asked of the program, so the others are not added up either: the 481,000 rows of the large building took
+            // 2 GB for this check, the most the Engine held in its whole run (2027-01-02).
+            if (call != "AreaForceShell" || all.Texts.FirstOrDefault(t => t.Name == "Obj").Values is not { } of) return all;
+            var rows = Enumerable.Range(0, all.Rows).Where(r => of[r] == shellObject).ToList();
+            return rows.Count > 0 ? NumericResults.Pick(all, rows) : all;
+        }
         var file = new System.Text.Json.Nodes.JsonObject();
         var whole = Whole(defs); // the program's own already
         foreach (var kind in new[] { "linear", "envelope", "absolute", "srss", "range" })
@@ -931,7 +939,7 @@ public static class Combos
                 if (defs.Values.FirstOrDefault(d => d.Type == kind && !Has(d.Name, defs, whole)) is not { } def) continue;
                 var held = tables[t.Name]!;
                 var fields = (held["fields"] as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToList();
-                var mine = (held["rows"] as System.Text.Json.Nodes.JsonArray ?? []).Select(r => (r as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToArray()).ToList();
+                var mine = PackRows.Texts(held["rows"] as System.Text.Json.Nodes.JsonArray);
                 TableData theirs;
                 try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
                 catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }

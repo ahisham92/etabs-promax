@@ -35,7 +35,7 @@ public sealed partial class EdbEdits
         foreach (var j in joints) if (!Is(j, "Joint", 8)) throw Refused($"joint {j.Items![JName].Text} of format {j.Format}");
         foreach (var f in frames) if (!Is(f, "Frame", 17)) throw Refused($"frame {f.Items![FName].Text} of format {f.Format}");
         foreach (var sh in shells) if (!Is(sh, "Shell", 30)) throw Refused($"area {sh.Items![SName].Text} of format {sh.Format}");
-        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}");
+        foreach (var a in Model.Section(LoadsSection).All("AutoSeismicLoad")) { if (a.Format != 10) throw Refused($"an auto seismic load of format {a.Format}"); NoEccentricityList(a); }
         foreach (var a in Model.Section(LoadsSection).All("AutoWindLoad")) if (a.Format != 11) throw Refused($"an auto wind load of format {a.Format}");
         var height = stories[top ? 1 : k - 1].Field("Elevation")!.Double - stories[k].Field("Elevation")!.Double;
 

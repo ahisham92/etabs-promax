@@ -28,6 +28,9 @@ public static class SourceTables
     private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
 
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
+    /// <summary>The program's file as it was read.</summary>
+    internal static string OriginalOf(ModelSource source) => Unpack(source.Original);
+
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
 
@@ -83,7 +86,8 @@ public static class SourceTables
     /// </summary>
     /// <param name="asFiled">Tables written as the file had them (kept tables): their names are the file's already.</param>
     /// <param name="diaphragms">The floors' diaphragms the model has now (SAP2000), by the file's names; null: not looked at.</param>
-    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null, IReadOnlySet<string>? diaphragms = null)
+    /// <param name="numbers">Filled with the number each newly drawn frame and area has in the file, by "frame|" or "area|" and the writer's name.</param>
+    public static string Merge(ModelSource source, string written, IReadOnlyCollection<string>? asFiled = null, IReadOnlySet<string>? diaphragms = null, IDictionary<string, string>? numbers = null)
     {
         var filed = new HashSet<string>(asFiled ?? [], StringComparer.OrdinalIgnoreCase);
         var original = Read(Unpack(source.Original));
@@ -98,6 +102,9 @@ public static class SourceTables
         // (Each set by where its objects are: the writer numbers joints afresh, so its "12" before and after a change
         // need not be the same joint.)
         var names = new NewNames(original);
+        // SAP2000 counts cables and tendons with the frames: its own file with frames 1 to 3 has cable 4. // SAP2000 itself
+        foreach (var t in original.Concat(now).Where(t => t.Name.ToUpperInvariant() is "CONNECTIVITY - CABLE" or "CONNECTIVITY - TENDON"))
+            foreach (var r in t.Rows) if ((r.Get("Cable") ?? r.Get("Tendon")) is { Length: > 0 } other) names.Taken(Kind.Frame, other);
         var baseMap = Names(original, baseTables, names);
         var moved = MovedJoints(baseTables, baseMap);
         Translate(baseTables, baseMap, filed);
@@ -111,7 +118,12 @@ public static class SourceTables
             foreach (var r in t.Rows)
                 foreach (var (k, v) in r.Pairs)
                     if (v.Length > 0 && KindOf(t.Name, k, r) == Kind.Joint) pinned.Add(v);
-        Translate(now, Names(original, now, names, moved, pinned), filed);
+        var nowMap = Names(original, now, names, moved, pinned);
+        Translate(now, nowMap, filed);
+        NumberedInKept(now, nowMap, names, filed);
+        if (numbers is not null)
+            foreach (var kind in new[] { Kind.Frame, Kind.Area })
+                foreach (var (was, number) in nowMap[kind].Where(x => names.IsNew(kind, x.Value))) numbers[(kind == Kind.Frame ? "frame|" : "area|") + was] = number;
         if (pinned.Count > 0 && RowsOf(baseTables, "JOINT COORDINATES") is { Count: > 0 } baseJoints)
         {
             var nowJoints = now.Find(t => t.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase));
@@ -182,14 +194,15 @@ public static class SourceTables
     /// Joint Constraints into a constraint of its own, or deleted) loses the file's rows. The writer names a floor's
     /// diaphragm by its story too (D1_Z1), so its rows never paired with the file's D1 and the old axis stayed (C1f,
     /// 2026-12-23). One with no joints, which the model does not hold, goes when a constraint of its name is defined now
-    /// (made semi-rigid, Q4b).</summary>
+    /// (made semi-rigid, Q4b). One the Engine held under no name when it read the file stays: a joint in two diaphragms is in one of them in the Engine, and
+    /// with the floors cut the other one's rows were lost (line 907 of the 0.5.3 test, 2027-01-02).</summary>
     private static void DropDiaphragms(List<Table> original, List<Table> baseTables, List<Table> now, IReadOnlySet<string> have)
     {
         const string table = "CONSTRAINT DEFINITIONS - DIAPHRAGM";
         var joints = RowsOf(original, "JOINT CONSTRAINT ASSIGNMENTS");
         var own = RowsOf(baseTables, table).Select(r => r.Get("Name")).ToHashSet();
         var defined = RowsOf(now, table).Select(r => r.Get("Name")).ToHashSet();
-        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && (joints.Exists(j => j.Get("Constraint") == n) || defined.Contains(n))).ToHashSet();
+        var gone = RowsOf(original, table).Select(r => r.Get("Name")).Where(n => n is not null && !have.Contains(n) && !own.Contains(n) && (joints.Exists(j => j.Get("Constraint") == n) && own.Any(o => o!.StartsWith(n + "_", StringComparison.Ordinal)) || defined.Contains(n))).ToHashSet();
         if (gone.Count == 0) return;
         RowsOf(original, table).RemoveAll(r => gone.Contains(r.Get("Name")));
         joints.RemoveAll(r => gone.Contains(r.Get("Constraint")));
@@ -403,10 +416,13 @@ public static class SourceTables
             var pairs = rows[i].Pairs.ToList();
             foreach (var (k, _) in old!.Pairs)
                 if (@new.Get(k) is null) pairs.RemoveAll(p => p.Key.Equals(k, StringComparison.OrdinalIgnoreCase));
+            // A section given another shape: a size of the new shape that equals one the writer gave the old shape, and the file had no field for, is a
+            // value of the section too. A pipe made a tube lost its flange thickness (one-file test, 2027-01-02).
+            var reshaped = original.Name.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && old.Get("Shape") != @new.Get("Shape");
             foreach (var (k, v) in @new.Pairs)
             {
                 // Only what the change touched: a field the writer gives as it gave it before stays as the original has it.
-                if (old.Get(k) is { } was && Canon(was) == Canon(v)) continue;
+                if (old.Get(k) is { } was && Canon(was) == Canon(v) && !(reshaped && rows[i].Get(k) is null)) continue;
                 // The .sdb's joint has no GlobalX, Y and Z beside its own X, Y and Z: with only the moved ones of them added, its place could
                 // not be read and no end, corner or foot moved to a new place could be saved (edit sweep, 2027-01-01).
                 if (k.StartsWith("Global", StringComparison.OrdinalIgnoreCase) && original.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows[i].Get("GlobalX") is null) continue;
@@ -437,6 +453,9 @@ public static class SourceTables
     private static Kind? KindOf(string table, string field, Row row)
     {
         var t = table.ToUpperInvariant();
+        // A generalized displacement's joint is one of the file's as well: under the Engine's own number the row went to another joint when a frame
+        // before it was deleted (2027-01-02).
+        if (field.Equals("Joint", StringComparison.OrdinalIgnoreCase) && t.StartsWith("GENERALIZED DISPLACEMENT DEFINITIONS", StringComparison.Ordinal)) return Kind.Joint;
         // "Frame Hinge Assigns 02 - User Defined Properties" is the frames' own table: taken for a list of properties, it kept the Engine's
         // B3_Story0 beside the file's B3, and no hinge changed in a file was ever written (C2g, form check 2026-12-23).
         if (!t.StartsWith("FRAME HINGE ASSIGNS", StringComparison.Ordinal)
@@ -473,12 +492,39 @@ public static class SourceTables
         private readonly Dictionary<(Kind, string), string> _given = [];
         private readonly Dictionary<Kind, HashSet<string>> _used = Enum.GetValues<Kind>().ToDictionary(k => k, k => new HashSet<string>(Defined(original, k), StringComparer.OrdinalIgnoreCase));
 
+        private readonly Dictionary<Kind, int> _next = [];
+        private readonly HashSet<(Kind, string)> _new = [];
+
+        /// <summary>Whether the name was given here, to an object the file does not have.</summary>
+        public bool IsNew(Kind kind, string name) => _new.Contains((kind, name));
+
+        /// <summary>A name no new object of this kind gets.</summary>
+        public void Taken(Kind kind, string name) => _used[kind].Add(name);
+
+        /// <summary>Whether the file has an object of this name.</summary>
+        public bool InFile(Kind kind, string name) => _file[kind].Contains(name);
+
+        private readonly Dictionary<Kind, HashSet<string>> _file = Enum.GetValues<Kind>().ToDictionary(k => k, k => new HashSet<string>(Defined(original, k), StringComparer.OrdinalIgnoreCase));
+
         public string For(Kind kind, string where, string wanted)
         {
             if (_given.TryGetValue((kind, where), out var had)) return had;
             var used = _used[kind];
+            // A frame or an area drawn in the Engine: the lowest free number of its kind, each kind counted for itself, as SAP2000 names it (139 for a new frame of the
+            // pile model, whose frames run to 2878). It was B1_Story1, the Engine's label and level, until Ahmed's word of 2027-01-02. // SAP2000 itself
+            if (kind is Kind.Frame or Kind.Area)
+            {
+                var n = _next.GetValueOrDefault(kind, 1);
+                while (!used.Add(n.ToString(CultureInfo.InvariantCulture))) n++;
+                _next[kind] = n + 1;
+                var given = n.ToString(CultureInfo.InvariantCulture);
+                _new.Add((kind, given));
+                return _given[(kind, where)] = given;
+            }
             var name = wanted;
-            for (var i = 1; used.Contains(name); i++) name = wanted + "~" + i.ToString(CultureInfo.InvariantCulture);
+            // A number the file gave another object: the lowest free one, as SAP2000 numbers what is drawn there, not "4~1" (F128, 2027-01-02). // SAP2000 itself
+            var number = wanted.Length > 0 && wanted.All(char.IsAsciiDigit);
+            for (var i = 1; used.Contains(name); i++) name = (number ? "" : wanted + "~") + i.ToString(CultureInfo.InvariantCulture);
             used.Add(name);
             return _given[(kind, where)] = name;
         }
@@ -489,12 +535,19 @@ public static class SourceTables
     private static (long, long, long) Cell((double X, double Y, double Z) p) =>
         ((long)Math.Floor(p.X / NearTol), (long)Math.Floor(p.Y / NearTol), (long)Math.Floor(p.Z / NearTol));
 
+    /// <summary>A joint given by radius and angle, in X and Y: each was taken for another joint than the Engine's (CSI's tank in 25.13, 2027-01-02).</summary>
+    private static (string, string, string)? Turned(Row r) =>
+        "Cylindrical".Equals(r.Get("CoordType"), StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)
+        && double.TryParse(r.Get("XorR"), NumberStyles.Float, CultureInfo.InvariantCulture, out var radius) && double.TryParse(r.Get("T"), NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) && r.Get("Z") is { } z
+            ? ((radius * Math.Cos(angle * Math.PI / 180)).ToString("R", CultureInfo.InvariantCulture), (radius * Math.Sin(angle * Math.PI / 180)).ToString("R", CultureInfo.InvariantCulture), z) : null;
+
     /// <summary>A joint row's global place as numbers (as <see cref="At"/> reads it), or null.</summary>
     private static (double X, double Y, double Z)? Xyz(Row r)
     {
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
         if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
             (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        else if (x is null && Turned(r) is { } turned) (x, y, z) = turned;
         static double? D(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
         return D(x) is { } a && D(y) is { } b && D(z) is { } c ? (a, b, c) : null;
     }
@@ -504,6 +557,7 @@ public static class SourceTables
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
         if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
             (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        else if (x is null && Turned(r) is { } turned) (x, y, z) = turned;
         if (x is null || y is null || z is null) return null;
         static string R(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Math.Round(d, 5).ToString("R", CultureInfo.InvariantCulture) : v;
         return R(x) + "|" + R(y) + "|" + R(z);
@@ -658,6 +712,25 @@ public static class SourceTables
         ByJoints(Kind.Link, "CONNECTIVITY - LINK", "Link", r => [r.Get("JointI"), r.Get("JointJ")], ordered: true);
         ByJoints(Kind.Area, "CONNECTIVITY - AREA", "Area", r => r.Pairs.Where(p => Regex.IsMatch(p.Key, @"^Joint\d+$", RegexOptions.IgnoreCase) && p.Value.Length > 0).Select(p => (string?)p.Value), ordered: false);
         return map;
+    }
+
+    /// <summary>A kept table names the file's objects by their own names, and one drawn since by the Engine's label and level (a design procedure, a stage's
+    /// object, a group's): that one gets the number the object has in the file.</summary>
+    private static void NumberedInKept(List<Table> now, Dictionary<Kind, Dictionary<string, string>> map, NewNames names, HashSet<string> filed)
+    {
+        var numbers = new[] { Kind.Frame, Kind.Area }.ToDictionary(k => k, k => map[k].Where(x => names.IsNew(k, x.Value) && !names.InFile(k, x.Key)).ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase));
+        if (numbers.Values.All(x => x.Count == 0)) return;
+        foreach (var t in now)
+            foreach (var r in t.Rows)
+                for (var i = 0; i < r.Pairs.Count; i++)
+                {
+                    var (k, v) = r.Pairs[i];
+                    if (!v.Contains('_')) continue;
+                    var kind = KindOf(t.Name, k, r) is { } own ? (filed.Contains(t.Name) ? own : (Kind?)null)
+                        : k.ToUpperInvariant() is "OBJNAME" or "OBJECT" or "OBJECTLABEL" ? (r.Get("ObjType") ?? r.Get("ObjectType") ?? "").ToUpperInvariant() switch { "FRAME" => Kind.Frame, "AREA" => Kind.Area, _ => null }
+                        : k.ToUpperInvariant() is "FRAME" or "MONFRAME" ? Kind.Frame : k.Equals("Area", StringComparison.OrdinalIgnoreCase) ? Kind.Area : null;
+                    if (kind is { } which && numbers.TryGetValue(which, out var given) && given.TryGetValue(v, out var number)) r.Pairs[i] = (k, number);
+                }
     }
 
     private static void Translate(List<Table> tables, Dictionary<Kind, Dictionary<string, string>> map, HashSet<string> filed)

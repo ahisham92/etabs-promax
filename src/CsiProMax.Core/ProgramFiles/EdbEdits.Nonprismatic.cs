@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using static CsiProMax.ProgramFiles.RecordLayouts;
 
 namespace CsiProMax.ProgramFiles;
@@ -23,6 +24,29 @@ public sealed partial class EdbEdits
     /// <summary>One segment: start and end sections by name, an absolute or variable (relative) length, and the EI33
     /// and EI22 variations (1 linear, 2 parabolic, 3 cubic).</summary>
     public sealed record NonprismaticSegment(string Start, string End, bool Absolute, double Length, int EI33, int EI22);
+
+    /// <summary>A frame's own nonprismatic parameters (Assign > Frame > Nonprismatic Parameters): the clear length and the relative distance
+    /// its start has on it, 0 and 0 by default. ETABS 23.2 keeps them, the distance first, from the fifth byte after the section's place
+    /// (forms-054, N3-before and N3, 2027-01-02), so they lie across the three values fields 22 to 24 read.</summary>
+    internal static (double Clear, double Start) NonprismaticParameters(Value frame)
+    {
+        Span<byte> raw = stackalloc byte[24];
+        for (var i = 0; i < 3; i++) frame.Items![22 + i].Bytes.AsSpan(0, 8).CopyTo(raw[(8 * i)..]);
+        return (BinaryPrimitives.ReadDoubleLittleEndian(raw[12..]), BinaryPrimitives.ReadDoubleLittleEndian(raw[4..]));
+    }
+
+    /// <summary>Gives a frame those parameters, or the default again (null).</summary>
+    public void SetNonprismaticParameters(string frame, double? clear, double start)
+    {
+        var f = FindFrame(frame).Items!;
+        if (clear is <= 0 || start is < 0 or > 1) throw Refused($"frame {frame}: a nonprismatic clear length of {N(clear ?? 0)} from {N(start)} (over 0, from 0 to 1)");
+        var raw = new byte[24];
+        for (var i = 0; i < 3; i++) f[22 + i].Bytes.AsSpan(0, 8).CopyTo(raw.AsSpan(8 * i));
+        BinaryPrimitives.WriteDoubleLittleEndian(raw.AsSpan(4), clear is null ? 0 : start);
+        BinaryPrimitives.WriteDoubleLittleEndian(raw.AsSpan(12), clear ?? 0);
+        for (var i = 0; i < 3; i++) SetDouble(f[22 + i], BinaryPrimitives.ReadDoubleLittleEndian(raw.AsSpan(8 * i)));
+        Changed();
+    }
 
     const int NonprismaticShape = 14, AutoSelectShape = 12;
 

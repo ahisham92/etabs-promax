@@ -33,6 +33,8 @@ public sealed partial class SdbEdits
     static readonly string[] ParametricNames = ["FACTORS", "YIELD SURFACE", "FORCE DEFORMATION", "CYCLIC DEGRADATION", "DEFORMATION CAPACITY"];
 
     static readonly string[] HingeTypes = ["", "Axial P", "Shear V2", "Shear V3", "Torsion T", "Moment M2", "Moment M3", "Interacting P-M2", "Interacting P-M3", "Interacting M2-M3", "Interacting P-M2-M3", "Fiber P-M2-M3", "Fiber P-M3", "Parametric Concrete P-M2-M3", "Parametric Steel P-M2-M3"];
+    /// <summary>The tables of a force controlled hinge, of one direction and interacting.</summary>
+    internal const string ForceAlone = T05, ForceInteracting = T10;
     /// <summary>The six directions of a hinge that acts in one, by their numbers in the file.</summary>
     internal static readonly string[] HingeDirections = HingeTypes[..7];
     static readonly string[] SurfaceTypes = ["User", "Steel: AISC-LRFD", "Steel: ASCE 41-13", "Conc: ACI 318-02", "From Material"];
@@ -117,7 +119,8 @@ public sealed partial class SdbEdits
                 var (axial, angles) = (Int(last, at), Int(last, at + 4)); at += 8;
                 List<double> Some(int n)
                 {
-                    if (last[at] != 1 || Int(last, at + 1) != n) throw new InvalidDataException("forces and angles");
+                    if (n == 0 && last[at] == 0) { at++; return []; } // none yet, in an older version's file
+                    if (n == 0 || last[at] != 1 || Int(last, at + 1) != n) throw new InvalidDataException("forces and angles");
                     at += 5;
                     var l = Enumerable.Range(0, n).Select(i => Dbl(last, at + 8 * i)).ToList();
                     at += 8 * n;
@@ -194,7 +197,7 @@ public sealed partial class SdbEdits
             foreach (var (axial, angles) in Groups)
             {
                 I(axial.Count); I(angles.Count);
-                foreach (var l in new[] { axial, angles }) { s.WriteByte(1); I(l.Count); l.ForEach(D); }
+                foreach (var l in new[] { axial, angles }) { if (l.Count == 0) { s.WriteByte(0); continue; } s.WriteByte(1); I(l.Count); l.ForEach(D); }
             }
             s.Write(AfterGroups); s.Write(Hysteresis);
             foreach (var f in Surfaces)

@@ -68,8 +68,10 @@ public static class BlankFiles
     {
         if (!refused.Any(r => r.Contains("has nothing to copy for", StringComparison.Ordinal))) return null;
         var model = ProgramModel.Open(source);
-        var target = model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : model.File.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? "sap2000" : "etabs";
-        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.File.Program == model.File.Program && start.Version == model.Version ? bytes : null;
+        var later = Safe227Records.Is(model.File.Program, model.Version); // SAFE 22 and 23 keep ETABS 23.2's records, and no such SAFE file ships (2027-01-02)
+        var target = later ? "etabs" : model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : model.File.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? "sap2000" : "etabs";
+        // An older SAP2000 file is changed with 26.3's records, and written in its own version's (SapOlderRecords).
+        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && (later || start.File.Program == model.File.Program) && (later || start.Version == model.Version || start.Version == SdbEdits.ProvenVersion && SapOlderRecords.Is(model.File.Program, model.Version) || SafeVersions.Is20(start.File) && SafeVersions.Is20(model.File)) ? bytes : null;
     }
 
     /// <summary>
@@ -155,11 +157,15 @@ public static class BlankFiles
         var sections = m.FrameSections.Select(x => x.Name).Concat(m.ShellSections.Select(x => x.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var tables in new[] { m.Kept, m.DefinitionTables })
             foreach (var key in tables?.Keys.Where(k => k.Contains("Section Prop", StringComparison.OrdinalIgnoreCase)).ToList() ?? [])
-                if (tables![key].RemoveAll(r => r.GetValueOrDefault("SectionName") is { } own && !sections.Contains(own)) > 0 && tables[key].Count == 0) tables.Remove(key);
+                if (tables![key].RemoveAll(r => (r.GetValueOrDefault("SectionName") ?? r.GetValueOrDefault("Section")) is { } own && !sections.Contains(own)) > 0 && tables[key].Count == 0) tables.Remove(key);
         m.Materials.AddRange(file.Materials.Where(f => !m.Materials.Exists(x => x.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase)))); // the file's cable, solid and links name them
         foreach (var x in m.Materials)
             if (file.Materials.Find(f => f.Name.Equals(x.Name, StringComparison.OrdinalIgnoreCase)) is { Tables: { } held }) x.Tables = With(x.Tables, held);
         foreach (var p in file.Passthrough) if (!m.Passthrough.Exists(x => x.Heading == p.Heading)) m.Passthrough.Add(p);
+        // A function the file has in other letters (UNIFPSD, the template's UnifPSD) is one function: the file's is kept, as the reader keeps it.
+        var named = SapFunctions.Tables.Keys.SelectMany(t => m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in AnalysisDefs.ListFunctions(m).Where(f => !named.Contains(f.Name) && named.Any(n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase))))
+            AnalysisDefs.DeleteFunction(m, f.Name, sapRows: false);
     }
 
     /// <summary>What the names of the shipped file's spare sections and combination start with.</summary>

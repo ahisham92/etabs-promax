@@ -109,6 +109,8 @@ public sealed class StructuralModel
     /// <summary>The Modeler's work planes, to draw on in its 3-D view (Define > Work Planes). Kept in the Modeler's
     /// own file only: the programs' text files have no place for them. Null until one is defined.</summary>
     public List<WorkPlane>? WorkPlanes { get; set; }
+    /// <summary>What ETABS's Modify Undeformed Geometry made of the model; null when it never was asked (<see cref="UndeformedGeometry"/>).</summary>
+    public UndeformedGeometry? Undeformed { get; set; }
     /// <summary>The CSI program the model is made for in the Modeler: "etabs", "sap2000" or "safe" (Ahmed 2026-11-26:
     /// chosen at New Model; the Modeler then offers only what that program has, and saves its file). Kept in the .cpm.</summary>
     public string Target { get; set; } = Targets[0];

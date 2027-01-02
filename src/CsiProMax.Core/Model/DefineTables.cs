@@ -243,6 +243,9 @@ public static class DefineTables
     public static bool IsSap(string table) => SapHinges.ContainsKey(table) || SapLoadTables.Has(table);
 
     /// <summary>The coordinate system and grid line tables: the .s2k writes them with GLOBAL's own, not on their own.</summary>
+    /// <summary>Whether a Grid Lines row is an R or T line of GLOBAL: with one, GLOBAL is a cylindrical system.</summary>
+    public static bool IsGlobalRound(Dictionary<string, string> r) => (r.GetValueOrDefault("CoordSys") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && r.GetValueOrDefault("AxisDir") is "R" or "T";
+
     public static bool IsGridTable(string table) => table.Equals("Coordinate Systems", StringComparison.OrdinalIgnoreCase) || table.Equals("Grid Lines", StringComparison.OrdinalIgnoreCase)
         || table.Equals(SapFrameGeneral, StringComparison.OrdinalIgnoreCase) || table.Equals(SapAreaSections, StringComparison.OrdinalIgnoreCase)
         || table.Equals(SapLinkGeneral, StringComparison.OrdinalIgnoreCase) || table.Equals(SapLinkLinear, StringComparison.OrdinalIgnoreCase);
@@ -461,6 +464,8 @@ public static class DefineTables
         if (OneRowTables.Contains(full) && m.DefinitionTables?.GetValueOrDefault(full) is { } one) one.Clear();
         // An ETABS Auto Lateral Load code: a pattern has one code, so the rows of its other codes go (no rows: None, all go).
         if (EtabsLoadTables.Code(full) is not null) EtabsLoadTables.ClearCode(m, name, rows.Count > 0 ? full : null);
+        // ETABS's panel zone property is in the model's own lines too, which its files are written from.
+        if (full is PanelZoneDefs.Table or PanelZoneDefs.NonlinearTable && m.Target == ProgramOptions.Etabs) rows = PanelZoneDefs.Put(m, full, name.Trim(), rows);
         Set(m, full, fields, name, rows);
     }
 
@@ -517,14 +522,32 @@ public static class DefineTables
 
     private static double Num(string? v) => double.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 0;
 
-    /// <summary>Adds or changes a rebar size, or deletes it (area null).</summary>
-    public static void SetRebarSize(StructuralModel m, string name, double? area, double? diameter)
+    /// <summary>Adds or changes a rebar size, or deletes it (area null). A changed or renamed one keeps its place in the list, as the
+    /// programs' own form keeps it: the design preferences name a bar by that place (the form test, 2027-01-02).</summary>
+    public static void SetRebarSize(StructuralModel m, string name, double? area, double? diameter, string? newName = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Give the bar's name.");
         if (area is not null && (area <= 0 || diameter is null or <= 0)) throw new ArgumentException("A bar has an area and a diameter, both more than 0.");
         var s = Section(m, "REBAR DEFINITIONS", "MATERIAL PROPERTIES");
-        s.Lines.RemoveAll(l => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "REBARDEFINITION" && E2kText.Unquote(t[1]) == name);
-        if (area is { } a) s.Lines.Add(E2kText.Line(["REBARDEFINITION", E2kText.Quote(name)], ["AREA", E2kText.Number(a), "DIA", E2kText.Number(diameter!.Value)]));
+        bool Its(string l, string bar) => E2kText.Tokenize(l) is { Count: > 1 } t && t[0] == "REBARDEFINITION" && E2kText.Unquote(t[1]) == bar;
+        var at = s.Lines.FindIndex(l => Its(l, name));
+        if (area is { } a)
+        {
+            if (newName is { Length: > 0 } && newName != name)
+            {
+                if (at < 0) throw new ArgumentException($"There is no bar size '{name}'.");
+                if (s.Lines.Exists(l => Its(l, newName))) throw new ArgumentException($"There is a bar size '{newName}' already.");
+                foreach (var row in m.FrameSections.SelectMany(x => x.Tables?.GetValueOrDefault(ColumnReinforcing) ?? []))
+                    foreach (var f in ColumnBarSizeFields) if (row.GetValueOrDefault(f) == name) row[f] = newName;
+                name = newName;
+            }
+            var line = E2kText.Line(["REBARDEFINITION", E2kText.Quote(name)], ["AREA", E2kText.Number(a), "DIA", E2kText.Number(diameter!.Value)]);
+            if (at >= 0) s.Lines[at] = line; else s.Lines.Add(line);
+            return;
+        }
+        if (at < 0) return;
+        ProgramFiles.EdbModel.BarPlaceLeaves(m, name, s.Lines.Take(at + 1).Count(l => E2kText.Tokenize(l) is ["REBARDEFINITION", ..]));
+        s.Lines.RemoveAll(l => Its(l, name));
     }
 
     /// <summary>Where a concrete column's bar sizes by name are kept on its section (the .e2k has only their areas):

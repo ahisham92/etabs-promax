@@ -27,12 +27,28 @@ public sealed partial class EdbEdits
     /// The J end is where the curve kept it (a circular arc second, the others last); a spline's tension goes to 0.</summary>
     public void SetFrameStraight(string frame)
     {
-        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
+        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Items!;
         var curve = f[FCurve];
-        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number is not (1 or 2 or 3 or 4)) throw Refused($"straightening frame {frame}, which holds no curve the Engine knows");
+        Straighten(curve, $"frame {frame}");
+        Changed();
+    }
+
+    /// <summary>A floor's or wall's curved edge made straight again, its record as a frame's (2027-01-02; no save of the program's own shows one).</summary>
+    public void SetAreaEdgeStraight(string area, int edge)
+    {
+        var f = FindArea(area).Items!;
+        if (f[SCurves].Items is not { } edges || edge < 1 || edge > Math.Min(edges.Count, f[SNumPoints].Number)) throw Refused($"edge {edge} of area {area}");
+        Straighten(edges[edge - 1], $"edge {edge} of area {area}");
+        NotProven($"edge {edge} of area {area} made straight again");
+        Changed();
+    }
+
+    static void Straighten(Value curve, string what)
+    {
+        if (!Is(curve, "CurveData", 1) || curve.Items![0].Number is not (1 or 2 or 3 or 4)) throw Refused($"straightening {what}, which holds no curve the Engine knows");
         var c = curve.Items!;
         int n = c[4].Items!.Count, last = c[0].Number == 1 ? 1 : n - 1;
-        if (n < 3 || c[5].Items!.Count != n || c[6].Items!.Count != n) throw Refused($"straightening frame {frame}: its curve's points");
+        if (n < 3 || c[5].Items!.Count != n || c[6].Items!.Count != n) throw Refused($"straightening {what}: its curve's points");
         for (var axis = 4; axis <= 6; axis++)
         {
             var list = c[axis].Items!;
@@ -41,6 +57,5 @@ public sealed partial class EdbEdits
         }
         c[0].Number = 0;
         PutTension(curve, 0);
-        Changed();
     }
 }

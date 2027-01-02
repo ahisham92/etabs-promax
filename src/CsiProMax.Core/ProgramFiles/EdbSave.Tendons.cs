@@ -56,13 +56,15 @@ public static partial class EdbSave
                 if (t.Jack is null)
                 {
                     var (tr, fi) = (now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Transfer", StringComparison.OrdinalIgnoreCase))?.Name, now.LoadPatterns.Find(p => p.Type.Equals("Prestress-Final", StringComparison.OrdinalIgnoreCase))?.Name);
-                    if (tr is null || fi is null || ModelUnits.ForceKn(now.Units.Force) is not { } kn || ModelUnits.LengthM(now.Units.Length) is not { } len) { No($"{label} with no jacking in a model with no prestress patterns"); continue; }
+                    if (ModelUnits.ForceKn(now.Units.Force) is not { } kn || ModelUnits.LengthM(now.Units.Length) is not { } len) { No($"{label} with no jacking in {now.Units.Force}, {now.Units.Length}"); continue; }
+                    // A model without both prestress patterns: the tendon with no load pattern, which reads back as one with no jacking, as in an .EDB (2027-01-02).
+                    if (tr is null || fi is null) (tr, fi) = ("", "");
                     var psi = 0.0044482216152605 / kn / Math.Pow(0.0254 / len, 2);
                     tendon = t with { Jack = new SlabDefs.TendonJack(tr, fi, 216000 * psi, "J"), Loss = t.Loss ?? new SlabDefs.TendonLoss("Fixed", 27000 * psi, 13500 * psi) };
                 }
                 if (EdbEdits.Safe20TendonRefusal(now, tendon) is { } why) { No(why); continue; }
                 var (depth, units, redrawn) = (SlabDefs.SlabThicknessAt(now, t.Story, t.Plan)!.Value, now.Units, key is not null);
-                var unlike = t.Jack is null ? "with no jacking given" : redrawn ? "drawn again with other values" : EdbEdits.Safe20TendonUnlike(now, tendon);
+                var unlike = t.Jack is null ? "with no jacking given" + (tendon.Jack!.TransferPattern.Length == 0 ? " (loads nothing until the model has both prestress patterns and the tendon its jacking)" : "") : redrawn ? "drawn again with other values" : EdbEdits.Safe20TendonUnlike(now, tendon);
                 Do($"draw {label}: {t.Section} x {t.Strands}", e =>
                 {
                     if (redrawn) e.DeleteTendon(tendon.Name, tendon.Story);

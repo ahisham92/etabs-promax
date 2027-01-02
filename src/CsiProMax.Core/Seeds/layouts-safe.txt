@@ -104,3 +104,27 @@ FrameHingeAssign<Frame.20.01@1: s:Guid i b o:Overwrite   # as SAFE 20.1: the nex
 Frame.20.01@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection b b o:Hinge L(o):PointLoads L(o):Loads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # as ETABS's format 14, with three load lists
 # The project model Ahmed sent (SAFE 20.3.0, 2026-12-30) keeps its 120 frames in format 15, with the same fields: a file has one or the other.
 Frame.20.01@15: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection b b o:Hinge L(o):PointLoads L(o):Loads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh   # the three load lists of SAFE 20.1's format 14; no frame of the model has a load, so their order is SAFE 20.1's
+# The reaction tables a file keeps in section 9: their six texts and two lists of numbers are empty in every ETABS file (SAFE 20.0, 2027-01-02).
+ReactionTable@2: i*21 L(s) L(d) L(d) d
+# SAFE 20.0 (file format 19.09, four of CSI's own verification models, 2027-01-02, each read whole and written back byte for byte): SAFE 20.1's records,
+# but for the analysis model info with its mass sources inside, the run options and the detailing model, which are as ETABS 20.0 (19.14) has them,
+# and an area's hinge property of one number less.
+Section.19.09@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
+S_FrameAutoMesh.19.09@1: b b b b b i d i d d b
+Section.19.09@8: o:Steel o:SteelJoist o:Concrete o:RebarRules o:Composite o:CompositeColumn b b L(o:CompositeColumnData):CompositeColumnOverwrites L(o:WallPier) L(o:WallSpandrel) o:WallPreferences (b b Z(L(o:WallSection)) L(o:WallOverwrite) b b) o:ChineseSpecial o:ChineseStoryModify o:ConcreteSlab o:SelectedStories
+GenWallHingeAssign.19.09@3: s:Guid b b b b o o o o i i i o:Overwrite
+WallPreferences.19.09@7: s*2 i*4 d*9 i*3 d*8 i d*4 i d*4 i d*4 i d*18 i*5 d*10 i*2 d*6 i d*24 i d*2 i*3 d*3 i d*2 i*4 d*5
+AutoDeskModel.19.09@12: b*52 s:Program s:ProgramVersion b*346 L(o:Layer) L(o:Point) L(o:Line) L(o:Area) L(o:Text) &Components r
+SteelPreferences.19.09@13: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRho d:SystemSDS d:SystemR d:Omega0 d:SystemCd d*3 i*2 d*2 i d*2 i*7 d:PhiB d:PhiC d:PhiTY d:PhiTF d:PhiV d:PhiVRolledI d:PhiTorsion d*7 i*3 d:Beta d:BetaOmega d*17 i*2 d*5 i d*13 i d*12 -d*4 d*4 i*4 d*3 i*2 d*4 i*4 d i*6 d:DLDeflectionLimit d:SLDeflectionLimit d:LLDeflectionLimit d:TLDeflectionLimit d:TLMCDeflectionLimit d*5 i d*5 i d:PatternLLF i:MaxIteration d:SRLimit Z(b L(o:SteelOverwrite) L(o:SteelEnvelopes)) Y(b L(o:SteelOverwrite) L(o):DisplacementTargets L(o):TimePeriodTargets)
+Section.19.09@1: o*5 -L:MassSources o*26 L(o) F(o) i L(o) M(i)*11 i E(o i L(o) M(i)*11 i)
+GridSystem.19.09@2: s:Name b s:Guid i i i i L(o) L(o) L(o) x48 d:Bubble i:Colour i i i d d d b M(d) i:GeneralCount L(o):GeneralGuides i L(o) L(b) i i i:PlaneCount L(o):ReferencePlanes i:PointCount L(o):ReferencePoints i L(o) i i b
+SelectedStoryList.19.09@1: i L(o:SelectedStory) b*5
+SelectedStory.19.09@1: i:Story i
+FrameHingeAssign.19.09@1: s:Guid i b o:Overwrite b
+Shell.19.09@28: s:Guid s:Name i:AreaBay i:Story i i:NumPoints L(i) L(o) b b b i:Kind i:BayList i d d b i:Opening d:Angle i M(d) L(d) d*5 i:Section i i d i i i:Diaphragm i i:Pier i i i i i b*4 d i i i:WallMesh i i b*6 L(i) b*4 L(i) L(b) L(b) i i i o:Modifiers o:Mass o:RebarRatio o:CrackedSection o:Hinge o:WallHinge b:LoadSet b b b L(o) b L(o) L(o) b*13 i i:MeshPointCount L(o):MeshPoints i:MeshCount L(o):Meshes Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) Y(b) o:Legs o:LegMaterials o:LegMaterialArray L(d):LegMaterialValues i:InsertionTop i L(o) b L(o) d*6 b b b L(o):SlabDesignData b*9 d:RibX d:RibY b*32
+S_PTStressCheckData.19.09@2: s:Name s:Guid i i i L(o):Segments L(i) b*6 d i b*4 d d b i Z(i i) i b b L(b) L(b) b b d b i L(o) L(o) i i b
+FrameHingeAssign<Frame.19.09@1: s:Guid i b o:Overwrite
+Frame.19.09@14: s:Guid s:Name i:LineBay i:Story i L(i) o:Curve i:Kind i:Kind2 b b i d d d d b d:Angle i M(d) d:Length i:Section d d d i i b:StationBySpacing d:MaxStaSpacing i:MinNumSta b:AutoOffset b*8 d:OffsetJ b*12 i:CardinalPoint b b b L(d) b*59 b b L(b) L(b) i L(b) L(b) i i:One i:Number i:ColumnSplice d:ColumnSpliceHeight o:Modifier o:Offset o:Mass o:Fixity o:RebarRatio o:CrackedSection b b o:Hinge L(o):PointLoads L(o):Loads L(o):TemperatureLoads o:Wind o:CoreBraceBRB o:AutoMesh
+S_AnalysisModelInfo.19.09@4: b s s i i i i i b i b i b b b L(o:MassSource):MassSources
+RunArray.19.09@10: s L(i):ActiveDOF i b i:Solver b i i b i b i i:MeshType i i i i d:FloorMeshSize d:WallMeshSize d b:MergeJoints b d:PDeltaTolerance b:PDeltaMethod i i i i b s b b s i b:HingesInLinks i i i i i d i d d:CrackingMinTension i i i i b i:DesignThreads i i b b b b b
+AreaHingeProperty.19.09@1: d i

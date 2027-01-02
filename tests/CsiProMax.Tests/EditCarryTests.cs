@@ -69,6 +69,18 @@ static class EditCarryTests
 
     static readonly string[] Views = ["get_model_context", "model_definitions", "list_properties", "list_load_definitions", "list_load_patterns", "property_definitions", "structure_definitions", "analysis_definitions", "extra_definitions", "query_objects", "e2k_items"];
 
+    /// <summary>The view with each object drawn since the SAP2000 file was read under the number it gets in the file (Ahmed 2027-01-02), as the file read back has it.</summary>
+    static HashSet<string> Numbered(StructuralModel m, HashSet<string> view)
+    {
+        if (m.Target != "sap2000" || S2kWriter.Write(m).Numbers is not { Count: > 0 } numbers) return view;
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (label, story) in m.LineAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("frame|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n;
+        foreach (var (label, story) in m.AreaAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("area|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n;
+        // An object is B1@Story1 in most lines, and Story1|B1 in a load's.
+        return [.. view.Select(l => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(l, @"(\w+)@(\w+)", x => names.TryGetValue(x.Value, out var n) ? n + "@" + x.Groups[2].Value : x.Value),
+            @"(\w+)\|(\w+)(?=\|)", x => names.TryGetValue(x.Groups[2].Value + "@" + x.Groups[1].Value, out var n) ? x.Groups[1].Value + "|" + n : x.Value))];
+    }
+
     /// <summary>What the read-only tools show of the model, a line per value.</summary>
     public static HashSet<string> View(StructuralModel m)
     {
@@ -83,6 +95,10 @@ static class EditCarryTests
             catch (Exception ex) { lines.Add($"{name}: refused {ex.GetType().Name}"); continue; }
             Flatten(name, answer, lines);
         }
+        // A floor diaphragm's joints are compared by their place, in structure_definitions ("at"): a floor moved above the highest level gets a
+        // level of its own in the .s2k, so the same joint has another story's name there (2027-01-02).
+        if (link.Model.Target == "sap2000")
+            foreach (var d in link.Model.Diaphragms) lines.RemoveWhere(l => l.StartsWith($"extra_definitions.constraints[{d.Name}].joints[", StringComparison.Ordinal));
         // Every object with its section and place, every joint's restraint, every object load.
         static string R(double v) => Math.Round(v, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var f in link.Frames()) lines.Add($"frame {f.Name}@{f.Story} {f.Kind} {f.Section} {R(f.X1)},{R(f.Y1)},{R(f.Z1)} {R(f.X2)},{R(f.Y2)},{R(f.Z2)}");
@@ -161,7 +177,7 @@ static class EditCarryTests
                 if (ModelFile.ToJson(link.Model) == json) continue;
                 made++; editing.Add(tool.Name);
                 HashSet<string> edited, file;
-                try { edited = View(link.Model); file = View(Reread(link.Model)); }
+                try { edited = Numbered(link.Model, View(link.Model)); file = View(Reread(link.Model)); }
                 catch (Exception ex) { findings.Add(new Finding(program, sample, tool.Name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
                 // What the edit changed in the view, that the file read back does not show (beyond what the unedited file already lost).
                 var changed = edited.Except(baseView).ToList();
@@ -363,7 +379,7 @@ static class EditCarryTests
                 File.WriteAllText(stem + " before.txt", Text(start)); File.WriteAllText(stem + " after.txt", Text(link.Model));
             }
             HashSet<string> edited, file;
-            try { edited = View(link.Model); file = View(Reread(link.Model)); }
+            try { edited = Numbered(link.Model, View(link.Model)); file = View(Reread(link.Model)); }
             catch (Exception ex) { findings.Add(new Finding(program, sample, name, args, [$"the file could not be written or read back: {ex.GetType().Name}: {ex.Message}"])); continue; }
             var lost = edited.Except(baseView).Where(l => !file.Contains(l)).Select(l => "not carried: " + l);
             var gone = baseView.Except(edited).Where(l => file.Contains(l)).Select(l => "still there: " + l);
@@ -522,6 +538,23 @@ static class EditCarryTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Found by the random edits on PR 1426 (2027-01-02): every floor of the top story came back without its diaphragm.
+        yield return ("sap2000: a floor moved above the highest story keeps that story's diaphragm in the .s2k", () =>
+        {
+            var m = OfflineEtabs.Load(Path.Combine(AppContext.BaseDirectory, "samples", "sap2000-test-frame.s2k"));
+            m.Target = "sap2000";
+            var link = new OfflineEtabs(m);
+            using var move = JsonDocument.Parse("""{"objects":["F2@Story2"],"dz":12345.678}""");
+            HandModel.Tools["move_objects"].Invoke(move.RootElement, link);
+            static int Floors(StructuralModel x)
+            {
+                using var none = JsonDocument.Parse("{}");
+                using var all = JsonDocument.Parse(HandModel.Tools["structure_definitions"].Invoke(none.RootElement, new OfflineEtabs(x)).ToString()!);
+                return all.RootElement.GetProperty("diaphragms")[0].GetProperty("floors").GetInt32();
+            }
+            var (here, back) = (Floors(link.Model), Floors(S2kReader.Read(S2kWriter.Write(link.Model).Text, "moved").Model));
+            if (here != 6 || back != here) throw new Exception($"{here} floors in D1, {back} read back");
+        });
         yield return ("edit carry: every Engine edit reaches ETABS, SAP2000 and SAFE through their text files, but for the known gaps", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_SCHEMAS") is { Length: > 0 } sf) { File.WriteAllLines(sf, HandModel.Tools.Values.Where(t => t.Ask != Ask.Never).OrderBy(t => t.Name).Select(t => t.Name + " " + System.Text.RegularExpressions.Regex.Replace(t.Schema, "\\s+", " "))); return; }

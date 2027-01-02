@@ -28,13 +28,14 @@ public sealed partial class SdbEdits
 
     // The frame's two of the same kinds (Q3e, Q3f, 2026-12-23): the same list of material temperatures, and a creep record of its own.
     public const string FrameTemperatureTable = "FRAME MATERIAL TEMPERATURES", FrameCreepTable = "FRAME REBAR RATIO FOR CREEP ANALYSIS ASSIGNMENTS";
-    public static readonly (string Table, string What)[] FrameAssignTables = [(FrameTemperatureTable, "material temperature"), (FrameCreepTable, "rebar ratio for creep")];
+    public static readonly (string Table, string What)[] FrameAssignTables = [(FrameTemperatureTable, "material temperature"), (FrameCreepTable, "rebar ratio for creep"),
+        (FramePDeltaTable, "P-delta forces"), (FrameWaveTable, "auto wave loading parameters"), (FrameWindTable, "open structure wind parameters")];
 
     /// <summary>MeshType's words as SAP2000's field list gives them, in the API's order from 1.</summary>
     public static readonly string[] MeshTypes = ["Number of Elements", "Maximum Size", "Points On Edges", "Cookie Cut Lines", "Cookie Cut Points", "General"];
 
     /// <summary>The kind a frame and an area have in the material temperatures' list (Q3e, Q1i).</summary>
-    public const long TemperatureFrame = 2, TemperatureArea = 3;
+    public const long TemperatureFrame = 2, TemperatureArea = 3, TemperatureSolid = 6;
 
     // S_AREAOBJECTS: how the thickness and the joint offsets are overwritten, each with its joint pattern (4) and factor (8), then the corners' values.
     const int AMaterial = 8, AEdgeThick = 22, AThick = 23, AOffsetHow = 24, AOffsets = 25;
