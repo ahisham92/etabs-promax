@@ -1382,7 +1382,7 @@ public static partial class SdbSave
 
     /// <summary>Whether a table's Area is an area object. A rebar size, a cable or a frame section has an Area too, which is a size: two bar
     /// sizes of 1 and 4 square inches went with the deleted areas 1 and 4 (2027-01-02).</summary>
-    static bool OfAreas(string table) => table.Contains("AREA", StringComparison.OrdinalIgnoreCase) || table.Contains("SHELL", StringComparison.OrdinalIgnoreCase);
+    public static bool OfAreas(string table) => table.Contains("AREA", StringComparison.OrdinalIgnoreCase) || table.Contains("SHELL", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
