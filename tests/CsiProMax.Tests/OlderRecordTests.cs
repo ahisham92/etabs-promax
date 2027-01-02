@@ -33,7 +33,7 @@ static class OlderRecordTests
             {
                 ("S_SDProperties", 1, 2001, 27 * 8), ("S_SDProperties", 3, 2301, 30 * 8), ("S_SDProperties", 4, 2510, 34 * 8),
                 ("S_SDStructSteelObject", 1, 2105, 64), ("S_SDSolidObject", 1, 2001, 39), ("S_SDInteractionCurves", 1, 2211, 37),
-                ("S_FrameHingeResult", 2, 2001, 33), ("S_Hinge", 3, 2001, 27), ("S_HingeCaltrans", 2, 2001, 85), ("S_HingeCaltrans", 2, 2622, 88),
+                ("S_FrameHingeResult", 2, 2001, 33), ("S_Hinge", 3, 2001, 27), ("S_HingeCaltrans", 2, 2001, 85), ("S_HingeCaltrans", 2, 2404, 85), ("S_HingeCaltrans", 2, 2622, 88),
                 ("TYNLStageAutoParameter", 1, 2001, 20), ("TYChineseSpecialItems", 1, 2511, 59), ("S_SASSIControl", 1, 2001, 91), ("S_QuickReport", 2, 2511, 136),
                 ("AutoWind", 12, 2301, 4 + 1 + 64 + 2), ("AutoWind", 4, 2000, 4 + 1 + 60 + 2), ("S_WindBridgeAngles", 1, 2301, 125),
                 ("GDARRAY", 1, 2001, 9), ("GENDISPLARRAY", 1, 2001, 7), ("TYPDFORCE", 1, 2001, 21), ("S_REFERENCELINE", 1, 2622, 22),

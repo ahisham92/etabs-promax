@@ -590,7 +590,8 @@ TYPDFORCE@1: b i:CoordSystem i:Frame d:Force i   # the order of the frame gravit
 S_REFERENCELINE@1: i d:X d:Y b b
 S_HingeProp@2: s:Name x~S_HingeCurveData+46
 S_Hinge@3: x24/56 -o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
-S_HingeCaltrans.20.01@2: x85/88
+# The three bytes more are the end of S_Hinge from format 8 on, so every file before 25.1 has 85 (a 21.0 and a 22.1 file with 88 did not open, 2027-01-02).
+S_HingeCaltrans.to25.09@2: x85/88
 S_FrameHingeResult@2: L(i) L(i) L(d) L(d) x28 A(L(d))
 # Automatic loads of SAP2000 20.0 and 23.2/23.3 (F4, 2027-01-02): each code's record in the size it had then. Where the
 # new numbers of the general block stand is not known, so the edits and the tables leave these formats out.

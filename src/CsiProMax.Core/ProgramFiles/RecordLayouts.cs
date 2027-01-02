@@ -32,7 +32,7 @@ namespace CsiProMax.ProgramFiles;
 /// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
-/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section). <c>Class&lt;Owner@2</c> is a line for a record
+/// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section), <c>Class.to25.00@2</c> one for files of 25.00 and older. <c>Class&lt;Owner@2</c> is a line for a record
 /// read inside a record of class Owner; it wins over <c>Class@2</c> there. <c>Class&lt;Owner.3@2</c> is the same for
 /// owners of format 3 only (a composite column's Eurocode items before its format 4). <c>Class&lt;Second@2</c> is the line of the
 /// record a field <c>o:Second</c> holds.</item>
@@ -85,7 +85,20 @@ public sealed partial class RecordLayouts
     public IReadOnlyList<Field>? Of(string cls, int format, int version = int.MaxValue)
     {
         Asked?.Add(cls);
+        // Class.to25.00@2: a line for files of format 25.00 and older.
+        if (version != int.MaxValue && (upTo ??= UpTo()).TryGetValue((cls, format), out var older) && version <= older.Last) return older.Fields;
         return (version == int.MaxValue ? null : layouts.GetValueOrDefault((cls + "." + VersionText(version), format))) ?? layouts.GetValueOrDefault((cls, format));
+    }
+
+    Dictionary<(string Class, int Format), (int Last, IReadOnlyList<Field> Fields)>? upTo;
+
+    Dictionary<(string, int), (int, IReadOnlyList<Field>)> UpTo()
+    {
+        var made = new Dictionary<(string, int), (int, IReadOnlyList<Field>)>();
+        foreach (var (key, fields) in layouts)
+            if (key.Item1.LastIndexOf(".to", StringComparison.Ordinal) is > 0 and var at && key.Item1.Length == at + 8 && int.TryParse(key.Item1.AsSpan(at + 3, 2), out var year) && int.TryParse(key.Item1.AsSpan(at + 6, 2), out var update))
+                made[(key.Item1[..at], key.Item2)] = (year * 100 + update, fields);
+        return made;
     }
 
     public IReadOnlyList<Field>? OfSection(int section, int version = int.MaxValue) =>
