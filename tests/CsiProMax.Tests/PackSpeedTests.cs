@@ -61,6 +61,18 @@ static class PackSpeedTests
             }
         });
 
+        yield return ("tables of the Run: a case that did not finish is not asked of SAP2000's energy and plane tables, which stop at a message box (F131, 2027-01-02)", () =>
+        {
+            var model = new CpmFakes.SoilModel();
+            using var link = new ComEtabs(CsiProgram.Sap2000, () => model);
+            link.ReadTable("Element Nonlinear Energy By Group", ["DEAD", "NP2"], ["LIN", "ADD", "TOP"]);
+            Equal("DEAD|LIN", model.Tables.Chosen, "only what has results");
+            link.ReadTable("Joint Displacements", ["DEAD", "NP2"], ["ADD"]);
+            Equal("DEAD,NP2|ADD", model.Tables.Chosen, "the other tables as before");
+            Equal(0, link.ReadTable("Element Stresses - Area Planes", ["NP2"], ["ADD"]).Rows.Count, "nothing to ask for");
+            Equal("DEAD,NP2|ADD", model.Tables.Chosen, "and nothing was asked");
+        });
+
         yield return ("tables of the Run: links, panel zones and layers get their combinations from the program, all at once (F67, 2027-01-02)", () =>
         {
             var link = new CombinationsLink();
@@ -454,8 +466,9 @@ namespace CpmFakes
     {
         public int Units = 9, Selected;
         public bool Follows = true;
-        public int SetLoadCasesSelectedForDisplay(ref string[] list) { Selected++; return 0; }
-        public int SetLoadCombinationsSelectedForDisplay(ref string[] list) => 0;
+        public string Chosen = "";
+        public int SetLoadCasesSelectedForDisplay(ref string[] list) { Selected++; Chosen = string.Join(",", list); return 0; }
+        public int SetLoadCombinationsSelectedForDisplay(ref string[] list) { Chosen += "|" + string.Join(",", list); return 0; }
         public int SetLoadPatternsSelectedForDisplay(ref string[] list) => 0;
         public int GetTableForDisplayArray(string key, ref string[] ask, string group, ref int version, ref string[] fields, ref int records, ref string[] data)
         {
@@ -465,8 +478,23 @@ namespace CpmFakes
             return 0;
         }
     }
+    /// <summary>A model whose case NP2 could not start: ADD holds it, TOP holds ADD, and LIN does not.</summary>
+    public sealed class SoilAnalyze
+    {
+        public int GetCaseStatus(ref int NumberItems, ref string[] CaseName, ref int[] Status) { NumberItems = 2; CaseName = ["DEAD", "NP2"]; Status = [4, 2]; return 0; }
+    }
+    public sealed class SoilCombos
+    {
+        public int GetCaseList(string Name, ref int NumberItems, ref int[] CNameType, ref string[] CName, ref double[] SF)
+        {
+            NumberItems = 1; SF = [1]; CNameType = [Name == "TOP" ? 1 : 0]; CName = [Name switch { "TOP" => "ADD", "ADD" => "NP2", _ => "DEAD" }];
+            return 0;
+        }
+    }
     public sealed class SoilModel
     {
+        public object Analyze { get; } = new SoilAnalyze();
+        public object RespCombo { get; } = new SoilCombos();
         public SoilTables Tables = new();
         public object DatabaseTables => Tables;
         public object LoadPatterns = new PackPatterns();

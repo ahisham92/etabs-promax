@@ -868,6 +868,16 @@ public sealed class ComEtabs : ICsiLink, IDisposable
 
     public TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
     {
+        if (Unfinished(key) is { Count: > 0 } off)
+        {
+            var all = cases is null && combos is null;
+            bool Done(string combo, int deep = 0) => deep < 20 && Tools.CsiTools.Try(this, "read a combination's cases", "RespCombo.GetCaseList", Tools.CsiTools.D(("Name", combo))) is { } list
+                && Tools.CsiTools.Names(list, "CName") is var parts && Tools.ApiCall.Value(list, "CNameType") is System.Text.Json.Nodes.JsonArray kinds
+                && parts.Select((c, i) => i < kinds.Count && kinds[i]?.ToString() is "1" or "Combo" or "LoadCombo" ? Done(c, deep + 1) : !off.Contains(c)).All(x => x);
+            cases = [.. (all ? LoadCases() : cases ?? []).Where(c => !off.Contains(c))];
+            combos = [.. (all ? Combos() : combos ?? []).Where(c => Done(c))];
+            if (cases.Count + combos.Count == 0) return new TableData([], []);
+        }
         try
         {
             // Read before in this session, in one piece or several: a large SAP2000 model's shell design was read twice by one Run, 54 s and 58 s (S1, 2027-01-01).
@@ -884,6 +894,15 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         }
         catch (OutOfMemoryException) { return ReadInPages(key, cases, combos); }
     }
+
+    /// <summary>
+    /// The load cases without whole results, for the tables SAP2000 cannot give while one is asked for: it shows a message box for each ("Error in reading
+    /// Group Energy results.", "Error in reading Plane results."), and the Run stood still until somebody answered them (RS27 and RS31, 0.5.4's test,
+    /// 2027-01-02, fault F131). They and the combinations that hold one are not asked for; the Run names the cases that did not finish.
+    /// </summary>
+    private HashSet<string>? Unfinished(string key) =>
+        Program.Key == CsiProgram.Sap2000.Key && (key.Contains("Energy", StringComparison.OrdinalIgnoreCase) || key.Contains("Plane", StringComparison.OrdinalIgnoreCase) || key.Contains("Asolid", StringComparison.OrdinalIgnoreCase))
+            ? Tools.EtabsTools.CasesWithoutResults(this) : null;
 
     /// <summary>Rows above which a table is read one load case or combination at a time (the API gives a table as one array).</summary>
     public static long PageAboveCells { get; set; } = 5_000_000;
