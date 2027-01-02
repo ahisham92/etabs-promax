@@ -797,6 +797,9 @@ internal sealed partial class SolvedResults
         }
     }
 
+    /// <summary>A load case of each kind the call is worked out for, one that moves the model where there is one, as <see cref="Checks"/> takes them while they wait.</summary>
+    internal List<string> OneOfEach(string call) => [.. _cases.Where(x => Has(call, x) && !MemberModes(call, x)).GroupBy(x => ClassOf(call, x), StringComparer.Ordinal).Select(g => g.FirstOrDefault(Moves, g.First()))];
+
     /// <summary>Whether a call has a plain load case worked out, which its rows are laid out from.</summary>
     internal bool HasPlain(string call) { lock (_lock) return _calls.TryGetValue(call, out var c) && _cases.Any(x => KindOf(call, x) == Plain && c.GetValueOrDefault(ClassOf(call, x)!) is Waiting or Proven); }
 

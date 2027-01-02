@@ -460,16 +460,21 @@ internal static class NumericResults
             foreach (var (call, kind, at) in _few.Where(k => k.Call is "AreaForceShell" or "AreaJointForceShell").ToList())
             {
                 if (!Solved!.Has(call, cases[at])) continue;
-                // A very large model's: other elements than the first few, four times as many, instead of all. ETABS needs about half a minute for each load case of every
+                // A very large model's: other elements than the first few, twice as many, instead of all. ETABS needs about half a minute for each load case of every
                 // element of the large building, and its own files give them all by the same rule (fault F105, 2027-01-02).
-                if (Solved.Sample(call, WiderSample) is { Count: WiderSample } wider)
+                if (Solved.Sample(call, WiderSample) is { Count: > 0 } wider)
                 {
                     var (some, asked) = Few(main, call, cases[at], wider, out var silent);
-                    if (asked.Count < LeastFew) { said.Add($"{call} for {cases[at]} is checked for a few elements only: {main.Program.Name} did not give more ({silent ?? "no answer"})."); break; }
+                    if (asked.Count < Math.Min(LeastFew, wider.Count)) { said.Add($"{call} for {cases[at]} is checked for a few elements only: {main.Program.Name} did not give more ({silent ?? "no answer"})."); break; }
+                    var odd = Solved.Rest(call).Count;
                     var other = Solved.Prove(call, kind, cases[at], some, asked);
                     TraceLine($"{call} ({kind}, {cases[at]}) worked out against {main.Program.Name}, {asked.Count} more elements: {other ?? "the same"}");
-                    said.Add(other is null ? $"{call} worked out from the displacements is {main.Program.Name}'s own, checked on {asked.Count} more elements for {cases[at]}." : $"{call} is not {main.Program.Name}'s and is not shown for its {kind} load cases: what was worked out for {cases[at]} differs ({other}).");
-                    continue;
+                    // a few of them differ: then every one is looked at, as before
+                    if (other is not null || Solved.Rest(call).Count == odd)
+                    {
+                        said.Add(other is null ? $"{call} worked out from the displacements is {main.Program.Name}'s own, checked on {asked.Count} more elements for {cases[at]}." : $"{call} is not {main.Program.Name}'s and is not shown for its {kind} load cases: what was worked out for {cases[at]} differs ({other}).");
+                        continue;
+                    }
                 }
                 if (!Read(main, call, [at], out var why, out _) || !InFolder(folder, call, at)) { said.Add($"{call} for {cases[at]} is not checked for every element: {main.Program.Name} did not give it ({why ?? _diskFull ?? "no answer"})."); break; }
                 var before = Solved.Rest(call).Count;
@@ -582,7 +587,7 @@ internal static class NumericResults
         /// <summary>The fewest elements of <see cref="SolvedResults.Sample"/> that say anything of a whole model, and how long one call's are asked for.</summary>
         private const int LeastFew = 10;
         /// <summary>How many elements the last check takes of a model of so many that all would take ETABS minutes.</summary>
-        private const int WiderSample = 240;
+        internal static int WiderSample { get; set; } = 120;
         internal static TimeSpan FewTime { get; set; } = TimeSpan.FromSeconds(60);
 
         /// <summary>
@@ -726,9 +731,8 @@ internal static class NumericResults
         /// </summary>
         private List<string> Near(ICsiLink main, string call, IReadOnlyList<string> elements)
         {
-            var checks = Solved!.Checks(call).Where(k => !Solved.MemberModes(call, cases[k.Case]) && Solved.Has(call, cases[k.Case])).ToList();
-            if (checks.Count == 0 || elements.Count < 4) return [];
-            var names = checks.Select(k => cases[k.Case]).ToList();
+            var names = Solved!.OneOfEach(call);
+            if (names.Count == 0 || elements.Count < 4) return [];
             var mine = new Dictionary<string, Dictionary<string, Read>>(StringComparer.Ordinal);
             try
             {
