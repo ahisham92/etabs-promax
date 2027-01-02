@@ -4462,6 +4462,8 @@ public sealed partial class EdbEdits
                 case Kind.Single: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] }); break;
                 case Kind.Text: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = [] }); break;
                 case Kind.Raw: list.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size + f.Pad], Pad = f.Pad }); break;
+                // A block whose lists are all left out: each list is its 0 byte.
+                case Kind.RawWithLists: list.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] }); break;
                 case Kind.Absent: list.Add(RecordReader.NotThere(f.Items![0])); break;
                 case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
                 case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;

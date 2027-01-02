@@ -347,6 +347,12 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
                 return stop;
             }
+            case Kind.RawToProgram:
+            {
+                var stop = NextProgram(at, end);
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
+                return stop;
+            }
             case Kind.Text:
             {
                 var (length, after) = Length(at, end);
@@ -457,7 +463,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
                 // S_PTStressCheck; Model-C and Model-A saved by 23.2, 2026-12-04).
-                var layout = (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
+                var layout = (f.Name == "Second" ? layouts.Of(cls + "<Second", format, version) : null) ?? (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
@@ -591,6 +597,24 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             if (plain && layouts.Of(Encoding.ASCII.GetString(name), Int(q + 2 + length), version) is not null) return q;
         }
         return end;
+    }
+
+    static readonly byte[][] Programs = ["\u0005ETABS"u8.ToArray(), "\u0004SAFE"u8.ToArray()]; // ETABS itself
+
+    /// <summary>Where the program's own name stands next with its version after it ("ETABS", "20.3.0"), or here when it does not.</summary>
+    int NextProgram(int at, int end)
+    {
+        var next = end;
+        foreach (var name in Programs)
+            for (var q = at; q < next; q++)
+            {
+                if (data.AsSpan(q, next - q).IndexOf(name) is var found && found < 0) break;
+                q += found;
+                var after = q + name.Length;
+                // The version: a short text that starts with a number and a point ("13.0.0 Beta 4H").
+                if (after + 5 < end && data[after] is > 3 and < 30 && data.AsSpan(after + 1, Math.Min(3, end - after - 1)) is var said && char.IsAsciiDigit((char)said[0]) && said.IndexOf((byte)'.') > 0) next = q;
+            }
+        return next == end ? at : next;
     }
 
     /// <summary>An item of one field that always gives one value, kept as it is rather than in a group.</summary>
