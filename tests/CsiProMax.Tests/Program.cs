@@ -1105,6 +1105,13 @@ foreach (var (name, body) in SafeBlankTests.All()) Test(name, body);
 foreach (var (name, body) in NewModelFileTests.All()) Test(name, body);
 // Not finished yet (2027-01-02): what it finds is being corrected, so it runs only when it is asked for.
 if (Environment.GetEnvironmentVariable("CPM_FORM_SWEEP") == "1") foreach (var (name, body) in FormSweepTests.All()) Test(name, body);
+Test("safe f2k: a slab that gets another name leaves no slab of its old one, where a column section has that name too (random edits, 2027-01-02)", () =>
+{
+    var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.F2k.F2kReader.Read(File.ReadAllText(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/safe-RC-PN-v23.f2k")), "t").Model); link.Model.Target = "safe";
+    CsiProMax.Assistant.Tools.HandTools.All.Single(x => x.Name == "define_shell_section").Run(System.Text.Json.JsonDocument.Parse("""{"name":"NEWS","was":"COL","kind":"slab","thickness":12}""").RootElement, link);
+    var back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(link.Model).Text, "t").Model;
+    if (!back.ShellSections.Exists(x => x.Name == "NEWS") || back.ShellSections.Exists(x => x.Name == "COL") || !back.FrameSections.Exists(x => x.Name == "COL")) throw new Exception(string.Join(", ", back.ShellSections.Select(x => x.Name)));
+});
 foreach (var (name, body) in EveryButtonTests.All()) Test(name, body);
 foreach (var (name, body) in DesignMenuTests.All()) Test(name, body);
 foreach (var (name, body) in FrameStandInTests.All()) Test(name, body);

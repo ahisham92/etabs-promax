@@ -3313,6 +3313,8 @@ public static partial class SdbSave
                     if (after[f].Any()) No($"frame {f}: a hinge given by a property and an automatic one on one frame, which no save shows");
                     else if (hingesNow.ContainsKey(f) && !spread.Placed) No($"frame {f}: hinges given by a property, spread as {S(b!, "HgeDistrTyp")}, which no save shows");
                     else if (before[f].Any()) hingeAssigns.Insert(0, ($"frame {f}: its automatic hinges taken off", e => e.SetAutoHinges(f, new SdbHingeSpread(1), [])));
+                    // Its property's hinges taken off, and a spread given with none (Assign > Frame > Hinges, line 1031 of the 0.5.3 test): it was left out.
+                    if (!hingesNow.ContainsKey(f) && b is not null && !spread.Placed) hingeAssigns.Add(($"frame {f}: hinge distribution {string.Join(" ", spread.Row().Select(x => x.Value))}", e => e.SetHingeSpread(f, spread)));
                     continue;
                 }
                 var hinges = new List<SdbAutoHinge>();

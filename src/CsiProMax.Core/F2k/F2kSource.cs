@@ -208,6 +208,8 @@ public static class F2kSource
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (table.StartsWith("FRAME SECTION", StringComparison.OrdinalIgnoreCase)) { names.UnionWith(m.FrameSections.Select(x => x.Name)); return names; }
+        // And the other way round: a column section COL does not keep a slab COL that has another name now (random edits, 2027-01-02).
+        if (new[] { "SLAB PROPERTY", "DECK PROPERTY", "WALL PROPERTY", "AREA SECTION" }.Any(t => table.StartsWith(t, StringComparison.OrdinalIgnoreCase))) { names.UnionWith(m.ShellSections.Select(x => x.Name)); return names; }
         names.UnionWith(m.Materials.Select(x => x.Name));
         if (table.StartsWith("MATERIAL PROPERTIES", StringComparison.OrdinalIgnoreCase)) return names;
         names.UnionWith(m.FrameSections.Select(x => x.Name));

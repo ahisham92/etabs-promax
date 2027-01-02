@@ -1075,6 +1075,11 @@ Not had, and shown as "-": the capacities in the interactive steel form (tension
 call and not in the model it saves after the design (looked through record by record, 2027-01-02: it holds the ratios, the forces and the equation's name). They would have to be worked out by every steel code's rules.
 The course of a ratio along the member, and the blue points of the combinations' forces in the interaction window, are not in them either.
 
+The displays and windows made from the pictures of 2 January 2027 (composite beams, joists, connections, composite columns and walls) show what ETABS's tables hold. Not in them, so said or shown as "-":
+Pier D/C Ratios of a pier that was designed, Pier Edge/Boundary Zones Widths when the table leaves them empty, a connection's plate, weld and bolts and its single checks, a pier's flexural combination, its moments and
+its shear strength, a spandrel's shear strength, and the combinations of a composite column other than the governing one. ETABS's tables round a pier's shear bars: the picture has 625.00 where the table's 0.63 gives 630.00.
+The names of the boxes' values in the titles of Yield Stress and End Reactions, and the titles of Identify Failure for composite columns, are written from the others' pattern: no picture has them.
+
 Built, not seen in a Run yet (2027-01-02):
 - Every combination of a concrete column after a Run with ETABS (F92).
 - The Interaction button (F104): read from the run copy ETABS saved after its design, all ten points the picture shows are equal to its own window. Seen for one section with its bars worked out (ACI 318-19);
@@ -1096,3 +1101,15 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - The "+" beside a section list defines one of the plain shapes by its sizes. Solid Models' "+" gives SAP2000's Solid Property Data, and a material by the "+" in it.
 - SAP2000 hinges with Takeda, pivot, concrete, BRB hardening or degrading hysteresis: written from ETABS's record of the same fields. To prove: SAP2000's own save of pc-captures/forms-054/HH.
 - A curved floor edge that is split: each half has its own curve through the middle of the arc (a spline or Bezier edge becomes two multilinear ones). ETABS's own Split Shell Edges on a curved edge was not seen. Also not seen in an ETABS save: a Bezier floor edge, a wall with another curve than a circular one, and a curved floor or wall edge made straight again.
+
+## SAP2000's displays pictured on 2027-01-02
+
+- **Aluminum and cold-formed details sheets** (AA 2015, AISI-16) have SAP2000's blocks in its order down to where the pictures end. What lies under that, and the forms of other codes, was not seen. Values in none of SAP2000's tables (buckling constants, brace places, net lengths) show "-".
+- **Flex. Details and Shear Details of a concrete column**: the design forces and capacities are in none of its tables and show "-".
+- **Links' force diagrams**: one even force is written once, at the J end, as pictured; values that differ along the link and envelopes were not pictured.
+- **Show Influence Lines** needs a model with moving loads and SAP2000's own influence values: its form is not built yet.
+- **Show Paths**: the form is as pictured. On the view, the side a positive offset goes to (the right of the path's way), the loading points (the path's own discretization) and what All Connections draws (a line from each point to its frame) are ours, not seen in SAP2000.
+- **Assign Path**: as pictured. The Engine keeps one eccentricity for a whole path, and the form says so when another is given.
+- **Update All Generated Hinge Properties**: SAP2000 acts at once without a form; here the line says that SAP2000 makes the generated hinges again as it takes the model in. Not held against a changed hinge.
+- **Asolid stresses as arrows**: the tick is as pictured, the arrows are drawn as ETABS draws its own, in the plane of the element; not seen in SAP2000.
+- **Interactive Design in ETABS** of steel, composite beams, composite columns and joists shows the first design output at once, as the concrete one is pictured; the others were not pictured.
