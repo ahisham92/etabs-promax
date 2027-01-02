@@ -43,3 +43,4 @@ Section.21.03@3: L(o)*5 -L L(o)*3
 Section.21.05@3: L(o)*5 -L L(o)*3
 Section.21.20@3: L(o)*5 -L L(o)*3
 Section.21.21@3: L(o)*5 -L L(o)*3
+WallLegArray@3: b b i i

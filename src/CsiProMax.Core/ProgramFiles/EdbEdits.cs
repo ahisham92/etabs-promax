@@ -1583,6 +1583,8 @@ public sealed partial class EdbEdits
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList(),
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList(),
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList(),
+            // A model whose dead and live cases were deleted: any other pattern that has its own (an ETABS 23.0 example, 2027-01-02).
+            patterns.Where(p => Is(p, "LoadPattern", 4) && !p.Field("Name")!.Text.StartsWith('~')).ToList(),
         ];
         var candidates = kinds.FirstOrDefault(k => k.Count > 0) ?? throw NoTemplate($"a load pattern of type {type}");
         var template = kinds.Select(k => Enumerable.Reverse(k).FirstOrDefault(p => CaseOf(p) is not null)).FirstOrDefault(p => p is not null)
