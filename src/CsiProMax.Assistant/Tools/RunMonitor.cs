@@ -329,6 +329,9 @@ public static class RunLog
         // A line saying a problem was NOT found is ordinary ("NUMBER OF WARNINGS = 0", "0 ERRORS").
         if (Regex.IsMatch(up, @"(WARNINGS?|ERRORS?)\s*(=|:)\s*0\b") || Regex.IsMatch(up, @"\b0\s+(WARNINGS?|ERRORS?)\b") || up.Contains("NO WARNINGS") || up.Contains("NO ERRORS")
             || up.Contains("TOLERANCE") || up.Contains("EQUILIBRIUM ERROR")) return null;
+        // How closely the modes fit, which every nonlinear modal run writes ("RELATIVE ERROR (AS STIFFNESS NORM) = -6.25E-15"); a large one is still said (2027-01-02).
+        if (Regex.Match(up, @"RELATIVE ERROR \([^)]*\)\s*=\s*(\S+)") is { Success: true } fit
+            && double.TryParse(fit.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var off) && Math.Abs(off) < 1e-3) return null;
         // ETABS's own stability check says what it looks for, then that it found none (Ahmed's real model, 2026-11-28: a clean
         // run was reported as a mechanism from "NUMBER OF NEGATIVE STIFFNESS EIGENVALUES SHOULD BE ZERO FOR STABILITY" and
         // "NUMBER OF NEGATIVE EIGENVALUES = 0, OK."). A count of modes found is said by ModesShort, against the count sought.

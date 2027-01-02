@@ -36,6 +36,12 @@ static class RunMonitorTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        yield return ("run monitor: how closely the modes fit is no error, unless it is far off", () =>
+        {
+            foreach (var v in new[] { "  -6.25E-15", "   9.74E-07" })
+                if (RunLog.Kind("  RELATIVE ERROR (AS STIFFNESS NORM)        = " + v) is not null) throw new Exception(v + " is said as an error");
+            if (RunLog.Kind("  RELATIVE ERROR (AS STIFFNESS NORM)        =    2.50E-01") is null) throw new Exception("a large one is not said");
+        });
         yield return ("run version: every installed version of a program is found, newest first, and Run takes the one asked, else the last picked, else the newest", () =>
         {
             var root = Path.Combine(Path.GetTempPath(), "cpm-installs-" + Guid.NewGuid().ToString("N"));
