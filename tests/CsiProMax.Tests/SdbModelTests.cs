@@ -376,6 +376,7 @@ static class SdbModelTests
             var colors = new byte[188];
             BitConverter.GetBytes(10504778).CopyTo(colors, 34 * 4);
             BitConverter.GetBytes(255).CopyTo(colors, 4 * 4);
+            BitConverter.GetBytes(4711).CopyTo(colors, 6 * 4);
             BitConverter.GetBytes(0.37).CopyTo(colors, 144);
             var model = Model();
             model.Items!.Add(new Value { Kind = Kind.Record, Name = "SteelPreferences", Class = "S_SteelPreferences", Format = 10, Items = [Txt("AISC 360-16", "Code"), Raw(steel)] });
@@ -401,6 +402,7 @@ static class SdbModelTests
             Check(Has(t, "PREFERENCES - ALUMINUM DESIGN - AA 2015", ("AMethod", "Effective Length"), ("SOMethod", "General 2nd Order"), ("SRMethod", "No Modification")), "aluminum methods (set by the API, sap-vars w010 to w012)");
             Check(Has(t, "ANALYSIS OPTIONS", ("Solver", "Multithreaded"), ("HingeOpt", "As Links"), ("MaxFileSize", "77"), ("StiffCase", "DEAD")), "analysis options");
             Check(Has(t, "OPTIONS - COLORS - DISPLAY", ("DeviceType", "Screen"), ("Points", "Red"), ("Selection", "10504778"), ("Darkness", "0.37")), "screen colours, a mixed colour as its number");
+            Check(!Has(t, "OPTIONS - COLORS - DISPLAY", ("FrameEdges", "4711")) && SdbModel.ColoursOf(model, "SAP2000", "26.3.0").Devices[0] is var screen && screen["DeviceType"] == "Screen" && screen["FrameEdges"] == "4711", "Frame Edges, which SAP2000's table has no column for, is read for the view alone (2027-01-02)");
         });
 
                 yield return ("an .sdb code no export has shown is left out with a note, never guessed", () =>

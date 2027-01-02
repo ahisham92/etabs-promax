@@ -4405,10 +4405,17 @@ function shapeOf(sec) {
     else if (/\bangle\b|\bl\b|^l\d/.test(name)) { pts = [[-h, -w], [h, -w], [h, -w + tw], [-h + tf, -w + tw], [-h + tf, w], [-h, w]]; kind = "l"; }
     else if (/\bi\b|wide flange|i\/|^w\d|^w\b|^hp|^s\d|^ipe|^he[abm]|^ub|^uc|i-shape|ishape|i section|^i\d/.test(name)) { pts = [[-h, -w], [-h, w], [-h + tf, w], [-h + tf, tw / 2], [h - tf, tw / 2], [h - tf, w], [h, w], [h, -w], [h - tf, -w], [h - tf, -tw / 2], [-h + tf, -tw / 2], [-h + tf, -w]]; kind = "i"; }
     else pts = [[h, w], [h, -w], [-h, -w], [-h, w]];
+    // A fillet, in SAP2000's extruded view with the thickness on: a slanted face in two pieces across the inner corner, 0.29 of the radius along each plate (an I of 0.5 m with 0.03 m, pictured 2027-01-02).
+    const leg = program === "sap2000" && /^[ictl]$/.test(kind) && frames.length <= 9000 ? 2 * g * (1 - Math.SQRT1_2) : 0;
+    if (leg > 0) {
+      const turn = i => { const a = pts[(i + pts.length - 1) % pts.length], o = pts[i], c = pts[(i + 1) % pts.length]; return (o[0] - a[0]) * (c[1] - o[1]) - (o[1] - a[1]) * (c[0] - o[0]); }, way = Math.sign(pts.reduce((t, _, i) => t + Math.sign(turn(i)), 0));
+      const to = (o, q) => { const l = Math.hypot(q[0] - o[0], q[1] - o[1]), k = Math.min(leg, l / 2) / l; return [o[0] + (q[0] - o[0]) * k, o[1] + (q[1] - o[1]) * k]; };
+      pts = pts.flatMap((o, i) => { if (Math.sign(turn(i)) === way) return [o]; const a = to(o, pts[(i + pts.length - 1) % pts.length]), c = to(o, pts[(i + 1) % pts.length]); return [a, [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2], c]; });
+    }
     if (frames.length > 9000 && kind !== "rect") { kind = "rect"; pts = [[h, w], [h, -w], [-h, -w], [-h, w]]; smooth = false; loops = tris = null; }
     if (loops) { pts = loops.flat(); if (!tris) { let from = 0; tris = loops.flatMap(q => { const t = earclip(q).map(x => x.map(k => k + from)); from += q.length; return t; }); } }
     const next = pts.map((_, i) => i + 1); let first = 0; for (const q of loops || [pts]) { next[first + q.length - 1] = first; first += q.length; }
-    out = {pts, next, loops, smooth, d, b, kind, g, fillet: kind === "i" && g > 0, tris: tris || earclip(pts)};
+    out = {pts, next, loops, smooth, d, b, kind, g, tris: tris || earclip(pts)};
     let iu = 0, ju = 0; // the outline's four outermost corners carry the long edges
     // Its long edges: every corner of a tube or of a pair, and in SAP2000 of any steel shape (pictured 2026-12-31), none of a pipe.
     out.long = smooth || kind === "pipe" ? [] : loops || program === "sap2000" && frames.length <= 9000 ? pts.map((_, i) => i) : [...new Set([[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([su, sv]) => { let best = 0, bv = -1e30; pts.forEach((q, i) => { const v = q[0] * su + q[1] * sv; if (v > bv + 1e-9) { bv = v; best = i; } }); return best; }))];
@@ -4493,8 +4500,9 @@ function buildGeometry() {
     }
     F.n = n;
   };
-  // SAP2000 draws an extruded I section's edges in the member's own colour and every other shape's black, Show Edges ticked or not (RS2U and its six shapes, 2027-01-01); an I with a fillet black too (views-last, 2027-01-01).
-  const sapEdges = {own: new FL(1024), black: new FL(1024)}; let edgesIn = edges;
+  // SAP2000 draws an extruded frame's edges whether Show Edges is ticked or not, all in one colour: Options > Colors > Display > Frame Edges, which each model keeps. It is blue in a new
+  // model and black in the two whose pictures made us draw some shapes black (c-sap-shapes.sdb holds 0, EXTR.sdb blue; 2027-01-02).
+  const sapEdges = new FL(1024); let edgesIn = edges;
   const edge = (p, pi, q, qi, id) => { const edges = edgesIn; edges.need(10); const a = edges.a, n = edges.n; a[n] = p[0]; a[n + 1] = p[1]; a[n + 2] = p[2]; a[n + 3] = pi; a[n + 4] = id; a[n + 5] = q[0]; a[n + 6] = q[1]; a[n + 7] = q[2]; a[n + 8] = qi; a[n + 9] = id; edges.n = n + 10; };
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
   // SAP2000's View Type Offset: a frame drawn between its end length offsets.
@@ -4506,7 +4514,7 @@ function buildGeometry() {
     if (!extrude) continue;
     // A member whose section size the pack does not give is drawn as a line, even among extruded ones.
     const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, width(f), 0, bare); continue; }
-    if (program === "sap2000") edgesIn = sh.kind === "i" && !sh.fillet ? sapEdges.own : sapEdges.black;
+    if (program === "sap2000") edgesIn = sapEdges;
     const ax = memberAxes(f), drop = beamDrop(f, sh);
     const at = (end, o) => { const q = end ? f.b : f.a; return [q[0] + ax.e2[0] * (o[0] - drop) + ax.e3[0] * o[1], q[1] + ax.e2[1] * (o[0] - drop) + ax.e3[1] * o[1], q[2] + ax.e2[2] * (o[0] - drop) + ax.e3[2] * o[1]]; };
     const piA = [f.ia, -1, -1, -1], piB = [f.ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
@@ -4608,7 +4616,7 @@ function buildGeometry() {
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
   bufs.lines = makeLines(lines.out(), bufs.lines);
-  for (const k of ["own", "black"]) bufs["sapE" + k] = makeBuf(prog.edge, sapEdges[k].out(), EDGE_L, bufs["sapE" + k]);
+  bufs.sapE = makeBuf(prog.edge, sapEdges.out(), EDGE_L, bufs.sapE);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
   bufs.wide = makeBuf(prog.line, wide.out(), LINE_L, bufs.wide); // the edges of floors, walls and openings given a thickness
   // The object texture is sized for the model once; each window fills it with its own colours and visibility.
@@ -5434,7 +5442,7 @@ function drawScene(p, M, R, dpr, mode) {
   const solids = (buf, alpha, noContour, wallAlpha, flat) => {
     if (!buf || !buf.count) return;
     const pr = prog.solid; setCommon(pr, M, R, dpr, mode);
-    if (buf === bufs.solidF && pr.u.uPickFill) gl.uniform1i(pr.u.uPickFill, 1); gl.uniform3fv(pr.u.uLight, L); gl.uniform3fv(pr.u.uFwd, M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, flat ? 1 : Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
+    if (buf === bufs.solidF && pr.u.uPickFill) gl.uniform1i(pr.u.uPickFill, 1); gl.uniform3fv(pr.u.uLight, flat ? [0, 0, 0] : L); gl.uniform3fv(pr.u.uFwd, flat ? [0, 0, 0] : M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, flat ? +flat : Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
     const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS && eS.lines ? eS.lw : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && !eS.fill ? 0 : 1); if (pr.u.uEtrLit) gl.uniform1f(pr.u.uEtrLit, etrLit(M, res.mode === "shell" ? "shell" : "moved")); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
     if (contourOn) bandsIn(pr);
@@ -5472,9 +5480,9 @@ function drawScene(p, M, R, dpr, mode) {
   // In plan and elevation the floors and walls lie under the members, faint, so every beam stays readable.
   const under = see && !contourOn && p.mode !== "3d" && !ownAreas;
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : look.ink.floor ? 0.5 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
-  // SAP2000 fills an extruded frame half see-through and unshaded (pictured 2026-12-31).
+  // SAP2000 fills an extruded frame half see-through and unshaded (pictured 2026-12-31), its blue 200 of 255 in the two files with Darkness 0.5 and full in a third.
   const sapFill = extrude && program === "sap2000";
-  if (sapFill) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidF, 0.5, true, undefined, true); gl.depthMask(true); gl.disable(gl.BLEND); }
+  if (sapFill) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidF, 0.5, true, undefined, contourOn || T.dark ? 1 : sapFrameShade()); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if (extrude) solids(bufs.solidF, 1, true);
   const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS && +res.etrS.transp || (contourOn ? look.contourAlpha : 0);
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
@@ -5486,7 +5494,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   // White edges are drawn once: over the see-through faces below, where those are drawn.
   const facesSeen = see && !contourOn && !under && !ownAreas, overFaces = facesSeen && !extrude && !T.dark;
-  if (sapFill) { thin(bufs.sapEown, 1); thin(bufs.sapEblack, 1, T.dark ? undefined : [0, 0, 0]); }
+  if (sapFill) { const ink = sapFrameEdge(); thin(bufs.sapE, 1, T.dark && ink === "#000000" ? undefined : rgb(ink)); }
   // SAP2000's mesh over a contour is black and two dots wide (a1, a12).
   if (opt.edges && contourOn && program === "sap2000" && !extrude) { const v = gl.getParameter(gl.VIEWPORT); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, [0, 0, 0]); } gl.viewport(...v); }
   else if (sapLines) { const v = gl.getParameter(gl.VIEWPORT), ink = res.mode === "design" ? [1, 0, 0] : [0.5, 0, 0]; for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, ink); } gl.viewport(...v); }
@@ -17603,6 +17611,9 @@ const sapDispDef = {Points: "Blue", LinesFrame: "Blue", "~FrameEdges": "Blue", L
 const sapOutDef = {Contour1: "13107400", Contour2: "6553828", Contour3: "Red", Contour4: "16639", Contour5: "Orange", Contour6: "43775", Contour7: "54527", Contour8: "Yellow", Contour9: "65408", Contour10: "Green", Contour11: "8453888", Contour12: "Cyan", Contour13: "16755200", Contour14: "16733440", Contour15: "Blue",
   Ratio1: "Cyan", Ratio2: "Green", Ratio3: "Yellow", Ratio4: "Orange", Ratio5: "Red", RatioNotD: "Gray4", RatioNotC: "Red", DFillPos: "Blue", DFillNeg: "Red", DFillRPos: "9498256", DFillRNeg: "9109504",
   "~HState1": "14737632", "~HState2": "Green", "~HState3": "Cyan", "~HState4": "Magenta", "~HState5": "Red", "~HStatus1": "14737632", "~HStatus2": "Green", "~HStatus3": "Cyan", "~HStatus4": "Red"};
+// The colour of an extruded frame's edges: the one chosen on this PC, else the model file's own, else SAP2000's blue.
+const sapFrameEdge = () => { const own = ((ownColours.devices || []).find(r => r.DeviceType === "Screen") || {}).FrameEdges; return sapColorHex((etoLocal.sapDispColors || {})["~FrameEdges"] || own || sapDispDef["~FrameEdges"]); };
+const sapFrameShade = () => { const d = +((ownColours.devices || []).find(r => r.DeviceType === "Screen") || {}).Darkness; return 1 - 0.43 * (d >= 0 && d <= 1 ? d : 0.5); };
 async function sapColorLoad() { sapColorView(await etoItems("Options - Colors - Display")); }
 // The views take the colours that differ from SAP2000's own; the rest keep what was measured on its window.
 function sapColorView(v) {
@@ -17613,7 +17624,7 @@ function sapColorView(v) {
 }
 async function sapColors(output) {
   const table = "Options - Colors - " + (output ? "Output" : "Display"), v = await etoItems(table), defs = output ? sapOutDef : sapDispDef, key = output ? "sapOutColors" : "sapDispColors", store = etoLocal[key] || {};
-  const now = {}; for (const k of Object.keys(defs)) now[k] = sapColorHex(k[0] === "~" ? store[k] || defs[k] : v[k] === undefined || v[k] === "" ? defs[k] : v[k]);
+  const now = {}; for (const k of Object.keys(defs)) now[k] = k === "~FrameEdges" ? sapFrameEdge() : sapColorHex(k[0] === "~" ? store[k] || defs[k] : v[k] === undefined || v[k] === "" ? defs[k] : v[k]);
   const was = {...now}, tenth = Array.from({length: 11}, (_, i) => String(i / 10));
   const sel_ = (k, d) => `<select data-t="${k}">${opts(tenth, String(+((k[0] === "~" ? store[k] : v[k]) || d)))}</select>`;
   const side = `<fieldset><legend>Device Type:</legend>${["Screen", "Gray-scale Printer", "Color Printer"].map((n, i) => `<label><input type="radio" name="scD" value="${i}" ${i ? "" : "checked"}> ${n}</label>`).join("")}</fieldset>
