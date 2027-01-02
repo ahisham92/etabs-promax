@@ -284,6 +284,25 @@ public static class EngineRun
         ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete"), aluminum = kinds.Contains("aluminum"), cold_formed = kinds.Contains("cold_formed") })
         : JsonSerializer.Serialize(new { kinds });
 
+    /// <summary>
+    /// The kinds of design that are started from ETABS's own menu and that the model has nothing for: not picked, as each pick brings ETABS to the front for
+    /// some seconds only to find its Start grey (a flat slab without a wall, joist or steel stood behind it for about 20 s; the test of 0.5.3, F11, 2027-01-02).
+    /// Only what is sure: a wall or a label of a pier or spandrel, a joist, a steel or a design request in the model, used or not, and it is picked as before.
+    /// </summary>
+    internal static List<string> NothingFor(CsiProgram program, StructuralModel m, IReadOnlyList<string> kinds)
+    {
+        if (program.Key != CsiProgram.Etabs.Key) return [];
+        bool Labelled(Assign a) => a.Extra.Any(x => x.Any(w => w is "PIER" or "SPANDREL"));
+        return kinds.Where(k => k switch
+        {
+            "shear_wall" => !m.Areas.Exists(a => a.Kind is AreaKind.Wall or AreaKind.Null) && !m.LineAssigns.Exists(Labelled) && !m.AreaAssigns.Exists(Labelled),
+            "joist" => !m.FrameSections.Exists(f => f.Shape.Length == 0 || f.Shape.Contains("Joist", StringComparison.OrdinalIgnoreCase)),
+            "connection" => !m.Materials.Exists(x => x.Type.Length == 0 || x.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase)),
+            "shell" => DesignChoices.Requests(DesignChoices.Held(m, "shell", DesignChoices.RequestsItem)).Count == 0,
+            _ => false,
+        }).ToList();
+    }
+
     /// <summary>Where the selected objects are (frames by their ends, areas by their centre), to find them in the program, whose names may differ.</summary>
     internal static Shapes Places(OfflineEtabs model, IReadOnlyList<string> names)
     {
@@ -708,7 +727,8 @@ public static class EngineRun
                 Say("Running the design: " + string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)) + (only is not null ? " (selected objects)" : ""));
                 using var boxes = ScratchDialogs.DuringDesign(ctx.Link is { } live ? DesignResults.ProcessOf(live) : null, program,
                     _model?.Model is { } asked && DesignChoices.Held(asked, "slab", DesignChoices.StoriesItem).Length > 0);
-                if (ctx.Tool("run_design", DesignArgs(program, kinds)) is not { } designed)
+                var none = _model?.Model is { } drawn ? NothingFor(program, drawn, kinds) : [];
+                if ((none.Count == kinds.Count ? new JsonObject() : ctx.Tool("run_design", DesignArgs(program, kinds.Except(none).ToList()))) is not { } designed)
                 {
                     var why = Failed(ctx);
                     // Also in the Run Report's headline: a run whose wall design stopped said "no warnings" (design check, 2026-12-24).
@@ -721,6 +741,7 @@ public static class EngineRun
                     connections = Designed(designed, "connection");
                     surfaces = program.Key == CsiProgram.Sap2000.Key && Designed(designed, "concrete");
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
+                    nothing.AddRange(none.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name));
                     lock (Gate)
                     {
                         // SAP2000 names a kind the model has no frames of in "notes".
@@ -2476,7 +2497,7 @@ public static class EngineRun
     /// ModelFile.Stamp), so the model opens locked with them. Nothing when there is no such pack, it is of another
     /// state of the model, or a run is going. <paramref name="stamp"/> is taken on the window's thread, only when a pack is there.
     /// </summary>
-    public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp)
+    public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp, bool whole = false)
     {
         var none = new JsonObject { ["ok"] = true };
         if (model.FilePath.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
@@ -2499,7 +2520,7 @@ public static class EngineRun
             if (_running || model.Opens != opens || model.Revision != revision) return none;
             _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = revision; _packStamp = now; _packInput = model.History.AsItStands(); _packOpens = opens; _packTurn++; _packOf = model.FilePath;
         }
-        return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
+        return new JsonObject { ["ok"] = true, ["pack"] = whole ? content : Pack.ForWindow(content), ["pack_file"] = pack };
     }
 
     /// <summary>
@@ -2547,7 +2568,8 @@ public static class EngineRun
     }
 
     /// <summary>What the page shows while it waits, and the results once the run is done (taken once).</summary>
-    public static JsonObject Status(bool take)
+    /// <param name="whole">The results as they are, for whoever hands them on in its own way (ModelView, by <see cref="LaterRows"/>).</param>
+    public static JsonObject Status(bool take, bool whole = false)
     {
         lock (Gate)
         {
@@ -2569,7 +2591,8 @@ public static class EngineRun
                 ["notice"] = _notice?.DeepClone(),
                 ["kinds"] = new JsonObject(Kinds.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)new JsonArray(p.Value.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Kind, ["name"] = k.Name }).ToArray())))),
             };
-            if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
+            if (take && whole && (_done ? _pack : _first) is { } results) { o[_done ? "pack" : "first_pack"] = results; if (_done) _pack = null; _first = null; }
+            else if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
             else if (take && !_done && _first is not null) { o["first_pack"] = Pack.ForWindow(_first); _first = null; }
             else if (take && !_done && _more is not null) { o["more_tables"] = _more; _more = null; }
             return o;

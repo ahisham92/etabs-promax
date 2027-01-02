@@ -44,7 +44,7 @@ internal static class ModelView
         JsonObject answer;
         if (Flag("status") || Flag("take"))
         {
-            answer = EngineRun.Status(Flag("take"));
+            answer = EngineRun.Status(Flag("take"), whole: true);
             // The Run form asks for the versions installed, to offer the choice when there is more than one.
             if (Flag("installs"))
             {
@@ -91,7 +91,7 @@ internal static class ModelView
                 {
                     try { return (string?)CsiProMax.Model.ModelFile.Stamp(model.Model); }
                     catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
-                }).GetAwaiter().GetResult())).ConfigureAwait(false);
+                }).GetAwaiter().GetResult(), whole: true)).ConfigureAwait(false);
         }
         else if (Flag("unlock") || Flag("changed"))
         {
@@ -121,7 +121,7 @@ internal static class ModelView
                 ? form ? EngineRun.Start(offline, analyse, kinds, selected: selected, keepOpen: keepOpen, stopOnErrors: Flag("stop_on_errors"), install: install) : EngineRun.Start(offline, design)
                 : new JsonObject { ["ok"] = false, ["error"] = "Run is the Engine's own: in a CSI program, run the analysis there." }).ConfigureAwait(false);
         }
-        return (PackRows.Utf8(answer), "application/json");
+        return (PackRows.Utf8(LaterRows.Given(answer)), "application/json");
     }
 
     /// <summary>
@@ -275,6 +275,8 @@ internal static class ModelView
         {
             case "":
                 return (Encoding.UTF8.GetBytes(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
+            case "rows": // a large table of the results, asked for as a view or a table needs it
+                return LaterRows.Answer(query) is { } rows ? (rows, "application/json") : null;
             case "start-page":
                 return (Encoding.UTF8.GetBytes(StartPage.Html()), "text/html; charset=utf-8");
             case "pending-open":

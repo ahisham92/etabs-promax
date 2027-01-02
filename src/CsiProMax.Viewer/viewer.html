@@ -1833,7 +1833,7 @@ function pcInfoLoad() { if (!window.cpmLive) return; fetch("pc-info", {cache: "n
 function appRun(id) { return fetch("app", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({id}), cache: "no-store"}).then(r => r.json()).catch(() => ({ok: false})); }
 function appItems(names) { return appMenu.filter(m => names.includes(m.menu)).map(m => [m.menu === "CSI ProMax" ? "CSI ProMax" : m.menu === "View" ? "Windows and Shortcuts" : m.menu, m.items.map(i => [i.label, "app:" + i.id])]); }
 function appHelp() { const h = appMenu.find(m => m.menu === "Help"); return h ? h.items.map(i => [i.label, "app:" + i.id]) : []; }
-function enginePost(b) { return fetch("run", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => /octet-stream/.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then(withColumns) : r.json()); }
+function enginePost(b) { return fetch("run", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(b), cache: "no-store"}).then(r => /octet-stream/.test(r.headers.get("Content-Type") || "") ? r.arrayBuffer().then(withColumns) : r.json()).then(j => { for (const t of j ? [j.pack && j.pack.tables, j.first_pack && j.first_pack.tables, j.more_tables] : []) if (t) for (const x of Object.values(t)) if (x && x.late) lateRows(x); return j; }); }
 // An answer with the columns of a table of very many rows as numbers after its text (NumericResults.Columns, Ahmed 2027-01-01).
 function withColumns(buffer) {
   const size = Number(new DataView(buffer).getBigInt64(0, true)), j = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, size))), from = 8 + Math.ceil(size / 8) * 8;
@@ -1848,6 +1848,69 @@ function figures(v, digits) {
   if (!digits || !Number.isFinite(v) || v === 0) return Object.is(v, -0) ? "-0" : String(v);
   const [m, e] = v.toExponential(digits - 1).split("e"), p = +e, short = m.includes(".") ? m.replace(/\.?0+$/, "") : m;
   return p < -4 || p >= digits ? short + "E" + (p < 0 ? "-" : "+") + String(Math.abs(p)).padStart(2, "0") : String(Number(m + "e" + e).toFixed(Math.max(0, digits - 1 - p))).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+// A large table of the results whose rows stand on the disk (LaterRows.cs): a list as any other, read when something looks at a row past the first ones,
+// and let go again when nothing has for two minutes. A small model's four shell tables took 470 MB of this page, and hardly anyone opens them (2027-01-02).
+// "kinds": one row of each load case and step, so a list of the load cases needs no reading.
+const lateOpen = new Set(), lateGone = typeof FinalizationRegistry === "function" ? new FinalizationRegistry(key => fetch("rows?free=" + key, {cache: "no-store"}).catch(() => {})) : null;
+function lateRows(t) {
+  const {key, count, parts, head, kinds, by, of} = t.late, empty = []; empty.length = count; delete t.late;
+  const s = {full: null, used: false, own: false};
+  const some = list => { // the parts asked for, about 20 MB of text at a time
+    const out = []; for (let i = 0; i < list.length; i += 40) out.push(...few(list.slice(i, i + 40))); return out; };
+  const few = (p, words) => {
+    const x = new XMLHttpRequest(); x.open("GET", "rows?key=" + key + (words ? "&with=" + words.map(encodeURIComponent).join() : "&part=" + p.join()), false); x.send();
+    if (x.status !== 200) throw new Error(`The rows of ${t.name} could not be read from this PC's temporary folder. Open the model again to see them.`);
+    return JSON.parse(x.responseText);
+  };
+  const whole = () => {
+    s.used = true; if (s.full) return s.full;
+    const all = new Array(count);
+    for (let p = 0; p < parts; p += 10) for (const {r, i} of few(Array.from({length: Math.min(10, parts - p)}, (x, k) => p + k))) for (let k = 0; k < r.length; k++) all[i[k]] = r[k];
+    for (let i = 0; i < head.length; i++) all[i] = head[i];
+    s.full = all; lateOpen.add(s);
+    if (!lateRows.timer) lateRows.timer = setInterval(() => { for (const o of lateOpen) if (o.used || o.own) o.used = false; else { o.full = null; lateOpen.delete(o); } if (!lateOpen.size) { clearInterval(lateRows.timer); lateRows.timer = 0; } }, 120000);
+    return all;
+  };
+  t.rows = new Proxy(empty, {
+    get(a, n) {
+      if (n === "length") return s.full ? s.full.length : count;
+      if (typeof n === "string" && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return s.full ? (s.used = true, s.full[n]) : +n < head.length ? head[n] : +n < count ? whole()[n] : undefined;
+      if (n === "kinds") return kinds || undefined;
+      if (n === "of") return which => some(which.flatMap(k => of[k]).sort((a, b) => a - b)).flatMap(p => p.r); // the rows of some of its load cases and steps (by their place in "kinds"), without reading the others
+      if (n === "near") return words => s.full || few(null, [...new Set(words.filter(Boolean).map(String))]); // the rows that have one of these names in them
+      const v = a[n]; if (typeof v !== "function" || n === "constructor") return v;
+      if (n === "slice") return (from = 0, to) => !s.full && from >= 0 && to >= 0 && to <= head.length ? head.slice(from, to) : whole().slice(from, to);
+      if (/^(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)$/.test(String(n))) s.own = true; // changed here: not read again
+      return (...x) => whole()[n](...x);
+    },
+    set(a, n, v) { s.own = true; whole()[n] = v; return true; },
+    has: (a, n) => n in a || typeof n === "string" && /^\d+$/.test(n) && +n < (s.full ? s.full.length : count),
+  });
+  if (lateGone) lateGone.register(t.rows, key);
+}
+// Results by load case, where those of a large table are read at the first look at their load case: its name is in the list before that.
+class CaseMap extends Map {
+  constructor() { super(); this.wait = new Map(); }
+  expect(k, load) { if (!super.has(k)) super.set(k, new Map()); if (!this.wait.has(k)) this.wait.set(k, new Set()); this.wait.get(k).add(load); }
+  all() {
+    if (!this.wait.size) return this; const l = [...new Set([...this.wait.values()].flatMap(x => [...x]))]; this.wait.clear();
+    for (const read of new Set(l.map(x => x.read))) read(l.filter(x => x.read === read && !x.done)); return this;
+  }
+  get(k) { const l = this.wait && this.wait.get(k); if (l) { this.wait.delete(k); for (const read of new Set([...l].map(x => x.read))) read([...l].filter(x => x.read === read && !x.done)); } return super.get(k); }
+  delete(k) { this.wait.delete(k); return super.delete(k); }
+  values() { return super.values.call(this.all()); }
+  entries() { return super.entries.call(this.all()); }
+  forEach(f, x) { this.all(); return super.forEach(f, x); }
+  [Symbol.iterator]() { return this.entries(); }
+}
+// The load cases and steps of a large table, each to be read by "read" (the table with those rows) when one of its keys is looked at; keysOf: a row's keys
+// as [map, key]. False for a table that is not such a one.
+function readLater(t, keysOf, read) {
+  if (!t.rows.kinds) return false;
+  const go = which => { if (!which.length) return; for (const x of which) x.done = true; read({...t, rows: t.rows.of(which.map(x => x.at))}); };
+  t.rows.kinds.forEach((r, at) => { const load = {at, read: go, done: false}; for (const [m, k] of keysOf(r)) m.expect(k, load); });
+  return true;
 }
 // The rows of such a table: a list as any other, but each row is made when it is looked at. Rows of more load cases can be added to it.
 function columnRows(t) {
@@ -3122,24 +3185,29 @@ function jointNamer(t, u) {
   return r => { const n = runName("p", r[u]); if (pointIdx.has(n) || lb < 0 || sc < 0) return n; const m = String(r[lb]) + "@" + r[sc]; return pointIdx.has(m) ? m : n; };
 }
 function readDisplacements(only) {
-  if (!only) { disp = new Map(); dispSteps = new Map(); }
+  if (!only) { disp = new CaseMap(); dispSteps = new CaseMap(); }
   // A Run keeps the steps of a case in a table of their own beside the largest and smallest values (PackTables.AddSteps).
   // ETABS writes the movements of its mesh joints in a table of their own after a Run: without them beams and the slab on the base stayed straight (W78u, 2027-01-02).
   const from = only || P.tables, inner = "Joint Displacements (Including Internal Mesh Joints)";
-  for (const t of [from["Joint Displacements"], from["Joint Displacements (Step by Step)"], from[inner]]) if (t) {
-    const had0 = t === from[inner] ? new Map([...disp].map(([k, m]) => [k, new Set(m.keys())])) : null; // the joints the first table has already
+  for (const own of ["Joint Displacements", "Joint Displacements (Step by Step)", inner]) if (from[own]) {
+    const t = from[own], had0 = own === inner ? new Map() : null; // the joints the first table has already, by load case
+    const first = k => { let m = had0.get(k); if (!m) had0.set(k, m = new Set(disp.has(k) ? disp.get(k).keys() : [])); return m; };
     const stepped = / \(Step by Step\)$/.test(t.name || "");
     const u = col(t.fields, "UniqueName", "Unique Name", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), x = col(t.fields, "Ux", "UX", "U1"), y = col(t.fields, "Uy", "UY", "U2"), z = col(t.fields, "Uz", "UZ", "U3"); // SAP2000 names them U1 U2 U3
     const st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     const nm = u >= 0 ? jointNamer(t, u) : null, turn = ["x", "y", "z"].map((k, i) => col(t.fields, "R" + k, "R" + (i + 1))), turned = turn.every(i => i >= 0);
     // A joint's movement, with its rotations as its turn: the members are drawn bent by them.
     const moved = r => { const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0]; if (turned) d.turn = turn.map(i => parseFloat(r[i]) || 0); return d; };
+    if (u >= 0 && c >= 0 && x >= 0 && y >= 0 && z >= 0 && !only && readLater(t, r => {
+      const k0 = caseKey(t, r, c, st, sn), k = stepped ? String(r[c]) : k0, low = st >= 0 && /min/i.test(r[st]), n = sn >= 0 ? parseFloat(r[sn]) : NaN;
+      return low ? [] : [...!stepped || k0 !== k ? [[disp, k0]] : [], ...Number.isFinite(n) && !(st >= 0 && /mode|max|min/i.test(r[st])) ? [[dispSteps, k]] : []];
+    }, part => readDisplacements({[own]: part}))) continue;
     if (u >= 0 && c >= 0 && x >= 0 && y >= 0 && z >= 0)
       for (const r of t.rows.plain ? t.rows.plain([sn]) : t.rows) {
-        const k0 = caseKey(t, r, c, st, sn); if (had0 && had0.has(k0) && had0.get(k0).has(nm(r))) continue;
-        const own = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
+        const k0 = caseKey(t, r, c, st, sn); if (had0 && first(k0).has(nm(r))) continue;
+        const apart = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
         if (st >= 0 && /min/i.test(r[st])) continue;
-        if (own) { if (!disp.has(k0)) disp.set(k0, new Map()); disp.get(k0).set(nm(r), moved(r)); }
+        if (apart) { if (!disp.has(k0)) disp.set(k0, new Map()); disp.get(k0).set(nm(r), moved(r)); }
         if (!stepped && !disp.has(k)) disp.set(k, new Map());
         const d = moved(r), had = stepped ? null : disp.get(k).get(nm(r));
         if (!stepped && (!had || Math.hypot(...d) > Math.hypot(...had))) disp.get(k).set(nm(r), d);
@@ -3155,22 +3223,24 @@ let layerShown = null; // the one layer and point of SAP2000's layered shells on
 // shells are half a million rows a load case, so the ones read before are not gone through again (Ahmed 2026-12-23).
 function readForces(only) {
   // case -> member -> stations along it, each with P V2 V3 T M2 M3 as the program reported them.
-  if (!only) forces = new Map();
+  if (!only) forces = new CaseMap();
+  const touched = new Set();
   for (const t of tablesLike(n => /(element|frame|beam|column|brace)forces/.test(n), only)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "Station", "Loc", "ElemStation"), step = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
     if (u < 0 || c < 0 || st < 0) continue;
     const idx = {}; for (const k of ["P", "V2", "V3", "T", "M2", "M3"]) idx[k] = col(t.fields, k);
     const piece = program === "sap2000" ? col(t.fields, "Element", "FrameElem") : -1; // the mesh's piece a station is on, for the virtual work
+    if (!only && readLater(t, r => step >= 0 && /min/i.test(r[step]) ? [] : [[forces, caseKey(t, r, c, step, sn)]], part => readForces({[t.name]: part}))) continue;
     for (const r of t.rows) {
       if (step >= 0 && /min/i.test(r[step])) continue;
       const k = caseKey(t, r, c, step, sn);
-      let m = forces.get(k); if (!m) forces.set(k, m = new Map());
+      let m = forces.get(k); if (!m) forces.set(k, m = new Map()); touched.add(m);
       const n = runName("f", r[u]); let a = m.get(n); if (!a) m.set(n, a = []);
       const o = {s: parseFloat(r[st]) || 0}; for (const q in idx) o[q] = idx[q] >= 0 ? parseFloat(r[idx[q]]) || 0 : 0;
       if (piece >= 0) o.e = r[piece]; a.push(o);
     }
   }
-  forces.forEach(m => m.forEach(a => a.sort((x, y) => x.s - y.s)));
+  touched.forEach(m => m.forEach(a => a.sort((x, y) => x.s - y.s)));
 }
 function readReactions(only) {
   if (!only) reacts = new Map();
@@ -3479,7 +3549,7 @@ const meshEdged = () => etrOn() && res.mode === "deformed" && meshOf.size > 0; /
 function readShells(only) {
   // The force or stress at each joint of each shell, averaged over the shells that meet at the joint, as the programs
   // draw their shell contours.
-  if (!only) { shellRes = new Map(); shellFields = []; shellLacks = []; }
+  if (!only) { shellRes = new CaseMap(); shellFields = []; shellLacks = []; }
   const aBy = new Map(areas.map(a => [a.name, a]));
   if (only && layerShown && layerShown.of === P.tables && only[layerShown.from]) { const x = layerShown, t = sapLayerTable(only[x.from], x.want); if (t.rows.length) { x.t.rows = sapLayerTable(P.tables[x.from], x.want).rows; only = {...only, [t.name]: t}; } } // another case of it was read
   for (const t of tablesLike(isShellTable, only)) {
@@ -3493,6 +3563,7 @@ function readShells(only) {
     const fields = nums.map(n => { const had = shellFields.find(s => s.t === t.name && s.f === n.name); if (had) return Object.assign({}, had, {i: n.i}); let name = n.name; const layer = /, (Layer .+)$/.exec(t.name); if (layer) name += ` (${layer[1]})`; else if (shellFields.some(s => s.name === name)) name += " (" + t.name + ")"; const s = {name, f: n.name, i: n.i, t: t.name, stress: /stress/.test(norm(t.name))}; shellFields.push(s); return s; });
     if (!fields.length) continue;
     if (t.columns && readShellColumns(t, fields, {c, st, sn, j, u})) continue;
+    if (!only && readLater(t, r => st >= 0 && /min/i.test(r[st]) ? [] : [[shellRes, caseKey(t, r, c, st, sn)]], part => readShells({[t.name]: part}))) continue;
     for (const r of t.rows) {
       if (st >= 0 && /min/i.test(r[st])) continue;
       const k = caseKey(t, r, c, st, sn);
@@ -3643,7 +3714,7 @@ function rowPlacer(t) {
   };
 }
 const valueTables = () => Object.values(P.tables).filter(t => t.rows && t.rows.length && numericCols(t, new Set()).length);
-const tableCases = t => { const c = caseCol(t.fields); if (c < 0) return []; const st = stepCol(t.fields), sn = stepNumCol(t.fields); return [...new Set(t.rows.map(r => caseKey(t, r, c, st, sn)))]; };
+const tableCases = t => { const c = caseCol(t.fields); if (c < 0) return []; const st = stepCol(t.fields), sn = stepNumCol(t.fields); return [...new Set((t.rows.kinds || t.rows).map(r => caseKey(t, r, c, st, sn)))]; };
 function buildValuesView(spec) {
   // Any number of any table on the model: on each member, wall, pier, spandrel, joint or story the row names, the
   // value of largest size for the chosen case, coloured on the model and written beside it.
@@ -4095,12 +4166,14 @@ function openModes() {
   dialogs.deformed(ms, "Mode Shape");
 }
 // ---- every table row about one object, for its information window ----
+// Every name a row can have an object by: its own, without its story, and those of the run (rowPlacer).
+const namesInRows = (name, kind, ...more) => [name, String(name).replace(/@[^@]*$/, ""), ...more, ...(runNames[kind] ? [...runNames[kind]].filter(([, own]) => String(own) === String(name)).map(([k]) => k) : []), kind === "p" && jointOwn.get(String(name))].filter(Boolean);
 function objectRows(o) {
   const out = [];
   for (const t of Object.values(P.tables)) {
     if (!t.rows || !t.rows.length) continue;
     const place = rowPlacer(t), mine = [];
-    for (const r of t.rows) { const at = place(r); if (at && at.objs.includes(o)) { mine.push(r); if (mine.length >= 200) break; } }
+    for (const r of t.rows.near ? t.rows.near(namesInRows(o.name, o.type, o.label, o.pier, o.spandrel)) : t.rows) { const at = place(r); if (at && at.objs.includes(o)) { mine.push(r); if (mine.length >= 200) break; } }
     if (mine.length) out.push({t, rows: mine});
   }
   return out;
@@ -10287,7 +10360,7 @@ const fnIsStep = v => /^(step|time)/i.test(String(v ?? "")), fnSeen = new WeakMa
 function fnHasSteps(t) {
   if (!t || !t.rows || !t.rows.length) return false;
   const had = fnSeen.get(t); if (had && had.n === t.rows.length) return had.yes;
-  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && t.rows.some(r => fnIsStep(r[st]) && isNum(r[sn]));
+  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && (t.rows.kinds || t.rows).some(r => fnIsStep(r[st]) && isNum(r[sn]));
   fnSeen.set(t, {n: t.rows.length, yes}); return yes;
 }
 // Tables with steps, and the ones a run left to be read when they are shown.
@@ -13312,7 +13385,7 @@ function jointRows(name) {
   for (const t of Object.values(P.tables)) {
     if (!t.rows || !t.rows.length) continue;
     const place = rowPlacer(t), mine = [];
-    for (const r of t.rows) { if (jointMatch(place(r), name)) { mine.push(r); if (mine.length >= 200) break; } }
+    for (const r of t.rows.near ? t.rows.near(namesInRows(name, "p")) : t.rows) { if (jointMatch(place(r), name)) { mine.push(r); if (mine.length >= 200) break; } }
     if (mine.length) out.push({t, rows: mine});
   }
   return out;
@@ -53887,7 +53960,7 @@ function sapVideoSteps() {
 // Absolute Displacements: a history's are in the program's own table of them; a static case moves no ground, so its absolute and relative ones are the same.
 function sapAbsSteps(name) {
   const own = dispSteps.get(name) || new Map(), ts = tablesLike(n => /^jointdisplacementsabsolute/.test(n)); if (!/hist/i.test(sapCaseKind(name))) return own;
-  const keep = [disp, dispSteps]; disp = new Map(); dispSteps = new Map(); for (const t of ts) readDisplacements({"Joint Displacements": t}); const got = dispSteps.get(name); disp = keep[0]; dispSteps = keep[1]; return got && got.size ? got : null;
+  const keep = [disp, dispSteps]; disp = new CaseMap(); dispSteps = new CaseMap(); for (const t of ts) readDisplacements({"Joint Displacements": t}); const got = dispSteps.get(name); disp = keep[0]; dispSteps = keep[1]; return got && got.size ? got : null;
 }
 // What the video shows, picture by picture: {map: the joints' movements, k: how much of them}. A cycle goes from the shape
 // before loading and comes back to it, so the film can be played round and round.

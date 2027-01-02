@@ -16,6 +16,7 @@ public static class SpareMemory
     private static readonly Timer Later = new(_ => Now());
     private static long _made, _seen;
     private static int _busy, _waits;
+    private static bool _again;
 
     /// <summary>The page has been answered: clears a moment after the last such answer, if enough was made for them.</summary>
     public static void Soon()
@@ -33,10 +34,17 @@ public static class SpareMemory
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
         Interlocked.Exchange(ref _made, GC.GetTotalAllocatedBytes()); // before the next one may be asked for, or one asked while this clears would clear again for nothing
         Volatile.Write(ref _waits, 0);
+        var again = _again; _again = false;
         try
         {
             // While a Run is being read, everything is in use and more comes: the Run gives its own back at its end.
-            if (Tools.EngineRun.IsRunning || GC.GetGCMemoryInfo().HeapSizeBytes > Most) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+            if (Tools.EngineRun.IsRunning || GC.GetGCMemoryInfo().HeapSizeBytes > Most)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+                // Much of it may have been the results just handed over, and is gone by then: the rest is put together and given back at the second time.
+                if (!again && !Tools.EngineRun.IsRunning) Later.Change(Quiet, Timeout.InfiniteTimeSpan);
+                _again = !again;
+            }
             else OutOfMemory.Free();
         }
         finally { Interlocked.Exchange(ref _busy, 0); }

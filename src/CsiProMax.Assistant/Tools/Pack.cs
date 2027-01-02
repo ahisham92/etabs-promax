@@ -1289,16 +1289,22 @@ public static class Pack
         foreach (var (name, node) in all)
         {
             if (node is not JsonObject t || t["rows"] is not JsonArray rows || rows.Count <= PartRows) { tables[name] = node?.DeepClone(); continue; }
-            var head = new JsonObject();
-            foreach (var (k, v) in t) if (k != "rows") head[k] = v?.DeepClone();
-            head["rows"] = new JsonArray(Enumerable.Range(0, PartRows).Select(i => rows[i]?.DeepClone()).ToArray());
-            head["rows_total"] = rows.Count;
-            head["parts"] = (rows.Count + PartRows - 1) / PartRows;
-            head["whole_in_pack"] = true;
-            tables[name] = head;
+            tables[name] = FirstPart(t, rows);
         }
         shown["tables"] = tables;
         return shown;
+    }
+
+    /// <summary>A long table's first rows, with how many there are and that the whole of it is in the .cpmx.</summary>
+    internal static JsonObject FirstPart(JsonObject t, JsonArray rows)
+    {
+        var head = new JsonObject();
+        foreach (var (k, v) in t) if (k != "rows") head[k] = v?.DeepClone();
+        head["rows"] = new JsonArray(Enumerable.Range(0, Math.Min(PartRows, rows.Count)).Select(i => rows[i]?.DeepClone()).ToArray());
+        head["rows_total"] = rows.Count;
+        head["parts"] = (rows.Count + PartRows - 1) / PartRows;
+        head["whole_in_pack"] = true;
+        return head;
     }
 
     /// <summary>Writes the Viewer page of <paramref name="content"/> to <paramref name="file"/>, streamed.</summary>

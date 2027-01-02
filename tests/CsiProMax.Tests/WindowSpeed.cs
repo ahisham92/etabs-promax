@@ -23,7 +23,7 @@ static class WindowSpeed
         var memory = args.Contains("memory"); // what this program and the page hold at each stage instead of the times (Ahmed 2027-01-02: "reduce very low memory")
         args = args.Where(a => a != "memory").ToArray();
         if (memory) Held("nothing opened");
-        if (memory && args.ElementAtOrDefault(0) is { } pack && pack.EndsWith(".cpmx", StringComparison.OrdinalIgnoreCase)) return Results(pack);
+        if (memory && args.ElementAtOrDefault(0) is { } pack && pack.EndsWith(".cpmx", StringComparison.OrdinalIgnoreCase)) return args.Contains("page") ? ResultsPage(pack, args.Contains("whole")) : Results(pack);
         var name = args.ElementAtOrDefault(0) ?? "tower";
         var program = args.ElementAtOrDefault(1) ?? "etabs";
         if (ViewerCheck.FindBrowser() is not { } browser) { Console.WriteLine("No Edge or Chrome was found on this PC."); return 1; }
@@ -129,6 +129,71 @@ static class WindowSpeed
         clock.Restart(); var all = tables.Sum(t => t.Rows.Count) - now.Sum(a => CsiProMax.Assistant.Tools.PackRows.Each(a).Count()); Console.WriteLine($"read row by row in {clock.ElapsedMilliseconds} ms, rows missing: {all}");
         return wrong == 0 && all == 0 ? 0 : 1;
     }
+
+    /// <summary>The page with a pack's results as a Run hands them over: their time, what the page holds, and which large tables are read for what ("whole": as up to 0.5.3).</summary>
+    private static int ResultsPage(string file, bool whole)
+    {
+        if (ViewerCheck.FindBrowser() is not { } browser) return 1;
+        var profile = Path.Combine(Path.GetTempPath(), "cpm-speed-" + Guid.NewGuid().ToString("N")[..8]);
+        using var done = new ManualResetEventSlim();
+        using var server = new McpHttpServer(new McpEndpoint("CSI ProMax window speed", "1", () => "", _ => [], (_, _, _, _) => throw new InvalidOperationException("no tools here")));
+        var bare = Pack.Read(File.ReadAllBytes(file)); bare["tables"] = new JsonObject();
+        var page = Encoding.UTF8.GetBytes(Pack.ViewerHtml(bare).Replace("</body>", "<script>window.cpmLive = true;" + ResultStages + "</script></body>"));
+        bare = null;
+        server.ViewHandler = (path, query) => path switch { "" => (page, "text/html; charset=utf-8"), "rows" => LaterRows.Answer(query) is { } rows ? (rows, "application/json") : null, _ => null };
+        server.ViewPost = (path, body) =>
+        {
+            var answer = new JsonObject();
+            if (path == "run" && Encoding.UTF8.GetString(body).Contains("take")) { answer["pack"] = Pack.Read(File.ReadAllBytes(file)); var clock = Stopwatch.StartNew(); if (!whole) answer = LaterRows.Given(answer); Console.WriteLine($"large tables put on the disk: {LaterRows.Held}, {clock.ElapsedMilliseconds} ms"); }
+            else if (path == "speed")
+            {
+                var said = JsonNode.Parse(body)!;
+                if (said["done"] is not null) done.Set(); else if (said["stage"] is { } stage) Held(stage.ToString(), profile, (double?)said["js"]); else Console.WriteLine("  " + said["say"]);
+            }
+            return Task.FromResult<(byte[], string)?>((PackRows.Utf8(answer), "application/json"));
+        };
+        server.Start();
+        var info = new ProcessStartInfo(browser) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        foreach (var a in new[] { "--headless=new", "--no-first-run", "--disable-extensions", "--enable-unsafe-swiftshader", "--remote-debugging-port=0", "--window-size=1440,900", "--js-flags=--expose-gc", "--enable-precise-memory-info", "--user-data-dir=" + profile }) info.ArgumentList.Add(a);
+        if (!OperatingSystem.IsWindows()) info.ArgumentList.Add("--no-sandbox");
+        info.ArgumentList.Add(server.ViewUrl);
+        using var process = Process.Start(info)!;
+        process.BeginErrorReadLine(); process.BeginOutputReadLine();
+        done.Wait(TimeSpan.FromSeconds(100));
+        try { process.Kill(entireProcessTree: true); process.WaitForExit(5000); Directory.Delete(profile, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        return done.IsSet ? 0 : 1;
+    }
+
+    private const string ResultStages = """
+    (async function () {
+      const wait = ms => new Promise(r => setTimeout(r, ms)), tell = o => fetch("speed", {method: "POST", headers: {"X-CPM-View": "1"}, body: JSON.stringify(o)}).catch(() => {});
+      const stage = async name => { if (window.gc) gc(); await wait(300); await tell({stage: name, js: performance.memory && performance.memory.usedJSHeapSize}); };
+      addEventListener("error", e => tell({say: "ERROR " + e.message}));
+      const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u, a) { if (/part=0/.test(u)) tell({say: u + " read for " + new Error().stack.split("\n").slice(2, 9).map(x => x.trim().split(" ").slice(1, 2)[0]).join(" < ")}); return open.call(this, m, u, a); };
+      while (typeof frames === "undefined" || !frames.length) await wait(50);
+      await wait(1000); await stage("the window, no results");
+      const timed = async (name, f) => { const t = performance.now(); let r; try { r = await f(); } catch (e) { r = "ERR " + e.message; } await tell({say: name + ": " + Math.round(performance.now() - t) + " ms" + (typeof r === "string" ? "  " + r : "")}); };
+      let j; await timed("results taken", async () => { j = await enginePost({take: true}); });
+      await timed("put on the model", () => { engine.res = j.pack; engine.from = "x"; j = null; load(engine.base || P, true); buildTree(); });
+      await wait(6000); await stage("the results on the model");
+      const big = Object.values(P.tables).sort((a, b) => b.rows.length * b.fields.length - a.rows.length * a.fields.length);
+      await timed("Show Tables", () => { fillTables(); etrTableViewer([big[big.length - 1].name]); }); await wait(300);
+      for (const f of (window.STEPS || [])) await timed(f[0], f[1]);
+      const sum = (m, f) => { let n = 0, a = 0; for (const x of m.values()) for (const y of f(x)) { n++; a += Math.abs(y); } return m.size + " joints or members, " + n + " values, " + a.toPrecision(12); };
+      for (const k of [[...shellRes.keys()][1], [...shellRes.keys()][1], [...shellRes.keys()].pop()]) await timed("shell contour of " + k, () => sum(shellRes.get(k), o => Object.values(o).flat()));
+      for (const k of [[...disp.keys()][1], [...disp.keys()].pop()]) await timed("movements of " + k, () => sum(disp.get(k), d => [...d, ...(d.turn || [])]));
+      await timed("lists of load cases", () => [shellRes, disp, dispSteps, forces].map(m => m.size + " " + [...m.keys()].join("|").length).join(", "));
+      await stage("after two contours");
+      await timed("the joints' movements, deformed shape", () => { const s = Object.values(P.tables).find(t => norm(t.name) === "jointdisplacements"); return tableCases(s).length + " load cases"; });
+      await timed("an area's rows of every table", () => { const r = objectRows(areas[5]); return r.map(x => x.rows.length).join(" "); });
+      await timed("a joint's rows of every table", () => { const r = jointRows(String(points[9][0])); return r.map(x => x.rows.length).join(" "); });
+      await timed("a beam's forces, all cases", () => [...forces.keys()].filter(c => forces.get(c).has(frames[5].name)).length + "");
+      await timed("a large table opened: " + big[0].name, () => { etrTableViewer([big[0].name]); }); await wait(1500);
+      await timed("the same again", () => { etrTableViewer([big[0].name]); }); await wait(3000); await stage("with that table open");
+      await timed("every shell case", () => { let a = 0, n = 0; for (const m of [...shellRes.values()]) for (const o of m.values()) for (const e of Object.values(o)) { n++; a += Math.abs(e[0]) / e[1]; } return n + " values, " + a.toPrecision(12); });
+      await tell({done: true});
+    })();
+    """;
 
     private const string Stages = """
     (async function () {
