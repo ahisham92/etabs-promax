@@ -106,6 +106,35 @@ static class SolvedStepsTests
                     }
             }));
 
+        yield return ("results from the run's files: a pushover's and a history's step is the one that is picked, by SAP2000's own number for it (RS2U, 2027-01-02)", () =>
+            With(Histories, "sap2000.sdb", Model(4, 3), (solved, folder) =>
+            {
+                var results = Path.Combine(folder, "results");
+                System.Text.Json.Nodes.JsonArray Words(IEnumerable<string> of) => new(of.Select(c => (System.Text.Json.Nodes.JsonNode)c).ToArray());
+                var names = Model(4, 3).LoadCases.Select(c => c.Name).ToList();
+                foreach (var call in new[] { "JointDispl", "JointReact", "AreaForceShell" }) Check(solved.Take(call) is null, call + " is worked out");
+                File.WriteAllText(Path.Combine(results, "index.json"), new System.Text.Json.Nodes.JsonObject { ["stamp"] = "S", ["cases"] = Words(names), ["calls"] = Words(solved.Calls), ["complete"] = true }.ToJsonString());
+                solved.Save();
+                foreach (var table in new[] { "Joint Displacements", "Joint Reactions", "Element Forces - Area Shells" })
+                {
+                    var steps = NumericResults.StepsIn(results, names, [table]);
+                    Check(steps.Select(s => s.Key).Order().SequenceEqual(["LMH", "PUSHX"]), $"{table}: {steps.ToJsonString()[..Math.Min(200, steps.ToJsonString().Length)]}");
+                    Check(steps["PUSHX"]!["by"]!.ToString() == "Step" && steps["PUSHX"]!["at"]![0]!.GetValue<double>() == 0 && steps["LMH"]!["by"]!.ToString() == "Time", $"{table}: what the steps are called");
+                    foreach (var (c, by, at) in new[] { ("PUSHX", "Step", steps["PUSHX"]!["at"]!.AsArray().Select(v => v!.GetValue<double>()).ToList()), ("LMH", "Time", steps["LMH"]!["at"]!.AsArray().Select(v => v!.GetValue<double>()).ToList()) })
+                        foreach (var n in new[] { at[0], at[1], at[^1] })
+                        {
+                            List<string> served = [], notes = [];
+                            var name = $"{c} \u00B7 {by} {n.ToString("R", CultureInfo.InvariantCulture)}";
+                            var t = NumericResults.Tables(results, "S", [table], [name], notes, served)![table]!;
+                            var f = t["fields"]!.AsArray().Select(x => x!.ToString()).ToList(); var rows = t["rows"]!.AsArray();
+                            Check(rows.Count > 0 && served.SequenceEqual([name]), $"{table} {name}: {rows.Count} rows, {string.Join(" ", notes)}");
+                            Check(rows.All(r => double.Parse(r![f.IndexOf("StepNum")]!.ToString(), CultureInfo.InvariantCulture) == n && r[f.IndexOf("OutputCase")]!.ToString() == c), $"{table} {name}: {rows[0]!.ToJsonString()}");
+                            Check(rows.Count == rows.Select(r => r!.ToJsonString()).Distinct().Count(), $"{table} {name}: each row once");
+                        }
+                }
+                Check(NumericResults.OneMode("PUSHX \u00B7 Step 4000", names, results).Mode == 0, "a step there is none of is not another");
+            }));
+
         yield return ("results from the run's files: the soil under the mesh's joints gives ETABS's own design reactions (RS1N, 2026-12-31)", () =>
             With("solved-states.zip", "states.EDB", Model(4, 3), (solved, _) =>
             {

@@ -746,7 +746,7 @@ internal static class FrameStresses
             try
             {
                 if (i >= 0) made = Stresses(folder, all, own, c, frames.GetValueOrDefault);
-                else if (NumericResults.OneMode(c, all) is var (modal, mode) && mode > 0)
+                else if (NumericResults.OneMode(c, all, folder) is var (modal, mode) && mode > 0)
                 {
                     if (NumericResults.OfMode(folder, Call, all.IndexOf(modal), c, modal, mode) is not { Rows: > 0 } one) { notes.Add($"{name} for {c} is not in the results the run read."); continue; }
                     made = Stresses(Rows(one), frames.GetValueOrDefault);

@@ -796,12 +796,12 @@ public static class EngineRun
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
-                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, [.. caseNames, .. whole], what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt")) { Combinations = whole.ToHashSet(StringComparer.Ordinal), Defs = ranCombos };
+                    numeric = Numbers(mon, program, folder, copyName, stamp, [.. caseNames, .. whole]);
+                    (numeric.Combinations, numeric.Defs) = (whole.ToHashSet(StringComparer.Ordinal), ranCombos);
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
-                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (numeric.Spectra, numeric.Histories, numeric.StepLoads, numeric.Bends) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed), SolvedResults.StepLoadsOf(analysed), SolvedResults.BendsOf(analysed)); }
                     try
                     {
                         var served = numeric.Fast(window.Link, wantedCalls);
@@ -994,8 +994,11 @@ public static class EngineRun
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
             catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.AddRange(comboLines); Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
+            // A small model's tables hold the largest and smallest of a pushover or a history, as a large model's do, but only a large model's steps were kept
+            // to be shown: after a Run of RS2U the forms offered no step of PUSHX or LMH (fault 29, 2027-01-02). Each is worked out when it is picked.
+            var stepper = numeric is null && !CheckLoss && !_cancel && copyName is not null && stamp is not null ? Steps(mon, window.Link, program, folder, copyName, stamp, built.Content) : numeric;
             // Every step of a wind or seismic load of several, worked out from the result files (Ahmed 2026-12-31): after the check, as the program was asked for the largest and smallest only.
-            if (numeric is not null && copyName is not null && !_cancel)
+            if (stepper is not null && copyName is not null && !_cancel)
                 try
                 {
                     if (SolvedResults.Of(NumericResults.Folder(folder, copyName)) is { } worked && built.Content["tables"] is JsonObject read)
@@ -1220,6 +1223,61 @@ public static class EngineRun
             }
             Cuts(Path.Combine(EarlyResults.Folder(folder, copyName), copyName + ScratchProgram.ModelExtension(program)), program, designing, folder);
         }, why => { lock (Gate) Lines.Add(why); }, designing, Put(_made, program, folder));
+    }
+
+    /// <summary>What reads a run's joint and member results into the folder beside its copy, with what the model says of its load cases.</summary>
+    private static NumericResults.Writer Numbers(RunMonitor mon, CsiProgram program, string folder, string copyName, string stamp, IReadOnlyList<string> cases)
+    {
+        var w = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, cases, what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt"));
+        if (YFromFiles()) { w.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (w.Spectra, w.Histories, w.StepLoads, w.Bends) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed), SolvedResults.StepLoadsOf(analysed), SolvedResults.BendsOf(analysed)); }
+        return w;
+    }
+
+    /// <summary>
+    /// The steps of a small model's pushovers, histories and load cases of several, made ready beside its run copy and named in the pack ("steps"), so that the
+    /// Engine's forms offer them as they do a large model's: worked out from the program's own result files when they are picked, and set against the program for a
+    /// load case of each kind here. Null, and nothing said, for a model with no such load case.
+    /// </summary>
+    private static NumericResults.Writer? Steps(RunMonitor mon, ICsiLink link, CsiProgram program, string folder, string copyName, string stamp, JsonObject pack)
+    {
+        try
+        {
+            var file = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+            if (!YFromFiles() || pack["tables"] is not JsonObject read || pack["manifest"] is not JsonObject manifest) return null;
+            var off = EtabsTools.CasesWithoutResults(link);
+            var cases = NumericResults.Shown(link.LoadCases(), _model!.Model.LoadCases.Select(c => c.Name)).Where(c => !off.Contains(c)).ToList();
+            if (cases.Count == 0 || !SolvedResults.Several(file, cases)) return null;
+            var held = read.Select(t => t.Key).Where(n => NumericResults.CallFor(n) is not null).ToList();
+            if (held.Count == 0) return null;
+            Say("Making the steps of the pushovers and histories ready to show");
+            var w = Numbers(mon, program, folder, copyName, stamp, cases);
+            var served = w.Fast(link, held.Select(n => NumericResults.CallFor(n)!));
+            if (served.Count > 0) w.Prove(link, first: false);
+            var said = new List<string>();
+            var ready = w.Finish(link, said);
+            foreach (var line in w.SolvedNotes.Concat(said)) Trace(folder, line);
+            var tables = held.Where(n => ready.Contains(NumericResults.CallFor(n)!)).ToList();
+            // A load case whose rows are every step already, as the model's own table options ask, keeps them as they are.
+            var own = tables.SelectMany(n => WithSteps(read[n] as JsonObject)).ToHashSet(StringComparer.Ordinal);
+            var steps = new JsonObject();
+            foreach (var n in tables)
+                foreach (var (c, s) in NumericResults.StepsIn(NumericResults.Folder(folder, copyName), cases.Where(c => !own.Contains(c)), [n]))
+                    if (!steps.ContainsKey(c)) steps[c] = s!.DeepClone();
+            if (steps.Count == 0) return w;
+            manifest["steps"] = new JsonObject { ["tables"] = new JsonArray(tables.Select(n => (JsonNode)n).ToArray()), ["cases"] = steps };
+            lock (Gate) Lines.Add($"Each step of {string.Join(", ", steps.Select(s => s.Key).Take(6))}{(steps.Count > 6 ? ", ..." : "")} can be picked in the result forms: it is worked out from {program.Name}'s result files when it is shown.");
+            return w;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The steps of the pushovers and histories could not be made ready, so their largest and smallest values are shown: " + ex.Message); return null; }
+    }
+
+    /// <summary>The load cases a table of the pack has row by row for each step.</summary>
+    private static IEnumerable<string> WithSteps(JsonObject? t)
+    {
+        if (t?["fields"] is not JsonArray fields || t["rows"] is not JsonArray rows) return [];
+        var f = fields.Select(x => x?.ToString() ?? "").ToList();
+        int type = f.IndexOf("StepType"), of = f.IndexOf("OutputCase");
+        return type < 0 || of < 0 ? [] : rows.OfType<JsonArray>().Where(r => r.Count > Math.Max(type, of) && r[type]?.ToString() is { } s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]?.ToString() ?? "").Distinct();
     }
 
     /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>

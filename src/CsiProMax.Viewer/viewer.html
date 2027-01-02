@@ -3068,6 +3068,8 @@ function caseKey(t, r, c, stepType, stepNum) {
   // A modal case gives one shape per mode: each mode is its own "case" here, as the program lists them.
   const st = stepType >= 0 ? String(r[stepType]) : "", sn = stepNum >= 0 ? String(r[stepNum]) : "";
   if (/mode/i.test(st) && sn) return r[c] + " · Mode " + parseInt(sn, 10);
+  // A step read when it was picked, by the number its rows have: a pushover's first step is 0, a history's steps are times.
+  const at = /^(step|time)/i.test(st) && sn !== "" && later.at.get(String(r[c])); if (at && at.has(parseFloat(sn))) return at.get(parseFloat(sn));
   // A linear static case of several steps (a wind of 12 directions) is shown step by step beside its largest and smallest, as the programs do.
   if ((later.modes.size || caseSteps.size) && /^step/i.test(st) && sn) { const k = r[c] + " · Step " + parseInt(sn, 10); if (later.modes.has(k) || caseSteps.has(k)) return k; }
   return String(r[c]);
@@ -3168,13 +3170,25 @@ function readDrifts() {
 }
 const resCasesRead = mode => { mode = mode || res.mode; return mode === "shell" ? [...shellRes.keys()] : mode === "strips" ? (etrStripTable() ? tableCases(etrStripTable()) : []) : mode === "forces" ? [...forces.keys()] : mode === "reactions" ? [...reacts.keys()] : mode === "deformed" || mode === "contour" ? [...disp.keys()] : [...new Set([...drifts.keys(), ...disp.keys(), ...forces.keys()])]; };
 // A table read when it is shown offers every load case and combination of the model, read or not yet.
-const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mode); return laterFor(mode).length ? [...new Set([...had, ...laterCases()])] : had; };
+const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mode); const l = laterFor(mode); return !l.length ? had : l.every(n => later.whole.has(n)) ? [...new Set([...had, ...[...later.modes].filter(k => had.includes(casePart(k).base) || had.includes(k))])] : [...new Set([...had, ...laterCases()])]; };
 
 // ---- A large model's joint and member results, read when they are shown (Ahmed 2026-11-28: "Read them when I open
 // them"; 23:36: the results must be pulled so the licence is freed). The run's pack names them (manifest "deferred");
 // the Engine reads one for the load case shown from the analysed copy (POST run {"later":[tables],"cases":[case]}). ----
-const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set(), modes: new Set(), quiet: false, stop: false, timer: 0, rows: 0, largest: 0, tried: new Set(), why: new Map()};
-function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); later.modes = new Set(); clearTimeout(later.timer); later.timer = 0; later.quiet = false; later.stop = false; later.rows = later.largest = 0; later.tried = new Set(); later.why = new Map(); }
+const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set(), modes: new Set(), at: new Map(), whole: new Set(), quiet: false, stop: false, timer: 0, rows: 0, largest: 0, tried: new Set(), why: new Map()};
+// The steps of a load case, each a case of its own in the forms: "PUSHX · Step 4", "LMH · Time 0.05" (SAP2000), a history's by their place in ETABS.
+function laterSteps(x, s) {
+  const at = new Map(); later.at.set(x, at);
+  (s.at || []).forEach((n, i) => { const k = `${x} \u00B7 ${s.by} ${s.counted ? i : n}`; at.set(+n, k); later.modes.add(k); });
+}
+// A small model's tables are all in the pack, with the largest and smallest of a pushover or a history; its steps are read when they are picked, as a large
+// model's are (fault 29 of the 0.5.2 test, 2027-01-02). Not in a browser: they stay beside the run.
+function laterSmall() {
+  const s = window.cpmLive && P && P.manifest && P.manifest.steps; later.whole = new Set((s && s.tables) || []);
+  for (const n of later.whole) later.names.add(n); for (const [x, v] of Object.entries((s && s.cases) || {})) laterSteps(x, v);
+}
+const isStepCase = c => /^(Step|Time)$/.test(casePart(c).by);
+function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); later.modes = new Set(); later.at = new Map(); laterSmall(); clearTimeout(later.timer); later.timer = 0; later.quiet = false; later.stop = false; later.rows = later.largest = 0; later.tried = new Set(); later.why = new Map(); }
 // The modes a modal case has beyond the ones its rows came for are offered by name, and read when picked (2026-12-24).
 // ETABS's Options > Animation Sound and SAP2000's Options > Sound: a low, quiet tone that swells as the mode shape moves
 // and fades by itself when the animation stops (Ahmed 2026-12-31). NOT PROVEN: what the programs' own sound is like.
@@ -3224,7 +3238,7 @@ function resOpen(mode, open, want) {
   const c = want || (all.includes(now) && !modal.includes(now) ? now : all.find(c => !modal.includes(c)) || all[0]), then = () => { if (want ? modeCases().length : resRead(mode)) open(); };
   if (c && !laterAsk(laterFor(mode), c, then) && window.cpmLive) { let n = 0; const wait = setInterval(() => { if (++n > 600 || resRead(mode)) { clearInterval(wait); then(); } }, 200); } // asked for already: it opens when it comes
 }
-const laterHave = (name, c) => { const g = later.got.get(name); return !!g && g.has(c); };
+const laterHave = (name, c) => { if (later.whole.has(name) && !isStepCase(c)) return true; const g = later.got.get(name); return !!g && g.has(c); };
 function laterGot(name, c) { let g = later.got.get(name); if (!g) later.got.set(name, g = new Set()); g.add(c); }
 // Asks the Engine for tables not read yet for a case; then reads them into the views and calls then(). False when nothing is asked.
 // "quiet": asked ahead of being shown (laterAhead), so nothing is said, the view is left as it is, and the Engine opens no program for it.
@@ -3280,7 +3294,7 @@ function laterAsk(names, c, then, quiet) {
       }
     }
     // So is each step of a wind of several directions: read when it is picked (2026-12-31).
-    for (const [x, count] of Object.entries(j.steps || {})) for (let m = 1; m <= count; m++) later.modes.add(x + " \u00B7 Step " + m);
+    for (const [x, s] of Object.entries(j.steps || {})) if (!later.at.has(x)) laterSteps(x, s);
     readDisplacements(got); readForces(got); readReactions(got); readShells(got);
     if (ahead) { if (later.modes.size !== modesHad) syncResults(); laterAhead(); return; }
     pointsDirty = true; colourDirty = true; panes.forEach(p => p.diagSig = null);
@@ -9746,8 +9760,8 @@ function sapCaseNames(list) {
 }
 // The top of every form: Case/Combo Name and Multivalued Options. own: the words of the envelope's choices.
 // A time history's saved times, for Display Deformed Shape: the shape at one of them is taken from the steps the run gave, one at a time.
-const sapTimes = name => { const m = program === "sap2000" && /hist/i.test(sapCaseKind(name)) && dispSteps.get(name); return m && m.size > 1 ? [...m.keys()].sort((a, b) => a - b).map(n => ({base: name, by: "Time", n: String(n)})) : []; };
-function sapTimePut(k) { const c = casePart(k); if (c.by !== "Time") return; for (const o of [...disp.keys()]) if (o !== k && casePart(o).by === "Time") disp.delete(o); const at = (dispSteps.get(c.base) || new Map()).get(+c.n); if (at) disp.set(k, at); }
+const sapTimes = name => { const own = later.at.get(name), all = own && /hist/i.test(sapCaseKind(name)) ? [...own.values()].map(casePart).filter(k => k.by === "Time") : []; if (all.length) return all; const m = program === "sap2000" && /hist/i.test(sapCaseKind(name)) && dispSteps.get(name); return m && m.size > 1 ? [...m.keys()].sort((a, b) => a - b).map(n => ({base: name, by: "Time", n: String(n)})) : []; };
+function sapTimePut(k) { const c = casePart(k); if (c.by !== "Time" || later.at.has(c.base)) return; for (const o of [...disp.keys()]) if (o !== k && casePart(o).by === "Time") disp.delete(o); const at = (dispSteps.get(c.base) || new Map()).get(+c.n); if (at) disp.set(k, at); }
 const sapTop = own => `<fieldset><legend>Case/Combo</legend><div class="sr2"><span>Case/Combo Name</span><select id="srC"></select>${own[0][1] === "Envelope (Max or Min)" ? `<span class="srSec">Time History Display Type</span><select class="srSec" disabled><option>Relative Displacement</option></select>` : ""}</div></fieldset>
   <fieldset id="srM"><legend>Multivalued Options</legend>${own.map(([v, l]) => `<label><input type="radio" name="srV" value="${v}"> ${l}</label>`).join("")}<div class="sr2"><label><input type="radio" name="srV" value="step"> <span id="srW">Step</span></label><span class="srU"><input type="number" id="srN" step="1" value="1"><span class="srSec">sec</span></span></div></fieldset>`;
 const sapFoot = `<div style="display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:10px"><button type="button" id="srR" style="width:232px">Reset Form to Default Values</button><button type="button" id="srO" style="width:232px">Reset Form to Current Window Settings</button></div>`;
@@ -14178,7 +14192,7 @@ function fillTables() {
   for (const t of Object.values(P.tables)) tables[t.name] = {...t, group: groupOf(t.name)};
   // Tables read when they are shown: listed, and read for the load case picked.
   for (const n of later.names) if (!tables[n]) tables[n] = {name: n, fields: [], rows: [], group: "Analysis results"};
-  for (const n of later.names) if (tables[n]) tables[n].later = true;
+  for (const n of later.names) if (tables[n] && !later.whole.has(n)) tables[n].later = true;
   const firstResult = Object.keys(P.tables).sort()[0];
   if (!tables[tCur]) tCur = firstResult || Object.keys(tables)[0] || "";
   listTables(); if (!$("dock").hidden) pickTable(tCur);
