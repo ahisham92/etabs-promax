@@ -288,7 +288,9 @@ internal static class ModelView
         switch (path)
         {
             case "":
-                return (Encoding.UTF8.GetBytes(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On)), "text/html; charset=utf-8");
+                return (Encoding.UTF8.GetBytes(Pack.ScriptApart(link is OfflineEtabs own ? Live.Page(own, AiMode.On) : Pack.LiveViewerHtml(LiveView.Whole(link), revision, chat: AiMode.On))), "text/html; charset=utf-8");
+            case "page.js":
+                return (Pack.PageScript(), "text/javascript; charset=iso-8859-1");
             case "rows": // a large table of the results, asked for as a view or a table needs it
                 return LaterRows.Answer(query) is { } rows ? (rows, "application/json") : null;
             case "start-page":

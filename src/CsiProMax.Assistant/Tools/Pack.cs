@@ -1315,6 +1315,35 @@ public static class Pack
     }
 
     /// <summary>
+    /// The page with its script asked for apart (<see cref="PageScript"/>): inside the page, its 7 MB stood in the browser twice, in two bytes a letter for
+    /// the few letters past Latin in it; apart it is one text of one byte a letter, 22 MB less in every Engine window (memory of 0.5.4, 2027-01-02).
+    /// </summary>
+    public static string ScriptApart(string html)
+    {
+        var (start, end) = MainScript(html);
+        return start < 0 ? html : string.Concat(html.AsSpan(0, start), "<script src=\"page.js\">", html.AsSpan(end));
+    }
+
+    /// <summary>The page's own script, in Latin letters only (a letter past them is written as its number).</summary>
+    public static byte[] PageScript()
+    {
+        var html = Page();
+        var (start, end) = MainScript(html);
+        if (start < 0) return [];
+        var script = html.AsSpan(start + "<script>".Length, end - start - "<script>".Length);
+        var to = new MemoryStream(script.Length + 4096);
+        foreach (var c in script) if (c < 256) to.WriteByte((byte)c); else to.Write(Encoding.ASCII.GetBytes("\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture)));
+        return to.ToArray();
+    }
+
+    // The first script element without a word of its own; the pack before it has no "<" in it.
+    private static (int Start, int End) MainScript(string html)
+    {
+        var start = html.IndexOf("<script>", StringComparison.Ordinal);
+        return start < 0 ? (-1, -1) : (start, html.IndexOf("</script>", start, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// The Viewer page for the model that is open now, served on this PC: it asks for the model again whenever the
     /// revision moves, and keeps the reader's view. With <paramref name="chat"/> (the AI chat is on in the window that
     /// serves it) the page has a Chat tab: the window's own conversation.
