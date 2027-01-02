@@ -591,7 +591,7 @@ S_REFERENCELINE@1: i d:X d:Y b b
 S_HingeProp@2: s:Name x@S_HingeCurveData+79
 S_Hinge@3: x24 -o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
 S_HingeCaltrans.20.01@2: x85/88
-S_FrameHingeResult@2: L(i) L(i) L(d) L(d) x28 L(d)
+S_FrameHingeResult@2: L(i) L(i) L(d) L(d) x28 A(L(d))
 # Automatic loads of SAP2000 20.0 and 23.2/23.3 (F4, 2027-01-02): each code's record in the size it had then. Where the
 # new numbers of the general block stand is not known, so the edits and the tables leave these formats out.
 AutoSeismic@7: i s:Code x71 b:EccOverrides i L(i):EccDiaphragms L(d):EccValues x244 o:NBCC95 o:IBC2003 o:IBC2006 o:NBCC2005 o:IBC2009 o:NBCC2010 o:IBC2012 x128 o:NBCC2015 o:ASCE716 o:User

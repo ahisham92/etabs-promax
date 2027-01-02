@@ -1,6 +1,7 @@
 # The format number each SAP2000 version writes a record in, from the version on where it was first seen: read from CSI's own
 # example files of SAP2000 20.1 to 26.3, and from a count of the record numbers alone in 1,501 files of 20.0 to 26.3 (2027-01-02,
-# older versions saved in their own version, Ahmed). Class, then version=format.
+# older versions saved in their own version, Ahmed).
+# S_HingeProp and S_FrameHingeResult were seen only in 20.1 and 26.3: taken to have changed in 25.1 with S_Hinge itself. Class, then version=format.
 ADDITIONALFREQUENCIESARRAY	2000=1
 ANALYSISCASEARRAY	2000=4 2001=6 2002=7 2100=8 2102=9
 AUTOARRAY	2001=1
@@ -120,7 +121,7 @@ S_DecimalPoint	2000=1
 S_DevelopedLines	2000=1
 S_Dimensions	2000=1
 S_FrameHingeAssign	2000=1 2510=2
-S_FrameHingeResult	2001=2 2622=3
+S_FrameHingeResult	2001=2 2510=3
 S_GUIDE	2000=1 2400=2
 S_GenRefLine	2622=1
 S_GenRefLineDefinePoint	2622=1
@@ -131,7 +132,7 @@ S_Hinge	2001=3 2510=8
 S_HingeCaltrans	2001=2
 S_HingeFEMA356	2001=1
 S_HingeOverwrites	2000=2 2510=3
-S_HingeProp	2001=2 2622=3
+S_HingeProp	2001=2 2510=3
 S_InDBFormat	2000=1 2403=2
 S_InDBZeroFormat	2000=1 2403=2
 S_JobDataSet	2300=1 2514=2 2621=3
