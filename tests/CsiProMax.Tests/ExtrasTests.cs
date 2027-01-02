@@ -260,12 +260,15 @@ static class ExtrasTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
-            foreach (var step in new[] { "StepNumber", "StepNum" })
+            foreach (var (step, late) in new[] { ("StepNumber", false), ("StepNum", false), ("StepNumber", true) })
             {
-                var js = $"const program = '{(step == "StepNum" ? "sap2000" : "etabs")}';" + "let forces, reacts, layerShown = null, caseSteps = new Set(); const later = {modes: new Set(), at: new Map()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
+                var js = $"const late = {(late ? "true" : "false")}, program = '{(step == "StepNum" ? "sap2000" : "etabs")}';" + "let forces, reacts, layerShown = null, caseSteps = new Set(); const later = {modes: new Set(), at: new Map()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("class CaseMap ") + Fn("function readLater(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
                     $"const P = {{tables: {{F: {{name: 'Element Forces - Frames', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'Station', 'M3'], rows: [['1', 'Modal', 'Mode', '1', '0', '10'], ['1', 'Modal', 'Mode', '2', '0', '20'], ['1', 'Dead', '', '', '0', '5']]}},\n" +
                     $"  R: {{name: 'Joint Reactions', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'FZ'], rows: [['7', 'Modal', 'Mode', '1', '3'], ['7', 'Modal', 'Mode', '2', '4'], ['7', 'Dead', '', '', '9']]}}}}}};\n" +
-                    "readForces(); readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
+                    // The same of a table whose rows stand on the disk: nothing is read before a load case is looked at, and then that one alone (2027-01-02).
+                    "const all = P.tables.F.rows, read = []; if (late) P.tables.F.rows = Object.assign([...all], {kinds: all, of: w => { read.push(w.join()); return w.map(i => all[i]); }});\n" +
+                    "readForces(); if (late) { const k = [...forces.keys()], none = read.length; forces.get(k[1]); if (k.length !== 3 || none || read.join(' ') !== '1') console.log('read too early: ' + k.length + ' ' + none + ' ' + read.join(' ')); }\n" +
+                    "readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
                 if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
                 Check(said == "Modal · Mode 1=10; Modal · Mode 2=20; Dead=5; Modal · Mode 1=3; Modal · Mode 2=4; Dead=9", step + ": " + said);
             }

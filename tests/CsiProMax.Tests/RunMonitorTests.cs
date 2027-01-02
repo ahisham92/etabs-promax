@@ -1332,13 +1332,60 @@ static class RunMonitorTests
             Check(string.Join(" / ", back.Whole().Rows.Prepend(back.Whole().Fields.ToArray()).Select(r => string.Join(",", r))) == "Case,Step,F / Dead,,1 / Modal,2,3", "a later column");
         });
 
+        yield return ("run report: a design's trouble is counted by members, not by rows, one a story (the test of 0.5.3, F12, 2027-01-02)", () =>
+        {
+            var rows = new JsonArray();
+            foreach (var story in new[] { "Story1", "Story2" }) foreach (var c in new[] { "C1", "C2" }) for (var at = 0; at < 3; at++) rows.Add(new JsonArray(story, c, at.ToString(), c == "C1" ? "O/S #2" : "No Message", ""));
+            var said = RunLog.DesignTrouble(new JsonObject { ["Concrete Column Design Summary - ACI 318-19"] = new JsonObject { ["fields"] = new JsonArray("Story", "Label", "Station", "Status", "WarnMsg"), ["rows"] = rows } });
+            Check(said.Count == 1 && said[0]!["failing"]!.GetValue<int>() == 2, said.ToJsonString());
+        });
+
+        yield return ("engine run: a design picked in ETABS's menu is left out when the model has nothing of it, so its window stays behind (F11, 2027-01-02)", () =>
+        {
+            string[] every = ["steel", "concrete", "composite", "composite_column", "joist", "shear_wall", "slab", "shell", "connection"];
+            var m = Templates.ConcreteFrame("F", [6, 6], [6], 2, 3);
+            m.Materials.RemoveAll(x => x.Type == "Steel");
+            Check(EngineRun.NothingFor(CsiProgram.Etabs, m, every).SequenceEqual(["joist", "shear_wall", "shell", "connection"]), string.Join(",", EngineRun.NothingFor(CsiProgram.Etabs, m, every)));
+            Check(EngineRun.NothingFor(CsiProgram.Safe, m, every).Count == 0, "only ETABS has them in its menu alone");
+            m.LineAssigns[0].Extra.Add(["PIER", "P1"]);
+            m.Materials.Add(new Material { Name = "A992" }); m.FrameSections.Add(new FrameSection { Name = "J", });
+            Check(EngineRun.NothingFor(CsiProgram.Etabs, m, every).SequenceEqual(["shell"]), "a label, a material and a section whose kind is not known are left to ETABS");
+        });
+
+        yield return ("pack: large tables handed to the window stand on the disk, and come back row for row, by load case and by name (Ahmed 2027-01-02)", () =>
+        {
+            var (least, part) = (LaterRows.LeastValues, LaterRows.PartBytes);
+            try
+            {
+                LaterRows.LeastValues = 1000; LaterRows.PartBytes = 2000;
+                var rows = Enumerable.Range(0, 900).Select(i => new[] { "Étage\n" + i % 7, (i % 50).ToString(), i % 3 == 0 ? "Dead" : "Modal", i % 3 == 0 ? "" : "Mode", i % 3 == 0 ? "" : (i % 3).ToString(), (i * 0.5).ToString(System.Globalization.CultureInfo.InvariantCulture) }).ToList();
+                var pack = new JsonObject { ["tables"] = new JsonObject { ["Big"] = MadeTables.Json("Big", new(["Story", "UniqueName", "OutputCase", "StepType", "StepNum", "F1"], rows), null), ["Small"] = MadeTables.Json("Small", new(["A"], [["1"]]), null) } };
+                var was = pack.ToJsonString(); var held = LaterRows.Held;
+                var given = LaterRows.Given(new JsonObject { ["pack"] = JsonNode.Parse(was) })["pack"]!["tables"]!;
+                Check(given["Small"]!["rows"]!.AsArray().Count == 1 && given["Big"]!["rows"] is null && LaterRows.Held == held + 1, "only the large table stands on the disk");
+                var late = given["Big"]!["late"]!; var key = late["key"]!.ToString();
+                JsonArray Ask(string what) => JsonNode.Parse(LaterRows.Answer($"?key={key}&{what}") ?? throw new Exception("no answer to " + what))!.AsArray();
+                Check((int)late["count"]! == 900 && late["head"]!.AsArray().Count == 300 && late["kinds"]!.AsArray().Count == 3 && (int)late["by"]! == 2, late.ToJsonString()[..200]);
+                var back = new string[900][];
+                foreach (var p in Ask("part=" + string.Join(",", Enumerable.Range(0, (int)late["parts"]!)))) for (var k = 0; k < p!["r"]!.AsArray().Count; k++) back[(int)p["i"]![k]!] = p["r"]![k]!.AsArray().Select(v => v!.ToString()).ToArray();
+                Check(Enumerable.Range(0, 900).All(i => back[i].SequenceEqual(rows[i])), "every row in its place");
+                var second = Ask("part=" + string.Join(",", late["of"]![1]!.AsArray())).SelectMany(p => p!["r"]!.AsArray()).ToList();
+                Check(second.Count == 300 && second.All(r => r![4]!.ToString() == "1"), "one mode's rows alone");
+                var named = Ask("with=" + Uri.EscapeDataString("7") + "," + Uri.EscapeDataString("Étage\n3"));
+                Check(named.Select(r => string.Join("|", r!.AsArray())).SequenceEqual(rows.Where(r => r.Contains("7") || r[0] == "Étage\n3").Select(r => string.Join("|", r))), "the rows that have a name, in their order");
+                Check(LaterRows.Answer($"?key={key}&part=9999") is null && LaterRows.Answer("?free=" + key) is not null && LaterRows.Answer($"?key={key}&part=0") is null, "let go of when the page has");
+            }
+            finally { (LaterRows.LeastValues, LaterRows.PartBytes) = (least, part); }
+        });
+
         yield return ("pack: a table's rows held as their text are the rows they were, value for value, in less than half the memory (Ahmed 2027-01-02)", () =>
         {
             string[] odd = ["", "a \"quoted\" name", "back\\slash", "Étage 1 طابق", "line\nbreak", "-0.", "1.5E-05", "<b>&'", "\u0001"];
             var rows = Enumerable.Range(0, 60000).Select(i => new[] { "Story" + i / 9000, odd[i % odd.Length], i.ToString(System.Globalization.CultureInfo.InvariantCulture), (i * 0.37).ToString(System.Globalization.CultureInfo.InvariantCulture), null! }).ToList();
             static JsonArray Before(IEnumerable<string[]> r) => new(r.Select(x => (JsonNode)new JsonArray(x.Select(v => (JsonNode)v).ToArray())).ToArray());
-            PackRows.Of(rows); // the room .NET keeps for reading such a text is there from now on
-            var none = GC.GetTotalMemory(true); var old = Before(rows); var was = GC.GetTotalMemory(true) - none; var now = PackRows.Of(rows); var takes = GC.GetTotalMemory(true) - none - was;
+            // Eight of them, as the reader's own room, which .NET keeps for the next, would count against one.
+            var none = GC.GetTotalMemory(true); var old = Before(rows); var was = GC.GetTotalMemory(true) - none;
+            var eight = Enumerable.Range(0, 8).Select(_ => PackRows.Of(rows)).ToList(); var takes = (GC.GetTotalMemory(true) - none - was) / 8; var now = eight[0];
             if (takes * 2 > was) throw new Exception($"{takes:N0} bytes against {was:N0} before");
             if (old.ToJsonString() != now.ToJsonString()) throw new Exception("the rows are written otherwise");
             if (old.ToJsonString() != System.Text.Encoding.UTF8.GetString(PackRows.Utf8(now))) throw new Exception("the page is given other rows");
@@ -1352,7 +1399,7 @@ static class RunMonitorTests
             ((JsonArray)now[3]!)[0] = "other"; now.Add(new JsonArray("x", 2.5, true, null));
             var all = PackRows.Texts(JsonNode.Parse(PackRows.Utf8(now)) as JsonArray);
             if (all[3][0] != "other" || string.Join("|", all[^1]) != "x|2.5|true|" || all.Count != rows.Count + 1) throw new Exception(string.Join("|", all[^1]));
-            GC.KeepAlive(old);
+            GC.KeepAlive(old); GC.KeepAlive(eight);
         });
 
         yield return ("engine: what the page's answers leave behind goes back to Windows once it has been quiet, and the page asking every second doesn't put it off (Ahmed 2027-01-02)", () =>

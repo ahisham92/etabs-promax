@@ -56,7 +56,12 @@ internal static class PackRows
     }
 
     /// <summary>The same, a row at a time.</summary>
-    public static IEnumerable<string[]> Each(JsonArray? rows)
+    public static IEnumerable<string[]> Each(JsonArray? rows) => Both(rows).Select(r => r.Row);
+
+    /// <summary>Every row as it is written and as its values.</summary>
+    public static void Walk(JsonArray rows, Action<ReadOnlyMemory<byte>, string[]> each) { foreach (var (raw, row) in Both(rows)) each(raw, row); }
+
+    private static IEnumerable<(ReadOnlyMemory<byte> Raw, string[] Row)> Both(JsonArray? rows)
     {
         if (rows is null) yield break;
         var buffer = new ArrayBufferWriter<byte>(1024);
@@ -65,12 +70,12 @@ internal static class PackRows
         var now = new List<string>();
         foreach (var row in rows)
         {
-            if (row is not JsonArray r) { yield return []; continue; }
+            if (row is not JsonArray r) { yield return ("[]"u8.ToArray(), []); continue; }
             buffer.Clear(); w.Reset(buffer);
             r.WriteTo(w); w.Flush();
             Row(buffer.WrittenSpan, last, now);
             last = [.. now];
-            yield return last;
+            yield return (buffer.WrittenMemory, last);
         }
     }
 
