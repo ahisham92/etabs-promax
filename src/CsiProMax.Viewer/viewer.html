@@ -23510,7 +23510,7 @@ async function eteBeamsToSlab() {
   const n = j.result.floors.length, left = j.result.left;
   hmSay(n + (n === 1 ? " beam is" : " beams are") + " now slab areas." + (left.length ? " Left as they were: " + left.slice(0, 3).join("; ") + (left.length > 3 ? " and " + (left.length - 3) + " more" : "") + "." : ""), !!left.length);
 }
-// SAFE keeps no curved beams, walls or floor edges, so its Edit menu has none of the three curve types (the full test of 0.5.3, 2027-01-02).
+// SAFE has the three curve types as ETABS has them (the full test of 0.5.3, Ahmed 2027-01-02: no refusals; its file keeps the same curve record).
 function eteEditMenu() {
   const s = hm.state || {}, links = edxSelLinks().length, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
   const beams = fr.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "beam"; });
@@ -23522,10 +23522,10 @@ function eteEditMenu() {
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:ete:replicate", "Ctrl+R"], ["Extrude", [["Extrude Joints to Frames...", "m:ete:extJ"], ["Extrude Frames to Shells...", "m:ete:extF"]]], 0,
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
-    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !beams.length], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], ...(program === "safe" ? [] : [0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]])]], 0,
+    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !beams.length], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]], 0,
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
       ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", !ar.length || !meshOf.size], 0,
-      ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], ...(program === "safe" ? [] : [0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]])]], 0,
+      ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]], 0,
     // ETABS 23.2 Ultimate (edit-links-reverse.jpg, Ahmed's PC 2026-12-14): Edit Links holds Reverse Link Connectivity
     // only (Divide Links left it: edit_links refuses a divide on an ETABS model, Ehab 2026-12-07), then the Add/Edit
     // submenus for tendons (greyed as pictured), slab rebar, slab panels, support lines and design strips. Their
@@ -56126,7 +56126,7 @@ async function showObjBox() {
     ${kind === "joint" ? "" : `<span>Section</span><select id="pobjS">${s.list.length ? opts(s.list, s.now) : `<option value="">(define one first)</option>`}</select>`}
     ${ws ? `<span title="The section of an area that comes out a wall">Wall Section</span><select id="pobjWS">${ws.list.length ? opts(ws.list, ws.now) : `<option value="">(define one first)</option>`}</select>` : ""}
     ${ctlOn() ? `<span>Drawing Control Type</span><select id="pobjDC">${opts(ctlList, drawCtl.k)}</select><span id="pobjCV" style="display:contents">${ctlRows()}</span>` : ""}
-    ${program === "etabs" && (drawKind() === "beam" || drawKind() === "wall") ? `<span title="A curve is drawn by its points: the first and last are its ends (Arc (3 Points): start, a point on the arc, end; Arc (Center &amp; 2 Points): the centre, then the two ends)">Line Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>` : ""}
+    ${program !== "sap2000" && (drawKind() === "beam" || drawKind() === "wall") ? `<span title="A curve is drawn by its points: the first and last are its ends (Arc (3 Points): start, a point on the arc, end; Arc (Center &amp; 2 Points): the centre, then the two ends)">Line Drawing Type</span><select id="pobjLT">${opts(edxLineTypes, hm.lineType || "Straight Line")}</select>` : ""}
     ${drawKind() === "qbrace" ? `<span>Bracing Type</span><select id="pobjB">${opts(braceTypes, hm.brace || "x")}</select>` : ""}
     ${drawKind() === "qsec" ? `<span>No. of Beams</span><input id="pobjN" type="number" min="1" max="20" value="${hm.secN}"><span>Approx. Orientation</span><select id="pobjD">${opts([["X", "Parallel to X"], ["Y", "Parallel to Y"]], hm.secDir)}</select>` : ""}
     ${drawKind() === "circ" ? `<span>Sides</span><input id="pobjC" type="number" min="8" max="72" value="${hm.circN}">` : ""}
@@ -57400,7 +57400,7 @@ function edxEnter(p) {
 }
 // The Line Drawing Type of Draw Beam/Column/Brace and Draw Walls (Properties of Object): a curve is drawn by its points,
 // the first and the last its ends; a circular curve takes three clicks (start, a point on the arc, end).
-const edxCurving = () => program === "etabs" && hm.lineType && hm.lineType !== "Straight Line";
+const edxCurving = () => program !== "sap2000" && hm.lineType && hm.lineType !== "Straight Line";
 async function edxCurveClick(p, s, st, sec) {
   const k = drawKind(), last = hm.chain[hm.chain.length - 1];
   if (last && Math.hypot(last[0] - s.q[0], last[1] - s.q[1]) < 1e-6) return;

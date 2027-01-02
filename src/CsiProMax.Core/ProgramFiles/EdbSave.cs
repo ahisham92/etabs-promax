@@ -1350,6 +1350,8 @@ public static partial class EdbSave
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
         + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |self weight option |end offsets back to automatic)"
+        // A beam, a floor's edge or a wall's edge made a curve, as ETABS's own saves have it (EdbSave.Geometry.cs; Ahmed 2027-01-02).
+        + @"|^(beam .+ at .+|edge [0-9]+ of (floor|wall) .+): ((Circular|Multilinear|Spline|Bezier) Curve through [0-9]+ points|Straight Line)$"
         + @"|^area .+: (considered for floor cracking |thickness overwrites |joint offsets |edge release )|^joint .+: temperature ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 

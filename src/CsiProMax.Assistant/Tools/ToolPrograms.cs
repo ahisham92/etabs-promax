@@ -68,11 +68,10 @@ public static class ToolPrograms
         ["modify_undeformed_geometry"] = new([Sap], "Analyze > Modify Undeformed Geometry in this form"),
         ["general_reference_line"] = new([Sap], "general reference lines", new Dictionary<string, string> { [Etabs] = "use set_reference_geometry for ETABS's reference points and planes, or grids", [Safe] = "use grids" }), // ETABS itself
         ["set_developed_elevation"] = new([Etabs], "developed elevations"),
-        // ETABS's own Draw items (etabs_objects) and curved objects: SAFE has no curved beams, walls or floor edges and no
-        // ETABS objects; the SAFE every-option cases all said so (EngineCases/safe.txt, 2026-12-17). SAP2000 keeps set_curve
-        // (curved frames of its own, PC 2026-12-06); etabs_objects is ETABS's alone (SAP2000 cases said so too).
+        // ETABS's own Draw items (etabs_objects): SAFE and SAP2000 have none (EngineCases/safe.txt, 2026-12-17). Curved objects
+        // are in all three: SAP2000's curved frames are its own (PC 2026-12-06), SAFE's are ETABS's beams, walls and floor
+        // edges, whose curve record its file has too (Ahmed 2027-01-02: no refusals; not proven in SAFE).
         ["etabs_objects"] = new([Etabs], "ETABS's own Draw items"), // ETABS itself
-        ["set_curve"] = new([Etabs, Sap], "curved beams, walls or floor edges"),
         // The Load Cases arrows (LC 1): their order in the file is read from ETABS 23.2's own save (E6, 2026-12-14); SAFE keeps its
         // cases in the same records.
         ["order_load_cases"] = new([Etabs, Safe], "load case order arrows in Define > Load Cases"),
@@ -314,13 +313,13 @@ public static class ToolPrograms
         new("define_load_case", "type", "Buckling", [Etabs, Sap]),
         // Each program's own curve types (Ahmed 2026-12-24: what SAP2000 has not is hidden, so nobody meets a refusal): SAP2000's curved frames are arcs
         // and a parabola through a third point, with no floor edges and no spline tension; ETABS's have no segments or radius. // ETABS itself
-        new("set_curve", "type", "Straight Line", [Etabs]),
-        new("set_curve", "type", "Circular Curve", [Etabs]),
-        new("set_curve", "type", "Multilinear Curve", [Etabs]),
-        new("set_curve", "type", "Spline Curve", [Etabs]),
-        new("set_curve", "type", "Bezier Curve", [Etabs]),
-        new("set_curve", "edge", null, [Etabs]),
-        new("set_curve", "tension", null, [Etabs]),
+        new("set_curve", "type", "Straight Line", [Etabs, Safe]),
+        new("set_curve", "type", "Circular Curve", [Etabs, Safe]),
+        new("set_curve", "type", "Multilinear Curve", [Etabs, Safe]),
+        new("set_curve", "type", "Spline Curve", [Etabs, Safe]),
+        new("set_curve", "type", "Bezier Curve", [Etabs, Safe]),
+        new("set_curve", "edge", null, [Etabs, Safe]),
+        new("set_curve", "tension", null, [Etabs, Safe]),
         new("set_curve", "type", "Straight Frame", [Sap]),
         new("set_curve", "type", "Circular Arc - 3rd Point Coords", [Sap]),
         new("set_curve", "type", "Circular Arc - Planar Point & Radius", [Sap]),

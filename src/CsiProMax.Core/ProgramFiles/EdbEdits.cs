@@ -5005,7 +5005,7 @@ public sealed partial class EdbEdits
     /// G06b: B1 through (3000, 500)). Type, point count and the three lists of x, y and z change; nothing else.</summary>
     public void SetFrameCurve(string frame, int type, IReadOnlyList<double[]> points, double tension = 0)
     {
-        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
+        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Items!;
         var curve = f[FCurve];
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[4].Items is not { Count: >= 2 })
             throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");

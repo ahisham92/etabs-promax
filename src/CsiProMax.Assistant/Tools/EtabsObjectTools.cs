@@ -28,6 +28,8 @@ public static class EtabsObjectTools
         // SAFE's Draw menu has Dimension Lines, Reference Points and Reference Planes too (Ehab's pictures of SAFE 20.1), and its
         // file keeps them as ETABS's does. The menu offered them and the tool said no (every-button run, Ahmed 2026-12-30).
         if (o.Model.Target == ProgramOptions.Safe && tool is "add_dimension_lines" or "delete_dimension_lines" or "set_reference_geometry") return o;
+        // SAFE's curved beams, walls and floor edges are ETABS's, in the same record of its file (Ahmed 2027-01-02).
+        if (o.Model.Target == ProgramOptions.Safe && tool is "set_curve") return o;
         // File > Import of a drawing: SAFE's floor plan and SAP2000's AutoCAD .dxf file (2026-12-31).
         if (tool is "add_dxf_model") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.

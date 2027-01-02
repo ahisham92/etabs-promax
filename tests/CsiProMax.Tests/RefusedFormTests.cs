@@ -266,6 +266,27 @@ static class RefusedFormTests
             Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns.First(a => !had.Contains(a.Label)).Label}}@{{at.Story}}"],"opening":true}""");
             Save("a slab drawn round a point and one made an opening");
         }));
+        // Curved objects in SAFE, drawn and saved as ETABS's (Ahmed 2027-01-02).
+        yield return ("curved objects: SAFE's curved beam, wall and floor edge save and read back", () => On(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), (link, Do, Fails, Save) =>
+        {
+            var m = link().Model; var story = m.AreaAssigns.First(a => m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor).Story; var x = m.Points.Max(p => p.X) + 1000;
+            var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor)).Name;
+            string New(string tool, string args) { HashSet<string> had = [.. link().Model.AreaAssigns.Select(a => a.Label), .. link().Model.LineAssigns.Select(a => a.Label)]; Do(tool, args); return link().Model.AreaAssigns.Select(a => a.Label).Concat(link().Model.LineAssigns.Select(a => a.Label)).First(l => !had.Contains(l)); }
+            string Beam(double y) => New("add_beams", $$"""{"lines":[[{{E2k(x)}},{{E2k(y)}},{{E2k(x + 6000)}},{{E2k(y)}}]],"section":"{{m.FrameSections[0].Name}}","stories":["{{story}}"]}""");
+            var (arc, spline, bezier) = (Beam(0), Beam(3000), Beam(6000));
+            var floor = New("add_slabs", $$"""{"outlines":[[[{{E2k(x)}},9000],[{{E2k(x + 6000)}},9000],[{{E2k(x + 6000)}},12000],[{{E2k(x)}},12000]]],"section":"{{slab}}","stories":["{{story}}"]}""");
+            Do("set_curve", $$"""{"object":"{{arc}}@{{story}}","type":"Circular Curve","through":[[{{E2k(x + 3000)}},1000]]}""");
+            Do("set_curve", $$"""{"object":"{{spline}}@{{story}}","type":"Spline Curve","through":[[{{E2k(x + 2000)}},3500],[{{E2k(x + 4000)}},2500]],"tension":0.5}""");
+            Do("set_curve", $$"""{"object":"{{bezier}}@{{story}}","type":"Bezier Curve","through":[[{{E2k(x + 2000)}},7000],[{{E2k(x + 4000)}},7000]]}""");
+            Do("set_curve", $$"""{"object":"{{floor}}@{{story}}","edge":1,"type":"Circular Curve","through":[[{{E2k(x + 3000)}},8000]]}""");
+            Save("three curved beams and a floor with a curved edge");
+            Check(link().Model.Curves?.Count == 4, $"{link().Model.Curves?.Count ?? 0} curves of 4 after the save");
+            Do("set_curve", $$"""{"object":"{{arc}}@{{story}}","type":"Straight Line"}""");
+            Save("the arc made straight again");
+            Check(link().Model.Curves?.Count == 3, $"{link().Model.Curves?.Count ?? 0} curves of 3 after the arc is straight");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(!html.Contains("SAFE keeps no curved") && html.Contains("const edxCurving = () => program !== \"sap2000\""), "the Viewer still keeps curves from SAFE");
+        }));
         // The forms the form test found refused (2027-01-02), and a strip over a very wide grid (F24).
         yield return ("form test: ETABS's first restraint, modes, graphics, bar sizes, a link with no direction, overwrites and a wide strip", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
         {
