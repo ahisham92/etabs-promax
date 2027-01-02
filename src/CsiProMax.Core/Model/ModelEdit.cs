@@ -506,9 +506,22 @@ public static class ModelEdit
         throw new ArgumentException($"Elevation {N(z)} is not a story level: members join at story levels. The levels are: {string.Join(", ", m.Stories.Select((s, i) => $"{s.Name} {N(m.Elevation(i))}"))}.");
     }
 
+    /// <summary>SAP2000's Draw > New Labels while a command of the window is made: the names frames and areas made by it get, the first free one from Next on. Null:
+    /// the Engine's own (full test, 2027-01-02: the form named cables, solids and links only).</summary>
+    public static void NewLabels((string Prefix, int Next, int Increment)? frame, (string Prefix, int Next, int Increment)? area) => (FrameLabels, AreaLabels) = (frame, area);
+    [ThreadStatic] private static (string Prefix, int Next, int Increment)? FrameLabels;
+    [ThreadStatic] private static (string Prefix, int Next, int Increment)? AreaLabels;
+
     /// <summary>The next free name: prefix plus the smallest number above every name of that form in use.</summary>
     internal static string NextName(IEnumerable<string> used, string prefix)
     {
+        if ((prefix is "B" or "C" or "D" ? FrameLabels : prefix is "F" or "W" or "A" ? AreaLabels : null) is { } own)
+        {
+            var taken = used.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var at = own.Next;
+            while (taken.Contains(own.Prefix + at.ToString(System.Globalization.CultureInfo.InvariantCulture))) at += Math.Max(1, own.Increment);
+            return own.Prefix + at.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
         var max = 0;
         foreach (var name in used)
             if (name.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(name.AsSpan(prefix.Length), out var n) && n > max) max = n;
