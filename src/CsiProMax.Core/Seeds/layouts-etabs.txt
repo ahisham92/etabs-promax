@@ -666,6 +666,7 @@ SteelPreferences.20.01@13: s:Guid s:Code i*5 d i*2 d:ImportanceFactor d:SystemRh
 GenWallHingeAssign.19.18@3: s:Guid b b b b o o o o i i i o:Overwrite
 GenWallHingeAssign.21.03@3: s:Guid b b b b o o o o i i i o:Overwrite
 GenWallHingeAssign.20.04@3: s:Guid b b b b o o o o i i i o:Overwrite   # between 20.03 and 21.03, which have none (2027-01-02)
+GenWallHingeAssign.21.05@3: s:Guid b b b b o o o o i i i o:Overwrite   # the byte after it came with Shell 29 (ETABS 22.0); 21.2 writes Shell 28, as 21.0, whose files have none (2027-01-02)
 AutoDeskModel.19.18@12: b*52 A(p:RevitLink) s:Program s:ProgramVersion R(x10 N(s s) N(s) N(s s)*3 N(s i) N(s s) N(s i) N(s s) N(s i) N(s s)*10 N(s N(s)) N(s s)*3 N(s N(s))*4 N(s s)*10 N(s) N(s s)*2 N(s)*3 N(s s)*2 N(s) N(s s)*9 N(s N(s))*4 N(s s) N(s N(s)) N(s s) N(s)*2 N(s s)*5 N(i s s s i s i s i s s i N(i d i s s) i i b b s) N(s s)*13):RevitObjects L(o:Layer) L(o:Point) L(o:Line) L(o:Area) L(o:Text) &Components r
 AutoDeskModel.21.03@12: b*52 A(p:RevitLink) s:Program s:ProgramVersion R(x10 N(s s) N(s) N(s s)*3 N(s i) N(s s) N(s i) N(s s) N(s i) N(s s)*10 N(s N(s)) N(s s)*3 N(s N(s))*4 N(s s)*10 N(s) N(s s)*2 N(s)*3 N(s s)*2 N(s) N(s s)*9 N(s N(s))*4 N(s s) N(s N(s)) N(s s) N(s)*2 N(s s)*5 N(i s s s i s i s i s s i N(i d i s s) i i b b s) N(s s)*13):RevitObjects L(o:Layer) L(o:Point) L(o:Line) L(o:Area) L(o:Text) L(o:Display) L(o:Snap) L(o:Snap) &Components r
 Section.19.18@3: L(o) L(o) L(o) L(o) L(o) L(o) L(o) L(o)
