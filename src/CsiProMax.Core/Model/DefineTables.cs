@@ -243,6 +243,9 @@ public static class DefineTables
     public static bool IsSap(string table) => SapHinges.ContainsKey(table) || SapLoadTables.Has(table);
 
     /// <summary>The coordinate system and grid line tables: the .s2k writes them with GLOBAL's own, not on their own.</summary>
+    /// <summary>Whether a Grid Lines row is an R or T line of GLOBAL: with one, GLOBAL is a cylindrical system.</summary>
+    public static bool IsGlobalRound(Dictionary<string, string> r) => (r.GetValueOrDefault("CoordSys") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && r.GetValueOrDefault("AxisDir") is "R" or "T";
+
     public static bool IsGridTable(string table) => table.Equals("Coordinate Systems", StringComparison.OrdinalIgnoreCase) || table.Equals("Grid Lines", StringComparison.OrdinalIgnoreCase)
         || table.Equals(SapFrameGeneral, StringComparison.OrdinalIgnoreCase) || table.Equals(SapAreaSections, StringComparison.OrdinalIgnoreCase)
         || table.Equals(SapLinkGeneral, StringComparison.OrdinalIgnoreCase) || table.Equals(SapLinkLinear, StringComparison.OrdinalIgnoreCase);

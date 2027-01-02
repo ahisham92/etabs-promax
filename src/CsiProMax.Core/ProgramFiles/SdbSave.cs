@@ -4487,6 +4487,24 @@ public static partial class SdbSave
             var b = T(now, "GRID LINES").Where(r => !newSystems.Contains(S(r, "CoordSys"))).GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            // A cylindrical GLOBAL (SAP2000's Solid Models arches, 2027-01-02): its lines, plan lines and elevations are made again when
+            // any of them, or its kind, is another.
+            if (new[] { a, b }.Any(t => t.Values.Any(DefineTables.IsGlobalRound)))
+            {
+                var (had, has) = (a.Where(kv => S(kv.Value, "CoordSys") == "GLOBAL").ToList(), b.Where(kv => S(kv.Value, "CoordSys") == "GLOBAL").ToList());
+                var alike = had.Count == has.Count && has.All(kv => a.TryGetValue(kv.Key, out var o) && Line(o) == Line(kv.Value));
+                foreach (var t in new[] { was, now }) foreach (var r in T(t, "COORDINATE SYSTEMS").Where(r => S(r, "Name") == "GLOBAL")) Handled("COORDINATE SYSTEMS", r);
+                if (!alike)
+                {
+                    foreach (var (k, r) in had) { a.Remove(k); Handled("GRID LINES", r); }
+                    foreach (var (k, r) in has) { b.Remove(k); Handled("GRID LINES", r); }
+                    var round = has.Exists(kv => DefineTables.IsGlobalRound(kv.Value));
+                    var lines = has.Select(kv => kv.Value).Select(r => new SdbEdits.SystemLine(S(r, "AxisDir") switch { "X" or "R" => 0, "Y" or "T" => 1, _ => 2 }, S(r, "GridID"), D(r, S(r, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"), S(r, "LineType") is "" or "Primary",
+                        Color(S(r, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(r, "Visible") != "No", S(r, "BubbleLoc") == "Start")).ToList();
+                    var size = has.Select(kv => S(kv.Value, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                    Do($"the {lines.Count} grid lines of GLOBAL, {(round ? "cylindrical" : "Cartesian")}", e => { if (size is not null) e.SetGridBubbleSize("GLOBAL", double.Parse(size, CultureInfo.InvariantCulture)); e.GlobalGridLines(lines, round); });
+                }
+            }
             // A Z line at a new level, the rest of it the same (Define Stories in the Engine moves a story's level; SAP2000's
             // Grids form with Glue to Grid Lines off, sap-kind-fg F03): moved, not deleted and added.
             static string Moved(Dictionary<string, string> r) => Line(r.Where(kv => kv.Key != "XRYZCoord").ToDictionary(kv => kv.Key, kv => kv.Value));

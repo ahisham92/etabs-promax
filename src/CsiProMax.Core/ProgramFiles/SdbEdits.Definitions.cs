@@ -110,7 +110,30 @@ public sealed partial class SdbEdits
     /// it was opened on the screen (SF1 and SF1-link, Ahmed's PC, 2026-12-23: X 0 and 12, Y 0 and 12, Z 0 and 3): the lines in their three lists
     /// with their counts, fields 18 to 20 of the system at 1, a plan line for each X and Y line with the number of Z lines in its
     /// field 17, and a developed elevation for every line, the Z ones last.</summary>
-    public void FirstGridLines(string system, IReadOnlyList<SystemLine> gridLines)
+    public void FirstGridLines(string system, IReadOnlyList<SystemLine> gridLines) => FirstGridLines(system, gridLines, false);
+
+    /// <summary>GLOBAL's lines made again, Cartesian or cylindrical: SAP2000 26.3's Solid Models arches make GLOBAL itself
+    /// cylindrical (TA, TA2, VA, 2027-01-02). The elevations SAP2000 makes from the lines go with the old ones; the user's stay.</summary>
+    public void GlobalGridLines(IReadOnlyList<SystemLine> gridLines, bool cylindrical)
+    {
+        var cs = GridSystem("GLOBAL");
+        foreach (var k in Enumerable.Range(0, 3))
+        {
+            cs.Items![2 + k].Number = 0;
+            var grids = cs.Field(k switch { 0 => "XGrids", 1 => "YGrids", _ => "ZGrids" })!;
+            if (grids.Items is { Count: > 0 } items && items[0].Class is not null) { grids.Items = [new Value { Kind = items[0].Kind, Name = items[0].Name }]; grids.Rows = grids.Columns = 1; }
+        }
+        var elevations = List("DevelopedElevations", create: true);
+        var kept = elevations.Where(e => e.Field("Name")?.Text is not { } name || !new[] { "X=", "Y=", "r=", "t=", "Z>>" }.Any(s => name.StartsWith(s, StringComparison.Ordinal))).ToList();
+        elevations.Clear();
+        cs.Items![1].Number = 1;
+        FirstGridLines("GLOBAL", gridLines, cylindrical);
+        if (kept.Count == 0) return;
+        List("DevelopedElevations", create: true).AddRange(kept);
+        Recount("DevelopedElevations");
+    }
+
+    void FirstGridLines(string system, IReadOnlyList<SystemLine> gridLines, bool cylindrical)
     {
         var cs = GridSystem(system);
         var f = cs.Items!;
@@ -140,7 +163,8 @@ public sealed partial class SdbEdits
             })];
             Count(holder);
         }
-        foreach (var i in new[] { 18, 19, 20 }) SetDouble(f[i], 1);
+        foreach (var i in new[] { 18, 19, 20 }) SetDouble(f[i], cylindrical ? 0 : 1);
+        if (cylindrical) f[1].Number = 2;
         // One plan line each way and one Z elevation to build the rest from.
         var general = cs.Field("GeneralGrids")!;
         general.Items = [.. new[] { 1, 2 }.Select(k => { var p = Clone(like); p.Items![2].Number = k; p.Items[17].Number = f[4].Number; return p; })];
@@ -152,7 +176,7 @@ public sealed partial class SdbEdits
             if (k < zs.Count) SetDouble(e.Field("Coordinate")!, zs[k].Field("Coordinate")!.Double);
             return e;
         }));
-        RebuildPlanLines(cs, 0);
+        if (cylindrical) RoundPlanLines(cs); else RebuildPlanLines(cs, 0);
         if (zs.Count > 0) return;
         elevations.RemoveAt(elevations.Count - 1);
         var list = root.Field("DevelopedElevations")!;
@@ -336,6 +360,68 @@ public sealed partial class SdbEdits
         if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number != 3))
             throw Refused($"a grid line in {system}, whose developed elevations are not the ones SAP2000 builds from its grid lines");
         return auto.Length;
+    }
+
+    /// <summary>A cylindrical GLOBAL's plan lines and elevations as SAP2000 26.3 saved them (TA, TA2, VA, 2027-01-02): a
+    /// chord "R=18 - 1" from each angle to the next at every radius, a ray "T=30" from the middle to the largest radius at
+    /// every angle; the elevations "r=18" through all the angles and "t=30", before the Z ones.</summary>
+    void RoundPlanLines(Value cs)
+    {
+        var general = cs.Field("GeneralGrids")!;
+        var elevations = List("DevelopedElevations", create: true);
+        var (rs, ts) = (GridLines(cs, 0), GridLines(cs, 1));
+        double At(Value l) => l.Field("Coordinate")!.Double;
+        (double X, double Y) P(double r, double t) { var a = t * Math.PI / 180; return (r * Math.Cos(a), r * Math.Sin(a)); }
+        var templates = general.Items!.ToList();
+        var (plan, made) = (new List<Value>(), new List<Value>());
+        void Plan(int axis, int n, Value line, string name, (double X, double Y) from, (double X, double Y) to)
+        {
+            var p = Clone(templates.First(x => x.Items![2].Number == axis + 1));
+            SetText(p.Field("GridID")!, name);
+            p.Items![1].Number = n;
+            SetDouble(p.Items[4], from.X); SetDouble(p.Items[5], from.Y); SetDouble(p.Items[6], to.X); SetDouble(p.Items[7], to.Y);
+            foreach (var f in new[] { 15, 16 }) p.Items[f].Number = line.Items![f].Number;
+            plan.Add(p);
+        }
+        void Elevate(int axis, double at, List<(double X, double Y)> through)
+        {
+            var e = FirstElevation(elevations, axis);
+            SetText(e.Field("Name")!, (axis == 0 ? "r=" : "t=") + Elevation(at));
+            foreach (var (field, pick) in new[] { ("X", (Func<(double X, double Y), double>)(p => p.X)), ("Y", p => p.Y) })
+            {
+                var list = e.Field(field)!;
+                var like = list.Items![0];
+                list.Items = [.. through.Select(p => { var v = Clone(like); SetDouble(v, pick(p)); return v; })];
+                Count(list);
+            }
+            e.Items![7].Number = through.Count;
+            // Which way it looks along: its first piece's direction.
+            if (through.Count > 1)
+            {
+                var (dx, dy) = (through[1].X - through[0].X, through[1].Y - through[0].Y);
+                var l = Math.Sqrt(dx * dx + dy * dy);
+                SetDouble(e.Items[11].Items![0], dx / l); SetDouble(e.Items[11].Items![1], dy / l);
+            }
+            SetDouble(e.Field("Coordinate")!, at);
+            made.Add(e);
+        }
+        for (var i = 0; i < rs.Count; i++)
+        {
+            var r = At(rs[i]);
+            for (var j = 0; j + 1 < ts.Count; j++) Plan(0, i + 1, rs[i], "R=" + Label(r) + " - " + (j + 1).ToString(CultureInfo.InvariantCulture), P(r, At(ts[j])), P(r, At(ts[j + 1])));
+            Elevate(0, r, [.. ts.Select(t => P(r, At(t)))]);
+        }
+        var far = At(rs[^1]);
+        for (var j = 0; j < ts.Count; j++)
+        {
+            Plan(1, j + 1, ts[j], "T=" + Label(At(ts[j])), P(0, At(ts[j])), P(far, At(ts[j])));
+            Elevate(1, At(ts[j]), [P(0, At(ts[j])), P(far, At(ts[j]))]);
+        }
+        general.Items = plan;
+        Count(general);
+        cs.Items![30].Number = plan.Count;
+        elevations.InsertRange(0, made);
+        Recount("DevelopedElevations");
     }
 
     /// <summary>Builds a system's plan lines (GeneralGrids, count in field 30) and the X/Y developed elevations again from
