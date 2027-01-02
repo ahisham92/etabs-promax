@@ -1105,4 +1105,9 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - **Aluminum and cold-formed details sheets** (AA 2015, AISI-16) have SAP2000's blocks in its order down to where the pictures end. What lies under that, and the forms of other codes, was not seen. Values in none of SAP2000's tables (buckling constants, brace places, net lengths) show "-".
 - **Flex. Details and Shear Details of a concrete column**: the design forces and capacities are in none of its tables and show "-".
 - **Links' force diagrams**: one even force is written once, at the J end, as pictured; values that differ along the link and envelopes were not pictured.
-- **Show Paths and Show Influence Lines** need a model with moving loads: Show Paths stays grey and the influence lines' own form is not built.
+- **Show Influence Lines** needs a model with moving loads and SAP2000's own influence values: its form is not built yet.
+- **Show Paths**: the form is as pictured. On the view, the side a positive offset goes to (the right of the path's way), the loading points (the path's own discretization) and what All Connections draws (a line from each point to its frame) are ours, not seen in SAP2000.
+- **Assign Path**: as pictured. The Engine keeps one eccentricity for a whole path, and the form says so when another is given.
+- **Update All Generated Hinge Properties**: SAP2000 acts at once without a form; here the line says that SAP2000 makes the generated hinges again as it takes the model in. Not held against a changed hinge.
+- **Asolid stresses as arrows**: the tick is as pictured, the arrows are drawn as ETABS draws its own, in the plane of the element; not seen in SAP2000.
+- **Interactive Design in ETABS** of steel, composite beams, composite columns and joists shows the first design output at once, as the concrete one is pictured; the others were not pictured.
