@@ -82,8 +82,6 @@ Open-Window '[Modeler]' @() $modelerPicture '--modeler' -Modeler
 $modelerNoAi = if ($Picture) { [IO.Path]::ChangeExtension($Picture, $null).TrimEnd('.') + '-modeler-no-ai.png' } else { '' }
 Open-Window '[Modeler without the AI chat]' @('--no-ai') $modelerNoAi '--modeler' -Modeler
 
-# Several Engine windows at once, each with its own model (Ahmed 2027-01-02: "even if I need to open 100 windows I can do
-# so"); a model that is open already brings its window forward, and that start ends.
 function Start-Engine([string[]]$Extra) { Start-Process -FilePath 'dotnet' -ArgumentList (@(('"' + $dll + '"'), '--modeler') + $Extra + @('--this-version', '--no-update', '--no-ai')) -PassThru }
 function Wait-Title($process, [string]$like, [int]$seconds = 90) {
     $deadline = (Get-Date).AddSeconds($seconds)
@@ -95,6 +93,52 @@ function Wait-Title($process, [string]$like, [int]$seconds = 90) {
     }
     $process.Refresh(); $process.MainWindowTitle
 }
+
+# The memory of our windows and of the browser they share (private bytes, in MB), and how many browsers that is.
+function Measure-Engines($processes) {
+    $web = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -like '*CsiProMax*WebView2*' })
+    $ids = @($processes | ForEach-Object { $_.Id }) + @($web | ForEach-Object { $_.ProcessId })
+    $own = (Get-Process -Id @($processes | ForEach-Object { $_.Id }) | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+    $all = (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+    $working = (Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $ids -contains $_.IDProcess } | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB
+    [pscustomobject]@{ All = [Math]::Round($all); Own = [Math]::Round($own); Working = [Math]::Round($working); Browsers = @($web | Where-Object { $_.CommandLine -notlike '*--type=*' }); Parts = $web.Count }
+}
+function Shown($process) { $f = Join-Path $env:LOCALAPPDATA "CsiProMax\shown\$($process.Id).txt"; if (Test-Path -LiteralPath $f) { @(Get-Content -LiteralPath $f).Count } else { 0 } }
+function Wait-Shown($processes, [int[]]$more) {
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline) {
+        $there = $true
+        for ($i = 0; $i -lt $processes.Count; $i++) { if ((Shown $processes[$i]) -le $more[$i]) { $there = $false } }
+        if ($there) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    $false
+}
+
+# Empty windows: three share one browser, and one that is ended, or the browser itself, takes no other window with it.
+$empties = @()
+try {
+    $empties += Start-Engine @()
+    $null = Wait-Shown $empties @(0); Start-Sleep -Seconds 8
+    $one = Measure-Engines $empties
+    $empties += Start-Engine @(); $empties += Start-Engine @()
+    $drawn = Wait-Shown $empties @(0, 0, 0); Start-Sleep -Seconds 8
+    $three = Measure-Engines $empties
+    Write-Host "     memory, 1 empty window: $($one.All) MB private ($($one.Own) ours, working set $($one.Working)), $($one.Parts) browser parts"
+    Write-Host "     memory, 3 empty windows: $($three.All) MB private ($($three.Own) ours, working set $($three.Working)), $($three.Parts) browser parts"
+    Check ($drawn -and $three.Browsers.Count -eq 1) "[several Engines] three empty windows are drawn by one browser ($($three.Browsers.Count))"
+    $empties[0].Kill(); $null = $empties[0].WaitForExit(10000); Start-Sleep -Seconds 3
+    $left = @($empties[1], $empties[2]); foreach ($one in $left) { $one.Refresh() }
+    Check (-not $left[0].HasExited -and -not $left[1].HasExited -and (Measure-Engines $left).Browsers.Count -eq 1) '[several Engines] the first window ended by force leaves the others and their browser open'
+    $before = @((Shown $left[0]), (Shown $left[1]))
+    (Measure-Engines $left).Browsers | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    $back = Wait-Shown $left $before; foreach ($one in $left) { $one.Refresh() }
+    Check ($back -and -not $left[0].HasExited -and -not $left[1].HasExited) '[several Engines] the browser ended by force: both windows stay open and draw their model again'
+}
+finally { foreach ($one in $empties) { if (-not $one.HasExited) { try { $null = $one.CloseMainWindow() } catch { }; if (-not $one.WaitForExit(8000)) { try { $one.Kill() } catch { } } } } }
+
+# Several Engine windows at once, each with its own model (Ahmed 2027-01-02: "even if I need to open 100 windows I can do
+# so"); a model that is open already brings its window forward, and that start ends.
 if (Test-Path -LiteralPath $notes) { Remove-Item -LiteralPath $notes -Force }
 $models = Join-Path ([IO.Path]::GetTempPath()) ('cpm-windows-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $models | Out-Null

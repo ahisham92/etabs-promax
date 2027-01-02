@@ -34,7 +34,7 @@ internal static class AutoSave
     private static string RescueOf(string stem) => Path.Combine(Folder, stem + "-rescue" + ModelFile.Extension);
     private static string NoteOf(string copy) => Path.ChangeExtension(copy, ".txt");
 
-    private static string CopyFile => CopyOf(Stem);
+    internal static string CopyFile => CopyOf(Stem);
     private static string SourceFile => NoteOf(CopyFile);
     private static string RescueFile => RescueOf(Stem);
     private static string RescueSource => NoteOf(RescueFile);
