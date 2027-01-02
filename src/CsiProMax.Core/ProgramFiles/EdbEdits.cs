@@ -485,7 +485,7 @@ public sealed partial class EdbEdits
         for (var k = 39; k <= 46; k++) g[k].Number = 0;
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
-        var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
+        var mesh = g[FAutoMesh].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items; // ETABS 20.1 keeps a shorter record
         // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
         // the auto mesh record of the column it is like, unchanged.
         // So does one whose place for it is empty: a file with design overwrites and no analysis (strips.EDB, 2026-12-31).
