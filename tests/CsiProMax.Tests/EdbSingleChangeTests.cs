@@ -67,6 +67,19 @@ static class EdbSingleChangeTests
                 if (!r.Written || r.Refused.Count > 0) refused.Add(what + ": " + string.Join(" | ", r.Refused));
             }
             catch (Exception e) { refused.Add(what + ": " + e.Message); }
+        // What no file of an older version shows: a joint's own mass and temperature, and a hinge definition.
+        try
+        {
+            var model = ProgramModel.Open(path);
+            var edits = new EdbEdits(model);
+            var joint = Engine(path).Model.Points.First(p => p.Name.Length > 0).Name;
+            edits.SetJointMass(joint, [1.5, 1.5, 0, 0, 0, 0]);
+            edits.AddJointTemperature(joint, Engine(path).Model.LoadPatterns[0].Name, 20);
+            edits.AddUserHinge("CPM-M3", new EdbEdits.UserHinge(6, 0, true, true, 0, 0, 0, 0, [(0, 0), (1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [(0, 0), (1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [2, 4, 6], [2, 4, 6], 1, false));
+            model.Write(To("9-assumed"));
+            _ = ProgramModelOpen.ReadItself(To("9-assumed"))!;
+        }
+        catch (Exception e) { refused.Add("9-assumed: " + e.Message); }
         if (refused.Count > 0) throw new Exception(string.Join("\n", refused));
     }
 

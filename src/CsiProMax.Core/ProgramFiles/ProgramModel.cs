@@ -64,6 +64,9 @@ public sealed class ProgramModel
     readonly Dictionary<(string Class, int Format), int?> written = [];
     readonly HashSet<(string Class, int Format)> seen = [];
 
+    /// <summary>The records a change of this file made that no file of its version shows, for the save to name.</summary>
+    internal SortedSet<string> Assumed { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Whether this is an older ETABS file, its records seen in ETABS 23.2's places.</summary>
     internal bool IsOlderEtabs => Layouts == RecordLayouts.OlderEtabs;
 
@@ -75,7 +78,16 @@ public sealed class ProgramModel
         if (written.TryGetValue((cls, format), out var done)) return done;
         var own = seen.Where(k => k.Class == cls).Select(k => k.Format).ToList();
         own.AddRange(Layouts.FormatsIn(cls, Version));
-        return written[(cls, format)] = own.Contains(format) ? format : own.Where(n => Layouts.Stands(cls, n, Version) == format).Select(n => (int?)n).FirstOrDefault();
+        int? Of(IEnumerable<int> numbers) => numbers.Contains(format) ? format : numbers.Where(n => Layouts.Stands(cls, n, Version) == format).Select(n => (int?)n).FirstOrDefault();
+        var known = Of(own);
+        // No file of this version or an earlier one has the record (an added joint mass, a joint's temperature, a hinge definition, whose HingeProperty 3
+        // is another record than a member's hinge, 7 to 10): the first number a later version is known by, and the save says so. Ahmed 2027-01-02: no save is refused.
+        if (known is null && (own.Count == 0 || cls == "HingeProperty" && format == 3) && (Of(Layouts.FormatsAfter(cls, Version)) ?? (Layouts.Newest(cls) == format ? format : null)) is { } later)
+        {
+            Assumed.Add(cls);
+            known = later;
+        }
+        return written[(cls, format)] = known;
     }
 
     /// <summary>Every record made or copied here gets its file's own number; one this version is not known to keep is refused by name.</summary>

@@ -643,6 +643,23 @@ public sealed partial class EdbEdits
         frame.Items is { Count: > 12 } f && f[12].Kind == Kind.Double && Math.Abs(f[FDesignProcedure].Number) == (column ? CompositeColumnProcedure : CompositeBeamProcedure)
             && CompositeList(design, column)?.Items is { } list && CompositePlace(frame) is >= 1 and var p && p <= list.Count && list[p - 1].Class == (column ? "CompositeColumnData" : "CompositeOverwrite") ? list[p - 1] : null;
 
+    /// <summary>ETABS makes every composite beam's overwrites anew, the user's own lost, when one composite beam has none (a beam copied from
+    /// a composite one in a 22.5 file, 2027-01-02; no file ETABS saved has both). So where the file has the list, a new beam the program chose composite
+    /// design for starts as steel, which is what ETABS chooses for a beam outside a filled deck or with fixed ends; it chooses again itself.</summary>
+    internal List<string> BeamsOutsideTheCompositeList()
+    {
+        if (IsSafeFile || CompositeList(Model.Section(DesignSection), false)?.Items is not { Count: > 0 }) return [];
+        var changed = new List<string>();
+        foreach (var f in List(ObjectsSection, FrameList, "frames"))
+            if (f.Items is { Count: > 12 } v && v[FDesignProcedure].Number == CompositeBeamProcedure && v[12].Kind == Kind.Double && CompositePlace(f) == 0)
+            {
+                v[FDesignProcedure].Number = SteelProcedure;
+                changed.Add(v[FName].Text);
+            }
+        if (changed.Count > 0) Changed();
+        return changed;
+    }
+
     Value CompositeDesign(string frame, Value record, bool column)
     {
         var what = column ? "composite column" : "composite beam";
