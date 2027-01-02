@@ -206,7 +206,7 @@ public static class SapOlderRecords
             if (f.Kind == Kind.Aside)
             {
                 var last = made[^1];
-                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_AREAOBJECTS") NewAreaDesign(last.After); }
+                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_AREAOBJECTS") NewAreaDesign(last.After); if (cls == "S_FrameHingeResult") NewHingeResult(last.After); }
                 continue;
             }
             if (Slot(f, version) is null) continue;
@@ -243,6 +243,12 @@ public static class SapOlderRecords
         foreach (var at in new[] { 11, 17 }) end[at].Number = 2;
         foreach (var at in new[] { 12, 13, 14, 15, 23, 24, 25 }) end[at].Bytes = BitConverter.GetBytes(1.0);
         end[16].Number = -5;
+    }
+
+    /// <summary>A hinge's results end with three numbers in 20.1, 0 before a run. SAP2000 26.3 stops at a list that isn't there ("Unknown version encountered", 2027-01-02).</summary>
+    static void NewHingeResult(List<Value> end)
+    {
+        if (end is [{ Kind: Kind.List } numbers]) numbers.Items = [.. Enumerable.Range(0, 3).Select(_ => new Value { Kind = Kind.Double, Bytes = new byte[8] })];
     }
 
     /// <summary>The area's own place in the model, which that end of an area names too: an area added or deleted moves it.</summary>
