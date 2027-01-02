@@ -79,7 +79,7 @@ public static class SapOlderRecords
             var newest = Math.Max(NewestOf(v.Class) ?? own, own);
             if (Misfit(layouts, v.Class, own, version, newest, owner) is { Length: > 0 }) newest = own; // worked with as it is: an edit of it is refused by its format
             else if (newest == own && Layout(layouts, v.Class, own, version, owner) is { } same && same.Any(f => f.Kind is Kind.Since or Kind.Before)) Places(fields, same, version);
-            if (newest != own)
+            // Its own format is kept beside it also when the number is the newest one: a record without it is one the change made.
             {
                 v = new Value { Kind = v.Kind, Name = v.Name, Class = v.Class, Format = newest, FileFormat = own, Items = fields, After = v.After };
             }
@@ -148,7 +148,7 @@ public static class SapOlderRecords
                 var own = FormatOf(cls, version);
                 if (own is null && NewestOf(cls) is not null) Missing($"this file's version of SAP2000 has no {Word(cls)} to keep it in"); // SAP2000 itself
                 // The same number with other fields in an older version (S_Material 2 of 21.0): one made by 26.3's has every place filled.
-                if (own is { } f && (f < format || f == format && !items.Exists(i => i.Absent) && Layout(layouts, cls, f, version, owner) is { } mine && mine.Any(x => x.Kind == Kind.Absent)))
+                if (own is { } f && (f < format || f == format && Layout(layouts, cls, f, version, owner) is { } mine && !ReferenceEquals(mine, Layout(layouts, cls, f, Newest, owner))))
                 {
                     if (Misfit(layouts, cls, f, version, format, owner) is { Length: > 0 } why) { Missing($"how this file's version of SAP2000 keeps {Word(cls)} (format {f}) is not known field by field yet ({why})"); return v; } // SAP2000 itself
                     items = Turned(cls, items, Layout(layouts, cls, f, version, owner)!, version);

@@ -325,7 +325,7 @@ S_BridgeMiscParameters@3: x32 L(o):FoundationProperties x7 L(o):Lanes L(o):Vehic
 S_BridgeMiscParameters@2: x32 L(o):FoundationProperties x3 L(o):Lanes L(o):Vehicles L(o):VehicleClasses
 S_BR@1: i:DisplacementGroup x35 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x5/8 L(o):HingeProperties Z(L(o):FrameHinges) L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces
 S_BR@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 L(o):HingeProperties Z(L(o):FrameHinges) L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces   # P9 (2026-12-14): the 64th byte is the list of hinge properties (CPM-H9 and the generated 213H1); the frame hinge assignments follow a byte 1 (SAP2000 26 sample; 0 in the 24 one)
-S_BR.21.05@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x8 -L:HingeProperties L(o):FrameHinges L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces   # no list of hinge properties here, as format 1: what stands there is the frames' hinges (CSI's NTC 2008 example saved by SAP2000 21.1, 2026-12-31)
+S_BR.21.05@2: i:DisplacementGroup x31 b:FrameCorrespondence x5 i:RefinementLevel d b:Reduce b:SectionCuts x6/8 L(o):HingeProperties Z(L(o):FrameHinges) L(o):PushoverVD L(o):PushoverATC40 L(o):PushoverFEMA356 L(o):PushoverFEMA440DM L(o):PushoverFEMA440EL L(o):LateralBraces   # two bytes fewer before the lists than 22.1 has: read as 8, a 0 and the 1 of the frames' hinges were taken for them, so a 21.1 model with a hinge property was refused (CSI's example saved by SAP2000 21.1, 2027-01-02)
 # The pushover parameter sets (Define > Pushover Parameter Sets), one list a kind, empty (one byte 0) until a model has one (NPQ5 U02, NPQ6 V01, SAP2000 26.3, 2026-12-31).
 S_POAxisData@1: s:HorizLabel s:VertLabel d:HorizMin d:HorizMax d:VertMin d:VertMax s:Note
 S_POParamVD@1: b s:Name i:CapColor o:Axis
@@ -576,7 +576,7 @@ TYPDFORCE@1: b i:CoordSystem i:Frame d:Force i   # the order of the frame gravit
 S_REFERENCELINE@1: i d:X d:Y b b
 S_HingeProp@2: s:Name x@S_HingeCurveData+79
 S_Hinge@3: x24 -o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
-S_HingeCaltrans.20.01@2: x85
+S_HingeCaltrans.20.01@2: x85/88
 S_FrameHingeResult@2: L(i) L(i) L(d) L(d) x28 L(d)
 # Automatic loads of SAP2000 20.0 and 23.2/23.3 (F4, 2027-01-02): each code's record in the size it had then. Where the
 # new numbers of the general block stand is not known, so the edits and the tables leave these formats out.
