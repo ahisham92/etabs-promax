@@ -348,6 +348,8 @@ static class RunMonitorTests
             Check(!run.Contains("copy = window.Link.Info().File;", StringComparison.Ordinal) && CsiTools.ModelFileOf("/r/W78s (CSI ProMax run).$et", CsiProgram.Etabs).EndsWith("run).EDB", StringComparison.OrdinalIgnoreCase), "the program's working file is taken for the saved model");
             var pick = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Etabs/MenuCommand.cs"));
             Check(!pick.Contains("RootElement.FindAll", StringComparison.Ordinal), "the menu is looked for through every window of the desktop");
+            Check(EngineRun.Designed(JsonNode.Parse("""{"designed":["steel","concrete"]}"""), "concrete") && EngineRun.Designed(JsonNode.Parse("""{"ran":["connection"]}"""), "connection")
+                && !EngineRun.Designed(JsonNode.Parse("""{"designed":["steel"]}"""), "concrete"), "a design SAP2000 ran is not seen, and its interaction surfaces are not read");
             Check(EngineRun.ConnectionWait("/no/such file.EDB").TotalSeconds == 30, "a small model");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             var load = page[page.IndexOf("async function workspaceLoad() {", StringComparison.Ordinal)..];
