@@ -133,7 +133,14 @@ public static class ModelerTools
                 StartOn(o, a, SdbModel.Read(ProgramFile.Read(blank), title), title, template);
                 return Summary(o);
             }
-            if (QuickTemplates.Kinds.Contains(template)) { var quick = Quick(a, title, template, program); if (program == "safe") quick.Start = BlankFiles.SafeStart(title); model = QuickTemplates.Build(quick); }
+            if (QuickTemplates.Kinds.Contains(template))
+            {
+                var quick = Quick(a, title, template, program);
+                if (program == "safe") quick.Start = BlankFiles.SafeStart(title);
+                model = QuickTemplates.Build(quick);
+                // SAP2000's Beam template too: the tee ConcBm1's bars of ETABS's new model stopped its save as .SDB (Ahmed's test of 0.5.3, 2027-01-02).
+                if (program == "sap2000") OnlyUsed(model);
+            }
             else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
             else if (template == "concrete_frame")
             {

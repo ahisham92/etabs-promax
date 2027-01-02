@@ -1026,7 +1026,19 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
                 if (!sapBlank && CsiProMax.ProgramFiles.EdbSave.Open(work) is var named && CsiProMax.ProgramFiles.BlankFiles.FreeStoryNames(named, Model)
                     && CsiProMax.ProgramFiles.EdbSave.Save(work, named, work) is { Written: false } not)
                     throw new EtabsException($"The empty {own.Name} file's stories could not be renamed: {string.Join("; ", not.Refused.Take(6))}.");
-                if (sapBlank) CsiProMax.ProgramFiles.BlankFiles.TakeMissing(Model, CsiProMax.ProgramFiles.SdbSave.Open(work));
+                if (sapBlank)
+                {
+                    // Shown in other units than its own, the model is saved from the copy kept in its own (ForSave): both take them, each in its units. In
+                    // U.S. units the saved one had none of them, and the save was refused (Ahmed 2027-01-02: no save is refused).
+                    var start = CsiProMax.ProgramFiles.SdbSave.Open(work);
+                    if (SavedUnits is { } saved && _own is { } kept && kept.Revision == Revision)
+                    {
+                        var inOwn = ModelFile.FromJson(kept.Json);
+                        CsiProMax.ProgramFiles.BlankFiles.TakeMissing(inOwn, ModelUnits.Convert(start, saved));
+                        _own = (ModelFile.ToJson(inOwn), Revision);
+                    }
+                    CsiProMax.ProgramFiles.BlankFiles.TakeMissing(Model, ModelUnits.Convert(start, Model.Units));
+                }
                 // The program names a model by its file, and its own new model has no title of its own: the Engine's
                 // title is the file's name from now on, and none is written into the file (none of the program's saves
                 // shows its title field changed).

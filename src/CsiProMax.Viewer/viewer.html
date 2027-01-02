@@ -6970,6 +6970,12 @@ function wire(p) {
     const dx = x - drag.x, dy = y - drag.y;
     if (Math.abs(x - drag.x0) + Math.abs(y - drag.y0) > (drag.button === 2 ? 6 : 3)) drag.moved = true;
     if (!drag.moved) return;
+    // Draw Rectangular Floor by dragging, ETABS's own way: the first corner where the button went down, the opposite one where it comes up (Ahmed's
+    // test of 0.5.3, 2027-01-02). Two clicks draw it as before, and a drag after a first click only gives its second corner.
+    if (drag.act === "draw" && drawKind() === "rect" && !winDraws(p)) {
+      if (!drag.rect) { drag.rect = hm.chain.length ? Promise.resolve() : (drawCtl.drag = true, drawClick(p, drag.x0, drag.y0, false).finally(() => { drawCtl.drag = false; })); }
+      drawMove(p, x, y);
+    }
     if (drag.act === "iline") { p.iline = [[drag.x0, drag.y0], [x, y]]; draw(); }
     else if (drag.act === "pan") panBy(p, dx, dy);
     else if (drag.act === "walk") etvWalk(p, dx, dy);
@@ -6985,7 +6991,7 @@ function wire(p) {
   cv.addEventListener("pointerup", e => {
     const [x, y] = local(e), d = drag; drag = null; docEl(cv.ownerDocument, "rubber").style.display = "none";
     if (!d || !P) return;
-    if (d.act === "draw") { if (!d.moved) drawClick(p, x, y, false); else if (winDraws(p)) drawWindow(p, {x0: Math.min(d.x0, x), x1: Math.max(d.x0, x), y0: Math.min(d.y0, y), y1: Math.max(d.y0, y)}); return; }
+    if (d.act === "draw") { if (!d.moved) drawClick(p, x, y, false); else if (d.rect) d.rect.then(() => { if (hm.chain.length) drawClick(p, x, y, false); }); else if (winDraws(p)) drawWindow(p, {x0: Math.min(d.x0, x), x1: Math.max(d.x0, x), y0: Math.min(d.y0, y), y1: Math.max(d.y0, y)}); return; }
     if (d.act === "wppick") { if (!d.moved) wpPickClick(p, x, y); return; }
     if (d.act === "measure") { if (!d.moved && d.button === 0) etvMeasureClick(p, x, y, false); else if (d.button === 2) { if (etv.measure && etv.measure.cancel) etv.measure.cancel(); etv.measure = null; } return; }
     // SAP2000 pans once and goes back to the arrow (Ahmed's PC, 2026-12-23); the wheel button pans as often as wanted.
@@ -21835,8 +21841,9 @@ function stpShow() {
   if (!window.cpmLive || stp.el) return stp.el;
   const f = document.createElement("iframe");
   f.id = "startp"; f.title = "Start Page"; f.src = "start-page";
-  f.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:40;background:" + (darkTheme() ? "#1f2329" : "#e9e9e9");
-  f.onload = stpDark;
+  f.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:39;background:" + (darkTheme() ? "#1f2329" : "#e9e9e9");
+  // Under the menus (.drop is 40), which opened behind it; a click on the page closes an open one (Ahmed's test of 0.5.3, 2027-01-02).
+  f.onload = () => { stpDark(); if (f.contentDocument) f.contentDocument.addEventListener("pointerdown", hideMenus); };
   document.querySelector("main").appendChild(f);
   stp.el = f; stp.was = stpNow(); hmSay("Use the File menu to create or open a model.");
   // It goes when a model was opened or made, from it, from the menus or by the chat.
@@ -49248,10 +49255,19 @@ async function workspaceLoad() {
   if (typeof w.wp === "string" && (!w.wp || wpOf(w.wp))) wpSet(w.wp);
   syncTools(); $("hint").textContent = hintText(); draw();
 }
+// A save that did not go through says so in a box that stays until it is closed: the line at the bottom is written over by the next move of the mouse, and the
+// work was then closed unsaved (Ahmed's test of 0.5.3, 2027-01-02).
+function saveFailed(file, error) {
+  const why = String(error || "No answer.").replace(/^Not saved into [^:]*: /, "").split(/;\s+/).filter(Boolean);
+  hmSay("Not saved: " + file, true);
+  return dialog("The Model Was Not Saved", `<p style="margin:0 0 8px">${file ? `<b>${esc(file)}</b> was not written. ` : ""}The model is still open here with all your work.</p>
+    <ol style="margin:0;padding-left:22px;max-height:260px;overflow:auto;overflow-wrap:anywhere;user-select:text">${why.map(t => `<li>${esc(t)}</li>`).join("")}</ol>`,
+    [["OK"], ["Copy", () => { if (navigator.clipboard) navigator.clipboard.writeText(file + "\n" + why.join("\n")); return false; }]], {width: 560});
+}
 async function hmSave(as) {
   await workspaceSend(); // the windows as they are now go into the model's own file with the save
   const file = (hm.state && hm.state.file) || "";
-  if (!as && file) return hmRun("save_model", {}).then(j => { if (!j.ok && /^Not saved into .*: /.test(j.error || "")) return void cuChecklist(); if (j.ok) { const note = (j.result && j.result.note) || "", left = /^Not saved into /.test(note); if (!left) etfRemember(file); hmSay(left ? note : "Saved " + file + (note && /\.e2k$/i.test(j.result.saved || "") ? ". " + note : ""), left); } });
+  if (!as && file) return hmRun("save_model", {}).then(j => { if (!j.ok && /^Not saved into .*: /.test(j.error || "")) return void cuChecklist(); if (!j.ok) return void saveFailed(file, j.error); if (j.ok) { const note = (j.result && j.result.note) || "", left = /^Not saved into /.test(note); if (!left) etfRemember(file); else return void saveFailed(file, note); hmSay(left ? note : "Saved " + file + (note && /\.e2k$/i.test(j.result.saved || "") ? ". " + note : ""), left); } });
   // The program's own model file first (.EDB, .SDB, .FDB, written with no program, Ahmed 2026-12-07), then its text
   // file (.e2k, .s2k, .f2k, with the Engine's own .cpme/.cpms/.cpmf beside it).
   const k = progExt[program] ? program : "etabs", own = progFile[k], text = progText[k][0];
@@ -49263,7 +49279,7 @@ async function hmSave(as) {
     if (p.cancelled) return;
     const asOwn = p.path.toLowerCase().endsWith("." + own.toLowerCase());
     const j = await hmRun("save_model_as", asOwn ? {file: p.path} : {file: p.path.replace(/\.[^.\\/]*$/, "") + "." + text});
-    if (j.ok) { etfRemember((j.result && (j.result.modeler_file || j.result.file)) || p.path); hmSay("Saved " + ((j.result && (j.result.path || j.result.file)) || p.path) + (j.result && j.result.note ? ". " + j.result.note : "")); }
+    if (j.ok) { etfRemember((j.result && (j.result.modeler_file || j.result.file)) || p.path); hmSay("Saved " + ((j.result && (j.result.path || j.result.file)) || p.path) + (j.result && j.result.note ? ". " + j.result.note : "")); } else saveFailed(p.path, j.error);
     return;
   }
   dialog("Save Model As", `<div class="g2"><span>File name</span><input id="sv" value="${esc(file ? file.split(/[\\/]/).pop().replace(/\.e2k$/i, "") : ((P && P.manifest && P.manifest.model) || "Model"))}"><span>Folder</span><input id="sf" placeholder="Documents\\CSI ProMax\\Models" value="${esc(file ? file.replace(/[\\/][^\\/]*$/, "") : "")}"></div><p class="kv">${{etabs: "Saves an ETABS text file (.e2k, for File > Import in ETABS)", sap2000: "Saves a SAP2000 text file (.s2k, for File > Import in SAP2000) and an .e2k", safe: "Saves a SAFE text file (.f2k of the floor with the most slab, for File > Import in SAFE) and an .e2k"}[program]} with the model's own file beside it (.${progExt[program] || "cpme"}). An empty folder means Documents\\CSI ProMax\\Models.</p>`,
@@ -55596,7 +55612,7 @@ async function drawClick(p, x, y, dbl) {
   }
   if (k === "rect") {
     // Properties of Object's X and Y Dimension (if no drag): one click puts a floor that size there, its corner at the click.
-    if (!hm.chain.length && program === "etabs" && hm.pobj.rectX > 0 && hm.pobj.rectY > 0) { const [x0, y0] = s.q, x1 = x0 + hm.pobj.rectX, y1 = y0 + hm.pobj.rectY; return hmRun("add_slabs", {outlines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], stories: st, section: sec}); }
+    if (!hm.chain.length && !drawCtl.drag && program === "etabs" && hm.pobj.rectX > 0 && hm.pobj.rectY > 0) { const [x0, y0] = s.q, x1 = x0 + hm.pobj.rectX, y1 = y0 + hm.pobj.rectY; return hmRun("add_slabs", {outlines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], stories: st, section: sec}); }
     if (!hm.chain.length) { hm.chain = [s.q]; draw(); return; }
     const a = hm.chain[0], b = s.q; hm.chain = [];
     if (Math.abs(a[0] - b[0]) < 1e-6 || Math.abs(a[1] - b[1]) < 1e-6) return hmSay("The two corners must differ in X and in Y.", true);
@@ -56092,7 +56108,7 @@ async function draw3dClick(p, x, y, dbl) {
     if (j.ok) hm.chain = [s.q]; draw(); return;
   }
   if (k === "rect") {
-    if (!first && program === "etabs" && hm.pobj.rectX > 0 && hm.pobj.rectY > 0) { const [x0, y0] = s.q, x1 = x0 + hm.pobj.rectX, y1 = y0 + hm.pobj.rectY; return hmRun("add_slabs", {outlines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], stories: st, section: sec}); }
+    if (!first && !drawCtl.drag && program === "etabs" && hm.pobj.rectX > 0 && hm.pobj.rectY > 0) { const [x0, y0] = s.q, x1 = x0 + hm.pobj.rectX, y1 = y0 + hm.pobj.rectY; return hmRun("add_slabs", {outlines: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], stories: st, section: sec}); }
     if (!first) { hm.chain = [s.q]; draw(); return; }
     hm.chain = [];
     if (Math.abs(first[0] - s.q[0]) < 1e-6 || Math.abs(first[1] - s.q[1]) < 1e-6) return hmSay("The two corners must differ in X and in Y.", true);
