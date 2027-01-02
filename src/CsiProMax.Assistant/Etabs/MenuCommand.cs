@@ -272,14 +272,14 @@ public static class MenuCommand
             for (var i = 0; i < path.Count; i++)
             {
                 step($"looking for \"{path[i]}\"");
-                var item = Near(under, path[i], processId, window, TimeSpan.FromSeconds(3)) ?? Find(under, path[i], processId, most);
+                var item = Near(under, path[i], processId, window, TimeSpan.FromSeconds(3), i, out var absent) ?? (absent ? null : Find(under, path[i], processId, most));
                 // A WinForms drop-down that Expand did not open (the window not in front) is opened as a click opens it.
-                if (item is null && i > 0 && under.TryGetCurrentPattern(InvokePattern.Pattern, out var click))
+                if (item is null && !absent && i > 0 && under.TryGetCurrentPattern(InvokePattern.Pattern, out var click))
                 {
                     try { ((InvokePattern)click).Invoke(); } catch (InvalidOperationException) { }
                     item = Find(under, path[i], processId, most);
                 }
-                if (item is null) { var said = $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId); Close(opened); return said; }
+                if (item is null) { var said = $"the menu has no \"{path[i]}\"" + (i > 0 ? $" under \"{path[i - 1]}\"" : "") + Shows(under, processId, window); Close(opened); return said; }
                 if (!item.Current.IsEnabled) { Close(opened); return $"\"{string.Join(" > ", path.Take(i + 1))}\" is greyed out"; }
                 if (i == path.Count - 1)
                 {
@@ -316,6 +316,9 @@ public static class MenuCommand
         return all;
     }
 
+    /// <summary>Whether the drop-down an item is looked for in is open: the first item's under the main menu is the first one, its own menu's the second.</summary>
+    internal static bool Open(int dropDowns, int depth) => depth > 0 && dropDowns >= depth;
+
     /// <summary>The main menu by its own window, which is found at once: a look through all that a program's window shows took most of a minute.</summary>
     private static AutomationElement? BarOf(IntPtr window)
     {
@@ -332,26 +335,37 @@ public static class MenuCommand
 
     /// <summary>
     /// The item right under a menu, or in a drop-down that is open: those are small windows of their own, and only their own items are looked at, never
-    /// the program's whole window (<see cref="Find"/>, for a menu built otherwise).
+    /// the program's whole window (<see cref="Find"/>, for a menu built otherwise). <paramref name="absent"/>: its drop-down is open, the
+    /// <paramref name="depth"/>th, and has shown other items for a second, so the program has no such item. It was looked for 25 s more, with ETABS
+    /// in front all the while (Concrete Shell Design in ETABS Plus, W78t at the PC, 2027-01-02).
     /// </summary>
-    private static AutomationElement? Near(AutomationElement under, string name, int processId, IntPtr main, TimeSpan most)
+    private static AutomationElement? Near(AutomationElement under, string name, int processId, IntPtr main, TimeSpan most, int depth, out bool absent)
     {
+        absent = false;
+        var looked = 0;
         var items = new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton));
-        AutomationElement? In(AutomationElement of)
+        AutomationElement? In(AutomationElement of, out bool any)
         {
+            any = false;
             var ask = new CacheRequest();
             ask.Add(AutomationElement.NameProperty);
             using (ask.Activate())
                 foreach (AutomationElement e in of.FindAll(TreeScope.Children, items))
+                {
+                    any = true;
                     if (Matches(e.Cached.Name, name)) return e;
+                }
             return null;
         }
         for (var since = Stopwatch.StartNew(); ; Thread.Sleep(100))
         {
-            if (In(under) is { } own) return own;
+            var drops = 0;
+            if (In(under, out _) is { } own) return own;
             foreach (var drop in Tops(processId, main))
-                try { if (In(drop) is { } there) return there; }
+                try { if (In(drop, out var any) is { } there) return there; if (any) drops++; }
                 catch (ElementNotAvailableException) { } // closed meanwhile
+            looked = Open(drops, depth) ? looked + 1 : 0;
+            if (looked >= 5 && since.Elapsed > TimeSpan.FromSeconds(1)) { absent = true; return null; }
             if (since.Elapsed > most) return null;
         }
     }
@@ -375,14 +389,14 @@ public static class MenuCommand
     /// The items the menu showed instead, for the report: on 0.4.73 (Ahmed's PC) "Shear Wall Design" was not found under
     /// "Design" in ETABS 23.2 Plus, and the report could not say what was there.
     /// </summary>
-    private static string Shows(AutomationElement under, int processId)
+    private static string Shows(AutomationElement under, int processId, IntPtr main)
     {
         try
         {
             var items = new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton));
             var names = new List<string>();
             foreach (AutomationElement e in under.FindAll(TreeScope.Descendants, items)) names.Add(e.Current.Name);
-            foreach (AutomationElement top in Tops(processId))
+            foreach (AutomationElement top in Tops(processId, main))
                 foreach (AutomationElement e in top.FindAll(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ProcessIdProperty, processId), items))) names.Add(e.Current.Name);
             var shown = names.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().Take(60).ToList();
             return shown.Count == 0 ? $"; {NotOpened} (its drop-down did not open)" : "; it showed: " + string.Join(" | ", shown);

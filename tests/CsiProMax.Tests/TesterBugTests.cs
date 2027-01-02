@@ -1087,7 +1087,7 @@ static class TesterBugTests
             var at = scratch.IndexOf("\"the link reads the scratch model, and no other\"", StringComparison.Ordinal);
             Check(at > 0 && scratch.IndexOf("\"open the file again\"", at, StringComparison.Ordinal) is var again && again > at && again < scratch.IndexOf("Link = link;", at, StringComparison.Ordinal), "the link step does not open the file again");
             var menu = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Etabs", "MenuCommand.cs"));
-            Check(menu.Contains("+ Shows(under, processId)", StringComparison.Ordinal), "a missing menu item does not say what the menu showed");
+            Check(menu.Contains("+ Shows(under, processId, window)", StringComparison.Ordinal), "a missing menu item does not say what the menu showed");
             Check(menu.Contains("((InvokePattern)click).Invoke()", StringComparison.Ordinal), "a drop-down that did not open is not clicked open");
         });
         yield return ("field test: a reference-data item the program never answers (ETABS's New Model Quick Templates form) is given up on, not waited for", () =>
