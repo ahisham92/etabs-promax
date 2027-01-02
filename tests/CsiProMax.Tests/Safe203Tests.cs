@@ -72,7 +72,7 @@ static class Safe203Tests
             }
         });
 
-        yield return ("SAFE between two known versions: read by the nearest one that fits byte for byte, and never written", () =>
+        yield return ("SAFE between two known versions: read by the nearest one that fits byte for byte, and written in its own version", () =>
         {
             var known = Blank("19.16", "20.1.0");
             Check(known.ReadAs is null && SafeVersions.NotWritten(known) is null, "SAFE 20.1's own version is not its own");
@@ -82,29 +82,56 @@ static class Safe203Tests
             var model = ProgramModel.Open(between);
             model.Write(); // as it was read: allowed
             new EdbEdits(model).AddLoadPattern("CPM SDL", 2);
-            try { model.Write(); throw new Exception("a change was written into a version no save proves"); }
-            catch (InvalidDataException ex) { Check(ex.Message.Contains("SAFE 20.2.0", StringComparison.Ordinal), ex.Message); }
+            var changed = ProgramFile.Read(model.Write());
+            Check((changed.Version.Trim(), changed.Version2.Trim()) == ("19.50", "20.2.0") && EdbModel.Read(changed).LoadPatterns.Exists(p => p.Name == "CPM SDL"), "the change, in the file's own version");
             var real = new ProgramFile { Program = "SAFE", Version = "20.01", Version2 = "20.3.0" };
-            Check(SafeVersions.NotWritten(real) is null && SafeVersions.Is203(real) && !SafeVersions.Is203(known), "SAFE 20.3 is written, as SAFE 20.1 is");
+            Check(SafeVersions.NotWritten(real) is null && SafeVersions.Unchecked(real) && !SafeVersions.Unchecked(known), "SAFE 20.3 is written, as SAFE 20.1 is");
         });
 
-        yield return ("SAFE between two known versions: opened in the Engine with a note, its changes saved as the text file", () =>
+        yield return ("SAFE between two known versions: opened in the Engine with a note, its changes saved into it and said to be not proven", () =>
         {
             var path = Path.Combine(Path.GetTempPath(), "cpm-safe203-" + Guid.NewGuid().ToString("N") + ".FDB");
             File.WriteAllBytes(path, Blank("19.50", "20.2.0").Write());
             try
             {
                 var opened = ProgramModelOpen.Open(path);
-                Check(opened.Model.ProgramVersion == "20.2.0" && opened.Notes[0].Contains("19.16", StringComparison.Ordinal) && opened.Notes[0].Contains("only read", StringComparison.Ordinal), opened.Notes[0]);
+                Check(opened.Model.ProgramVersion == "20.2.0" && opened.Notes[0].Contains("19.16", StringComparison.Ordinal) && !opened.Notes[0].Contains("only read", StringComparison.Ordinal), opened.Notes[0]);
                 var before = File.ReadAllBytes(path);
                 var same = EdbSave.Save(path, EdbSave.Open(path), path);
                 Check(same.Refused.Count == 0, "unchanged: " + string.Join("; ", same.Refused));
                 opened.Model.LoadPatterns.Add(new() { Name = "CPM SDL", Type = "Super Dead" });
                 var saved = EdbSave.Save(path, opened.Model, path);
-                Check(!saved.Written && saved.Refused.Count > 0 && saved.Refused[0].Contains("does not write it yet", StringComparison.Ordinal), string.Join("; ", saved.Refused));
-                Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(before), "the file was changed");
+                Check(saved.Written && saved.Refused.Count == 0 && saved.Unproven is { Count: > 0 }, string.Join("; ", saved.Refused) + $" ({saved.Unproven?.Count} not proven)");
+                var after = ProgramFile.Read(path);
+                Check(after.Version2.Trim() == "20.2.0" && EdbModel.Read(after).LoadPatterns.Exists(p => p.Name == "CPM SDL"), "the change is not in the file, or its version is another");
             }
             finally { File.Delete(path); }
+        });
+
+        // Ahmed 2027-01-02: "we need to save to the version it is", "opening and saving should be the same for safe as well".
+        yield return ("SAFE of every version from 20 on is saved into, as SAFE 20.1 or as 22.7, and only 20.1, 22.7 and 23.1 without a word", () =>
+        {
+            foreach (var (format, version, as20, plain) in new[] { ("19.09", "20.0.0", true, false), ("19.16", "20.1.0", true, true), ("20.01", "20.3.0", true, false), ("21.03", "21.1.0", true, false),
+                ("21.20", "21.2.0", true, false), ("22.50", "22.5.0", false, false), ("23.01", "22.7.0", false, true), ("23.05", "23.1.0", false, true) })
+            {
+                var file = new ProgramFile { Program = "SAFE", Version = format, Version2 = version, Data = [] };
+                var number = RecordCoverage.FormatVersion(file);
+                Check(SafeVersions.NotWritten(file) is null && SafeVersions.Is20(file) == as20 && Safe227Records.Is("SAFE", number) != as20 && SafeVersions.Unchecked(file) != plain, $"SAFE {version}");
+            }
+            Check(Safe227Records.Turned("SAFE", 2301) && !Safe227Records.Turned("SAFE", 2305) && !Safe227Records.Turned("SAFE", 2120), "only SAFE 22's three records are turned");
+            var safe = RecordLayouts.Shipped("SAFE");
+            Check(safe.Of("AreaHingeProperty", 1, 1909)!.Count == 2 && !ReferenceEquals(safe.Of("RunArray", 10, 1909), safe.Of("RunArray", 10, 1916)), "SAFE 20.0's own records");
+        });
+
+        yield return ("SAFE: one wall of a stack made an opening takes a label no opening of the file has", () =>
+        {
+            var m = new CsiProMax.Model.StructuralModel();
+            m.Areas.Add(new() { Label = "W1", Kind = CsiProMax.Model.AreaKind.Wall, PointNames = ["1", "2"], StoriesBelow = [0, 1] });
+            m.AreaAssigns.AddRange([new() { Label = "W1", Story = "S1" }, new() { Label = "W1", Story = "S2" }]);
+            m.UnparsedLines["AREA CONNECTIVITIES"] = (["  AREA \"A1\"  AREA  4  \"1\"  \"2\"  \"3\"  \"4\"  0  0  0  0"]);
+            Check(CsiProMax.Model.SlabDefs.OpeningLineLabels(m).Contains("A1"), "the file's opening is not seen");
+            CsiProMax.Model.SlabDefs.OwnLabel(m, m.AreaAssigns[0]);
+            Check(m.AreaAssigns[0].Label == "A2", $"labelled {m.AreaAssigns[0].Label}");
         });
 
         yield return ("SAFE .FDB that is not read whole: the refusal names the version and what stopped it", () =>

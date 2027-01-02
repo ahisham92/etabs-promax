@@ -237,7 +237,7 @@ static class OlderVersionTests
                 var opened = ProgramModelOpen.ReadItself(path) ?? throw new Exception("not opened: " + Why(path));
                 // A model of one cable has its joints in SAP2000's own table only.
                 Check(opened.Model.Points.Count > 0 || file.Program.StartsWith("SAP2000", StringComparison.Ordinal) && SdbModel.S2k(file).Text.Contains("\"JOINT COORDINATES\"", StringComparison.Ordinal), "no joints");
-                Check(opened.Model.ProgramVersion.Split('.')[0] == SafeVersions.Name(file).Split('.')[0], opened.Model.ProgramVersion);
+                Check(opened.Model.ProgramVersion.Split('.')[0] == SafeVersions.Name(file).Split('.')[0] || opened.Model.ProgramVersion == file.Version.Trim(), opened.Model.ProgramVersion);
                 Check((SafeVersions.NotWritten(file) is not null) == opened.Notes[0].Contains("only read", StringComparison.Ordinal), opened.Notes[0]);
                 Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(before), "the file was changed");
             });
@@ -290,9 +290,9 @@ static class OlderVersionTests
                     .Split('\n').Where(l => !l.StartsWith("$ File", StringComparison.Ordinal) && !l.StartsWith("File ", StringComparison.Ordinal)));
                 var hidden = ProgramFile.Read(path);
                 SafeVersions.SettleWithoutOwn(hidden);
-                // ETABS 20.0 and SAP2000 20 are the oldest; SAP2000 21.0 keeps its materials as no other version does.
+                // ETABS 20.0 and SAP2000 20 are the oldest, SAFE 23.1 the newest; SAP2000 21.0 keeps its materials as no other version does.
                 if (RecordCoverage.Check(hidden, RecordLayouts.For(hidden)).Any(r => !r.Same))
-                    Check(SafeVersions.Name(hidden) is var v && (v.StartsWith("20.0", StringComparison.Ordinal) || hidden.Program.StartsWith("SAP2000", StringComparison.Ordinal) && (v.StartsWith("20.", StringComparison.Ordinal) || v.StartsWith("21.0", StringComparison.Ordinal))), $"{hidden.Program} {v} is not read by its neighbours");
+                    Check(SafeVersions.Name(hidden) is var v && (v.StartsWith("20.0", StringComparison.Ordinal) || hidden.Program.StartsWith("SAFE", StringComparison.Ordinal) && v.StartsWith("23.1", StringComparison.Ordinal) || hidden.Program.StartsWith("SAP2000", StringComparison.Ordinal) && (v.StartsWith("20.", StringComparison.Ordinal) || v.StartsWith("21.0", StringComparison.Ordinal))), $"{hidden.Program} {v} is not read by its neighbours");
                 else
                     Check(Text(hidden) == Text(ProgramFile.Read(path)), $"read as {SafeVersions.Nearest(hidden)} and {hidden.ReadAlsoAs} it gives another model");
             });
