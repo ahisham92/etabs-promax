@@ -311,7 +311,9 @@ static class RefusedFormTests
                 var plain = Opened(wall);
                 var shaken = Opened(At("UG1.EDB"));
                 Check(shaken.Undeformed is { Kind: 2, Largest: 12, Direction: 1, Joints.Count: 8 }, "UG1 is not read as asked");
-                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X", displacements = Moves(shaken, 0.01) });
+                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X",
+                    // The mode is far larger along Y, where ETABS moves nothing.
+                    displacements = Moves(shaken, 0.01).Cast<object[]>().Select(r => new[] { r[0], r[1], 15.0, 0.1 }).ToArray() });
                 Alike(ug, At("UG1.EDB"), "mode shape with a floor, a wall and a link");
                 var other = Walls(ug).Zip(Walls(At("UG1.EDB"))).Where(w => !Near(w.First, w.Second)).ToList();
                 Check(other.Count == 0 && Walls(ug).Count == Walls(At("UG1.EDB")).Count, "floor, wall or link: " + string.Join("; ", other.Take(3)));
