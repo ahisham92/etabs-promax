@@ -235,7 +235,7 @@ public static class SapOlderRecords
     /// <summary>The concrete shell design settings SAP2000 26.0 (format 6) keeps at the end of an area, for an area the Engine adds: each of its three parts names
     /// its kind by a GUID, and with none SAP2000 26.3 doesn't open the file ("The value cannot be an empty string"). The same in all 65 areas of a file SAP2000
     /// saved, but for the area's own GUID and its place, which <see cref="AreaPlaces"/> writes (2027-01-02).</summary>
-    internal static List<Value> NewAreaDesign(IReadOnlyList<Field> fields)
+    public static List<Value> NewAreaDesign(IReadOnlyList<Field> fields)
     {
         // A part read only when there is one (Y, Z in the layout) is there, but for the byte of an area that has none.
         List<Value> Filled(IReadOnlyList<Field> of) => [.. of.Select(f => f.Kind == Kind.Otherwise && f.Items!.Count > 1 || f.Kind == Kind.Present && f.Name is null && f.Items!.Count > 1
