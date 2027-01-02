@@ -148,8 +148,8 @@ internal sealed class MadeTables
                 if (own[name] is not JsonObject table || table["said"] is not null || table["rows"] is not JsonArray rows) continue;
                 var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
                 var mine = t.Data.Fields.ToList();
-                var first = mine.FindIndex(f => f is "P" or "FX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX" or "U1" or "UX" or "Static" or "DampRatio" or "Pressure");
-                var forces = first >= 0 && mine[first] is "P" or "FX" or "F1";
+                var first = mine.FindIndex(f => f is "P" or "FX" or "GlobalFX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX" or "U1" or "UX" or "Static" or "DampRatio" or "Pressure");
+                var forces = first >= 0 && mine[first] is "P" or "FX" or "GlobalFX" or "F1";
                 // a model without steps has no columns for them in the program's table
                 var at = mine.Select(f => fields.IndexOf(f)).ToList();
                 int oc = mine.IndexOf("CaseType");

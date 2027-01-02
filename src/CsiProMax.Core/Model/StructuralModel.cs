@@ -81,6 +81,8 @@ public sealed class StructuralModel
     /// <summary>What the program's model held that its text file does not carry, as rows of the program's own tables,
     /// put in after the text file every time the model goes into that program (<see cref="CarriedTables"/>). Null when nothing is.</summary>
     public CarriedTables? Carried { get; set; }
+    /// <summary>The length unit the model is kept in while the Engine shows it in another (OfflineEtabs.ShowIn); null when it is shown in its own.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? OwnLength { get; set; }
     /// <summary>The program's own model file (an ETABS .edb) this model was opened from, as it was then, and the model's
     /// stamp at that moment (<see cref="ModelFile.Stamp"/>). While the model is unchanged, its run in the program starts
     /// from a copy of that file, which keeps the analysis mesh the program saved in it: built from a text file, the mesh

@@ -262,7 +262,7 @@ static class ExtrasTests
             string Line(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..html.IndexOf('\n', i + 1)]; }
             foreach (var step in new[] { "StepNumber", "StepNum" })
             {
-                var js = "const program = 'etabs'; let layerShown = null, forces, reacts, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
+                var js = $"const program = '{(step == "StepNum" ? "sap2000" : "etabs")}';" + "let forces, reacts, layerShown = null, caseSteps = new Set(); const later = {modes: new Set()}, runName = (k, n) => String(n), jointNamer = (t, u) => r => String(r[u]);" + Line("const norm = ") + Line("function col(") + Line("function tablesLike(") + Fn("function caseKey(") + Fn("function readForces(") + Fn("function readReactions(") + "\n" +
                     $"const P = {{tables: {{F: {{name: 'Element Forces - Frames', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'Station', 'M3'], rows: [['1', 'Modal', 'Mode', '1', '0', '10'], ['1', 'Modal', 'Mode', '2', '0', '20'], ['1', 'Dead', '', '', '0', '5']]}},\n" +
                     $"  R: {{name: 'Joint Reactions', fields: ['UniqueName', 'OutputCase', 'StepType', '{step}', 'FZ'], rows: [['7', 'Modal', 'Mode', '1', '3'], ['7', 'Modal', 'Mode', '2', '4'], ['7', 'Dead', '', '', '9']]}}}}}};\n" +
                     "readForces(); readReactions(); console.log([...[...forces].map(([c, m]) => c + '=' + m.get('1').map(x => x.M3)), ...[...reacts].map(([c, m]) => c + '=' + m.get('7')[2])].join('; '));";
@@ -294,7 +294,7 @@ static class ExtrasTests
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
             Check(said == "0.2272 (O/S) 2; 0.2272 (O/S) 2; 0.0676 (O/S) 0.95; 0.0113 0.95 | 20.09% (O/S) 2; 20.09% (O/S) 2; 5.98% (O/S) 0.95; 1% 0.95", said);
         });
-        yield return ("extras: the time-dependent curves of a concrete are ETABS 23.2's own numbers; steam curing, other ages and lightweight go by the codes' factors (pictures F2, 2027-01-01)", () =>
+        yield return ("extras: the time-dependent curves of a concrete are ETABS 23.2's own numbers; steam curing, age, humidity and lightweight too (pictures F2, gap 85)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
             string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
@@ -302,7 +302,7 @@ static class ExtrasTests
             var js = Line("const matTimeItems = ") + Fn("function matTimeCurve(") + "\n" +
                 "const ceb = {CementCoeff: '0.25', RelHumid: '50', BetaSC: '5', ShrinkStart: '0'}, aci = {A: '2.3', Beta: '0.92', RelHumid: '50', ShrinkStart: '0', CuringType: 'Moist', SlumpIn: 2.7, FineAgg: '50', AirContent: '6', CementCont: '700'};\n" +
                 "const top = (c, i, v, age, h, to) => { const p = matTimeCurve(c, matTimeItems[i], v, 27.57903, 24855.57806, h || 300, age || 7, 0, to || 10000); return p ? p.length + ':' + p[p.length - 1][1].toPrecision(6) : 'none'; };\n" +
-                "console.log([0, 1, 2, 3].map(i => top('CEB-FIP 90', i, ceb)).join(' ') + ' | ' + [0, 1, 2, 3].map(i => top('ACI 209R-92', i, aci)).join(' ') + ' | ' + top('ACI 209R-92', 2, {...aci, CuringType: 'Steam'}) + ' ' + top('ACI 209R-92', 2, aci, 28) + ' ' + top('Eurocode 2-2023', 0, aci) + ' | ' + top('ACI 209R-92', 3, aci, 7, 1) + ' ' + top('ACI 209R-92', 3, aci, 7, 300, 35)" +
+                "console.log([0, 1, 2, 3].map(i => top('CEB-FIP 90', i, ceb)).join(' ') + ' | ' + [0, 1, 2, 3].map(i => top('ACI 209R-92', i, aci)).join(' ') + ' | ' + top('ACI 209R-92', 2, {...aci, CuringType: 'Steam'}) + ' ' + top('ACI 209R-92', 2, aci, 28) + ' ' + top('Eurocode 2-2023', 0, aci) + ' ' + ['40', '80'].flatMap(h => [2, 3].map(i => top('ACI 209R-92', i, {...aci, RelHumid: h}))).join(' ') + ' | ' + top('ACI 209R-92', 3, aci, 7, 1) + ' ' + top('ACI 209R-92', 3, aci, 7, 300, 35)" +
                 " + ' | ' + [['Eurocode 2-2004', {RelHumid: '50', ShrinkStart: '0', CementType: 'Class R', LtwtGrade: ''}], ['CEB-FIP 2010', {RelHumid: '50', ShrinkStart: '0', CementType: '42.5N'}], ...['AS 3600-2018', 'AS 3600-2009'].map(c => [c, {CompFactA: '2.3', CompFactB: '0.92', CreepCoeff: '4.2', Environment: 'Temperate Inland', DryShrink: '0.0008'}]), ['GL2000', {RelHumid: '50', ShrinkStart: '0', CementType: 'Type II'}], ['NZS 3101-2006', {DeltaF: '10', CementType: '42.5N', RelHumid: '50', CreepCoeff: '4.2', AggTypeFact: '1', DryShrink: '0.0008'}]].map(([c, v]) => [0, 1, 2, 3].map(i => top(c, i, v)).join(' ')).join(' | ') + ' | ' + ['40', '60', '70', '80', '30'].map(h => top('NZS 3101-2006', 2, {DeltaF: '10', CementType: '42.5N', RelHumid: h, CreepCoeff: '4.2', AggTypeFact: '1', DryShrink: '0.0008'})).join(' '));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
             var parts = said.Split(" | ");
@@ -316,9 +316,18 @@ static class ExtrasTests
             double[][] six = [[43, 26308.9, 2.737824, 0.000548], [45.08, 27979.38, 3.083717, 0.000569], [29.97, 25910.49, 3.950068, 0.000451], [29.97, 25910.49, 3.950068, 0.000421], [51.61, 29414.8, 3.582744, 0.000511], [47.62, 27979.38, 4.476743, 0.000598]];
             for (var k = 0; k < six.Length; k++) Near(parts[4 + k], six[k]); // the other six codes (P6, 2027-01-01)
             Near(parts[10], 4.87175, 4.015902, 3.291723, 2.567544); // NZS 3101 at 40, 60, 70 and 80% humidity; none at 30%
-// Not seen in ETABS: ACI 209R-92 2.5.1, over its value at 7 days moist cured and at 3 days steam cured. Eurocode 2-2023 has no creep coefficient of its own here.
-            Near(parts[2], 1.475267 * Math.Pow(7 / 3.0, -0.094), 1.475267 * Math.Pow(4, -0.118) * Ratio(9972) / Ratio(9993)); Check(parts[2].EndsWith(" none"), said);
-            static double Ratio(double d) => Math.Pow(d, 0.6) / (10 + Math.Pow(d, 0.6));
+            // ACI 209R-92 steam cured, loaded at 28 days, and at 40 and 80% humidity: ETABS's own (gap 85, 2027-01-02). Eurocode 2-2023 has no creep coefficient of its own here.
+            Near(parts[2], 1.388385, 1.2445, 1.577826, 0.00046, 1.158124, 0.000269); Check(parts[2].Contains(" none "), said);
+        });
+        yield return ("extras: the bent members of a deformed shape stay when another window shows a plain view (2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            string Fn(string start) { var i = html.IndexOf("\n" + start, StringComparison.Ordinal); Check(i >= 0, start + " is gone"); return html[i..(html.IndexOf("\n}", i, StringComparison.Ordinal) + 2)]; }
+            var drop = html.IndexOf("\nfunction dropShows(", StringComparison.Ordinal);
+            var js = "let window1 = 'deformed', showKey = '', colourDirty = false, pointsDirty = false, ptsTex = null, contour, baseColour, legend, dview, loadMap, jointLoads, gl = {deleteTexture() {}}, glLost = false; const gone = [], shows = new Map(), bent = {buf: null, on: false, lines: null}, showKeyOf = () => window1, pointTexture = () => ({}), uploadPoints = () => {}, dropBuf = b => gone.push(b.of), buildColours = () => { bent.on = window1 === 'deformed'; bent.buf = bent.on ? {of: window1} : null; };" +
+                html[drop..html.IndexOf('\n', drop + 1)] + Fn("function useShow(") + "\nconst said = []; for (const w of ['deformed', 'plain', 'deformed', 'plain', 'deformed']) { window1 = w; useShow(new Set()); said.push(bent.on ? bent.buf.of : 'straight'); } dropShows(); console.log(said.join(' ') + ' ' + gone.length);";
+            if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
+            Check(said == "deformed straight deformed straight deformed 0", said);
         });
         yield return ("extras: a lightweight concrete's creep and shrinkage go by its code's own factors (2027-01-01)", () =>
         {
@@ -331,8 +340,8 @@ static class ExtrasTests
                 "for (const g of ['LC8 to LC16', 'LC20 to LC80']) r.push((end(2, {CementType: '42.5N', LtwtGrade: g, LtwtDensity: '2200'}, 'CEB-FIP 2010') / end(2, {CementType: '42.5N'}, 'CEB-FIP 2010')).toFixed(3));\n" +
                 "console.log(r.join(' '));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return; // a PC without node; GitHub's runners have it
-            // 11.3.3 (2) raises the drying part of the shrinkage only, by 1.5 and 1.2.
-            Check(said == "0.832 0.640 1.460 1.184 1.300 1.000", said);
+            // 11.3.3 (2) raises the drying part only; ETABS 23.2 puts 1.5 and 1.2 on the whole (0.000822 and 0.000657, gap 85, 2027-01-02).
+            Check(said == "0.832 0.640 1.500 1.200 1.300 1.000", said);
         });
         yield return ("extras: an arc of SAP2000's general reference line has as many steps as SAP2000 draws (four arcs of 26.3, read 2027-01-01)", () =>
         {
@@ -354,7 +363,8 @@ static class ExtrasTests
                 "const r = eteMergedAreas([sq('F1@L1', 0, 0), sq('F2@L1', 6, 0), sq('F3@L1', 0, 6), sq('F4@L1', 30, 0), sq('F5@L1', 12, 0, 'S2'), sq('F1@L2', 0, 0), sq('F2@L2', 6, 0)]);\n" +
                 "console.log(r.map(([l, o]) => l.map(x => x.name).sort().join('+') + ':' + o.length).join(' '));";
             if (SapTableFormatTests.Node(js) is not { Length: > 0 } said) return;
-            Check(said == "F1@L1+F2@L1+F3@L1:6 F1@L2+F2@L2:4", "merged: " + said);
+            // ETABS keeps the corners on a straight side: two slabs of four corners gave one of six (MERGE1, saved by ETABS 23.2, 2027-01-02).
+            Check(said == "F1@L1+F2@L1+F3@L1:8 F1@L2+F2@L2:6", "merged: " + said);
         });
         yield return ("extras: Export to XML File writes a section as the program's own property libraries have it, and our import reads the same size back (2027-01-01)", () =>
         {

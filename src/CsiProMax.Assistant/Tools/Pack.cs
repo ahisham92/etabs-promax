@@ -349,7 +349,8 @@ public static class Pack
         // manifest so the Viewer lists them and asks for the load case it shows.
         if (later is not null && withTables)
             manifest["deferred"] = new JsonArray(known.Where(t => !t.Empty && later(t)).DistinctBy(t => t.Key).Select(t => (JsonNode)t.Name).ToArray());
-        wanted.AddRange(known.Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) || DesignResults.IsWallTable(t.Name))));
+        // SAP2000's shell design comes after the first results are on the model: 54 s on S1, 144,648 rows (the coordinator for Ahmed, 2027-01-02).
+        wanted.AddRange(known.Where(t => !t.Empty && (DesignResults.IsDesignTable(t.Name) || DesignResults.IsWallTable(t.Name)) && !(quick && IsSapShellDesign(t.Name))));
         wanted.AddRange(DesignListedEmpty(known, e.Program));
         // Not a table read when it is opened: a large SAP2000 run read its joint and frame results here once more, 145 s of a
         // real model's 12 minutes (P01, 2026-12-24).

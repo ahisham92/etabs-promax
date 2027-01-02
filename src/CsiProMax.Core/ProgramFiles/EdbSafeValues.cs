@@ -43,6 +43,9 @@ public static class EdbSafeValues
     static readonly string[] CreepFrom = ["From Material Properties", "User Specified"];
     const string Creep = "Creep and Shrinkage Option", Age = "Age";
     internal const int CrackAge = 4, CreepUser = 8;
+    /// <summary>A field's place in a record of this format: SAFE 22.7's 7 has one more whole number after the kind (2 in every file), the rest in format 4's order. Two
+    /// of SAFE 22.7's own rafts have cracked cases of both terms in it, with the forms' 30 iterations, 0.005, creep 2, shrinkage 0.0005 and aging 0.8 (2027-01-02).</summary>
+    internal static Value CrackItem(Value record, int at) => record.Items![at + (record.Format == 7 && at > 0 ? 1 : 0)];
     const string OptionU2 = "Nonlinear Option for U2", Plate = "Two Dimensional Only";
     // The forms' own tables by their whole names: SAFE's line springs have a table of the model too, of the same name.
     const string Slabs = SafeKept.Prefix + SafeKept.Slabs, CrackedCase = SafeKept.Prefix + SafeKept.CrackedCase, LineSprings = SafeKept.Prefix + SafeKept.LineSprings, Modeling = SafeKept.Prefix + SafeKept.Modeling;
@@ -116,12 +119,12 @@ public static class EdbSafeValues
             if (c.Field("Name")?.Text is { } name && CrackOf(c) is { } k && k.Items![0].Number is > 0 and < 3 and var kind)
             {
                 var row = Named(new() { ["Cracking Analysis"] = Cracks[kind] }, name);
-                foreach (var (at, field) in Crack.Take(kind == 2 ? 5 : 2)) row[field] = E2kText.Number(k.Items[at].Kind == Kind.Double ? k.Items[at].Double : k.Items[at].Number);
+                foreach (var (at, field) in Crack.Take(kind == 2 ? 5 : 2)) row[field] = E2kText.Number(CrackItem(k, at) is { Kind: Kind.Double } real ? real.Double : CrackItem(k, at).Number);
                 if (kind == 2)
                 {
-                    var user = k.Items[CreepUser].Number != 0;
+                    var user = CrackItem(k, CreepUser).Number != 0;
                     row[Creep] = CreepFrom[user ? 1 : 0];
-                    if (!user) row[Age] = E2kText.Number(k.Items[CrackAge].Double);
+                    if (!user) row[Age] = E2kText.Number(CrackItem(k, CrackAge).Double);
                 }
                 rows.Add(new(CrackedCase, name, row));
             }
@@ -202,8 +205,8 @@ public static class EdbSafeValues
     }
 
     /// <summary>
-    /// The steps that make the file say what the model does. A value the file has no known place for (a load case's floor
-    /// cracking in SAFE 22.7) makes no step: it stays beside the file (SafeKept.Write).
+    /// The steps that make the file say what the model does. A value the file has no known place for (a hyperstatic
+    /// case's three points) makes no step: it stays beside the file (SafeKept.Write).
     /// </summary>
     /// <param name="renamed">Line springs renamed in the same save, the file's name to the new one.</param>
     /// <param name="beams">The beams' overwrites, which come last of all steps; false, everything else.</param>
@@ -259,8 +262,8 @@ public static class EdbSafeValues
             if (r.Table == CaseMore ? !EdbCaseMore.Same(got.GetValueOrDefault((r.Table, r.Name)), r.Values) : Holds(back, r.Table) && !Same(got.GetValueOrDefault((r.Table, r.Name)), r.Values)) yield return $"read back: {(r.Name.Length > 0 ? r.Name + "'s " : "")}{r.Table.Replace(SafeKept.Prefix, "", StringComparison.Ordinal)} values are not in the file";
     }
 
-    /// <summary>False for a floor cracking record of another format than SAFE 20.1's (SAFE 22.7's has two fields more): it stays beside the file.</summary>
-    static bool Holds(ProgramModel file, string table) => table == CrackedCase ? file.Section(6).All("CrackSec").Any(k => k.Format is 4 or 5)
+    /// <summary>False for a floor cracking record of a format not seen in SAFE 20.1, 20.3 or 22.7: it stays beside the file.</summary>
+    static bool Holds(ProgramModel file, string table) => table == CrackedCase ? file.Section(6).All("CrackSec").Any(k => k.Format is 4 or 5 or 7)
         : !table.StartsWith(Sections, StringComparison.Ordinal) || table is Sections + "Concrete Tee" or Sections + "Concrete L" || ColumnShapes.ContainsValue(table[Sections.Length..]);
 
     /// <summary>The model's rows with only the fields the file has a place for, and none at its default.</summary>
@@ -320,7 +323,7 @@ public static class EdbSafeValues
     internal const int FirstThickness = 34;
     /// <summary>Where a slab property says it is orthotropic: format 8 (SAFE 20.1) and format 10 (SAFE 22.7).</summary>
     internal static int? Flag(Value s) => (s.Format switch { 8 => 37, 10 => 39, _ => 0 }) is > 0 and var at && s.Items?.Count > at && Enumerable.Range(FirstThickness, 3).All(i => s.Items[i].Kind == Kind.Double) ? at : null;
-    internal static Value? CrackOf(Value loadCase) => loadCase.All("CrackSec").FirstOrDefault(k => k.Format is 4 or 5 && k.Items is { Count: > 9 }); // SAFE 20.3's 5 is 4 with one more number after the aging
+    internal static Value? CrackOf(Value loadCase) => loadCase.All("CrackSec").FirstOrDefault(k => k.Format is 4 or 5 && k.Items is { Count: > 9 } || k.Format == 7 && k.Items is { Count: > 10 }); // SAFE 20.3's 5 is 4 with one more number after the aging
     internal static List<Value>? Dof(ProgramModel file) => file.Section(1).All("RunArray").ToList() is [var run] && run.Field("ActiveDOF")?.Items is { Count: 6 } d ? d : null;
     internal static List<Value>? Run(ProgramModel file) => file.Section(1).All("RunArray").ToList() is [{ Format: 11, Items: { Count: > RunRigid } run }] && run[RunRigid].Kind == Kind.Int32 && run[RunOffsets].Kind == Kind.Byte ? run : null;
 
@@ -538,13 +541,14 @@ public sealed partial class EdbEdits
     public void SetFloorCracking(string name, IReadOnlyDictionary<string, string> row)
     {
         var c = Model.Section(6).All("LoadCase").FirstOrDefault(p => p.Field("Name")?.Text == name) ?? throw NoTemplate($"load case {name}");
-        var k = EdbSafeValues.CrackOf(c) ?? throw NoTemplate($"load case {name}'s floor cracking record of format 4");
+        var k = EdbSafeValues.CrackOf(c) ?? throw NoTemplate($"load case {name}'s floor cracking record of a known format");
+        if (k.Format == 7) NotProven($"load case {name}: floor cracking analysis in SAFE 22.7's file");
         k.Items![0].Number = EdbSafeValues.CrackKind(row.GetValueOrDefault("Cracking Analysis"));
-        if (EdbSafeValues.CreepOption(row) is >= 0 and var user) k.Items[EdbSafeValues.CreepUser].Number = user;
-        if (E2kText.TryNumber(row.GetValueOrDefault("Age"), out var age)) SetDouble(k.Items[EdbSafeValues.CrackAge], age);
+        if (EdbSafeValues.CreepOption(row) is >= 0 and var user) EdbSafeValues.CrackItem(k, EdbSafeValues.CreepUser).Number = user;
+        if (E2kText.TryNumber(row.GetValueOrDefault("Age"), out var age)) SetDouble(EdbSafeValues.CrackItem(k, EdbSafeValues.CrackAge), age);
         foreach (var (at, field) in EdbSafeValues.CrackFields)
             if (E2kText.TryNumber(row.GetValueOrDefault(field), out var v))
-                if (k.Items[at].Kind == Kind.Double) SetDouble(k.Items[at], v); else k.Items[at].Number = (long)Math.Round(v);
+                if (EdbSafeValues.CrackItem(k, at) is { Kind: Kind.Double } real) SetDouble(real, v); else EdbSafeValues.CrackItem(k, at).Number = (long)Math.Round(v);
         Changed();
     }
 }

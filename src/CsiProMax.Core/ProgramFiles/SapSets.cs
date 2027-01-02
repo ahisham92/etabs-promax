@@ -54,6 +54,18 @@ static class SapSets
         new("SteadyOpt", "", 45, (2, "Magnitude"), (1, "Phases"), (3, "All")), new("PSD", "", 49, (1, "RMS"), (2, "PSD")), new("Multistep", "", 53, Steps),
     ];
     static readonly Choice Sort = new("SortOrder", "Sort", 0, (1, "Elem, Cases"), (2, "Cases, Elem"));
+    /// <summary>The two options a set of cases to run keeps (NSET1, saved by SAP2000 26.3 on 2027-01-02): when the analysis window is shown, -1 never, 0 always, else
+    /// after that many seconds; and when the messages are.</summary>
+    static readonly Choice Messages = new("ShowMsgOpt", "Messages", 0, (0, "Only if Errors"), (1, "If Errors or Warnings"), (2, "Always"));
+    static string? MonitorWord(long n) => n switch { < -1 => null, -1 => "Never Show", 0 => "Always Show", _ => "Show After " + n.ToString(CultureInfo.InvariantCulture) + " Seconds" };
+    static long? MonitorNumber(string word)
+    {
+        if (word.Length == 0 || word.Equals("Always Show", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (word.Equals("Never Show", StringComparison.OrdinalIgnoreCase)) return -1;
+        var w = word.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return w.Length == 4 && w[0].Equals("Show", StringComparison.OrdinalIgnoreCase) && w[1].Equals("After", StringComparison.OrdinalIgnoreCase) && w[3].StartsWith("Second", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(w[2], NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
+    }
     /// <summary>What a set picks beside its tables: the word, the two numbers of its record and the list its place is in.</summary>
     static readonly (string Word, long First, long Type, string List)[] Picks = [("LoadPattern", 1, 1, "LoadPatterns"), ("LoadCase", 1, 2, "LoadCases"), ("VWNamedSet", 1, 6, "EnergyNamedSets"), ("Combo", 2, 11, "Combinations")];
 
@@ -99,10 +111,10 @@ static class SapSets
                     if (sets.Find(s => s.Kind == SapPushover.KindOf(At(set.General, "PlotType")) && s.Name.Equals(At(set.General, "ParamName"), StringComparison.OrdinalIgnoreCase)) is not { } own) continue;
                     (set.General["PlotType"], set.General["ParamName"]) = (SapPushover.Now(At(set.General, "PlotType")), own.Name);
                 }
-                // SAP2000 says the window's options on the first case's row alone.
+                // SAP2000 says the window's options on the first case's row alone; where nothing is said they are Always Show and Only if Errors.
                 if (kind == Runs)
                     for (var i = 0; i < set.Rows.Count; i++)
-                        if (i == 0) (set.Rows[i].Row["MonitorOpt"], set.Rows[i].Row["ShowMsgOpt"]) = ("Always Show", "Only if Errors");
+                        if (i == 0) (set.Rows[i].Row["MonitorOpt"], set.Rows[i].Row["ShowMsgOpt"]) = (MonitorWord(MonitorNumber(At(set.Rows[i].Row, "MonitorOpt"))!.Value)!, Messages.Word(Messages.Number(At(set.Rows[i].Row, "ShowMsgOpt"))!.Value)!);
                         else { set.Rows[i].Row.Remove("MonitorOpt"); set.Rows[i].Row.Remove("ShowMsgOpt"); }
                 foreach (var r in g) gone.UnionWith(r.Items);
                 sets.Add(SapPushover.Is(kind) ? SapPushover.Full(set, SapPushover.Metre(names("PROGRAM CONTROL", "CurrUnits").FirstOrDefault() ?? "")) : set);
@@ -142,9 +154,8 @@ static class SapSets
         if (SapPushover.Is(set.Kind)) return SapPushover.Fits(set, field => names("FUNCTION - RESPONSE SPECTRUM*", field));
         bool Known(IEnumerable<Choice> choices, Dictionary<string, string> r) => choices.All(c => c.Number(At(r, c.Field)) is not null);
         bool Case(Dictionary<string, string> r, string field) => names("LOAD CASE DEFINITIONS", "Case").Contains(At(r, field));
-        // Only the two options of the save are known: always shown, and the messages only if there are errors.
         if (set.Kind == Runs)
-            return set.Rows.All(r => Case(r.Row, "LoadCase") && At(r.Row, "Action").ToUpperInvariant() is "RUN" or "DO NOT RUN" && At(r.Row, "MonitorOpt") is "" or "Always Show" && At(r.Row, "ShowMsgOpt") is "" or "Only if Errors");
+            return set.Rows.All(r => Case(r.Row, "LoadCase") && At(r.Row, "Action").ToUpperInvariant() is "RUN" or "DO NOT RUN" && MonitorNumber(At(r.Row, "MonitorOpt")) is not null && Messages.Number(At(r.Row, "ShowMsgOpt")) is not null);
         if (set.Kind == Pushes) return names("LOAD CASE DEFINITIONS", "Case@NonStatic").Contains(At(g, "Case")) && SapPushover.PlotNumber(At(g, "PlotType")) is not null;
         bool Function(string name) => names("FUNCTION - PLOT FUNCTIONS", "PlotFunc").Contains(name);
         if (set.Kind == Prints)
@@ -183,13 +194,13 @@ static class SapSets
         if (kind == Runs)
         {
             var (cases, actions) = (v.Field("Cases")?.Items ?? [], v.Field("Actions")?.Items ?? []);
-            if (cases.Count == 0 || cases.Count != actions.Count || v.Items![^1].Bytes.Any(x => x != 0)) return null;
+            if (cases.Count == 0 || cases.Count != actions.Count) return null;
             for (var i = 0; i < cases.Count; i++)
             {
                 var r = Add(0);
                 Put(r, "LoadCase", Name("LoadCases", cases[i].Number));
                 Put(r, "Action", actions[i].Number switch { 1 => "Run", 0 => "Do Not Run", _ => null });
-                if (i == 0) (r["MonitorOpt"], r["ShowMsgOpt"]) = ("Always Show", "Only if Errors");
+                if (i == 0) { Put(r, "MonitorOpt", MonitorWord(v.Field("Monitor")!.Number)); Put(r, "ShowMsgOpt", Messages.Word(v.Field("Messages")!.Number)); }
             }
             return ok ? set : null;
         }
@@ -277,7 +288,8 @@ static class SapSets
             v.Field("NumCases")!.Number = set.Rows.Count;
             Fill(v.Field("Cases")!, set.Rows.Select(r => Int(place("LoadCases", At(r.Row, "LoadCase")))));
             Fill(v.Field("Actions")!, set.Rows.Select(r => Int(At(r.Row, "Action").Equals("Run", StringComparison.OrdinalIgnoreCase) ? 1 : 0)));
-            v.Items[^1].Bytes = new byte[8];
+            v.Field("Monitor")!.Number = MonitorNumber(At(g, "MonitorOpt"))!.Value;
+            v.Field("Messages")!.Number = Messages.Number(At(g, "ShowMsgOpt"))!.Value;
             return;
         }
         if (set.Kind == Prints)

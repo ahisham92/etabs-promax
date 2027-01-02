@@ -317,9 +317,11 @@ public static partial class EdbModel
     // What ETABS worked out for an object itself, for its Information form: a frame's automatic end offsets as shares of its length (the file
     // keeps them beside AutoOffset: C2 of C1.EDB, 4000 long, 0 and 0.15 = the 600 deep beam on top) and the rebar ratio of its design for the creep
     // analysis (0.023565 on C2, 0.0025 on wall W1), by its GUID with the section it had, as Designed above.
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Section, double? I, double? J, double Rebar)> WorkedOutByProgram = new(StringComparer.OrdinalIgnoreCase);
+    // With them the design procedure it gives the frame (its own or the user's): a beam under a deck is a Composite Beam Design by ETABS's own
+    // choice, which its section does not say (103-etabs-composite-beam-design, 2027-01-02).
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Section, double? I, double? J, double Rebar, string? Procedure, string? Size)> WorkedOutByProgram = new(StringComparer.OrdinalIgnoreCase);
 
-    static void WorkedOutKeep(Value record, string? section, bool frame)
+    static void WorkedOutKeep(Value record, string? section, bool frame, string? size = null)
     {
         if (record.Field("Guid")?.Text is not { Length: > 0 } guid) return;
         double? i = null, j = null;
@@ -329,15 +331,16 @@ public static partial class EdbModel
         var (user, list) = frame ? (5, 22) : (6, 31);
         if (record.Field("RebarRatio") is { Class: "FrameRebarRatio" or "ShellRebarRatio", Items: { } r } && r.Count > list && r[user].Number == 0 && r[list].Items is { Count: > 0 } ratios) rebar = ratios[0].Double;
         if (i is not (>= 0 and < 1) || j is not (>= 0 and < 1)) i = j = null;
-        if (i is null && !(rebar > 0)) { WorkedOutByProgram.TryRemove(guid, out _); return; }
+        var procedure = !frame || record.Items is not { Count: > EdbEdits.FDesignProcedure } f ? null : Array.Find(DesignChoices.Procedures, p => p.Number == Math.Abs(f[EdbEdits.FDesignProcedure].Number)).Name;
+        if (i is null && !(rebar > 0) && procedure is null && size is null) { WorkedOutByProgram.TryRemove(guid, out _); return; }
         if (WorkedOutByProgram.Count > 300000) WorkedOutByProgram.Clear();
-        WorkedOutByProgram[guid] = (section ?? "", i, j, rebar > 0 ? rebar : 0);
+        WorkedOutByProgram[guid] = (section ?? "", i, j, rebar > 0 ? rebar : 0, procedure, size == section ? null : size);
     }
 
     /// <summary>A frame's automatic end offsets as shares of its length, and the rebar ratio of an object's design, as ETABS 23.2 worked them out and
     /// kept them in the file last read; null when the file has none or the object has another section since. Gap 103, 2027-01-01.</summary>
-    public static (double? I, double? J, double Rebar)? WorkedOut(string guid, string? section) =>
-        WorkedOutByProgram.TryGetValue(guid, out var x) && x.Section == (section ?? "") ? (x.I, x.J, x.Rebar) : null;
+    public static (double? I, double? J, double Rebar, string? Procedure, string? Size)? WorkedOut(string guid, string? section) =>
+        WorkedOutByProgram.TryGetValue(guid, out var x) && x.Section == (section ?? "") ? (x.I, x.J, x.Rebar, x.Procedure, x.Size) : null;
 
     /// <summary>What a composite beam's overwrites form starts at from the design's own preferences: the long term share of the live load of
     /// IS 11384 (E7-IS-form-as-opened, 2026-12-31: 23, in blue, as its preference). The preference is a percentage, the overwrite a share.</summary>

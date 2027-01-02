@@ -94,6 +94,7 @@ public sealed partial class EdbEdits
         var shell = FindArea(area);
         SetDouble(shell.Field("RibX") ?? throw Refused($"the rib location of area {area}, whose record is of a version no save shows it in"), x);
         SetDouble(shell.Field("RibY")!, y);
+        NotProven($"the rib location of area {area}"); // SAFE only: ETABS's place of it in the same record (2027-01-02)
         Changed();
     }
 

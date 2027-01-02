@@ -1,3 +1,5 @@
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
 using CsiProMax.ProgramFiles;
 using CsiProMax.S2k;
@@ -71,6 +73,26 @@ static class SapFileExportTests
             var said = made.Notes.FirstOrDefault(n => n.StartsWith("NOT IN THE FILE", StringComparison.Ordinal)) ?? "";
             foreach (var word in new[] { "joint springs (1)", "frame property modifiers (1)", "frame releases (1)" })
                 if (!said.Contains(word, StringComparison.Ordinal)) throw new Exception($"no \"{word}\" in: {string.Join("\n", made.Notes)}");
+        });
+        yield return ("sap2000 files: the view knows which way a partly held joint is held, a joint spring's directions and what stands on springs (gap 102, 2027-01-02)", () =>
+        {
+            var m = S2kReader.Read(Small.Replace("END TABLE DATA", """
+                TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+                   Joint=1   U1=No   U2=Yes   U3=No   R1=No   R2=No   R3=No
+
+                TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
+                   Joint=2   CoordSys=Local   U1=0   U2=0   U3=5000   R1=200   R2=0   R3=0
+
+                TABLE:  "FRAME SPRING ASSIGNMENTS"
+                   Frame=1   Type=Simple   Stiffness=20000   SimpleType="Tension and Compression"   Dir1Type="Object Axes"   Dir=2
+
+                END TABLE DATA
+                """)).Model;
+            var drawn = Pack.Build(new OfflineEtabs(m), [], [], [], null, null, withTables: false).Content["model"]!;
+            var held = drawn["supports"]?.ToJsonString() ?? "no supports"; var words = drawn["display"] ?? new System.Text.Json.Nodes.JsonObject();
+            Check(words["sprung"] is not null && words["onSprings"] is not null, "display: " + words.ToJsonString());
+            Check(held.Contains("\"other\",null,\"010000\"", StringComparison.Ordinal), held);
+            Check(words["sprung"]!.ToJsonString().Contains("\"001100\"", StringComparison.Ordinal) && words["onSprings"]!.ToJsonString() == "[\"f|1\"]", words.ToJsonString());
         });
         yield return ("sap2000 files: SASSI needs frames that are not meshed, and says SAP2000's own words when they are", () =>
         {
