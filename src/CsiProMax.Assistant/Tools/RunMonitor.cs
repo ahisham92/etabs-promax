@@ -286,7 +286,7 @@ public static class RunLog
             "Check that a licence is free (no other copy holds it, the licence server is reachable), then run again."),
         new("unstable", "error", ["UNSTABLE", "ILL-CONDITIONED", "ILL CONDITIONED", "STRUCTURE IS UNSTABLE"],
             "The program found the structure unstable or ill-conditioned: some part of it can move without anything resisting.",
-            "Look for a missing support, a member pinned at both ends with nothing else holding it, a joint that touches nothing, or a section or material with zero stiffness. The instability check below lists what it found; Show on model selects it."),
+            "Look for a missing support, a member pinned at both ends with nothing else holding it, a joint that touches nothing, or a section or material with zero stiffness. If the instability check found the place, it is listed below and Show on model selects it; if nothing is listed, the lowest modes and the largest displacements show what moves."),
         new("mechanism", "error", ["MECHANISM", "NEGATIVE STIFFNESS", "NEGATIVE EIGENVALUE", "NEGATIVE DIAGONAL", "ZERO STIFFNESS"],
             "Part of the model is a mechanism, or a member's stiffness became zero or negative (in a P-Delta or nonlinear case, buckling).",
             "Check releases at both ends of members, joints held only by pins, and very slender members under large axial load. For P-Delta cases, check that the gravity load is not more than the structure can carry."),
