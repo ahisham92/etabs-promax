@@ -745,6 +745,28 @@ static class SapRunTests
         }, "solved-sap-pattern"));
         yield return ("sap2000's own run: layered, thick and thin shells warmed, strained and bent by a joint pattern at one corner, in linear and nonlinear cases, are SAP2000's own (RS27, 26.3, 2027-01-01)", () =>
             Each10((folder, model, solved) => Rarer("RS27", folder, solved, ["W1", "W1H", "W2", "W3", "W3A", "W3H", "W3T", "W3TH", "WB", "WM", "WP", "WPT", "WS", "WST"], null, rounded: true), "solved-sap-bent"));
+        yield return ("sap2000's own run: pressure on the edges of three-cornered planes, thick shells bent in nonlinear cases, warmed layered shells in time histories and frames that hardly change along their length are SAP2000's own (RS31, 26.3, 2027-01-02)", () =>
+            Each10((folder, model, solved) =>
+            {
+                Rarer("RS31", folder, solved, ["X1-1", "X3-1", "X11-1", "X21-1", "S1", "S2", "L1", "L2"], null, rounded: true);
+                var (f, given) = Table(folder, "AreaJointForcePlane"); int same = 0; var odd = new List<string>();
+                foreach (var g in given.GroupBy(r => r[Array.IndexOf(f, "LoadCase")]))
+                {
+                    var read = solved.PlaneForces(g.Key) ?? throw new Exception($"{g.Key} is not worked out");
+                    string[] elm = read.Texts.First(t => t.Name == "Elm").Values, point = read.Texts.First(t => t.Name == "PointElm").Values;
+                    foreach (var way in new[] { "F1", "F2", "F3" })
+                    {
+                        var c = Array.IndexOf(f, way); var v = read.Numbers.First(t => t.Name == way).Values; var most = g.Max(r => Math.Abs(Num(r[c])));
+                        foreach (var r in g)
+                        {
+                            var i = Enumerable.Range(0, read.Rows).Single(k => elm[k].Trim() == r[0] && point[k].Trim() == r[1]);
+                            if (Math.Abs(Num(r[c]) - v[i]) <= 1e-9 + 2e-6 * most + Half(r[c])) same++; else odd.Add($"{g.Key} {r[0]} {r[1]} {way}: {v[i]:R}, SAP2000 gave {r[c]}");
+                        }
+                    }
+                }
+                Console.WriteLine($"      RS31 planes: {same:N0} same, {odd.Count} differ");
+                Check(odd.Count == 0 && same > 500, $"{odd.Count} differ{Few(odd)}");
+            }, "solved-sap-hard"));
         yield return ("etabs's own run: spectrum cases with another damping than their function's, in two directions and with none, are ETABS's own (RX8, 23.2, 2027-01-01)", () =>
         {
             var here = Path.Combine(Path.GetTempPath(), "cpm-rx8-" + Guid.NewGuid().ToString("N")[..8]);

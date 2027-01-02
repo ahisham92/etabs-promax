@@ -493,9 +493,9 @@ internal sealed partial class SolvedResults
 
     internal string? KindOf(string call, string loadCase)
     {
-        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history shows the warmth of a pattern it does not have, and
-        // a nonlinear case that of layers which warmth stretches differently in another way (RS18 and RS19, 26.3, 2027-01-01)
-        if (call is "AreaStressShell" or "AreaStrainShell" && _y.Case(loadCase)?.Code is 502 or 505 or 506 or 509 && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
+        // SAP2000's own stresses and strains of a warmed layered shell are not those its forces come from: a history takes the shell's loads in another way (SolvedMembers.Shell.InHistory,
+        // 2027-01-02), and a nonlinear case the warmth of layers it stretches differently in a way not found (RS18 and RS19, 26.3, 2027-01-01)
+        if (call is "AreaStressShell" or "AreaStrainShell" && (_y.Case(loadCase)?.Code is 502 or 509 || !_sap && _y.Case(loadCase)?.Code is 505 or 506) && WarmedLayers is (true, var uneven) && (uneven || _y.Case(loadCase)?.Code != 502)) return null;
         if (IsShell(call) && Cracked(loadCase)) return null;
         if (_y.Case(loadCase) is { HasResults: true, Code: 502 or 509 }) return HasEverySteps(call, loadCase) ? Kept : null;
         // rigid in the modes too, and in what is made of them (RS6 and RS8, SAP2000 26.3, 2027-01-01)
@@ -1387,7 +1387,7 @@ internal sealed partial class SolvedResults
         var (frames, corners) = kept is not null ? StateOf(kept, step) : WorkOf(c);
         (double[] I, double[] J)[] ends = [];
         if (kept is { Differ.Count: > 0 } && call is "FrameForce" or "FrameJointForce") lock (_lock) ends = _y.GetFrameEndForces(c, step) ?? [];
-        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null };
+        var shells = new SolvedShells(_m, _way.Ties, _way.Thick) { Nonlinear = kept is not null, History = _sap && call is "AreaStressShell" or "AreaStrainShell" && loads is not null };
         string? failed = null;
         Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, l.Parts.Count), range =>
         {
