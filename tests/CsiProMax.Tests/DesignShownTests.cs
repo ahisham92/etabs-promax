@@ -164,6 +164,11 @@ static class DesignShownTests
             Equal("1:1600/333/333 1:1600/333/333 1:1600/333/333 2:1600/333/333 2:1600/333/333 2:1600/333/333 3:1600/1533/1384 3:1600/608/459 3:2421/1533/1384 4:1600/1533/1384 4:1600/588/439 4:2896/1533/1384 5:1600/1355/1302 5:1600/494/442 5:2554/1355/1302 6:1600/1355/1302 6:1600/474/421 6:2665/1355/1302", Form("2"), "column 2");
             Equal("1:1600/333/333 1:1600/333/333 1:1600/333/333 2:1600/333/333 2:1600/333/333 2:1600/333/333 3:1600/1533/1385 3:1600/607/459 3:2390/1533/1385 4:1600/1533/1385 4:1600/589/441 4:2766/1533/1385 5:1600/1355/1302 5:1600/493/441 5:2525/1355/1302 6:1600/1355/1302 6:1600/475/423 6:2569/1355/1302", Form("12"), "column 12");
             Check(rows.Any(r => V(r, "VMajCombo") == "DCON3 (Sp)") && !rows.Any(r => r.Any(v => v.Contains('~'))) && said.Count == 0, "the combinations keep their own names");
+            // Rows of the design for all combinations, answered again for one of them, are never taken (the PC's Run of DM, 2027-01-02), and the kept reads are forgotten.
+            sap = new ColumnSap(lines) { Stale = true };
+            try { Read(); Check(false, "the governing rows were taken for each combination"); } catch (EtabsException ex) { Check(ex.Message.Contains("alone", StringComparison.Ordinal), ex.Message); }
+            var source = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Sap2000/SapColumnCombos.cs"));
+            Check(source.IndexOf("PackSession.Forget(link);", StringComparison.Ordinal) is var forgot and > 0 && forgot < source.IndexOf("var one = link.ReadTable(", StringComparison.Ordinal), "a table read before in the Run is read anew");
             // Left open after the Run: as it was before.
             sap = new ColumnSap(lines); Read(restore: true);
             Check(sap.Api.Auto && sap.Api.Made.Count == 0 && sap.Api.On.Count == 6 && sap.Api.Designed == 7, $"SAP2000 is left with its own combinations: {sap.Api.Auto} {sap.Api.Made.Count} {sap.Api.On.Count} {sap.Api.Designed}");
@@ -225,9 +230,10 @@ static class DesignShownTests
     sealed class ColumnSap(List<string[]> lines) : TesterBugTests.Forward(new MemoryEtabs())
     {
         public ColumnSapApi Api { get; } = new();
+        public bool Stale { get; init; }
         public override object? Raw(string what, Func<dynamic, object?> work) => work(new ColumnSapApi.Model(Api));
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) =>
-            new(lines[0][1..], [.. lines.Where(l => l[0] == Api.Shown).Select(l => l[1..].Select(v => Api.Shown != "all" && v.StartsWith("DCON", StringComparison.Ordinal) ? "CPM~" + v : v).ToArray())]);
+            new(lines[0][1..], [.. lines.Where(l => l[0] == (Stale ? "all" : Api.Shown)).Select(l => l[1..].Select(v => !Stale && Api.Shown != "all" && v.StartsWith("DCON", StringComparison.Ordinal) ? "CPM~" + v : v).ToArray())]);
     }
 }
 

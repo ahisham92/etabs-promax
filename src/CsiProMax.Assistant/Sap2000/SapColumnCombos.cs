@@ -62,7 +62,11 @@ internal static class SapColumnCombos
                 if (i > 0) Must(link, "leave a combination out of the design", m => m.DesignConcrete.SetComboStrength(Mark + names[i - 1], false));
                 Must(link, $"design for {names[i]} alone", m => m.DesignConcrete.SetComboStrength(Mark + names[i], true));
                 Must(link, $"design for {names[i]} alone", m => m.DesignConcrete.StartDesign());
-                tables.Add((names[i], link.ReadTable(table.Key, null, null)));
+                // A table read before in the Run is answered from what was kept: the design for all combinations came back six times (the PC's Run of DM, 2027-01-02).
+                PackSession.Forget(link);
+                var one = link.ReadTable(table.Key, null, null);
+                if (Another(one, names, Mark + names[i]) is { } other) throw new EtabsException($"SAP2000's table names {other} after a design for {names[i]} alone");
+                tables.Add((names[i], one));
                 if (clock.Elapsed * ((double)names.Length / (i + 1)) > most && i + 1 < names.Length)
                 {
                     said.Add($"The concrete columns' design information lists the governing combination of each station only: designing this model for each of its {names.Length} combinations would take SAP2000 about {clock.Elapsed.TotalSeconds * names.Length / (i + 1):0} s.");
@@ -73,6 +77,7 @@ internal static class SapColumnCombos
         }
         finally
         {
+            PackSession.Forget(link); // the last one's rows are not the design's for all combinations
             if (restore)
                 try
                 {
@@ -108,6 +113,14 @@ internal static class SapColumnCombos
         var dash = name.LastIndexOf("Summary Data", StringComparison.OrdinalIgnoreCase);
         var own = Name + (dash < 0 ? "" : name[(dash + "Summary Data".Length)..]);
         return rows.Count == 0 ? null : new JsonObject { [own] = new JsonObject { ["name"] = own, ["fields"] = new JsonArray([.. fields.Select(f => (JsonNode)f)]), ["rows"] = rows } };
+    }
+
+    /// <summary>One of the combinations designed for, in <paramref name="rows"/>, that is not <paramref name="own"/>; null when there is none: the rows are of another design then.</summary>
+    static string? Another(TableData rows, string[] names, string own)
+    {
+        var at = Enumerable.Range(0, rows.Fields.Count).Where(i => rows.Fields[i].EndsWith("Combo", StringComparison.OrdinalIgnoreCase)).ToList();
+        return rows.Rows.SelectMany(r => at.Select(i => r[i])).Distinct().FirstOrDefault(v => Array.Exists(names, n => Is(v, n)) || (v.StartsWith(Mark, StringComparison.Ordinal) && !Is(v, own)));
+        static bool Is(string v, string n) => v == n || v.StartsWith(n + " (", StringComparison.Ordinal);
     }
 
     static int At(IReadOnlyList<string> fields, string name) { for (var i = 0; i < fields.Count; i++) if (fields[i].Equals(name, StringComparison.OrdinalIgnoreCase)) return i; return -1; }
