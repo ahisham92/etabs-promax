@@ -686,7 +686,7 @@ public static class EngineRun
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
-            var (connections, surfaces) = (false, false);
+            var (connections, surfaces, columnsToo) = (false, false, false);
             if (kinds.Count > 0)
             {
                 mon.Begin("design", string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)));
@@ -720,6 +720,7 @@ public static class EngineRun
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
                     connections = Designed(designed, "connection");
                     surfaces = program.Key == CsiProgram.Sap2000.Key && Designed(designed, "concrete");
+                    columnsToo = surfaces || (program.Key == CsiProgram.Etabs.Key && Designed(designed, "concrete"));
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
@@ -1063,9 +1064,10 @@ public static class EngineRun
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
-            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02): designed one at a time in the run copy, so
+            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02) and ETABS's (F92): designed one at a time in the run copy, so
             // after all else is read and saved. The results are shown meanwhile; a large model's were shown before.
-            if (surfaces && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)) is { } columns)
+            if (columnsToo && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && (t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)
+                || t.Name.StartsWith("Concrete Column Design Summary", StringComparison.OrdinalIgnoreCase))) is { } columns)
                 try
                 {
                     if (built.Content["tables"] is JsonObject whole2 && whole2.Sum(t => (long)((t.Value?["rows"] as JsonArray)?.Count ?? 0)) < 200_000)
@@ -1076,7 +1078,7 @@ public static class EngineRun
                     Say("Reading the concrete columns' design for each combination; the results are shown");
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     var said = new List<string>();
-                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(60), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
+                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(surfaces ? 60 : 30), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
                     lock (Gate) Lines.AddRange(said);
                     Trace(folder, $"the concrete columns' design for each combination: {clock.Elapsed.TotalSeconds:0.0} s. {string.Join(" ", said)}");
                 }
