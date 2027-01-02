@@ -94,7 +94,8 @@ public sealed partial class EdbEdits
         var at = was is null ? -1 : items.FindIndex(c => c.Field("Name")?.Text == was);
         if (was is not null && at < 0) throw new InvalidDataException($"The model has no performance check {was}.");
         if (items.Where((_, i) => i != at).Any(c => c.Field("Name")?.Text == check.Name)) throw Refused($"a second performance check named {check.Name}");
-        if (check.Sets.Count == 0) throw Refused($"performance check {check.Name} with no demand set (ETABS's save showed checks with one and two)"); // ETABS itself
+        // The form takes a check with its demand sets still to be added: the count 0 and the list empty.
+        if (check.Sets.Count == 0) NotProvenInEtabs($"performance check {check.Name} with no demand set");
         if (check.Include[1] != check.Include[2]) throw Refused($"performance check {check.Name} with only one of Strain Gauges and Wall Hinges included (no save shows which is which in the file)");
         var group = List(GroupsSection, 0, "groups").FindIndex(g => g.Field("Name")?.Text == check.Group) + 1;
         if (group == 0) throw new InvalidDataException($"The model has no group {check.Group}.");

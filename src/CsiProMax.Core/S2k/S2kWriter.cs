@@ -436,7 +436,7 @@ public static class S2kWriter
             // Panel zones: SAP2000's own row, or ETABS's panel zone property the joint names.
             var pz = new Dictionary<string, string>(AssignTables.Row(pa, "Joint Panel Zone Assignments"), StringComparer.Ordinal);
             if (pz.Count == 0 && AssignTables.Row(pa, "Joint Assignments - Panel Zone").GetValueOrDefault("PanelZone") is { Length: > 0 } pzName
-                && (m.DefinitionTables?.GetValueOrDefault("Panel Zone Property Definitions") ?? []).Find(r => r.GetValueOrDefault("Name") == pzName) is { } def)
+                && (m.DefinitionTables?.GetValueOrDefault(PanelZoneDefs.Table) ?? []).Concat(PanelZoneDefs.Rows(m, PanelZoneDefs.Table)).FirstOrDefault(r => r.GetValueOrDefault("Name") == pzName) is { } def)
             {
                 var src = def.GetValueOrDefault("Source") ?? "";
                 pz["PZFrom"] = src.Contains("Link", StringComparison.OrdinalIgnoreCase) ? "Link" : src.Contains("Spring", StringComparison.OrdinalIgnoreCase) || src.Contains("User", StringComparison.OrdinalIgnoreCase) ? "User" : "Elastic";

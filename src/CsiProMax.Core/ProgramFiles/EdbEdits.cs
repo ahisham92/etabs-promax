@@ -3991,25 +3991,14 @@ public sealed partial class EdbEdits
 
     /// <summary>Gives a joint a panel zone with its properties from the column, no link, beams to the other object, axes
     /// from the column (161 of series 3: joint 22): the program added a panel zone property after the last (PZone2 beside
-    /// the template's PZone1), a copy of one with those options with new GUIDs, and the joint's field 39 names it. Only
-    /// those options are proven, so a model whose last panel zone property has other options is refused.</summary>
+    /// the template's PZone1), a copy of one with those options with new GUIDs, and the joint's field 39 names it.</summary>
     public string AddPanelZone(string joint)
     {
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
         if (record.Items![JPanelZone].Number != 0) throw Refused($"joint {joint}, which has a panel zone already");
         var zones = Model.Section(PropertiesSection).Field("PanelZones")?.Items ?? throw NoTemplate("a panel zone property");
-        var template = zones.LastOrDefault(z => Is(z, "PanelZoneProperty", 7)) ?? throw NoTemplate("a panel zone property of format 7");
-        double[] fromColumn = [0, 1, 1, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0];
-        for (var k = 0; k < fromColumn.Length; k++)
-        {
-            var v = template.Items![2 + k];
-            if ((v.Kind == Kind.Double ? v.Double : v.Number) != fromColumn[k])
-                throw Refused($"panel zone property {template.Field("Name")!.Text}, whose options are not the ones from the column the series used");
-        }
-        var zone = Fresh(template);
         var name = NextLabel(zones, "PZone");
-        SetText(zone.Field("Name")!, name);
-        zones.Add(zone);
+        SetPanelZone(name, new Dictionary<string, string> { ["Source"] = "Column" });
         record.Items[JPanelZone].Number = zones.Count;
         Changed();
         return name;

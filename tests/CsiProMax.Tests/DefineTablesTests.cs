@@ -522,7 +522,7 @@ static class DefineTablesTests
             AssignTables.Set(p1, new Dictionary<string, List<Dictionary<string, string>>> { ["Joint Panel Zone Assignments"] = [new() { ["PZFrom"] = "Elastic", ["DoublerPl"] = "0.01" }] });
             var p2 = new PointAssign { Point = m.Points[1].Name, Story = "Story2" };
             m.PointAssigns.Add(p2);
-            DefineTables.Set(m, "Panel Zone Property Definitions", "PZ1", [new() { ["Source"] = "From Link Property", ["LinkProp"] = "L1", ["Connect"] = "Braces to Other Objects" }]);
+            DefineTables.Set(m, "Panel Zone Property Definitions", "PZ1", [new() { ["Source"] = "Link", ["LinkProp"] = "L1", ["Connect"] = "Beam-Brace" }]);
             AssignTables.Set(p2, new Dictionary<string, List<Dictionary<string, string>>> { ["Joint Assignments - Panel Zone"] = [new() { ["PanelZone"] = "PZ1" }] });
             var text = CsiProMax.S2k.S2kWriter.Write(m, "a.s2k").Text;
             var er = CsiProMax.S2k.S2kWriter.Name(slab.Label, "Story1");
