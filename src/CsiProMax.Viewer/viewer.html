@@ -5912,7 +5912,7 @@ function drawScene(p, M, R, dpr, mode) {
     const pr = prog.solid; setCommon(pr, M, R, dpr, mode);
     if (buf === bufs.solidF && pr.u.uPickFill) gl.uniform1i(pr.u.uPickFill, 1); gl.uniform3fv(pr.u.uLight, flat ? [0, 0, 0] : L); gl.uniform3fv(pr.u.uFwd, flat ? [0, 0, 0] : M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, flat ? +flat : Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
-    const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS ? eS.lines && !eS.arrows ? eS.lw : 0 : etrOn() && res.mode === "contour" ? 1 : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && (!eS.fill || eS.arrows) ? 0 : 1); if (pr.u.uEtrLit) gl.uniform1f(pr.u.uEtrLit, etrLit(M, res.mode === "shell" ? "shell" : "moved")); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
+    const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS ? eS.lines && !eS.arrows ? eS.lw : 0 : etrOn() && res.mode === "contour" ? 1 : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && (!eS.fill || eS.arrows) || sapAsolidOn() ? 0 : 1); if (pr.u.uEtrLit) gl.uniform1f(pr.u.uEtrLit, etrLit(M, res.mode === "shell" ? "shell" : "moved")); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
     if (contourOn) bandsIn(pr);
     drawBuf(gl.TRIANGLES, buf, p);
   };
@@ -6152,7 +6152,7 @@ function overlay(p, g, M, T, w, h) {
   if (p.mode === "plan" && !(exFor ? extrudeOn() : opt.extrude)) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
   drawAssigns(p, g, to, T);
-  if (program === "sap2000") sapMarks(p, g, to, T);
+  if (program === "sap2000") { sapMarks(p, g, to, T); sapPathDraw(p, g, to); }
   if (opt.bbox) { g.strokeStyle = T.dark ? "#8f9aa1" : "#9aa4aa"; g.lineWidth = 1; g.setLineDash([4, 3]); const c = [0, 1, 2, 3, 4, 5, 6, 7].map(i => to([i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]]));
     for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) if (c[i][3] && c[j][3]) { g.beginPath(); g.moveTo(c[i][0], c[i][1]); g.lineTo(c[j][0], c[j][1]); g.stroke(); } g.setLineDash([]); }
   if (opt.supports && !gl) drawSupports(p, g, to, T);
@@ -8743,7 +8743,7 @@ function act(name) {
   hideMenus();
   activeView(); // menus act on the active window's display options
   if (name === "r:model" && $("colour").value === "ratio") $("colour").value = "kind"; // the undeformed shape has no design colours (F46)
-  if (name.startsWith("r:")) return setRes(name.slice(2));
+  if (name === "r:model") sapPathOn = null; if (name.startsWith("r:")) return setRes(name.slice(2));
   if (name.startsWith("vis:")) return visToggle(name.slice(4));
   if (name.startsWith("o:")) {
     const k = name.slice(2); if (k === "extrude" && exFor) { opt.extrude = extrudeOn(); exFor = null; } opt[k] = !opt[k]; if (k === "extrude") opt.extrudeA = opt.extrude;
@@ -10267,7 +10267,7 @@ function etrDrawEnergy(p, g, to, T) {
 // the scale at the right, the status line and the step buttons are those of SAP2000 26.3, from its pictures of 2026-12-31 and 2027-01-01. ----
 // opt: a diagram's fill, its colours by value, or its values; fEnv: the largest and smallest drawn together; avg, groups, smooth and shellDef:
 // the shells' averaging, the groups averaged over, continuous colours, and the deformed shape under them.
-const sapRFirst = () => ({what: "f", stress: "S11", point: "Max", plot: "diag", face: "Visible Face", opt: "fill", fEnv: true, avg: "all", groups: [], smooth: false, shellDef: false, tab: false, kind: "single", deg: 30, pos: false, from: 1, to: 1, by: 1, dots: "B"});
+const sapRFirst = () => ({arrows: false, what: "f", stress: "S11", point: "Max", plot: "diag", face: "Visible Face", opt: "fill", fEnv: true, avg: "all", groups: [], smooth: false, shellDef: false, tab: false, kind: "single", deg: 30, pos: false, from: 1, to: 1, by: 1, dots: "B"});
 const sapR = sapRFirst();
 // What kind of case a name is, as the results' own tables say it (LinStatic, LinModal, Combination...).
 const sapKinds = {of: null, by: new Map()};
@@ -10545,13 +10545,13 @@ function sapElemForm(kind) {
   const F = sapElemForms[kind], soil = kind === "soil"; if (soil ? !rwSoilRead().length : !shellFields.some(s => F.re.test(norm(s.t || "")))) return hmNone(soil ? soilLacks[0] || "The results have no soil pressures." : "The results have no such stresses.");
   let groups = sapR.groups, range; const now = () => (shellFields.find(s => s.name === res.comp) || {}), mine = () => res.mode === "shell" && (soil ? res.comp === rwSoil : F.re.test(norm(now().t || "")) || F.strain && F.strain.test(norm(now().t || ""))), strains = () => F.strain && shellFields.some(s => F.strain.test(norm(s.t || "")));
   const comps = (d, t, c) => { const re = t === "e" ? F.strain : F.re, w = t === "e" ? F.comps.map(x => x.replace(/^S/, "E").replace(/^E(1[23]|23)$/, "G$1")) : F.comps, on = w.find(x => x && norm(x) === norm(c) && sapElemField(re, x)) || w.find(x => x && sapElemField(re, x)); q(d, "#srK").innerHTML = w.map(n => n ? `<label><input type="radio" name="srP" value="${n}" ${sapElemField(re, n) ? "" : "disabled"} ${n === on ? "checked" : ""}> ${n}</label>` : "<span></span>").join(""); };
-  const rangeBox = sapRangeBox("Automatic Contour Range", "User Defined Contour Range"), def = '<label><input type="checkbox" id="srD"> Show Deformed Shape</label>', enh = w => `<label><input type="checkbox" id="srQ"> ${w}</label>`, comp = '<fieldset><legend>Component</legend><div class="srg" id="srK"></div></fieldset>';
+  const rangeBox = sapRangeBox("Automatic Contour Range", "User Defined Contour Range"), def = '<label><input type="checkbox" id="srD"> Show Deformed Shape</label>', enh = w => `<label><input type="checkbox" id="srQ"> ${w}</label>`, comp = `<fieldset><legend>Component</legend><div class="srg" id="srK"></div>${kind === "asolid" ? '<label><input type="checkbox" id="srW"> Show SMax and SMid and SMin as Arrows</label>' : ""}</fieldset>`;
   const avg = `<fieldset><legend>Stress Averaging</legend><label><input type="radio" name="srA" value="none"> None</label><label><input type="radio" name="srA" value="all"> At All Joints</label><div class="sr2"><label><input type="radio" name="srA" value="over"> Over Objects and Groups</label><button type="button" id="srS">Set Groups...</button></div></fieldset>`, misc = `<fieldset><legend>Miscellaneous Options</legend>${def}${enh("Show Continuous Contours (Enhanced Graphics)")}</fieldset>`, cr = `<fieldset><legend>Contour Range</legend>${rangeBox}</fieldset>`;
   const body = top => soil ? `${top}<fieldset><legend>Display Settings</legend>${rangeBox}${def}${enh("Show Continuous Contours")}</fieldset>` : kind !== "solid" ? top + comp + cr + avg + misc
     : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px"><div>${top}<fieldset><legend>Component Type</legend><div class="srg"><label><input type="radio" name="srT" value="s"> Solid Stresses</label><label class="${strains() ? "" : "off"}"><input type="radio" name="srT" value="e" ${strains() ? "" : "disabled"}> Solid Strains</label></div></fieldset>${comp}</div><div>${cr}${avg}${misc}</div></div>`;
   const d = sapForm(F.title, "shell", [["Max", "Envelope Max"], ["Min", "Envelope Min"]], body, kind === "solid" ? 760 : 400,
-    (d, first, set) => { const o = first ? sapRFirst() : sapR, here = !first && mine(), t = here && F.strain && F.strain.test(norm(now().t || "")) ? "e" : "s"; if (!soil) { set("srT", t); comps(d, t, here ? now().f : "S11"); set("srA", o.avg); groups = o.groups; q(d, "#srS").disabled = o.avg !== "over"; } q(d, "#srD").checked = o.shellDef; q(d, "#srQ").checked = o.smooth; sapRangePut(d, first || !here, set); if (range) range(); },
-    (d, got) => { const f = soil ? {name: rwSoil} : sapElemField(got("srT") === "e" ? F.strain : F.re, got("srP") || ""); if (f) res.comp = f.name; res.range = sapRange(d, got); Object.assign(sapR, {avg: soil ? "all" : got("srA"), groups, norm: false, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked}); shellPartsKept = null; });
+    (d, first, set) => { const o = first ? sapRFirst() : sapR, here = !first && mine(), t = here && F.strain && F.strain.test(norm(now().t || "")) ? "e" : "s"; if (!soil) { set("srT", t); comps(d, t, here ? now().f : "S11"); set("srA", o.avg); groups = o.groups; q(d, "#srS").disabled = o.avg !== "over"; } q(d, "#srD").checked = o.shellDef; q(d, "#srQ").checked = o.smooth; if (q(d, "#srW")) q(d, "#srW").checked = !!o.arrows; sapRangePut(d, first || !here, set); if (range) range(); },
+    (d, got) => { const f = soil ? {name: rwSoil} : sapElemField(got("srT") === "e" ? F.strain : F.re, got("srP") || ""); if (f) res.comp = f.name; res.range = sapRange(d, got); Object.assign(sapR, {avg: soil ? "all" : got("srA"), groups, norm: false, shellDef: q(d, "#srD").checked, smooth: q(d, "#srQ").checked, arrows: !!(q(d, "#srW") || {}).checked}); shellPartsKept = null; });
   range = sapRangeWire(d); range(); if (!soil) { d.querySelectorAll("[name=srT]").forEach(x => { x.onchange = () => comps(d, x.value, ""); }); d.querySelectorAll("[name=srA]").forEach(x => { x.onchange = () => { q(d, "#srS").disabled = x.value !== "over"; }; }); q(d, "#srS").onclick = () => sapPickGroups(groups, g => { groups = g; }); }
   return d;
 }
@@ -12026,12 +12026,14 @@ function shellArrowFields(name) {
   const t = P.tables[s.t], a = t ? col(t.fields, m[1] + "Angle" + (m[3] || ""), m[1] + "Angle") : -1; return a < 0 ? null : {t, v: col(t.fields, s.f), a, min: /min/i.test(m[2]), shear: /v/i.test(m[1])};
 }
 let shellArrowsKept = null;
+// SAP2000's Asolids take the same arrows, for SMax and SMin in the element's plane (the tick of 1404-asolid-form, 2027-01-02; the arrows themselves are not pictured). // SAP2000 itself
+const sapAsolidOn = () => program === "sap2000" && sapR.arrows && res.mode === "shell" && shellFields.find(s => s.name === res.comp && sapElemForms.asolid.re.test(norm(s.t || "")));
 // ETABS 23.2 (b5-arrows of displays-0102, 32 arrows measured 2027-01-02): in the middle of every element, in place of the fill, the largest and the smallest principal value of the
 // mean of its corners' three components, each in its own colour of a scale of these values; out of the middle where positive, into it where negative; as long as the
 // root of the value, the largest half as long as the element's shortest side. The shear's is one arrow.
 function shellArrows() {
   const sig = [res.case, res.comp, geoGen].join("\u0001"); if (shellArrowsKept && shellArrowsKept.sig === sig && shellArrowsKept.tables === P.tables) return shellArrowsKept;
-  const w = shellArrowFields(res.comp), by = new Map(), m = w && /^([FMVS])(?:Max|Min)(Top|Bot|Avg)?$/i.exec(res.comp);
+  const as = sapAsolidOn(), w = as ? {t: P.tables[as.t]} : shellArrowFields(res.comp), by = new Map(), m = as ? ["", "S", ""] : w && /^([FMVS])(?:Max|Min)(Top|Bot|Avg)?$/i.exec(res.comp);
   if (w) { const t = envOf(res.case).part === "Max" ? w.t : envRows(w.t, res.case), f = t.fields, c = caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "Point", "PointElm"), o = col(f, "UniqueName", "Unique Name", "Area", "Shell"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm"), cs = (w.shear ? ["13", "23"] : ["11", "22", "12"]).map(k => col(f, m[1] + k + (m[2] || "")));
     if (o >= 0 && j >= 0 && cs.every(i => i >= 0)) for (const r of t.rows) { if (st >= 0 && /min/i.test(r[st]) || caseKey(t, r, c, st, sn) !== res.case) continue; const x = cs.map(i => parseFloat(r[i])), pn = runName("p", r[j]), at = pointXyz.get(pn) || meshPts.get(pn); if (x.some(isNaN) || !at) continue;
       const on = runName("a", r[o]), k = on + "\u0001" + (e >= 0 ? r[e] : ""); let q = by.get(k); if (!q) by.set(k, q = {on, x: x.map(() => 0), pts: []}); x.forEach((v, i) => { q.x[i] += v; }); q.pts.push(at); } }
@@ -12044,7 +12046,7 @@ function shellArrows() {
   return shellArrowsKept = {sig, tables: P.tables, list};
 }
 function shellDrawArrows(p, g, to) {
-  if (res.mode !== "shell" || program === "sap2000" || !res.etrS || !res.etrS.arrows || !contour) return; const list = shellArrows().list.filter(a => p.vis[a.id] && ptShown(p, a.at)); let lo = 1e30, hi = -1e30; for (const a of list) { lo = Math.min(lo, a.v); hi = Math.max(hi, a.v); } const top = Math.max(Math.abs(lo), Math.abs(hi)); if (!(top > 0) || !list.length) return;
+  if (res.mode !== "shell" || !contour || (program === "sap2000" ? !sapAsolidOn() : !res.etrS || !res.etrS.arrows)) return; const list = shellArrows().list.filter(a => p.vis[a.id] && ptShown(p, a.at)); let lo = 1e30, hi = -1e30; for (const a of list) { lo = Math.min(lo, a.v); hi = Math.max(hi, a.v); } const top = Math.max(Math.abs(lo), Math.abs(hi)); if (!(top > 0) || !list.length) return;
   const bands = bandSet(), nb = bands.length, by = contour.by || 1; if (!res.range) [contour.lo, contour.hi] = contourEnds(lo * by, hi * by, nb, false).map(v => v / by); // the scale of the arrows this window shows (Story2 alone: 0.5 a colour, with the other stories it would be 0.6)
   g.lineWidth = 1; const head = (s, b, z) => { const l = Math.hypot(b[0] - s[0], b[1] - s[1]); if (l < 3) return; const ux = (b[0] - s[0]) / l, uy = (b[1] - s[1]) / l; g.beginPath(); g.moveTo(b[0], b[1]); g.lineTo(b[0] - z * ux + z / 2 * uy, b[1] - z * uy - z / 2 * ux); g.lineTo(b[0] - z * ux - z / 2 * uy, b[1] - z * uy + z / 2 * ux); g.fill(); };
   for (const a of list) { const h = a.side * 0.25 * Math.sqrt(Math.abs(a.v) / top), s = to(add(a.at, mul(a.d, a.both ? -h : 0))), b = to(add(a.at, mul(a.d, h))); if (!s[3] || !b[3]) continue;
@@ -18087,7 +18089,8 @@ async function etgAct(s) {
     case "info": if (etrOn() && kind === "punching" && etgHas("punching")) return showDesign("punching", "dc"); // the program draws it at once, it has no form
       if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etrOn() && kind === "slab") return etgSlabDisplay(); if (etrOn() && kind === "shell") return etgShellDisplay(); if (program === "sap2000" && kind === "shell") return sapShellDesignForm(); return act("des:" + fam);
     case "beam": if (etnOn()) return etgBeamDisplay(); return act("des:" + fam);
-    case "interactive": return act("des:" + fam);
+    // ETABS puts the first design output on the view and waits for a right click on a member, no form first (1631-concrete-interactive-design, 2027-01-02: Longitudinal Reinforcing).
+    case "interactive": if (etnOn() && etgFrameOut[fam] && etgHas(fam)) { if (!(res.mode === "design" && res.dfam === fam)) { res.dvalues = true; showDesign(fam, "etg:fo0"); panes.forEach(p => p.diagSig = null); draw(); } return hmSay("Right click on a frame object for its design details."); } return act("des:" + fam);
     case "verify": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const diff = rows.filter(r => r.DesignSect && r.AnalysisSect && r.DesignSect !== r.AnalysisSect);
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
     case "passed": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const bad = rows.filter(r => /fail|o\/s|overstress|not ok/i.test(Object.values(r).join(" ")));
@@ -19806,7 +19809,7 @@ function etnAnalyzeMenu(fm) {
     ["Run Analysis", "eng:run", "F5"], ["Model Alive", "m:etn:alive"], ["Merge Analysis Results", "m:etn:merge"], 0,
     // ETABS greys these until there are analysis results (picture "00 Analyze menu model unlocked"). Modify Undeformed
     // Geometry stays open here: its form says what it lacks, and the original geometry can be put back without results.
-    ["Modify Undeformed Geometry...", "m:etn:geometry"], 0,
+    ["Modify Undeformed Geometry...", "m:etn:geometry", "", program === "safe"], 0,
     ["Show Analysis Messages...", "m:etn:messages", "", !ran], ["Last Analysis Run Log...", "m:etn:log", "", !ran], 0,
     [locked ? "Unlock Model" : "Lock Model", "m:etn:lock"],
     // The Engine's own Analyze items are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
@@ -25149,7 +25152,7 @@ function hmSapAssignMenu() {
     ["Joint", [it("Restraints...", "jRestraints"), it("Constraints...", "jConstraints"), it("Springs...", "jSprings"), it("Masses...", "jMasses"), it("Local Axes...", "jAxes"), it("Panel Zones...", "jPanelZones"), it("Merge Number...", "jMerge")]],
     ["Frame", [it("Frame Sections...", "fSections"), it("Property Modifiers...", "fModifiers"), it("Material Property Overwrites...", "fMaterial"), 0,
       it("Releases/Partial Fixity...", "fReleases"), it("Local Axes...", "fAxes"), it("Reverse Connectivity...", "fReverse"), it("End (Length) Offsets...", "fOffsets"), it("Insertion Point...", "fInsertion"), 0,
-      it("Output Stations...", "fStations"), 0, it("P-Delta Force...", "fPDelta"), 0, [...it("Path...", "fPath"), true], 0,
+      it("Output Stations...", "fStations"), 0, it("P-Delta Force...", "fPDelta"), 0, [...it("Path...", "fPath"), !sapPaths().length], 0,
       it("Tension/Compression Limits...", "fTCLimits"), it("Hinges...", "fHinges"), it("Hinge Overwrites...", "fHingeOverwrites"), 0,
       it("Line Springs...", "fSprings"), it("Line Mass...", "fMass"), 0, it("Material Temperatures...", "fMatTemp"), 0, it("Automatic Frame Mesh...", "fMesh"), 0,
       it("Rebar Ratio for Creep Analysis...", "fCreep"), 0, it("Load Transfer Options...", "fTransfer")]],
@@ -25172,7 +25175,7 @@ function hmSapAssignMenu() {
     ["Link/Support Loads", [it("Gravity...", "llGravity")]], 0,
     it("Joint Patterns...", "jPatterns"), 0,
     it("Assign to Group...", "group", "Ctrl+Shift+G"), 0,
-    [...it("Update All Generated Hinge Properties", "updateHinges"), true], 0,
+    [...it("Update All Generated Hinge Properties", "updateHinges"), !Object.values(assign.f || {}).some(s => s && (s.hin || []).length)], 0,
     it("Clear Display of Assigns", "clearDisplay"), 0,
     [...it("Copy Assigns", "copy"), !sel.size && !selJ.size], ["Paste Assigns", [[...it("Joint...", "pasteJ"), !sapCopied("j")], [...it("Frame/Cable/Tendon...", "pasteF"), !sapCopied("f")], [...it("Area...", "pasteA"), !sapCopied("a")],
       [...it("Solid...", "pasteS"), !sapCopied("s")], [...it("Link...", "pasteL"), !sapCopied("l")]], "", !hm.copiedAssigns]];
@@ -26878,7 +26881,7 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
   if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j", ...(cfg.own ? {kind: cfg.own} : {})}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
-Object.assign(hmSapAssignForms, {jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
+Object.assign(hmSapAssignForms, {fPath: () => sapAssignPath(), updateHinges: () => hmSay("The generated hinge properties follow their hinge properties and sections: SAP2000 makes them again as it takes the model in."), jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
   pasteJ: () => hmSapPasteOther("j"), pasteA: () => hmSapPasteOther("a"), pasteS: () => hmSapPasteOther("s"), pasteL: () => hmSapPasteOther("l"), pasteF: () => hmSapPasteFrame()});
 
 // ---- ETABS 23.2's own Assign menu and forms (Ahmed 2026-11-27: every form identical to ETABS, every option there and
@@ -28236,7 +28239,7 @@ function sapDisplayMenu(has) {
   return [["Show Undeformed Shape", "r:model", "F4"], ["Show Misc Object Assigns", misc("o")], ["Show Misc Element Assigns", misc("e")],
     ["Show Object Load Assigns", [["Joint...", "sdl:joint"], ["Frame...", "sdl:frame", "", !frames.some(o => !o.other)], ["Cable...", "sdl:cable", "", of("cable")], ["Tendon...", "sdl:tendon", "", of("tendon")],
       ["Area...", "sdl:shell", "", !areas.some(o => !o.other)], ["Solid...", "sdl:solid", "", of("solid")], ["Link...", "sdl:link", "", of("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
-    ["Show Element Load Assigns", misc("l")], ["Show Paths...", "sdl:paths", "", true], 0,
+    ["Show Element Load Assigns", misc("l")], ["Show Paths...", "sdl:paths", "", !sapPaths().length], 0,
     ["Show Load Case Tree...", "sdl:tree"], 0,
     ["Show Deformed Shape...", "dlg:deformed", "F6", !resCan("deformed")], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "F7", !resCan("reactions")], ["Soil Pressure...", "vals:soil", "", !has(/^elementsoilpressure/)], ["Frames/Cables/Tendons...", "dlg:forces", "F8", !resCan("forces")], ["Shells...", "dlg:shells", "F9", !resCan("shell") && !shellLacks.length], ["Planes...", "vals:plane", "", !has(/^elementstresses(area)?plane/)], ["Asolids...", "vals:asolid", "", !has(/^elementstresses(area)?asolid/)], ["Solids...", "vals:solid", "F10", !has(/^elementstressessolid/)], ["Links...", sapLinksCan() ? "dlg:links" : "vals:link", "F11", !has(/link/)]], "", !resCan("reactions") && !resCan("forces") && !resCan("shell")],
     ["Show Virtual Work Diagram...", "edl:energy", "", !resCan("forces") && !rwHas("vw")], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
@@ -28246,10 +28249,50 @@ function sapDisplayMenu(has) {
     ["Show Tables...", "tables", "Ctrl+T"], 0,
     ["Save Named Display...", "edl:save"], ["Show Named Display...", "edl:show", "", !etaNamed().length], ["Show Named View...", "sdl:view", "", !etaNamed().length]];
 }
+// Define > Moving Loads > Paths, as Assign > Frame > Path and Display > Show Paths use them (1029-assign-path and 1396-show-paths of SAP2000 26.3, 2027-01-02). The list is
+// asked for once for each state of the model; while it is not there, or the model has no path, both items are grey, as in SAP2000. // SAP2000 itself
+let sapPathKept = {defs: null, list: [], busy: false}, sapPathOn = null;
+function sapPaths() {
+  if (program !== "sap2000" || !window.cpmLive) return []; const now = hm.defs;
+  if (now && now !== sapPathKept.defs && !sapPathKept.busy) { sapPathKept.busy = true; hmRun("extra_definitions", {}, true).then(j => { sapPathKept = {defs: now, list: ((j || {}).result || {}).lanes || [], busy: false}; if (sapPathOn && !sapPathKept.list.some(l => l.name === sapPathOn.name)) sapPathOn = null; syncTools(); if (sapPathOn) draw(); }, () => { sapPathKept.busy = false; }); }
+  return sapPathKept.list;
+}
+async function sapAssignPath() {
+  const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames to assign first.", true); const xd = (await hmRun("extra_definitions", {}, true)).result || {}, list = xd.lanes || []; if (!list.length) return hmSay("The model has no path.", true);
+  const d = dialog("Assign Path", `<fieldset><div style="display:grid;grid-template-columns:90px 130px;gap:12px 8px;align-items:center;padding:8px 14px"><span>Path</span><select id="apP">${opts(list.map(l => l.name), list[0].name)}</select><span>Eccentricity</span><input id="apE" value="0"></div></fieldset><div style="text-align:center;margin:10px 0 4px"><button type="button" id="apM">Modify/Show Path...</button></div>`,
+    [["OK", x => { const l = list.find(l => l.name === q(x, "#apP").value), off = fnum(x, "#apE"); if (!isFinite(off)) { formError(x, "Give the eccentricity as a number."); return false; }
+      const rest = l.frames.filter(f => !names.includes(f)); if (rest.length && Math.abs(off - l.offset) > 1e-9) { formError(x, `The Engine keeps one eccentricity for a whole path: ${l.name} has ${l.offset}.`); return false; }
+      const added = names.filter(f => !l.frames.includes(f)); return submit(x, "define_lane", {name: l.name, frames: l.frames.concat(added), offset: off, width: l.width}, () => hmSay(`${names.length} frame${names.length === 1 ? "" : "s"} on path ${l.name}.`)); }, true], ["Cancel"]], {width: 290});
+  q(d, "#apM").onclick = () => hmSapPaths(xd, () => { d.close(); sapAssignPath(); }); return d;
+}
+function sapShowPath() {
+  const list = sapPaths(), S = sapPathOn || {name: (list[0] || {}).name, pts: "none", all: false}; if (!list.length) return hmSay("The model has no path.", true); const rad = (v, w) => `<label style="display:block;margin:4px 0"><input type="radio" name="spP" value="${v}" ${S.pts === v ? "checked" : ""}> ${w}</label>`;
+  return dialog("Show Path", `<div style="display:grid;grid-template-columns:160px 1fr;gap:14px"><fieldset><legend>Select Path to Show</legend><select id="spL" size="10" style="width:100%;height:160px">${opts(list.map(l => l.name), S.name)}</select></fieldset><div><fieldset><legend>Path Display Option</legend><label><input type="radio" checked> Show Centerline Only</label></fieldset>
+    <fieldset><legend>Path Loading Points</legend>${rad("none", "Do Not Show")}${rad("points", "Show Points Only")}${rad("all", "Show Points and All Connections")}</fieldset><label style="display:block;margin:8px 2px"><input type="checkbox" id="spA" ${S.all ? "checked" : ""}> Show Path In All Windows</label></div></div>`,
+    [["OK", d => { const n = q(d, "#spL").value; if (!n) return false; sapPathOn = {name: n, pts: q(d, "[name=spP]:checked").value, all: q(d, "#spA").checked, pane: panes[active]}; draw(); }], ["Cancel"]], {width: 430});
+}
+// The centerline of a path: its frames in order, each run the way the path goes, moved to the right of that way by the offset; the loading points are the ends of its parts,
+// none longer than its discretization length nor than 1/so many of the whole path. Worked out from the path's own definition.
+function sapPathLine(l) {
+  const by = new Map(frames.map(o => [o.name, o])), plain = n => String(n).replace(/@[^@]*$/, ""), near = (a, b) => len(sub(a, b)) < tol() * 10, runs = l.frames.map(f => by.get(f) || frames.find(o => plain(o.name) === plain(f))).filter(Boolean).map(o => [o.a, o.b]);
+  for (let i = 0; i < runs.length; i++) { const [a, b] = runs[i], n = runs[i + 1], was = runs[i - 1]; if (was ? near(b, was[1]) && !near(a, was[1]) : n && (near(a, n[0]) || near(a, n[1])) && !near(b, n[0]) && !near(b, n[1])) runs[i] = [b, a]; }
+  const dat = l.data || {}, whole = runs.reduce((s, [a, b]) => s + len(sub(b, a)), 0), most = Math.min(+dat.DiscAlong > 0 ? +dat.DiscAlong : Infinity, !/^n/i.test(dat.DiscLane || "") ? whole / (+dat.DiscLaneFac || 10) : Infinity);
+  return runs.map(([a, b]) => { const v = sub(b, a), L = len(v), h = Math.hypot(v[0], v[1]), out = h > 1e-9 ? [v[1] / h * l.offset, -v[0] / h * l.offset, 0] : [0, 0, 0], n = isFinite(most) && most > 0 ? Math.max(1, Math.min(500, Math.ceil(L / most - 1e-6))) : 1;
+    return {a: add(a, out), b: add(b, out), pts: Array.from({length: n + 1}, (_, i) => { const on = add(a, mul(v, i / n)); return [add(on, out), on]; })}; });
+}
+function sapPathDraw(p, g, to) {
+  const S = sapPathOn; if (!S || !(S.all || S.pane === p || !panes.includes(S.pane) && p === panes[active])) return; const l = sapPathKept.list.find(l => l.name === S.name); if (!l) return; const z = p.mode === "plan" ? elevationOf(p.story) : null;
+  g.save(); g.setLineDash([]); g.strokeStyle = g.fillStyle = "#ff0000"; g.lineWidth = 2;
+  for (const r of sapPathLine(l)) { if (z != null && (Math.abs(r.a[2] - z) > tol() * 10 || Math.abs(r.b[2] - z) > tol() * 10) || p.mode === "elev" && p.line && !(onLine(r.a, p.line) && onLine(r.b, p.line))) continue;
+    const a = to(r.a), b = to(r.b); if (a[3] && b[3]) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); } if (S.pts === "none") continue;
+    for (const [at, on] of r.pts) { const s = to(at); if (!s[3]) continue; g.beginPath(); g.arc(s[0], s[1], 2.5, 0, 7); g.fill(); if (S.pts === "all") { const e = to(on); if (e[3]) { g.lineWidth = 1; g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(e[0], e[1]); g.stroke(); g.lineWidth = 2; } } } }
+  g.restore();
+}
 function sapDisplay(k) {
   if (["joint", "frame", "shell"].includes(k)) return sapShowLoads(k);
   if (k === "info-shell") return sapShowLoads("shell", true);
   if (k === "tree") return sapCaseTree();
+  if (k === "paths") return sapShowPath();
   if (k === "view") return sapSelectNamed(true);
   if (k === "walking") return sapWalking();
   if (/^[oel]-/.test(k)) {

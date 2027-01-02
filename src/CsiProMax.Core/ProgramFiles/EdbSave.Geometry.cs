@@ -128,6 +128,37 @@ public static partial class EdbSave
     static string MeshKey(UserMesh u) => u.Label + "|" + u.Story;
     static string MeshText(UserMesh u) => string.Join(";", u.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(";", u.Quads.Select(q => string.Join(",", q)));
 
+    /// <summary>The Engine's model under the file's story names and labels, for what goes by them: a curved edge of F12 that Auto Relabel All
+    /// made F24's was taken for one straightened, and the save refused (C-e1, full test of 0.5.3, 2027-01-02).</summary>
+    static StructuralModel UnderFileNames(StructuralModel was, StructuralModel now)
+    {
+        if ((now.Curves ?? []).Count + (now.UserMeshes ?? []).Count + (was.Curves ?? []).Count + (was.UserMeshes ?? []).Count == 0) return now;
+        var copy = now;
+        StructuralModel Own() => ReferenceEquals(copy, now) ? copy = Clone(now) : copy;
+        if (StoryRenames(was, now).ToDictionary(r => r.To, r => r.From) is { Count: > 0 } stories)
+        {
+            Own();
+            string Story(string s) => stories.GetValueOrDefault(s, s);
+            foreach (var s in copy.Stories) s.Name = Story(s.Name);
+            foreach (var a in copy.LineAssigns) a.Story = Story(a.Story);
+            foreach (var a in copy.AreaAssigns) a.Story = Story(a.Story);
+            foreach (var c in copy.Curves ?? []) c.Story = Story(c.Story);
+            foreach (var u in copy.UserMeshes ?? []) u.Story = Story(u.Story);
+        }
+        var (lines, areas) = LabelRenames(was, copy);
+        if (lines.Count + areas.Count == 0) return copy;
+        Own();
+        // Another object under a label the file's own one goes back to steps aside first.
+        static Dictionary<string, string> Back(Dictionary<string, string> map, IEnumerable<string> have)
+        {
+            var back = map.ToDictionary(x => x.Value, x => x.Key, StringComparer.Ordinal);
+            foreach (var l in have.Distinct().Where(l => map.ContainsKey(l) && !back.ContainsKey(l)).ToList()) back[l] = "CPM~" + l;
+            return back;
+        }
+        ModelOps.RenameLabels(copy, Back(lines, copy.Lines.Select(l => l.Label)), Back(areas, copy.Areas.Select(a => a.Label)));
+        return copy;
+    }
+
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
     {
         var said = new List<string>();

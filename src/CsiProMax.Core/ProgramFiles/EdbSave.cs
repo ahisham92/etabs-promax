@@ -241,7 +241,7 @@ public static partial class EdbSave
         LoadSetLines(target);
         var wallReverses = WallReverses(file, before, target, names); // Reverse Wall Local 3 Axis (G03, E6)
         refused.AddRange(TableRowRefusals(before, target, safe20 || safe227));
-        refused.AddRange(GeometryRefusals(before, target));
+        refused.AddRange(GeometryRefusals(before, UnderFileNames(before, target)));
         // Joint constraints and moving loads are SAP2000's own (kept while the model was made for it): no ETABS input.
         static string EtabsExtras(StructuralModel m) => System.Text.Json.JsonSerializer.Serialize(m.Extras?.Strips ?? []);
         if (EtabsExtras(before) != EtabsExtras(target)) refused.Add("a change to program extras is not written into the .EDB by the Engine yet");
@@ -470,10 +470,13 @@ public static partial class EdbSave
                     lineLabels[n.Label] = "CPM~gone~" + n.Label;
         // The same for a wall or floor whose label now stands for one at another place, in a way no reshape writes (a wall divided
         // and Auto Relabel All in one save: W42 is another piece, the same test, 2026-12-23).
-        if (safe20 || safe227)
+        // And in ETABS for a floor with more or fewer corners under its own label (edges split, then Auto Relabel All gave F3 back to it: line 752 of the full test
+        // of 0.5.3, 2027-01-02): drawn new as the split alone is, under its next label.
+        {
             foreach (var a in planned.Areas.Where(a => !areaLabels.ContainsKey(a.Label) && !areaLabels.ContainsValue(a.Label)))
-                if (before.Areas.Find(x => x.Label == a.Label) is { } w && w.Kind == a.Kind && !areaKeys.Contains(AreaKey(before, w)) && Unreshapable(before, planned, w, a, true) && !SameCorners(w, a))
+                if (before.Areas.Find(x => x.Label == a.Label) is { } w && w.Kind == a.Kind && (safe20 || safe227 || w.Kind == AreaKind.Floor && w.PointNames.Count != a.PointNames.Count) && !areaKeys.Contains(AreaKey(before, w)) && Unreshapable(before, planned, w, a, true) && !SameCorners(w, a))
                     areaLabels[a.Label] = "CPM~gone~" + a.Label;
+        }
         var clash = planned.Lines.Select(l => l.Label).Where(l => !lineLabels.ContainsValue(l) && lineLabels.ContainsKey(l))
             .Concat(planned.Areas.Select(a => a.Label).Where(l => !areaLabels.ContainsValue(l) && areaLabels.ContainsKey(l))).ToList();
         // A new object under a label the relabel took away (relabel_objects then a new wall W259 where W259 became W300,
