@@ -490,7 +490,7 @@ public sealed partial class EdbEdits
         for (var k = 39; k <= 46; k++) g[k].Number = 0;
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
-        var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
+        var mesh = g[FAutoMesh].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items; // ETABS 20.1 keeps a shorter record
         // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
         // the auto mesh record of the column it is like, unchanged.
         // So does one whose place for it is empty: a file with design overwrites and no analysis (strips.EDB, 2026-12-31).
@@ -1589,6 +1589,8 @@ public sealed partial class EdbEdits
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList(),
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList(),
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList(),
+            // A model whose dead and live cases were deleted: any other pattern that has its own (an ETABS 23.0 example, 2027-01-02).
+            patterns.Where(p => Is(p, "LoadPattern", 4) && !p.Field("Name")!.Text.StartsWith('~')).ToList(),
         ];
         var candidates = kinds.FirstOrDefault(k => k.Count > 0) ?? throw NoTemplate($"a load pattern of type {type}");
         var template = kinds.Select(k => Enumerable.Reverse(k).FirstOrDefault(p => CaseOf(p) is not null)).FirstOrDefault(p => p is not null)
@@ -1755,11 +1757,12 @@ public sealed partial class EdbEdits
         // A joint with no restraint yet gets a copy of another joint's record (the record holds only the flags and code).
         if (restraint.Class is null && (joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) ?? restraintRecord) is { } other)
             record.Items[JRestraint] = restraint = Fresh(other);
-        // No joint of the model has one (a floor ETABS exported to SAFE): the record holds only the flags and code set below.
-        else if (restraint.Class is null && IsSafe20)
+        // No joint of the model has one (a floor ETABS exported to SAFE, a model made with no supports): the record holds only the flags
+        // and code set below.
+        else if (restraint.Class is null)
         {
             var made = Blank("JointRestraint", 1);
-            made.Items![0].Number = 1; // 1 on each of SAFE 20.1's own
+            made.Items![0].Number = 1; // 1 on each of the programs' own
             made.Items[2].Items = [.. Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte })];
             restraint = record.Items[JRestraint] = Named(made, restraint.Name);
         }
@@ -2381,7 +2384,7 @@ public sealed partial class EdbEdits
     const int STemperatureLoads = 82;
 
     /// <summary>The lists of loads in an area's record: uniform, non-uniform, temperature, and the wind pressure coefficients (DIA, 2026-12-31).</summary>
-    static readonly int[] ShellLoadLists = [SUniformLoads, SNonUniformLoads, STemperatureLoads, 83];
+    static readonly int[] ShellLoadLists = [SUniformLoads, SNonUniformLoads, STemperatureLoads, SWindPressures];
 
     /// <summary>Adds a pier label (163 of series 3: P2 after P1), a copy of the last with its own name.</summary>
     public void AddPierLabel(string name)
@@ -2655,23 +2658,61 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a non-uniform gravity load on an area, value = A x + B y + C z + D in the file's units, negative
     /// values set to zero (128 of series 3: slab 1 in Live, B 0.5 kN/m2 per m and D 1 kN/m2, kept as 5E-07 and 0.001).
-    /// Only one on an area that had none is proven.</summary>
-    public void AddAreaNonUniformLoad(string area, string pattern, double a, double b, double c, double d)
+    /// Another direction takes the number an area's uniform load has for it; restriction 0 all values, 1 negative ones zero (both in the program's
+    /// files), 2 positive ones zero by the form's order.</summary>
+    public void AddAreaNonUniformLoad(string area, string pattern, double a, double b, double c, double d, long dir = 6, long restriction = 1)
     {
         var record = FindArea(area);
-        var loads = record.Items![SNonUniformLoads];
+        var loads = record.Items![ShellField(record, SNonUniformLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of non-uniform loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second non-uniform load on area {area}; the series added one to an area with none");
         var load = Blank("ShellNonUniformLoad", 2);
         load.Items![0].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         SetDouble(load.Field("A")!, a); SetDouble(load.Field("B")!, b); SetDouble(load.Field("C")!, c); SetDouble(load.Field("D")!, d);
-        load.Field("Dir")!.Number = 6;
-        load.Field("Restriction")!.Number = 1;
+        load.Field("Dir")!.Number = dir;
+        load.Field("Restriction")!.Number = restriction;
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        (loads.Items ??= []).Add(load);
         Changed();
     }
+
+    /// <summary>Takes an area's non-uniform load off.</summary>
+    public void RemoveAreaNonUniformLoad(string area, string pattern, double[] v, long dir, long restriction)
+    {
+        var record = FindArea(area);
+        var p = PatternIndex(pattern);
+        RemoveLoad(record.Items![ShellField(record, SNonUniformLoads)], $"area {area}'s non-uniform load in {pattern}",
+            l => l.Class == "ShellNonUniformLoad" && l.Field("LoadPattern")!.Number == p && (l.Field("Dir")!.Number == dir || dir == 6 && l.Field("Dir")!.Number == 10) && l.Field("Restriction")!.Number == restriction
+                 && Same(l.Field("A")!.Double, v[0]) && Same(l.Field("B")!.Double, v[1]) && Same(l.Field("C")!.Double, v[2]) && Same(l.Field("D")!.Double, v[3]));
+    }
+
+    /// <summary>A shell's wind pressure coefficient in a wind pattern (Assign > Shell Loads > Wind Pressure Coefficient), the record as ETABS's own
+    /// of W1 in DIA (2026-12-31). The list of what the wind gives each corner is the program's to fill at its run.</summary>
+    public void AddAreaWindPressure(string area, string pattern, double cp, bool windward)
+    {
+        var record = FindArea(area);
+        var loads = record.Items![ShellField(record, SWindPressures)];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of wind pressure coefficients");
+        var load = Blank("ShellWindPressureLoad", 1);
+        load.Items![0].Number = 1;
+        load.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        SetDouble(load.Field("Cp")!, cp);
+        load.Field("Windward")!.Number = windward ? 1 : 2;
+        SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        (loads.Items ??= []).Add(load);
+        Changed();
+    }
+
+    /// <summary>Takes a shell's wind pressure coefficient off.</summary>
+    public void RemoveAreaWindPressure(string area, string pattern, double cp, bool windward)
+    {
+        var record = FindArea(area);
+        var p = PatternIndex(pattern);
+        RemoveLoad(record.Items![ShellField(record, SWindPressures)], $"area {area}'s wind pressure coefficient in {pattern}",
+            l => l.Class == "ShellWindPressureLoad" && l.Field("LoadPattern")!.Number == p && l.Field("Windward")!.Number == (windward ? 1 : 2) && Same(l.Field("Cp")!.Double, cp));
+    }
+
+    const int SWindPressures = 83;
 
     const int SNonUniformLoads = 81;
 
@@ -4132,6 +4173,11 @@ public sealed partial class EdbEdits
     {
         switch (option)
         {
+            // The other items of the same form, at the places EdbModel.OptionRows reads them from (Model-C and b8).
+            case "MaxFontSize" or "MinFontSize" or "MinPLineThick" or "AutoZoomStep" or "ShrinkFactor":
+                var item = At(1, "/7/DimensionData@2/" + option switch { "MaxFontSize" => 14, "MinFontSize" => 15, "MinPLineThick" => 11, "AutoZoomStep" => 13, _ => 16 });
+                item.Number = int.TryParse(value, out var whole) && whole is > 0 and <= 100 ? whole : throw Refused($"the graphics preference {option} {value}");
+                break;
             case "crosshairs":
                 At(1, "/29/MiscOptions@6/17").Number = value switch { "yes" => 1, "no" => 0, _ => throw Refused($"crosshairs {value}; give yes or no") };
                 break;
@@ -4961,7 +5007,7 @@ public sealed partial class EdbEdits
     /// G06b: B1 through (3000, 500)). Type, point count and the three lists of x, y and z change; nothing else.</summary>
     public void SetFrameCurve(string frame, int type, IReadOnlyList<double[]> points, double tension = 0)
     {
-        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
+        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Items!;
         var curve = f[FCurve];
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number != 0 || curve.Items[4].Items is not { Count: >= 2 })
             throw Refused($"a curve on frame {frame}, which is not a straight frame of two points");

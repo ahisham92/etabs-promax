@@ -113,4 +113,8 @@ public sealed partial class RecordLayouts
         }
         return Newest(cls) == 1 ? [1] : [];
     }
+
+    /// <summary>The numbers later versions than this one write a record with, the lowest first.</summary>
+    internal IReadOnlyList<int> FormatsAfter(string cls, int version) =>
+        formatsOf.Value.TryGetValue(cls, out var runs) ? [.. runs.Where(r => r.From > version).SelectMany(r => r.Formats).Distinct().Order()] : [];
 }

@@ -658,6 +658,8 @@ public static partial class EdbSave
             }
         }
         writer.Whole();
+        if (edits.Count > 0) foreach (var beam in writer.BeamsOutsideTheCompositeList()) writer.SayNotProven($"beam {beam}: its design procedure is left for the program to choose (steel until it finds it composite)");
+        foreach (var record in writer.Model.Assumed) writer.SayNotProven($"{record}, which no file of this version shows, written as the next version known writes it");
         if (!writer.IsSafeFile && edits.Count > 0) TowerEdits.ViewsInRange(writer.Model);
         if (refused.Count > 0) return new Result(false, edits, refused);
         // A steel section an Engine from 0.4.113 to 0.4.119 saved closes ETABS at Define > Frame Sections (EdbEdits.SteelOutlines.cs).
@@ -1343,13 +1345,15 @@ public static partial class EdbSave
         + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
-        + @"|^frame .+: (nonprismatic parameters |auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        + @"|^frame .+: (nonprismatic parameters |auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |non-uniform load |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         // Shell uniform load sets, grid systems with their place, and reference points and planes: SAFE's own forms have each
         // (Ehab's SAFE 20.1 pictures), and its records are ETABS's class and format (every-button run, Ahmed 2026-12-30).
         + @"|^(add )?shell uniform load set |^area .+: load set |^add (a |cartesian |cylindrical )?grid system |^grid system .+: (origin |stories )|^delete grid system |^(add|delete) (reference (plane|point)|general grid line) "
         + @"|^joint .+: (UX|UY|UZ|RX|RY|RZ)( (UX|UY|UZ|RX|RY|RZ))*$|^joint .+: ground displacement off in "
         // The kinds ETABS's AS1a to AS1c showed the same day (EdbEdits.AssignKinds.cs, EdbEdits.EdgeRelease.cs).
         + @"|^frame .+: (tension limit |material overwrite |considered for floor cracking |insertion point .*(mirror [23]|local offsets)|stiffness (not )?transformed |self weight option |end offsets back to automatic)"
+        // A beam, a floor's edge or a wall's edge made a curve, as ETABS's own saves have it (EdbSave.Geometry.cs; Ahmed 2027-01-02).
+        + @"|^(beam .+ at .+|edge [0-9]+ of (floor|wall) .+): ((Circular|Multilinear|Spline|Bezier) Curve through [0-9]+ points|Straight Line)$"
         + @"|^area .+: (considered for floor cracking |thickness overwrites |joint offsets |edge release )|^joint .+: temperature ",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -2408,7 +2412,8 @@ public static partial class EdbSave
             }
             // Any other opening (O01 to O08 of refused-5, 2027-01-01): three corners or five, clockwise, on joints the file has, or upright
             // over a story's level: an area with no section, drawn as one is, and then marked an opening.
-            var hole = SlabDefs.IsOpening(a) && (area is null or { Kind: AreaKind.Null });
+            // So is a slab or wall drawn and made an opening before the first save: the Engine keeps its kind, and it was written as a slab (2027-01-02).
+            var hole = SlabDefs.IsOpening(a);
             // SAFE's, which has no save of an area without a section: drawn as a slab or wall is, and turned into an opening where it
             // stands, the step ETABS's FS17 and AS1b's W7 show (not proven in SAFE, Ahmed 2027-01-01).
             var safeHole = hole && (names.Safe20 || names.Safe227) ? now.ShellSections.FirstOrDefault()?.Name ?? "" : null;
@@ -2654,8 +2659,10 @@ public static partial class EdbSave
             // An opening made a floor or wall again: an area with no section on the same bay, given its section below if it has one.
             var closed = SlabDefs.IsOpening(old) && !SlabDefs.IsOpening(a);
             if (closed) Do($"{label}: no opening any more", e => e.OpeningToNullArea(unique));
-            if (a.Section != old.Section && a.Section is { Length: > 0 } section && !(closed && section == "None")) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
-            if (a.Diaphragm != old.Diaphragm)
+            // An opening has no property and no diaphragm in the file; the Engine keeps the ones of the slab it was made from (2027-01-02).
+            var stillOpen = SlabDefs.IsOpening(old) && SlabDefs.IsOpening(a);
+            if (!stillOpen && a.Section != old.Section && a.Section is { Length: > 0 } section && !(closed && section == "None")) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
+            if (!stillOpen && a.Diaphragm != old.Diaphragm)
             {
                 if (a.Diaphragm is { Length: > 0 } d) Late($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
                 else Do($"{label}: no diaphragm", e => e.NoAreaDiaphragm(unique));
@@ -2798,6 +2805,10 @@ public static partial class EdbSave
                 }
                 if (kind == "area" && type == "UNIFF" && dir != "GRAV" && DirectionCode(dir) is { } side && Number(l.Tokens, "FVAL") is { } pressure && l.Tokens.Count == 8)
                     Do($"{label}: {N(pressure)} in direction {dir} in {pattern}", e => e.AddAreaUniformLoad(U(), pattern, side, pressure));
+                else if (kind == "area" && type == "NONUNIF" && Slope(l) is { } slope)
+                    Do($"{label}: non-uniform load {dir} in {pattern}", e => e.AddAreaNonUniformLoad(U(), pattern, slope.V[0], slope.V[1], slope.V[2], slope.V[3], slope.Dir, slope.Restriction));
+                else if (kind == "area" && type == "WINDPRESS" && now.Target != "safe" && Number(l.Tokens, "CP") is { } cp)
+                    Do($"{label}: wind pressure coefficient {N(cp)} in {pattern}", e => e.AddAreaWindPressure(U(), pattern, cp, E2kText.Value(l.Tokens, "WINDWARD") != "NO"));
                 else if (type == "UNIFF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } v && l.Tokens.Count == 8)
                 {
                     if (kind == "frame") Do($"{label}: {N(v)} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, v));
@@ -2844,6 +2855,8 @@ public static partial class EdbSave
         }
         // A load's direction as the file numbers it: local 1 to 3, global X and Y, gravity, then the projected three (AS1a).
         static long? DirectionCode(string? dir) => dir switch { "1" => 1, "2" => 2, "3" => 3, "X" => 4, "Y" => 5, "GRAV" => 6, "XPROJ" => 7, "YPROJ" => 8, "GRAVPROJ" => 9, _ => null };
+        static (double[] V, long Dir, long Restriction)? Slope(ObjectLoad l) => DirectionCode(E2kText.Value(l.Tokens, "DIR")) is { } code && new[] { "A", "B", "C", "D" }.Select(k => Number(l.Tokens, k)).ToList() is var v && v.TrueForAll(x => x is not null)
+            && (E2kText.Value(l.Tokens, "RESTRICTION") switch { "All" or null => 0, "Zero Negative" => 1, "Zero Positive" or "Restriction2" => 2, _ => -1 }) is var r and >= 0 ? ([.. v.Select(x => x!.Value)], code, r) : null;
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
         // The step that takes one of the file's loads off its object, read back from the tokens the reader gave it; null
         // for a kind the writer does not take off (it stays refused by name below).
@@ -2852,6 +2865,8 @@ public static partial class EdbSave
             var (type, dir, pattern) = (E2kText.Value(l.Tokens, "TYPE"), E2kText.Value(l.Tokens, "DIR"), l.Pattern);
             if (type == "TEMP" && Number(l.Tokens, "T") is { } t && (l.Tokens.Count == 6 || SafeTemperature(l) is not null))
                 return kind == "frame" ? e => e.RemoveFrameTemperatureLoad(holder, pattern, t, SafeTemperature(l)) : e => e.RemoveAreaTemperatureLoad(holder, pattern, t, SafeTemperature(l));
+            if (kind == "area" && type == "WINDPRESS" && Number(l.Tokens, "CP") is { } cp) return e => e.RemoveAreaWindPressure(holder, pattern, cp, E2kText.Value(l.Tokens, "WINDWARD") != "NO");
+            if (kind == "area" && type == "NONUNIF" && Slope(l) is { } slope) return e => e.RemoveAreaNonUniformLoad(holder, pattern, slope.V, slope.Dir, slope.Restriction);
             if (DirectionCode(dir) is not { } c) return null;
             if (kind == "area") return type == "UNIFF" && Number(l.Tokens, "FVAL") is { } fv && l.Tokens.Count == 8 ? e => e.RemoveAreaUniformLoad(holder, pattern, c, fv) : null;
             if (type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM")
@@ -2947,18 +2962,27 @@ public static partial class EdbSave
         var wasBars = Lines(was).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal)).ToHashSet();
         // SAFE keeps a bar's area in single precision (0.200000002980232 in2 for #4), whose last digits a change of units
         // does not give back: the same size to a millionth is the same size (a new SAFE model in kN, m, 2026-12-23).
+        // One that stands in the place of another has its new name: nothing that names it by its place moves (the form test, 2027-01-02).
+        var (oldBars, newBars) = (DefineTables.RebarSizes(was).ConvertAll(b => b.Name), DefineTables.RebarSizes(now).ConvertAll(b => b.Name));
+        var renamedBars = oldBars.Count != newBars.Count ? [] : Enumerable.Range(0, oldBars.Count).Where(i => !newBars.Contains(oldBars[i]) && !oldBars.Contains(newBars[i])).ToDictionary(i => newBars[i], i => oldBars[i]);
+        foreach (var (to, from) in renamedBars) Do($"rebar size {from}: named {to}", e => e.RenameRebarSize(from, to));
         foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l) && !wasBars.Any(w => SameBar(l, w))))
         {
             var t = E2kText.Tokenize(line);
             var barName = t.Count > 1 ? t[1].Trim('"') : "";
             if (Number(t, "AREA") is not { } area || Number(t, "DIA") is not { } dia) { No($"rebar size {barName}"); continue; }
-            if (wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1])) { Do($"rebar size {barName}: area {N(area)}, diameter {N(dia)}{NotProvenMark}", e => e.SetRebarSize(barName, area, dia)); continue; }
+            if (renamedBars.TryGetValue(barName, out var before) && wasBars.FirstOrDefault(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1].Trim('"') == before) is { } had
+                && SameBar(line, had.Replace(E2kText.Quote(before), E2kText.Quote(barName)))) continue; // the name alone
+            if (renamedBars.ContainsKey(barName) || wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1])) { Do($"rebar size {barName}: area {N(area)}, diameter {N(dia)}{NotProvenMark}", e => e.SetRebarSize(barName, area, dia)); continue; }
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
         var nowBars = NamesOf(Lines(now).Keys, "REBARDEFINITION");
         foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l) && !Lines(now).Keys.Any(n => n.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && SameBar(n, l))))
             if (E2kText.Tokenize(line) is { Count: > 1 } bt && !nowBars.Contains(E2kText.Unquote(bt[1])) && E2kText.Unquote(bt[1]) is var gone)
+            {
+                if (renamedBars.ContainsValue(gone)) continue;
                 LastDelete(now, "rebar size", gone, ["REBARDEFINITION"], e => e.DeleteRebarSize(gone), Do, No);
+            }
             else if (E2kText.Tokenize(line).Count < 2) No($"deleting or changing rebar size ({line})"); // a changed one is written above
 
         // P-Delta (Define > P-Delta Options): none, non-iterative from the mass, or iterative from patterns with a tolerance.
@@ -3612,7 +3636,7 @@ public static partial class EdbSave
         FiberHingePlan(was, now, Do);
         UserHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
-        AcceptancePlan(was, now, Do);
+        AcceptancePlan(was, now, Late); // after the labels: a spandrel just given to a wall has its section only then (2027-01-02)
         TargetPlan(was, now, Do);
         ColumnBarPlan(was, now, names, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
@@ -3999,6 +4023,11 @@ public static partial class EdbSave
             case "LOAD CASE DEFINITIONS - LINEAR STATIC":
                 return d.Type == "Linear Static" && d.InitialCase is null && Txt("StiffType", "Preset P-Delta") && Txt("LoadType", "Load Pattern")
                     && d.Loads.Any(l => l.Kind == "pattern" && Txt("LoadName", l.Name) && Num("LoadSF", l.Factor));
+            // The modes' numbers are on the case's own line, written with it; the rest of the form's row has only what the line means.
+            case "MODAL CASE DEFINITIONS - EIGEN":
+                return d.Type == "Modal - Eigen" && Txt("Group", "None") && (Txt("StiffType", "P-Delta") || Txt("StiffType", "Preset P-Delta")) && Txt("LoadType", "") // without Advanced its load's name, ratio and correction say nothing
+                    && new[] { ("MaxModes", "MAXMODES"), ("MinModes", "MINMODES"), ("FreqShift", "EIGENSHIFTFREQ"), ("CutoffFreq", "EIGENCUTOFF"), ("ConvTol", "EIGENTOL") }
+                        .All(x => lc.Lines.Select(l => Number(l, x.Item2)).FirstOrDefault(v => v is not null) is not { } v || Num(x.Item1, v));
             case "LOAD CASE DEFINITIONS - RESPONSE SPECTRUM":
                 return d.Type == "Response Spectrum" && Txt("ModalCase", d.ModalCase) && Txt("ModalCombo", d.ModalCombo) && Txt("DirCombo", d.DirCombo) && Num("EccenRatio", d.Eccentricity)
                     && d.Loads.Any(l => l.Kind == "accel" && Txt("LoadName", l.Name) && Txt("Function", l.Function ?? "") && Num("TransAccSF", l.Factor) && Num("Angle", l.Angle));
@@ -4173,7 +4202,7 @@ public static partial class EdbSave
                 continue;
             }
             if (safe20 && table.Equals(CrackingTable, StringComparison.OrdinalIgnoreCase)) continue; // Safe20CrackingPlan says each row
-            if (table is SapfireTable or RecoveryTable || !safe20 && table is CrackingTable or HingeModelTable) continue; // RunOptionPlan writes or names each item
+            if (table is SapfireTable or RecoveryTable || !safe20 && table is CrackingTable or HingeModelTable or GraphicsTable) continue; // RunOptionPlan writes or names each item
             if (table == ToleranceTable) { gone = Unmatched(NoInclination(was), NoInclination(now)); added = Unmatched(NoInclination(now), NoInclination(was)); if (gone.Count + added.Count == 0) continue; }
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];

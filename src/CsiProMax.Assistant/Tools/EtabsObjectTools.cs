@@ -23,9 +23,13 @@ public static class EtabsObjectTools
         // bug 13, Ehab 2026-12-07). A quick area is a plain area, which the .SDB save writes as any other.
         if (o.Model.Target == ProgramOptions.Sap2000 && SapWords(tool) is { } why) throw new ToolInputException(why);
         if (o.Model.Target == ProgramOptions.Sap2000 && tool is "quick_area_around_point" or "set_curve") return o;
+        // SAFE's Draw menu has it too, and the area is a plain slab there as well (menu sweep, 2027-01-02: it was drawn by nothing).
+        if (o.Model.Target == ProgramOptions.Safe && tool is "quick_area_around_point") return o;
         // SAFE's Draw menu has Dimension Lines, Reference Points and Reference Planes too (Ehab's pictures of SAFE 20.1), and its
         // file keeps them as ETABS's does. The menu offered them and the tool said no (every-button run, Ahmed 2026-12-30).
         if (o.Model.Target == ProgramOptions.Safe && tool is "add_dimension_lines" or "delete_dimension_lines" or "set_reference_geometry") return o;
+        // SAFE's curved beams, walls and floor edges are ETABS's, in the same record of its file (Ahmed 2027-01-02).
+        if (o.Model.Target == ProgramOptions.Safe && tool is "set_curve") return o;
         // File > Import of a drawing: SAFE's floor plan and SAP2000's AutoCAD .dxf file (2026-12-31).
         if (tool is "add_dxf_model") return o;
         // These are one program's own objects (its .e2k has them); SAP2000's and SAFE's models have their own tools.

@@ -28,8 +28,8 @@ public static class DefineTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_rebar_size",
-            "Define > Reinforcing Bar Sizes: adds or changes a bar size (name, area, diameter, in the model's units), or deletes it (delete true).",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"area":{"type":"number"},"diameter":{"type":"number"},"delete":{"type":"boolean"}}}""",
+            "Define > Reinforcing Bar Sizes: adds or changes a bar size (name, area, diameter, in the model's units; new_name gives it another name), or deletes it (delete true).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"area":{"type":"number"},"diameter":{"type":"number"},"new_name":{"type":"string"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, RebarSize, a => $"Rebar size {a.Text("name")}"),
         new("define_frame_rebar",
             "Define > Frame Sections > Modify/Show Rebar: a concrete section's reinforcement. TYPE Column or Beam. Column: LONGBARMATERIAL CONFINEBARMATERIAL PATTERN (R-n3-n2 or C-n) TRANSREINF (TIES or SPIRAL) DESIGNCHECK (DESIGN or CHECK) COVER LONGBARAREA CONFINEBARAREA CONFINEBARSPACING NUMCONFINEBARS3 NUMCONFINEBARS2. Beam: LONGBARMATERIAL CONFINEBARMATERIAL COVERTOP COVERBOTTOM ATI ABI ATJ ABJ. Only what is given changes. sizes: a column's bar sizes by name (BarSizeLong, BarSizeCorn, BarSizeConf; definition_data gives them as SIZE:...).",
@@ -140,7 +140,7 @@ public static class DefineTools
         double? area = delete ? null : a.Number("area"), dia = delete ? null : a.Number("diameter");
         return Core(() => link.Edit(m =>
         {
-            DefineTables.SetRebarSize(m, name, area, dia);
+            DefineTables.SetRebarSize(m, name, area, dia, a.Text("new_name", "").Trim());
             return (JsonNode)new JsonObject { [delete ? "deleted" : "bar"] = name };
         }));
     }

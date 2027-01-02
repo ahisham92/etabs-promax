@@ -27,7 +27,7 @@ public sealed partial class EdbEdits
     /// The J end is where the curve kept it (a circular arc second, the others last); a spline's tension goes to 0.</summary>
     public void SetFrameStraight(string frame)
     {
-        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", 17).Items!;
+        var f = Find(List(ObjectsSection, FrameList, "frames"), FName, frame, "frame", "Frame", FrameFormat).Items!;
         var curve = f[FCurve];
         if (!Is(curve, "CurveData", 1) || curve.Items![0].Number is not (1 or 2 or 3 or 4)) throw Refused($"straightening frame {frame}, which holds no curve the Engine knows");
         var c = curve.Items!;

@@ -873,11 +873,11 @@ public static class PropertyDefs
         return "LINEAR";
     }
 
-    public static void SetLink(StructuralModel m, string name, string type, IReadOnlyDictionary<string, (double Stiff, double Damp)> dofs)
+    public static void SetLink(StructuralModel m, string name, string type, IReadOnlyDictionary<string, (double Stiff, double Damp)> dofs, bool noDirection = false)
     {
         Name(name, "link property");
         type = LinkTypes.FirstOrDefault(x => x.Equals(type, StringComparison.OrdinalIgnoreCase)) ?? throw new ArgumentException($"The link type is one of {string.Join(", ", LinkTypes)}.");
-        if (dofs.Count == 0) throw new ArgumentException("Give at least one direction (U1 to R3) with its stiffness.");
+        if (dofs.Count == 0 && !noDirection) throw new ArgumentException("Give at least one direction (U1 to R3) with its stiffness.");
         foreach (var (k, (st, dm)) in dofs)
         {
             if (!LinkDofs.Contains(k)) throw new ArgumentException($"A link's directions are {string.Join(", ", LinkDofs)}, not '{k}'.");

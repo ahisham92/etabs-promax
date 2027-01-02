@@ -1492,6 +1492,22 @@ static class RunMonitorTests
             finally { SpareMemory.Quiet = quiet; }
         });
 
+        yield return ("engine: with much in use, the room of what is gone is given back too at the second clearing (4.9 GB kept for 8 minutes after a mode, 2027-01-02)", () =>
+        {
+            var (quiet, most, kept) = (SpareMemory.Quiet, SpareMemory.Most, SpareMemory.Kept);
+            static void Gone() { var all = new List<double[]>(); for (var i = 0; i < 40; i++) { var a = new double[1_250_000]; Array.Fill(a, i); all.Add(a); } GC.KeepAlive(all); }
+            try
+            {
+                (SpareMemory.Quiet, SpareMemory.Most, SpareMemory.Kept) = (TimeSpan.FromMilliseconds(300), 1 << 20, 100L << 20);
+                OutOfMemory.Free(); var before = GC.GetGCMemoryInfo().TotalCommittedBytes;
+                Gone(); SpareMemory.Now();
+                for (var i = 0; i < 50 && GC.GetGCMemoryInfo().TotalCommittedBytes > before + (100L << 20) || i < 10; i++) Thread.Sleep(100);
+                var after = GC.GetGCMemoryInfo().TotalCommittedBytes;
+                if (after > before + (100L << 20)) throw new Exception($"{after >> 20} MB held, {before >> 20} before");
+            }
+            finally { (SpareMemory.Quiet, SpareMemory.Most, SpareMemory.Kept) = (quiet, most, kept); }
+        });
+
         yield return ("engine run: a Run's memory is given back once its work has returned, not from inside it (23 GB after the large Run, error 48, 2027-01-02)", () =>
         {
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs")).Replace("\r\n", "\n");

@@ -20,6 +20,16 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>Gives a rebar size another name at its own place, so that everything that names it by its place keeps it.</summary>
+    public void RenameRebarSize(string name, string newName)
+    {
+        var bars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar size list");
+        var bar = bars.FirstOrDefault(b => b.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The file has no rebar size {name}.");
+        if (bars.Any(b => b.Field("Name")?.Text == newName)) throw Refused($"a second rebar size named {newName}");
+        SetText(bar.Field("Name")!, newName);
+        Changed();
+    }
+
     /// <summary>Changes a rebar size's area and diameter: the two numbers of its own record. What was drawn or worked out with
     /// the old size (a column's drawn bars) follows it where the writer keeps it.</summary>
     public void SetRebarSize(string name, double area, double diameter)

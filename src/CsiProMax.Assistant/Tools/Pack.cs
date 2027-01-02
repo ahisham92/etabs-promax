@@ -172,6 +172,7 @@ public static class Pack
         var id = e.Program.Key + "\u0001" + key + "\u0001" + string.Join("\u0002", cases ?? []) + "\u0001" + string.Join("\u0002", combos ?? []);
         lock (CacheLock) if (_reads is not null && _reads.TryGetValue(id, out var kept)) return kept;
         var data = e.ReadTable(key, cases, combos);
+        if (PunchingTable.Is(key)) data = PunchingTable.Once(data);
         lock (CacheLock) if (_reads is not null) _reads[id] = data;
         return data;
     }
@@ -224,7 +225,7 @@ public static class Pack
             return o;
         }
 
-        public void Step(string name) { Doing = "after " + name; _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
+        public void Step(string name) { Doing = "after " + name; if (TraceFile is { Length: > 0 } file && _step.ElapsedMilliseconds > 500) try { File.AppendAllText(file, $"{DateTime.Now:HH:mm:ss.fff} step {name}: {_step.ElapsedMilliseconds} ms{Environment.NewLine}"); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
 
         public TableData Read(ICsiLink e, TableName t, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
@@ -234,7 +235,7 @@ public static class Pack
             catch (Exception ex) when (ex is not OutOfMemoryException) { /* only a report */ }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var rows = -1;
-            try { var data = Own?.GetValueOrDefault(t.Name) ?? ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
+            try { var data = Own?.GetValueOrDefault(t.Name) ?? Worked?.Take(t.Name, cases, combos, (c, k) => ReadTable(e, t.Key, c, k)) ?? (PunchingTable.Is(t.Name) ? Punching?.Invoke(e, t) : null) ?? ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
             finally
             {
                 lock (_tables) _tables.Add((t.Name, rows, watch.ElapsedMilliseconds));
@@ -381,29 +382,54 @@ public static class Pack
             var taken = known.Where(t => !t.Empty && timing.Own.ContainsKey(t.Name)).Select(t => t.Name).ToList();
             if (taken.Count > 0) notes.Add($"Taken from the model that ran, not asked of {e.Program.Name}: {string.Join(", ", taken)}.");
         }
+        // The mesh's tables of a large Run come from its own files, with the objects' names from tables that are read in any case (fault F105, 2027-01-02).
+        if (Meshed is { } meshed && !quick && known.Any(t => !t.Empty && t.Name.Equals(MeshTables.Areas, StringComparison.Ordinal)))
+        {
+            TableData? Held(string name) => known.FirstOrDefault(t => t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } t ? timing.Read(e, t, cases, combos) : null;
+            string? why = null;
+            Dictionary<string, TableData>? made = null;
+            try { made = meshed.Mesh([.. Levels(e, points).Select(s => (s.Name, s.Elevation))], Held("Area Assignments - Summary"), Held("Frame Assignments - Summary"), Held("Joint Assignments - Summary"), info.Length, out why); }
+            catch (Exception ex) when (ex is EtabsException or ArgumentException or IndexOutOfRangeException or InvalidDataException or IOException) { why = ex.Message; }
+            if (made is not null)
+            {
+                var all = new Dictionary<string, TableData>(timing.Own ?? new Dictionary<string, TableData>(), StringComparer.OrdinalIgnoreCase);
+                foreach (var (name, t) in made) all[name] = t;
+                timing.Own = all;
+                notes.Add($"Made from the analysis model the Run wrote, not asked of {e.Program.Name}: {string.Join(", ", made.Keys)}.");
+            }
+            else notes.Add($"The tables of the mesh are read from {e.Program.Name}: {why ?? "they could not be made from the Run's own files"}.");
+        }
         var tables = new JsonObject();
         var shellDesign = ShellDesignFor(e, known, combos, notes);
-        foreach (var t in wanted.DistinctBy(t => t.Key))
+        // A large Run's slow design tables come after every other: ETABS 23.2 took 185 s over the punching of the large building, before the stories
+        // were on the model, and gave the preferences and overwrites only after it (fault F105, 2027-01-02). The first results are without them.
+        var behind = later is null ? [] : wanted.DistinctBy(t => t.Key).Where(t => PackTables.Slow(t.Name)).ToList();
+        void Take(IEnumerable<TableName> some)
         {
-            TableData data;
-            // A large Engine run's joint and member tables: for its envelope combinations only, none when it has none.
-            var objects = objectCombos is not null && Later(t);
-            if (objects && objectCombos!.Count == 0) continue;
-            // Joint and member tables of an Engine run: for the load cases only (Ahmed 2026-11-29: the combinations are built from them).
-            var onlyCases = objectCasesOnly && Later(t);
-            if (PackTables.Kind(t) is null or "result" && !DesignResults.IsDesignTable(t.Name) && PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
-            // A table of sums of the load cases (story, base forces...) of a large Engine run: read for the load cases, its
-            // combinations built from them (Ahmed 2026-12-02: the program's time went into working out 497 combinations).
-            var sum = buildCombos is not null && Combos.IsSumTable(t.Name) && combos.Count > 0;
-            try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, whole), buildCombos!, combos, notes, t.Name)
-                : shellDesign is not null && IsSapShellDesign(t.Name) ? timing.Read(e, t, [], shellDesign) : timing.Read(e, t, cases, combos); }
-            catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
-            if (data.Rows.Count == 0) continue;
-            if (shellDesign is not null && IsSapShellDesign(t.Name) && WithoutCombos(t.Name, data, shellDesign, e.Program.Name) is { } few) fewer.Add((t.Name, few));
-            tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
+        foreach (var t in some)
+            {
+                TableData data;
+                // A large Engine run's joint and member tables: for its envelope combinations only, none when it has none.
+                var objects = objectCombos is not null && Later(t);
+                if (objects && objectCombos!.Count == 0) continue;
+                // Joint and member tables of an Engine run: for the load cases only (Ahmed 2026-11-29: the combinations are built from them).
+                var onlyCases = objectCasesOnly && Later(t);
+                if (PackTables.Kind(t) is null or "result" && !DesignResults.IsDesignTable(t.Name) && PastBudget() || TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
+                // A table of sums of the load cases (story, base forces...) of a large Engine run: read for the load cases, its
+                // combinations built from them (Ahmed 2026-12-02: the program's time went into working out 497 combinations).
+                var sum = buildCombos is not null && Combos.IsSumTable(t.Name) && combos.Count > 0;
+                try { data = objects ? timing.Read(e, t, [], objectCombos!) : onlyCases ? timing.Read(e, t, cases, []) : sum ? Combos.WithCombos(timing.Read(e, t, cases, whole), buildCombos!, combos, notes, t.Name)
+                    : shellDesign is not null && IsSapShellDesign(t.Name) ? timing.Read(e, t, [], shellDesign) : timing.Read(e, t, cases, combos); }
+                catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
+                if (data.Rows.Count == 0) continue;
+                if (shellDesign is not null && IsSapShellDesign(t.Name) && WithoutCombos(t.Name, data, shellDesign, e.Program.Name) is { } few) fewer.Add((t.Name, few));
+                tables[t.Name] = TableJson(t.Name, data, DesignResults.IsDesignTable(t.Name) ? Math.Max(mostRows, DesignMostRows) : mostRows, notes, null);
+            }
         }
+        Take(wanted.DistinctBy(t => t.Key).Except(behind));
         timing.Step("usual tables");
         if (withTables && !quick) AddEverything(e, known, wanted, cases, combos, tables, mostRows, notes, manifest, timing, helpers, later, envelopes, objectCombos, objectCasesOnly, cutForTime, buildCombos);
+        if (!quick) Take(behind);
         if (buildCombos is not null && tables.Select(t => t.Key).Any(Combos.IsSumTable)) manifest["combinations_built"] = new JsonArray(tables.Select(t => t.Key).Where(Combos.IsSumTable).Select(n => (JsonNode)n).ToArray());
         timing.Step("every other table");
         if (!cutForTime.IsEmpty)
@@ -631,6 +657,32 @@ public static class Pack
     /// <summary>The pack with its .cpmx made (after <c>Build(..., zip: false)</c>); as it is when it has one.</summary>
     public static Built Zipped(Built built) => built.Zip.Length > 0 ? built : built with { Zip = ZipOf(built.Content) };
 
+    /// <summary>The worked out results of an ETABS Run whose own files give the tables of its mesh (<see cref="MeshTables"/>); null to read those tables.</summary>
+    internal static SolvedResults? Meshed { get; set; }
+
+    /// <summary>The tables a large ETABS Run already made from its files: only a proof of them is read. Null to read them in full.</summary>
+    internal static WorkedTables? Worked { get; set; }
+
+    /// <summary>Makes the punching table of a large ETABS Run from its saved file (<see cref="PunchingTable"/>); null to read it.</summary>
+    internal static Func<ICsiLink, TableName, TableData?>? Punching { get; set; }
+
+    /// <summary>Whether the piers' and spandrels' design forces are made once everything else is read (<see cref="DesignForces"/>), and so not asked for.</summary>
+    internal static bool WallForces { get; set; }
+
+    /// <summary>How long a program still busy with a table it was given up on is waited for, before the tables after it are asked for again.</summary>
+    internal static TimeSpan AnswerMost { get; set; } = TimeSpan.FromMinutes(10);
+
+    private static bool Answers(ICsiLink e, TimeSpan most)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { e.Raw("ask whether it answers", m => (object?)m.GetModelIsLocked()); return true; }
+            catch (EtabsException ex) when (ex.NoAnswer) { if (watch.Elapsed >= most) return false; Thread.Sleep(TimeSpan.FromSeconds(Math.Min(5, most.TotalSeconds / 20))); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return true; }
+        }
+    }
+
     /// <summary>The result tables an Engine run makes itself instead of reading them here: named as left out until it has. Null for none.</summary>
     internal static Func<string, bool>? Made { get; set; }
 
@@ -669,29 +721,45 @@ public static class Pack
         // still brings its load assignments and design inputs (0.4.49: SAP2000's Load Assigns were greyed out).
         var budget = new Dictionary<string, int> { ["result"] = PackTables.TotalMostRows, ["input"] = PackTables.InputMostRows };
         // The modes' tables together: they are read for other load cases than the rest, so the selection changes once.
-        foreach (var t in PackTables.More(known, wanted).OrderBy(t => ModalTurn(t, tables)).ToList())
+        // What is asked for while the program is still busy with the table before comes back without an answer, not empty: it is asked for
+        // again when the program answers (the large building's design preferences, fault F105, 2027-01-02).
+        var unanswered = new List<TableName>();
+        void Take(IEnumerable<TableName> some, bool last)
         {
-            if (tables.ContainsKey(t.Name)) continue;
-            var kind = PackTables.Kind(t) ?? "result";
-            if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
-            if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
-            if (TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
-            // one a large model's run makes itself once the other tables are in (DiaphragmTable, 2026-12-31)
-            if (kind == "result" && Made?.Invoke(t.Name) == true) { cutForTime.Enqueue(t.Name); continue; }
-            // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
-            if (Interlocked.Read(ref _resultsUntil) > 0 && ModalTurn(t, tables) == 2) { cutForTime.Enqueue(t.Name); continue; }
-            TableData data;
-            var (tc, tk) = For(t);
-            // A table of sums of the load cases: read for them, its combinations built (as in the usual tables above).
-            var built = buildCombos is not null && Combos.IsSumTable(t.Name) && tk.Count > 0 ? tk : null;
-            if (built is not null) tk = Combos.Whole(buildCombos!).Where(tk.Contains).ToList();
-            try { data = TooBig(e, t, known, tc, tk, tables, timing) ? ByCase(e, t, tc, tk, timing, notes, tables) : timing.Read(e, t, tc, tk); }
-            catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
-            if (built is not null) data = Combos.WithCombos(data, buildCombos!, built, notes, t.Name);
-            if (data.Rows.Count == 0) continue;
-            var most = Math.Min(mostRows, budget[kind]);
-            tables[t.Name] = TableJson(t.Name, data, most, notes, kind == "input" ? "input" : null);
-            budget[kind] -= Math.Min(data.Rows.Count, most);
+            foreach (var t in some)
+            {
+                if (tables.ContainsKey(t.Name)) continue;
+                var kind = PackTables.Kind(t) ?? "result";
+                if (budget[kind] <= 0) { left.Add((JsonNode)t.Name); continue; }
+                var own = timing.Own?.ContainsKey(t.Name) == true;
+                if (own && kind == "result") { /* no time of the program's */ }
+                else if (kind == "result" && PastBudget()) { cutForTime.Enqueue(t.Name); continue; }
+                if (TooSlow(t.Name)) { cutForTime.Enqueue(t.Name); continue; }
+                // one a large model's run makes itself once the other tables are in (DiaphragmTable, 2026-12-31)
+                if (kind == "result" && Made?.Invoke(t.Name) == true) { cutForTime.Enqueue(t.Name); continue; }
+                // a run with a time limit reads the modes' slow table after its checks, where it may take longer (ResultsCheck.DirectionMost)
+                if (Interlocked.Read(ref _resultsUntil) > 0 && ModalTurn(t, tables) == 2) { cutForTime.Enqueue(t.Name); continue; }
+                TableData data;
+                var (tc, tk) = For(t);
+                // A table of sums of the load cases: read for them, its combinations built (as in the usual tables above).
+                var built = buildCombos is not null && Combos.IsSumTable(t.Name) && tk.Count > 0 ? tk : null;
+                if (built is not null) tk = Combos.Whole(buildCombos!).Where(tk.Contains).ToList();
+                try { data = TooBig(e, t, known, tc, tk, tables, timing) ? ByCase(e, t, tc, tk, timing, notes, tables) : timing.Read(e, t, tc, tk); }
+                catch (EtabsException ex) when (ex.NoAnswer && !last) { unanswered.Add(t); continue; }
+                catch (EtabsException ex) { notes.Add($"'{t.Name}' could not be read ({ex.Message})."); continue; }
+                if (built is not null) data = Combos.WithCombos(data, buildCombos!, built, notes, t.Name);
+                if (data.Rows.Count == 0) continue;
+                var most = Math.Min(mostRows, budget[kind]);
+                tables[t.Name] = TableJson(t.Name, data, most, notes, kind == "input" ? "input" : null);
+                budget[kind] -= Math.Min(data.Rows.Count, most);
+            }
+        }
+        Take(PackTables.More(known, wanted).OrderBy(t => PackTables.Slow(t.Name) && timing.Own?.ContainsKey(t.Name) != true).ThenBy(t => ModalTurn(t, tables)).ToList(), last: false);
+        if (unanswered.Count > 0)
+        {
+            // The one it was busy with goes last: it may take as long again.
+            if (Answers(e, AnswerMost)) Take([.. unanswered.Skip(1), unanswered[0]], last: true);
+            else notes.Add($"{e.Program.Name} did not answer any more, so these tables were not read: {string.Join(", ", unanswered.Select(t => t.Name))}.");
         }
         timing.Step("results and inputs");
         if (later is not null) notes.Add("The joint and member results are read when they are opened, a load case at a time, so the step-by-step tables of time history and nonlinear cases are not in the pack.");
@@ -823,7 +891,7 @@ public static class Pack
     internal static bool PastBudget() => Interlocked.Read(ref _resultsUntil) is var until && until > 0 && DateTime.UtcNow.Ticks > until;
 
     /// <summary>A table a run with a time limit never asks for (<see cref="ResultsCheck.IsFrameDesignForces"/>), however much time is left.</summary>
-    private static bool TooSlow(string name) => Interlocked.Read(ref _resultsUntil) > 0 && ResultsCheck.IsFrameDesignForces(name);
+    private static bool TooSlow(string name) => Interlocked.Read(ref _resultsUntil) > 0 && (ResultsCheck.IsFrameDesignForces(name) || WallForces && WallForcesKept.Is(name));
 
     /// <summary>A time limit for a table read a load case at a time outside a pack, until disposed.</summary>
     internal static IDisposable Within(TimeSpan most)

@@ -157,7 +157,9 @@ public static class SapOlderRecords
                     file = f;
                 }
             }
+            if (v.FileFormat is null && version < 2511) items = FourEnds(cls, items);
             owner = cls;
+            if (cls == "SECTIONARRAY") Moduli(v, items);
             if (cls == "S_Hinge" && (file ?? format) == 3 && items is [{ Pad: 32, Bytes: { Length: 56 } place } spot, ..] && place.AsSpan(24).ContainsAnyExcept((byte)0))
             {
                 if (!RelativeHinge(place.AsSpan(24))) Missing("this file's version of SAP2000 has no place for a hinge's distance given as a length, nor for a hinge length of its own"); // SAP2000 itself
@@ -193,6 +195,7 @@ public static class SapOlderRecords
             made[i] = down;
         }
         if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_AREAOBJECTS") AreaPlaces(items);
+        if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_SOLIDOBJECTS") SolidPlaces(items);
         if (made is null && file == v.FileFormat) return v;
         return new Value { Kind = v.Kind, Name = v.Name, Number = v.Number, Class = v.Class, Format = v.Format, FileFormat = file, Items = made ?? items, Rows = v.Rows, Columns = v.Columns, Depth = v.Depth, Absent = v.Absent, Bytes = v.Kind == Kind.Raw ? v.Bytes : [], After = v.After };
     }
@@ -206,7 +209,7 @@ public static class SapOlderRecords
             if (f.Kind == Kind.Aside)
             {
                 var last = made[^1];
-                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_AREAOBJECTS") NewAreaDesign(last.After); }
+                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_AREAOBJECTS") NewAreaDesign(last.After); if (cls == "S_FrameHingeResult") NewHingeResult(last.After); }
                 continue;
             }
             if (Slot(f, version) is null) continue;
@@ -243,6 +246,69 @@ public static class SapOlderRecords
         foreach (var at in new[] { 11, 17 }) end[at].Number = 2;
         foreach (var at in new[] { 12, 13, 14, 15, 23, 24, 25 }) end[at].Bytes = BitConverter.GetBytes(1.0);
         end[16].Number = -5;
+    }
+
+    /// <summary>A frame section of SAP2000 20 to 23 keeps one elastic modulus each way beside the two of today: the smaller of top and bottom, left and right. A section
+    /// the Engine adds or changes had none there, or those of the section it was made from (2027-01-02).</summary>
+    static void Moduli(Value section, List<Value> items)
+    {
+        if (items.Find(i => i.After is [{ Name: "S33" }, { Name: "S22" }]) is not { After: { } own }) return;
+        foreach (var (at, one, two) in new[] { (0, "S33Top", "S33Bot"), (1, "S22Left", "S22Right") })
+        {
+            if (section.Field(one) is not { Bytes.Length: 8 } a || section.Field(two) is not { Bytes.Length: 8 } b || !(a.Double > 0 && b.Double > 0)) continue;
+            var had = own[at].Bytes.Length == 8 ? own[at].Double : 0;
+            if (Math.Abs(had - a.Double) > 1e-9 * a.Double && Math.Abs(had - b.Double) > 1e-9 * b.Double) own[at].Bytes = BitConverter.GetBytes(Math.Min(a.Double, b.Double));
+        }
+    }
+
+    /// <summary>A hinge's results end with three numbers in 20.1, 0 before a run. SAP2000 26.3 stops at a list that isn't there ("Unknown version encountered", 2027-01-02).</summary>
+    static void NewHingeResult(List<Value> end)
+    {
+        if (end is [{ Kind: Kind.List } numbers]) numbers.Items = [.. Enumerable.Range(0, 3).Select(_ => new Value { Kind = Kind.Double, Bytes = new byte[8] })];
+    }
+
+    /// <summary>Joints, frames, areas, solids and links have two lists of 4 yes or no up to SAP2000 25.1.0, and of 10 from 25.1.1 on; a solid also has a table with a
+    /// row for each and one more. An object the Engine adds has today's 10, and with 11 rows SAP2000 26.3 doesn't open a 20.1 file with a solid (read from
+    /// 1,500 files of 20.0 to 26.3, 2027-01-02).</summary>
+    static List<Value> FourEnds(string cls, List<Value> items)
+    {
+        if (cls is not ("S_POINTOBJECTS" or "S_LINEOBJECTS" or "S_AREAOBJECTS" or "S_SOLIDOBJECTS" or "S_NLLINKOBJECTS")) return items;
+        var made = items;
+        for (var i = 0; i < items.Count; i++)
+        {
+            Value? four = null;
+            if (items[i] is { Kind: Kind.List, Items: { Count: 10 } ten } && ten.TrueForAll(b => b.Kind == Kind.Byte))
+            {
+                if (ten.Skip(4).Any(b => b.Number != ten[3].Number)) continue;
+                four = new Value { Kind = Kind.List, Name = items[i].Name, Items = [.. ten.Take(4)], After = items[i].After };
+            }
+            else if (cls == "S_SOLIDOBJECTS" && items[i] is { Kind: Kind.Raw, Bytes: { Length: 356 } table } && table[0] == 1 && BitConverter.ToInt32(table, 1) == 11 && BitConverter.ToInt32(table, 5) == 6)
+            {
+                if (table.AsSpan(9 + 120, 144).ContainsAnyExcept((byte)0)) Missing("this file's version of SAP2000 has no place for the last settings of a solid"); // SAP2000 itself
+                byte[] older = [1, 5, 0, 0, 0, .. table.AsSpan(5, 4 + 120), .. table.AsSpan(273)];
+                four = new Value { Kind = Kind.Raw, Name = items[i].Name, Bytes = older, After = items[i].After };
+            }
+            if (four is null) continue;
+            if (ReferenceEquals(made, items)) made = [.. items];
+            made[i] = four;
+        }
+        return made;
+    }
+
+    /// <summary>A solid's record up to SAP2000 26.2.1 ends with a 1 and the solid's own place in the model.</summary>
+    static void SolidPlaces(List<Value> solids)
+    {
+        for (var i = 0; i < solids.Count; i++)
+        {
+            if (solids[i].Items?.Find(v => v.Kind == Kind.Raw && v.After is { Count: 2 }) is not { After: { } end } table || end[1].Kind != Kind.Int32) continue;
+            if (end[0].Number == 0)
+            {
+                end[0].Number = 1;
+                // A new one: the two ones today's table ends with came later too.
+                if (table.Bytes is [.., 1, 1]) table.Bytes = [.. table.Bytes[..^2], 0, 0];
+            }
+            if (end[1].Number != i + 1) end[1].Number = i + 1;
+        }
     }
 
     /// <summary>The area's own place in the model, which that end of an area names too: an area added or deleted moves it.</summary>
@@ -346,8 +412,6 @@ public static class SapOlderRecords
     [
         // A link's P-Delta and damping choices as the program first gives them.
         ("NLLINKPROPARRAY", LinkEnd),
-        // A solid nothing was assigned to: SAP2000 26.3's own (S02 to S06) end in the two ones too.
-        ("S_SOLIDOBJECTS", new string('0', 268) + "0101"),
     ];
 
     /// <summary>Records that come with every new section and say nothing until they are used: a version without them has nothing to keep.</summary>

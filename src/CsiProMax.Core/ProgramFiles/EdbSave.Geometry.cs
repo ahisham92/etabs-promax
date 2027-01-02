@@ -89,19 +89,25 @@ public static partial class EdbSave
         }
     }
 
-    /// <summary>A user mesh on a floor this save makes (merge_shells: the Engine's merge gives a new floor its label), of
-    /// quads only, as G04 shows one (EdbEdits.SetUserMesh).</summary>
+    /// <summary>A user mesh on a floor, as G04 shows one (EdbEdits.SetUserMesh): one this save makes (merge shells), or one the file has
+    /// (Convert Current Mesh to User Mesh, 2027-01-02). An element of three corners has its last one twice.</summary>
     static bool WritableMesh(StructuralModel was, StructuralModel now, UserMesh u) =>
-        was.AreaOn(u.Label, u.Story) is null && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor }
-        && u.Quads.All(q => q.Length == 4 && q.Distinct().Count() == 4) && u.Points.All(p => p.Length == 3);
+        now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor }
+        && u.Quads.All(q => q.Length == 4 && q.Distinct().Count() >= 3) && u.Points.All(p => p.Length == 3);
 
     static void MeshPlan(StructuralModel was, StructuralModel now, Func<string, string, string?> area, Action<string, Action<EdbEdits>> Do)
     {
-        foreach (var u in (now.UserMeshes ?? []).Where(u => WritableMesh(was, now, u) && !(was.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)))
+        foreach (var u in (now.UserMeshes ?? []).Where(u => WritableMesh(was, now, u) && !(was.UserMeshes ?? []).Any(o => MeshKey(o) == MeshKey(u) && MeshText(o) == MeshText(u))))
         {
             var (label, story, pts, quads) = (u.Label, u.Story, u.Points, u.Quads);
-            Do($"floor {label} at {story}: user mesh of {pts.Count} points, {quads.Count} quads",
-                e => e.SetUserMesh(area(label, story) ?? throw new NotSupportedException($"a user mesh on {label} at {story}, an area the file does not have"), pts, quads));
+            // Convert Current Mesh takes the floor's own mesh option away (M1 of the tools menu set, ETABS 23.2, 2026-12-31).
+            var noOption = was.AreaOn(label, story) is not null && now.AreaAssigns.Where(a => a.Label == label && a.Story == story).All(a => Text(a.Extra, "OBJMESHTYPE") is null);
+            Do($"floor {label} at {story}: user mesh of {pts.Count} points, {quads.Count} quads", e =>
+            {
+                var at = area(label, story) ?? throw new NotSupportedException($"a user mesh on {label} at {story}, an area the file does not have");
+                e.SetUserMesh(at, pts, quads);
+                if (noOption) e.SetFloorMeshType(at, null);
+            });
         }
         // Remove User Mesh From Shell Object: the floor stays, ETABS meshes it by itself again.
         foreach (var u in (was.UserMeshes ?? []).Where(u => !(now.UserMeshes ?? []).Any(o => o.Label == u.Label && o.Story == u.Story)
@@ -118,6 +124,9 @@ public static partial class EdbSave
     static bool MeshTakenOff(StructuralModel was, StructuralModel now, UserMesh u) =>
         now.AreaOn(u.Label, u.Story) is null
         || was.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor } && now.Areas.Find(a => a.Label == u.Label) is { Kind: AreaKind.Floor };
+
+    static string MeshKey(UserMesh u) => u.Label + "|" + u.Story;
+    static string MeshText(UserMesh u) => string.Join(";", u.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(";", u.Quads.Select(q => string.Join(",", q)));
 
     public static List<string> GeometryRefusals(StructuralModel was, StructuralModel now)
     {
@@ -151,14 +160,12 @@ public static partial class EdbSave
         foreach (var (key, c) in a.Where(x => !b.ContainsKey(x.Key) && Stands(x.Value) && !StraightenableCurve(now, x.Value)))
             said.Add($"straightening {(c.Kind == "line" ? $"{c.Label} at {c.Story}" : $"edge {c.Edge} of {c.Label} at {c.Story}")} is not written into the .EDB by the Engine yet: {noCurve}");
 
-        static string MeshKey(UserMesh u) => u.Label + "|" + u.Story;
-        static string MeshText(UserMesh u) => string.Join(";", u.Points.Select(p => string.Join(",", p.Select(E2kText.Number)))) + "|" + string.Join(";", u.Quads.Select(q => string.Join(",", q)));
         var (ma, mb) = ((was.UserMeshes ?? []).GroupBy(MeshKey).ToDictionary(g => g.Key, g => g.Last()), (now.UserMeshes ?? []).GroupBy(MeshKey).ToDictionary(g => g.Key, g => g.Last()));
         const string noMesh = "no save of the program's own has a user mesh (edits3 104, 105, 123 and 125 show the automatic mesh only), so its record is not known";
         foreach (var (key, u) in mb)
         {
             if (ma.TryGetValue(key, out var old) && MeshText(old) == MeshText(u)) continue;
-            if (old is null && WritableMesh(was, now, u)) continue; // MeshPlan writes it
+            if (WritableMesh(was, now, u)) continue; // MeshPlan writes it
             said.Add($"a user mesh on {Kind("area", u.Label)} {u.Label} at {u.Story} ({u.Points.Count} points, {u.Quads.Count} quads; Merge Shells to Create User Mesh) is not written into the .EDB by the Engine yet: {noMesh}");
         }
         // A mesh whose floor is gone went with it (explode: the floor deleted, its pieces new floors); one whose floor stays

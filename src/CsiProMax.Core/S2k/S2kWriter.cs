@@ -224,6 +224,9 @@ public static class S2kWriter
         var curves = new List<IReadOnlyList<(string, string)>>();
         var frameSections = new List<IReadOnlyList<(string, string)>>();
         var lengths = new Dictionary<string, double>(StringComparer.Ordinal);
+        // Assign > Frame > Material Property Overwrites: lost without a message until the form test of 2027-01-02.
+        var frameMaterials = m.LineAssigns.Select(x => (x.Label, x.Story, Material: AssignTables.Row(x, "Frame Assignments - Material Overwrites").GetValueOrDefault("Material"))).Where(x => x.Material is { Length: > 0 }).ToList();
+        string? OverwriteOf(PhysicalFrame f) => frameMaterials.Count == 0 ? null : frameMaterials.Find(x => x.Label == f.Label && x.Story == f.Story).Material;
         foreach (var f in frames)
         {
             var name = Name(f.Label, f.Story);
@@ -238,7 +241,7 @@ public static class S2kWriter
                     .. SapCurve.Radius(sapCurve) is { } radius ? Row(("Radius", N(radius))) : []]);
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
-                frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
+                frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", OverwriteOf(f) ?? "Default")));
             // SAP2000's None (Assign > Frame > Frame Sections): the frame has no section, as SAP2000 26.3 saved frame 1011
             // (P1 2026-12-14: "Frame=1011   AnalSect=None", nothing else on the row).
             else if (IsNone(f.Section) && !shapes.ContainsKey("None")) frameSections.Add(Row(("Frame", name), ("AnalSect", "None")));
@@ -1171,16 +1174,27 @@ public static class S2kWriter
         // Moving load cases (SAP2000 Define > Load Cases > Moving Load): each assignment moves a vehicle class over lanes.
         var moving = new List<IReadOnlyList<(string, string)>>();
         var movingLanes = new List<IReadOnlyList<(string, string)>>();
+        // A lane whose frames are all deleted is gone, and a case that moved over it keeps the rest: SAP2000's own new model from a file keeps a moving case of no
+        // lanes, one loaded at most (13-new, 2026-12-31; deleting a lane's frame, full test of 0.5.3, 2027-01-02).
+        var frames = (m.Extras?.Lanes.Count > 0 ? m.LineAssigns.Select(f => f.Label + "@" + f.Story) : []).ToHashSet(StringComparer.Ordinal);
+        var gone = (m.Extras?.Lanes ?? []).Where(l => l.Frames.Count > 0 && !l.Frames.Exists(frames.Contains)).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var c in m.Extras?.MovingCases ?? [])
         {
             defs.Add(Row(("Case", c.Name), ("Type", "LinMoving"), ("InitialCond", "Zero"), ("DesignType", "Vehicle Live"), ("RunCase", "Yes")));
             for (var i = 0; i < c.Assignments.Count; i++)
             {
                 var a = c.Assignments[i];
+                if (a.Lanes.Exists(gone.Contains))
+                {
+                    var left = a.Lanes.Where(l => !gone.Contains(l)).ToList();
+                    a = new MovingAssign { Class = a.Class, Lanes = left, Scale = a.Scale, MinLoaded = Math.Min(a.MinLoaded, left.Count), MaxLoaded = Math.Max(1, Math.Min(a.MaxLoaded == 0 ? a.Lanes.Count : a.MaxLoaded, left.Count)) };
+                }
                 // One row per assignment with its number of lanes (SAP2000 26 has no Lane field here, 0.4.40); the lanes
                 // themselves are listed in the case's lanes table.
                 moving.Add(Row(("Case", c.Name), ("AssignNum", (i + 1).ToString(CultureInfo.InvariantCulture)), ("VehClass", a.Class), ("ScaleFactor", N(a.Scale)),
                     ("MinLoaded", a.MinLoaded.ToString(CultureInfo.InvariantCulture)), ("MaxLoaded", (a.MaxLoaded == 0 ? a.Lanes.Count : a.MaxLoaded).ToString(CultureInfo.InvariantCulture)), ("NumLanes", a.Lanes.Count.ToString(CultureInfo.InvariantCulture))));
+                // An assignment whose last lane went keeps a row without one, as SAP2000's does (13-new).
+                if (a.Lanes.Count == 0 && c.Assignments[i].Lanes.Count > 0) movingLanes.Add(Row(("Case", c.Name), ("AssignNum", (i + 1).ToString(CultureInfo.InvariantCulture))));
                 foreach (var lane in a.Lanes)
                     movingLanes.Add(Row(("Case", c.Name), ("AssignNum", (i + 1).ToString(CultureInfo.InvariantCulture)), ("Lane", lane)));
             }

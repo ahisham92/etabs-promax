@@ -108,12 +108,13 @@ static class EtabsAssignFormTests
 
         yield return ("ETABS forms: temperature gradients, non-uniform loads and wind Cp are rows of ETABS's load tables, a row per pattern", () =>
         {
-            var link = Frame(); var m = link.Model; var b = Beams(m)[0]; var f = Floor(m);
+            var link = Frame(); var m = link.Model; var b = Beams(m)[0]; var f = Floor(m); m.LoadPatterns.Add(new LoadPattern { Name = "W1", Type = "Wind" }); // the coefficient is a wind pattern's only (2027-01-02)
             Run(link, "assign_frame_data", new { objects = new[] { b }, tables = new Dictionary<string, object> { [AssignTables.FrameTemperature] = new[] { new { LoadPattern = "Dead", TempType = "Temperature Gradient 2-2", Temp = "0", TempGrad2 = "5", TempGrad3 = "0", JointTemp = "No" }, new { LoadPattern = "Live", TempType = "Temperature", Temp = "20", TempGrad2 = "0", TempGrad3 = "0", JointTemp = "Yes" } } } });
-            Run(link, "assign_shell_data", new { objects = new[] { f }, tables = new Dictionary<string, object> { ["Area Load Assignments - Non-uniform"] = new[] { new { LoadPattern = "Live", Dir = "Gravity", A = "0", B = "0", C = "1", D = "2", Restriction = "Use All Values" } }, ["Area Load Assignments - Wind Pressure Coefficients"] = new[] { new { LoadPattern = "Dead", Dir = "Windward", Cp = "0.8" } } } });
+            Run(link, "assign_shell_data", new { objects = new[] { f }, tables = new Dictionary<string, object> { ["Area Load Assignments - Non-uniform"] = new[] { new { LoadPattern = "Live", Dir = "Gravity", A = "0", B = "0", C = "1", D = "2", Restriction = "Use All Values" } }, ["Area Load Assignments - Wind Pressure Coefficients"] = new[] { new { LoadPattern = "W1", Dir = "Windward", Cp = "0.8" } } } });
             var rows = AssignTables.Rows(m);
             Check(rows[AssignTables.FrameTemperature].Count == 2, "two temperature rows");
-            Check(rows["Area Load Assignments - Non-uniform"].Single()["D"] == "2", "the non-uniform row");
+            var own = SurfaceLoads.Rows(m, m.AreaAssigns.Single(x => x.Label + "@" + x.Story == f)); // kept as the area's loads (2027-01-02)
+            Check(own["Area Load Assignments - Non-uniform"].Single()["D"] == "2" && own["Area Load Assignments - Wind Pressure Coefficients"].Single()["Cp"] == "0.8", "the non-uniform row and the coefficient");
             Check(ProgramOptions.HasAssignTable(ProgramOptions.Etabs, AssignTables.FrameTemperature) && !ProgramOptions.HasAssignTable(ProgramOptions.Sap2000, AssignTables.FrameTemperature), "ETABS's own, not SAP2000's");
             var json = ModelFile.FromJson(ModelFile.ToJson(m));
             Check(AssignTables.Rows(json)[AssignTables.FrameTemperature].Count == 2, "kept in the model file");

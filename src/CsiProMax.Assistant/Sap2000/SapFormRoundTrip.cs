@@ -191,10 +191,10 @@ public static class SapFormRoundTrip
             "SAP2000 form Assign Cable Sections: a cable that is not in the model is refused in words");
         ctx.Refused("switch_solid_faces", """{"objects":["CPM_NO_SOLID"],"face":1,"with":2}""", "There is no solid",
             "SAP2000 form Assign Solid Switch Faces: a solid that is not in the model is refused in words");
-        ctx.Refused("divide_solids", """{"objects":["CPM_NO_SOLID"]}""", "There is no solid",
+        ctx.Refused("divide_solids", """{"objects":["CPM_NO_SOLID"],"between_2_and_4":2}""", "There is no solid",
             "SAP2000 form Edit Solids Divide Solids: a solid that is not in the model is refused in words");
-        ctx.Refused("merge_duplicates", """{"frames":[["CPM_NO_FRAME@X"]]}""", "on the same points",
-            "SAP2000 form Edit Merge Duplicates: one object alone has no duplicate, and that is refused in words");
+        ctx.Refused("merge_duplicates", """{"frames":[["CPM_NO_FRAME@Base"]]}""", "Give the groups of objects on the same points",
+            "SAP2000 form Merge Duplicates: one object alone is refused in words");
     }
 
     private static Dictionary<string, string> R(params (string Key, string Value)[] fields) => fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);

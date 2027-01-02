@@ -11,6 +11,7 @@ using CsiProMax.ProgramFiles;
 /// </summary>
 static class RefusedFormTests
 {
+    static string E2k(double x) => CsiProMax.E2k.E2kText.Number(x);
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
     static void On(string sample, Action<Func<OfflineEtabs>, Action<string, string>, Func<string, string, string>, Action<string>> body)
@@ -199,5 +200,127 @@ static class RefusedFormTests
             Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns[^1].Label}}@{{area.Story}}"],"opening":true}""");
             Save("and an opening once more");
         }));
+        // The menu sweep of block C (faults F106 to F121, 2027-01-02): each refused or lost at the save, or answered by nothing, before.
+        yield return ("menu sweep: ETABS floors cut on two stories, slope and wind loads, user mesh, insertion point, opening and spandrel save", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            var (top, under) = (link().Model.Stories[^1].Name, link().Model.Stories[^2].Name);
+            var slab = link().Model.ShellSections.First(s => s.Get("PROPTYPE") == "Slab").Name; var wall = link().Model.ShellSections.First(s => s.Get("PROPTYPE") == "Wall").Name;
+            string At(string story, double x) => link().Model.AreaAssigns.First(a => a.Story == story && link().Model.Areas.Find(o => o.Label == a.Label) is { Kind: AreaKind.Floor } o && o.PointNames.Min(n => link().Model.Point(n)!.X) == x).Label + "@" + story;
+            Do("add_slabs", $$"""{"outlines":[[[20000,0],[26000,0],[26000,5000],[20000,5000]]],"section":"{{slab}}","stories":["{{top}}","{{under}}"]}""");
+            Save("a floor on two stories");
+            const string halves = "[[[20000,0],[23000,0],[23000,5000],[20000,5000]],[[23000,0],[26000,0],[26000,5000],[23000,5000]]]";
+            foreach (var story in new[] { top, under })
+            {
+                Do("replace_floors", $$"""{"objects":["{{At(story, 20000)}}"],"outlines":{{halves}}}""");
+                Save("the floor divided at " + story);
+            }
+            Check(link().Model.AreaAssigns.Where(a => a.Story == top && a.Label != "F1").Select(a => a.Label).Order().SequenceEqual(link().Model.AreaAssigns.Where(a => a.Story == under).Select(a => a.Label).Order()), "the pieces over each other have one label, as the program's: " + string.Join(" ", link().Model.AreaAssigns.Select(a => a.Label + "@" + a.Story)));
+            foreach (var story in new[] { top, under })
+            {
+                Do("user_mesh", $$"""{"action":"merge","objects":["{{At(story, 20000)}}","{{At(story, 23000)}}"]}""");
+                Save("merged into a user mesh at " + story);
+            }
+            Do("user_mesh", $$"""{"action":"explode","objects":["{{At(top, 20000)}}"]}""");
+            Save("the user mesh exploded on one story");
+
+            var floor = At(top, 20000);
+            string Table(string name, string rows) => $$$"""{"objects":["{{{floor}}}"],"tables":{"{{{name}}}":[{{{rows}}}]}}""";
+            const string slope = "Area Load Assignments - Non-uniform", wind = "Area Load Assignments - Wind Pressure Coefficients", insertion = "Area Assignments - Insertion Point";
+            Do("assign_shell_data", Table(slope, """{"LoadPattern":"Dead","Dir":"Gravity","Restriction":"Use All Values","A":"0.000001","B":"0","C":"0","D":"0.002"},{"LoadPattern":"Live","Dir":"Global-X","Restriction":"Zero Negative Values","A":"0","B":"0.000001","C":"0","D":"0.003"}"""));
+            Save("two non-uniform loads");
+            Check(SurfaceLoads.Rows(link().Model, link().Model.AreaAssigns.First(a => a.Label + "@" + a.Story == floor))[slope].Count == 2, "the non-uniform loads read back as the form's rows");
+            Do("assign_shell_data", Table(slope, """{"LoadPattern":"Dead","Dir":"Gravity","Restriction":"Use All Values","A":"0","B":"0","C":"0","D":"0.004"}"""));
+            Save("one changed and one taken off");
+            Check(Fails("assign_shell_data", Table(wind, """{"LoadPattern":"Dead","Dir":"Windward","Cp":"0.8"}""")).Contains("not a wind load pattern"), "a wind pressure in Dead");
+            Do("add_load_pattern", """{"name":"CPM-W","type":"Wind","self_weight":0}""");
+            Do("assign_shell_data", Table(wind, """{"LoadPattern":"CPM-W","Dir":"Windward","Cp":"0.8"}"""));
+            Save("a wind pressure coefficient");
+            Do("assign_shell_data", Table(wind, ""));
+            Save("the wind pressure coefficient taken off");
+            Do("assign_shell_data", Table(insertion, """{"CardinalPt":"Middle","Transform":"No"}"""));
+            Save("a floor at its middle");
+            var z = E2k(link().Model.Elevation(link().Model.StoryIndex(top)));
+            Do("user_mesh", $$"""{"action":"convert","objects":["{{floor}}"],"meshes":[[[[20000,0,{{z}}],[21500,0,{{z}}],[21500,5000,{{z}}],[20000,5000,{{z}}]],[[21500,0,{{z}}],[23000,0,{{z}}],[23000,5000,{{z}}],[21500,5000,{{z}}]]]]}""");
+            Save("the analysis mesh made the user mesh of a floor the file has");
+
+            Do("add_slabs", $$"""{"outlines":[[[20500,500],[21000,500],[21000,1000],[20500,1000]]],"section":"{{slab}}","stories":["{{top}}"]}""");
+            Do("assign_shell_data", $$"""{"objects":["{{At(top, 20500)}}"],"opening":true}""");
+            Save("a slab made an opening before its first save");
+            Do("add_walls", $$"""{"lines":[[20000,0,23000,0]],"section":"{{wall}}","stories":["{{top}}"]}""");
+            Save("a wall");
+            var w = link().Model.AreaAssigns.First(a => link().Model.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Wall);
+            Do("assign_pier_spandrel_data", $$"""{"objects":["{{w.Label}}@{{w.Story}}"],"spandrel":"SPX"}""");
+            Do("define_table_rows", $$"""{"table":"Wall Spandrel Force Acceptance Criteria","name":"SPX","rows":[{"SpandName":"SPX","Story":"{{w.Story}}","Type":"Force","IOV2Force":"100","LSV2Force":"200","CPV2Force":"300"}]}""");
+            Save("a new spandrel label and its acceptance criteria together");
+        }));
+        yield return ("menu sweep: SAFE's slope load, quick area and a slab and its opening with a wall save", () => On(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), (link, Do, Fails, Save) =>
+        {
+            var m = link().Model; var at = m.AreaAssigns.First(a => m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor); var slab = m.ShellSections[0].Name;
+            Do("assign_shell_data", $$$"""{"objects":["{{{at.Label}}}@{{{at.Story}}}"],"tables":{"Area Load Assignments - Non-uniform":[{"LoadPattern":"{{{m.LoadPatterns[0].Name}}}","Dir":"Gravity","Restriction":"Use All Values","A":"0.000001","B":"0","C":"0","D":"0.002"}]}}""");
+            Save("a non-uniform load");
+            var x = E2k(m.Points.Max(p => p.X) + 1000);
+            var x2 = E2k(m.Points.Max(p => p.X) + 1500);
+            Do("quick_area_around_point", $$"""{"at":[{{E2k(m.Points.Max(p => p.X) + 5000)}},0],"x":1000,"y":1000,"stories":["{{at.Story}}"],"section":"{{slab}}"}""");
+            HashSet<string> had = [.. link().Model.AreaAssigns.Select(a => a.Label)];
+            Do("add_slabs", $$"""{"outlines":[[[{{x}},0],[{{x2}},0],[{{x2}},500],[{{x}},500]]],"section":"{{slab}}","stories":["{{at.Story}}"]}""");
+            Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns.First(a => !had.Contains(a.Label)).Label}}@{{at.Story}}"],"opening":true}""");
+            Save("a slab drawn round a point and one made an opening");
+        }));
+        // Curved objects in SAFE, drawn and saved as ETABS's (Ahmed 2027-01-02).
+        yield return ("curved objects: SAFE's curved beam, wall and floor edge save and read back", () => On(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), (link, Do, Fails, Save) =>
+        {
+            var m = link().Model; var story = m.AreaAssigns.First(a => m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor).Story; var x = m.Points.Max(p => p.X) + 1000;
+            var slab = m.ShellSections.First(s => m.AreaAssigns.Any(a => a.Section == s.Name && m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor)).Name;
+            string New(string tool, string args) { HashSet<string> had = [.. link().Model.AreaAssigns.Select(a => a.Label), .. link().Model.LineAssigns.Select(a => a.Label)]; Do(tool, args); return link().Model.AreaAssigns.Select(a => a.Label).Concat(link().Model.LineAssigns.Select(a => a.Label)).First(l => !had.Contains(l)); }
+            string Beam(double y) => New("add_beams", $$"""{"lines":[[{{E2k(x)}},{{E2k(y)}},{{E2k(x + 6000)}},{{E2k(y)}}]],"section":"{{m.FrameSections[0].Name}}","stories":["{{story}}"]}""");
+            var (arc, spline, bezier) = (Beam(0), Beam(3000), Beam(6000));
+            var floor = New("add_slabs", $$"""{"outlines":[[[{{E2k(x)}},9000],[{{E2k(x + 6000)}},9000],[{{E2k(x + 6000)}},12000],[{{E2k(x)}},12000]]],"section":"{{slab}}","stories":["{{story}}"]}""");
+            Do("set_curve", $$"""{"object":"{{arc}}@{{story}}","type":"Circular Curve","through":[[{{E2k(x + 3000)}},1000]]}""");
+            Do("set_curve", $$"""{"object":"{{spline}}@{{story}}","type":"Spline Curve","through":[[{{E2k(x + 2000)}},3500],[{{E2k(x + 4000)}},2500]],"tension":0.5}""");
+            Do("set_curve", $$"""{"object":"{{bezier}}@{{story}}","type":"Bezier Curve","through":[[{{E2k(x + 2000)}},7000],[{{E2k(x + 4000)}},7000]]}""");
+            Do("set_curve", $$"""{"object":"{{floor}}@{{story}}","edge":1,"type":"Circular Curve","through":[[{{E2k(x + 3000)}},8000]]}""");
+            Save("three curved beams and a floor with a curved edge");
+            Check(link().Model.Curves?.Count == 4, $"{link().Model.Curves?.Count ?? 0} curves of 4 after the save");
+            Do("set_curve", $$"""{"object":"{{arc}}@{{story}}","type":"Straight Line"}""");
+            Save("the arc made straight again");
+            Check(link().Model.Curves?.Count == 3, $"{link().Model.Curves?.Count ?? 0} curves of 3 after the arc is straight");
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Viewer", "viewer.html"));
+            Check(!html.Contains("SAFE keeps no curved") && html.Contains("const edxCurving = () => program !== \"sap2000\""), "the Viewer still keeps curves from SAFE");
+        }));
+        // The forms the form test found refused (2027-01-02), and a strip over a very wide grid (F24).
+        yield return ("form test: ETABS's first restraint, modes, graphics, bar sizes, a link with no direction, overwrites and a wide strip", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            var top = link().Model.Stories[^1].Name; var steel = link().Model.FrameSections.First(s => s.Name.Contains("SteelBm", StringComparison.OrdinalIgnoreCase) || s.Name.Contains("Steel", StringComparison.OrdinalIgnoreCase)).Name;
+            Do("add_beams", $$"""{"lines":[[0,0,6000,0]],"section":"{{steel}}","stories":["{{top}}"]}""");
+            Save("a beam");
+            var b = link().Model.LineAssigns[^1]; var joint = link().Model.Line(b.Label)!.PointI;
+            Do("assign_joint_data", $$"""{"objects":["{{joint}}@{{top}}"],"restraint":["UX"]}""");
+            Save("the model's first restraint");
+            Check(Fails("assign_frame_data", $$$"""{"objects":["{{{b.Label}}}@{{{top}}}"],"tables":{"Composite Beam Design Overwrites - AISC 360-16":[{"BeamFy":"390"}]}}""").Contains("give it that design first"), "a beam not designed as composite");
+            Do("define_load_case", """{"name":"Modal","was":"Modal","type":"Modal - Eigen","loads":[],"max_modes":13,"min_modes":1,"eigen_shift":0,"eigen_cutoff":0,"eigen_tolerance":1e-9}""");
+            Do("define_table_rows", """{"table":"Modal Case Definitions - Eigen","name":"Modal","rows":[{"MassSource":"MsSrc1","StiffType":"Preset P-Delta","NonlinCase":"None","MaxModes":"13","MinModes":"1","FreqShift":"0","CutoffFreq":"0","ConvTol":"1e-9","AutoShift":"Yes","DesignType":"Program Determined","LoadName":"Dead","TargetRatio":"99","StatCorr":"No"}]}""");
+            Save("13 modes");
+            Do("set_program_form", """{"table":"Preferences - Graphics","values":{"MaxFontSize":"9","ShrinkFactor":"60"}}""");
+            Save("graphics preferences");
+            List<string> Bars() => DefineTables.RebarSizes(link().Model).ConvertAll(x => x.Name);
+            var (bars, one) = (Bars(), DefineTables.RebarSizes(link().Model)[0]);
+            Do("define_rebar_size", $$"""{"name":"{{one.Name}}","new_name":"CPM7","area":{{E2k(one.Area)}},"diameter":{{E2k(one.Diameter)}}}""");
+            Save("a bar size renamed");
+            Check(Bars().SequenceEqual(bars.Skip(1).Prepend("CPM7")), "the bar keeps its place: " + string.Join(" ", Bars()));
+            Do("define_rebar_size", """{"name":"CPM7","delete":true}""");
+            Save("a bar size deleted before the end");
+            Check(Bars().SequenceEqual(bars.Skip(1)), "the others stay: " + string.Join(" ", Bars()));
+            Do("define_table_rows", """{"table":"Link Property Definitions - Linear","name":"CPM-L","rows":[{"Mass":"0","Weight":"0","DefLength":"300","DefArea":"90000","StiffDFact":"1","U1Status":"Inactive","U2Status":"Inactive","U3Status":"Inactive","R1Status":"Inactive","R2Status":"Inactive","R3Status":"Inactive"}]}""");
+            Save("a link with no direction");
+            Do("define_strip", $$"""{"name":"CPM-S","story":"{{top}}","layer":"A","points":[[0,0],[1000000,0]],"width_left":1000,"width_right":1000}""");
+            Save("a strip 1 km long");
+        }));
+        yield return ("menu sweep: the form pages of block C", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(html.Contains("id=\"nDir\""), "the non-uniform form's direction list has its own name (two fields were nD)");
+            Check(html.Contains("o === \"c\" && bad(off)"), "No Joint Offsets asks for no offsets");
+            Check(html.Contains("y[1] === \"m:umesh\""), "SAFE's Import User Mesh is grey");
+        });
     }
 }

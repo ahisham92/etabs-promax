@@ -11,7 +11,11 @@ public static class SpareMemory
     internal static TimeSpan Quiet { get; set; } = TimeSpan.FromSeconds(4);
     internal const long Worth = 48L << 20;
     /// <summary>With more than this in use the whole program would stand still for too long: it is then cleared beside the work, without being put together.</summary>
-    internal const long Most = 700L << 20;
+    internal static long Most { get; set; } = 700L << 20;
+    /// <summary>With as much as this kept beside what is in use, it is put together and given back all the same: clearing beside the work lets go of the tables but
+    /// keeps their room, and the Engine held 4.9 GB for 8 minutes after a mode of the large building was shown, 1.2 of them in use (the PC's test, 2027-01-02).
+    /// That stops the program for a tenth of a second for each half GB in use.</summary>
+    internal static long Kept { get; set; } = 512L << 20;
 
     private static readonly Timer Later = new(_ => Now());
     private static long _made, _seen;
@@ -38,15 +42,25 @@ public static class SpareMemory
         try
         {
             // While a Run is being read, everything is in use and more comes: the Run gives its own back at its end.
-            if (Tools.EngineRun.IsRunning || GC.GetGCMemoryInfo().HeapSizeBytes > Most)
+            if (again && GiveRoom()) { }
+            else if (Tools.EngineRun.IsRunning || GC.GetGCMemoryInfo().HeapSizeBytes > Most)
             {
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
                 // Much of it may have been the results just handed over, and is gone by then: the rest is put together and given back at the second time.
-                if (!again && !Tools.EngineRun.IsRunning) Later.Change(Quiet, Timeout.InfiniteTimeSpan);
+                if (!again) Later.Change(Quiet, Timeout.InfiniteTimeSpan);
                 _again = !again;
             }
             else OutOfMemory.Free();
         }
         finally { Interlocked.Exchange(ref _busy, 0); }
+    }
+
+    /// <summary>Gives back what is kept beside what is in use, when it is much; false when it is not.</summary>
+    internal static bool GiveRoom()
+    {
+        var gc = GC.GetGCMemoryInfo();
+        if (gc.TotalCommittedBytes - gc.HeapSizeBytes + gc.FragmentedBytes < Kept) return false;
+        OutOfMemory.Free();
+        return true;
     }
 }
