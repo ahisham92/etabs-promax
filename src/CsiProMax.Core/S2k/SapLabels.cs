@@ -69,7 +69,8 @@ public static class SapLabels
     /// and how many changed.</summary>
     public static (StructuralModel Model, int Changed) Rename(StructuralModel m, IReadOnlyDictionary<string, Dictionary<string, string>> maps)
     {
-        var text = S2kWriter.Write(m).Text;
+        var written = S2kWriter.Write(m);
+        var text = written.Text;
         var tables = CsiTableText.Parse(text);
         var change = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (var (kind, map) in maps)
@@ -77,7 +78,10 @@ public static class SapLabels
             if (!Kinds.Any(k => k.Kind == kind)) throw new ArgumentException($"There is no {kind} to rename.");
             var have = Have(tables, kind);
             var names = have.ToHashSet(StringComparer.Ordinal);
-            // An object drawn since the file was read is B1 on the screen and B1_Story2 in the tables.
+            // An object drawn since the file was read is B1 on the screen and has its number in the tables.
+            foreach (var was in map.Keys.Where(n => !names.Contains(n)).ToList())
+                if (written.Numbers.Where(n => n.Key.Equals(kind + "|" + was, StringComparison.OrdinalIgnoreCase) || n.Key.StartsWith(kind + "|" + was + "_", StringComparison.OrdinalIgnoreCase)).Take(2).ToList() is [var drawn]) { map[drawn.Value] = map[was]; map.Remove(was); }
+            // One of a file the Engine made is B1_Story2 there.
             foreach (var was in map.Keys.Where(n => !names.Contains(n)).ToList())
                 if (have.Where(n => n.StartsWith(was + "_", StringComparison.Ordinal)).Take(2).ToList() is [var full]) { map[full] = map[was]; map.Remove(was); }
             foreach (var (was, now) in map)

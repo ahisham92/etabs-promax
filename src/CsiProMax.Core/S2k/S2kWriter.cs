@@ -25,6 +25,9 @@ public static class S2kWriter
     {
         /// <summary>The tables written as the file had them (kept tables): their rows already use the file's names.</summary>
         public IReadOnlyList<string> AsFiled { get; init; } = [];
+
+        /// <summary>The number each frame and area drawn since the file was read has in the text, by "frame|" or "area|" and the Engine's label and level (B1_Story1).</summary>
+        public IReadOnlyDictionary<string, string> Numbers { get; init; } = new Dictionary<string, string>();
     }
 
     private const double Tol = 1e-6;
@@ -111,7 +114,8 @@ public static class S2kWriter
         var own = WriteOwn(m, fileName);
         if (m.Source is not { Program: "sap2000" } source) return own;
         source = InUnits(source, m);
-        try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled, m.Diaphragms.Select(d => d.Name).ToHashSet(StringComparer.Ordinal)) }; }
+        var numbers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled, m.Diaphragms.Select(d => d.Name).ToHashSet(StringComparer.Ordinal), numbers), Numbers = numbers }; }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException)
         {
             return own with { Notes = [.. own.Notes, $"The SAP2000 file this model was opened from could not be read back ({ex.Message}); its tables were written from the model."] };

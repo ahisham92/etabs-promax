@@ -67,6 +67,7 @@ public static partial class SdbSave
         if (SaveRenamed(file, opened, source, target, output, shapes) is { } renamed) return renamed; // SdbSave.DefinitionNames.cs
         var now = Tables(target);
         if (HingeDefaults(was, now, target)) now = Tables(target);
+        now = NumbersOfGoneObjects(was, now);
         DrawnRows(opened, was, null);
         var drawings = DrawnRows(target, now, was);
         var relabels = Relabelled(ref was, now);
@@ -97,6 +98,31 @@ public static partial class SdbSave
         codes.AddRange(AssemblySteps(SapFoundationAssemblies.Of(opened), SapFoundationAssemblies.Of(target)));
         return Save(file, Path.GetFileNameWithoutExtension(source), was, now, output, codes, shapes, foundations,
             target.LoadPatterns.Where(p => p.Auto is not null).Select(p => p.Name).ToHashSet(StringComparer.Ordinal), relabels, SapFoundationAssemblies.Of(target));
+    }
+
+    /// <summary>A frame or area drawn after one of the file's was deleted can have that one's number, as SAP2000 numbers it too. It is another object (it has
+    /// not the GUID the file's has), and read as the old one changed the save was refused; so it gets the next number that neither the file nor the model
+    /// has, and the old one is deleted (2027-01-02).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> NumbersOfGoneObjects(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        foreach (var (kind, table, key) in new[] { ("frame", "CONNECTIVITY - FRAME", "Frame"), ("area", "CONNECTIVITY - AREA", "Area") })
+        {
+            var (a, b) = (Listed(was, table, key), Listed(now, table, key));
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            var used = a.Keys.Concat(b.Keys).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (kind == "frame") // cables and tendons are counted with the frames
+                foreach (var (other, column) in new[] { ("CONNECTIVITY - CABLE", "Cable"), ("CONNECTIVITY - TENDON", "Tendon") })
+                    used.UnionWith(Listed(was, other, column).Keys.Concat(Listed(now, other, column).Keys));
+            var next = 1;
+            foreach (var (name, row) in b)
+                if (S(row, "GUID").Length == 0 && name.All(char.IsAsciiDigit) && a.TryGetValue(name, out var old) && S(old, "GUID").Length > 0)
+                {
+                    while (!used.Add(next.ToString(CultureInfo.InvariantCulture))) next++;
+                    names[name] = next.ToString(CultureInfo.InvariantCulture);
+                }
+            if (names.Count > 0) now = WithNames(now, kind, names);
+        }
+        return now;
     }
 
     /// <summary>The joints, frames, areas and solids given new names (Edit > Change Labels), as the first steps of the save, and the file's
@@ -2023,7 +2049,8 @@ public static partial class SdbSave
         // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and Model-B, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
         string[] keys = ["RebarID", "SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
-        var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
+        // A section's or a rebar size's area is a number, not the area 1 or 4 (a floor drawn in a file with a section of area 1, 2027-01-02).
+        var known = was.SelectMany(t => t.Value.SelectMany(r => keys.Where(k => r.ContainsKey(k) && (k != "Area" || OfAreas(t.Key))).Select(k => k + "=" + r[k]))).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
         // A curved frame made straight has its design procedure and load transfer rows again, as SAP2000's straight frames do (F1b).
         static HashSet<string> Curved(Dictionary<string, List<Dictionary<string, string>>> t) => [.. (t.GetValueOrDefault(CurveTable) ?? []).Select(r => S(r, "Frame"))];
@@ -5307,7 +5334,7 @@ public static partial class SdbSave
         WindRows(was, now, Handled, Do, No);
 
         // Every other difference is named.
-        bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)));
+        bool Owned(Dictionary<string, string> r) => r.Any(kv => owned.Contains((kv.Key, kv.Value)) && (kv.Key != "Area" || !(r.ContainsKey("SectionName") || r.ContainsKey("RebarID")))); // a section's area is no area's name
         foreach (var t in was.Keys.Union(now.Keys).Where(t => !Covered.Contains(t)))
         {
             var (gone, added) = Diff(T(was, t), T(now, t));
