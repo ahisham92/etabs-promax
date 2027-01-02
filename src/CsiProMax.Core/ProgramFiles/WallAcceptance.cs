@@ -86,7 +86,7 @@ public static class WallAcceptance
     /// <summary>The section records of the piers or spandrels, one for each label at a story, with their acceptance.</summary>
     internal static IEnumerable<(int Label, int Story, Value Record)> Records(Value design, bool pier)
     {
-        var list = design.Items is { Count: > 12 } d ? d[12].Items?.Find(v => v.Name == (pier ? "Piers" : "Spandrels"))?.Items?.FirstOrDefault()?.Items : null;
+        var list = EdbEdits.WallDesign(design)?.Find(v => v.Name == (pier ? "Piers" : "Spandrels"))?.Items?.FirstOrDefault()?.Items;
         foreach (var s in list ?? [])
             if (s.Class == "WallSection" && s.Field("Acceptance") is { Items.Count: > Compression } a) yield return ((int)s.Items![pier ? 4 : 5].Number, (int)s.Items[7].Number, a);
     }
