@@ -83,6 +83,10 @@ static class EditCarryTests
             catch (Exception ex) { lines.Add($"{name}: refused {ex.GetType().Name}"); continue; }
             Flatten(name, answer, lines);
         }
+        // A floor diaphragm's joints are compared by their place, in structure_definitions ("at"): a floor moved above the highest level gets a
+        // level of its own in the .s2k, so the same joint has another story's name there (2027-01-02).
+        if (link.Model.Target == "sap2000")
+            foreach (var d in link.Model.Diaphragms) lines.RemoveWhere(l => l.StartsWith($"extra_definitions.constraints[{d.Name}].joints[", StringComparison.Ordinal));
         // Every object with its section and place, every joint's restraint, every object load.
         static string R(double v) => Math.Round(v, 4).ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach (var f in link.Frames()) lines.Add($"frame {f.Name}@{f.Story} {f.Kind} {f.Section} {R(f.X1)},{R(f.Y1)},{R(f.Z1)} {R(f.X2)},{R(f.Y2)},{R(f.Z2)}");
