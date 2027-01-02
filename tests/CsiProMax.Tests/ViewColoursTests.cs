@@ -245,6 +245,19 @@ static class ViewColoursTests
             foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: ETABS's own size of a diagram goes by the shape of its window, and its deformed shape by the mesh", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            var a = html.IndexOf("const etrAutoUsed = ", StringComparison.Ordinal); var b = html.IndexOf("\n// SAP2000's automatic size", a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost etrAutoK");
+            // W78t, 14 x 25 m and three stories of 3.5 m, in a window 552 wide and 708 high: ETABS's own numbers are 0.05 and 600 in Elevation 1, 0.06 and 800 in 3-D (2027-01-02).
+            // AS3, 36 x 12 m and four stories, in one 1108 wide: 0.004 for an axial force of 552.4 in Elevation 1.
+            var js = "let lo = [0, 0, 0], hi = [14, 25, 10.5], size = 30, geometryStamp = 1; const etrStoryHigh = () => 3.5, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], camAxes = () => ({right: [1, 0, 0], up: [0, 0, 1]}), visiblePoints = () => [];\n"
+                + html[a..b] + "\nconst win = (mode, w) => ({mode, cam: {}, hold: {getBoundingClientRect: () => ({width: w, height: 708})}}), f = (...x) => +etrAutoK(...x).toPrecision(6), out = [f(win('elev', 552), 30.99), f(win('elev', 552), 2.6511e-3, 0.0782, 0.68), f(win('3d', 552), 34.6), f(win('3d', 552), 2.6511e-3, 0.0782, 0.68)];"
+                + "hi = [36.1, 12.2, 14]; lo = [-0.1, -0.1, 0]; out.push(f(win('elev', 1108), 552.4)); console.log(out.join(' '));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "0.05 600 0.06 800 0.004", "sizes: " + said);
+            foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
         {
             var m = Templates.ConcreteFrame("Shapes", [6], [4], 1, 3);
