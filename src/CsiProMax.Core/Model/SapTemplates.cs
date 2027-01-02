@@ -984,6 +984,7 @@ public static class SapTemplates
                 var label = (kind == LineKind.Beam ? "B" : kind == LineKind.Column ? "C" : "D") + (++lineCount).ToString(CultureInfo.InvariantCulture);
                 m.Lines.Add(new LineObject { Label = label, Kind = kind, PointI = wi.Point.Name, PointJ = wj.Point.Name, StoriesBelowI = kind == LineKind.Beam ? 0 : wj.Level - wi.Level });
                 var assign = new LineAssign { Label = label, Story = names[wj.Level], Section = section, Extra = [ModelEdit.LineAssignDefaults(kind)] };
+                PropertyDefs.Remove(assign.Extra, "CARDINALPT"); // SAP2000's own templates: every frame at its centroid // SAP2000 itself
                 string[] ri = release switch { Rel.Pinned => ["M2", "M3"], Rel.Truss2D => ["T", "M3"], Rel.Truss3D => ["T", "M2", "M3"], _ => [] };
                 string[] rj = release switch { Rel.Pinned => ["M2", "M3"], Rel.Truss2D => ["M3"], Rel.Truss3D => ["M2", "M3"], _ => [] };
                 if (ri.Length + rj.Length > 0) PropertyDefs.SetReleases(assign, flip ? rj : ri, flip ? ri : rj);
