@@ -976,7 +976,9 @@ read as their forms showed them.
 
 - A time history matched in the Engine is written into a .SDB as a matched one. SAP2000 26.3 opened two (L418-E), showed their choices and
   saved them unchanged, with no message. The spectra on its form are SAP2000's own drawing: they stay empty until an input is changed and Match
-  Time History is pressed there. Not seen: the Set Matching Parameters form of one with a frequency range of its own.
+  Time History is pressed there. One with a frequency range of its own
+  (MATCH1, 0.5 to 10 cyc/s, 2027-01-02) reads with its range and all 1,501 points. SAP2000 leaves a matched function out of the .$2k it writes, so in our .s2k
+  it is a user time history with the same points, and the file's notes say so. The points the Engine itself makes are by its own matching, not SAP2000's.
 - SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.
 
 ## A new model's .EDB and .SDB

@@ -39,6 +39,25 @@ static class SdbMatchedHistoryTests
             var now = matched.Items!.Find(v => v.Class == "THSCALING")!;
             Check(matched.Items![3].Number == 1 && now.Field("History")!.Items is null or { Count: 0 }, "made a user function, it keeps no matched points");
         });
+        yield return ("s2k matched history: a user time history with the same points in the text file, said so, because SAP2000's text leaves a matched one out (MATCH1, 2027-01-02)", () =>
+        {
+            var m = new CsiProMax.Model.StructuralModel { DefinitionTables = new(StringComparer.OrdinalIgnoreCase) };
+            Dictionary<string, string> R(params string[] x) => x.Chunk(2).ToDictionary(c => c[0], c => c[1]);
+            m.DefinitionTables["Function - Time History - Matched to Response Spectrum"] = [
+                R("Name", "My match", "Time", "0", "Value", "-0.0256", "TargetRS", "Program Default", "RSAccUnits", "g Units", "RefAccTH", "Program Default", "RefTHAccUnits", "g Units", "SpecMatchMethod", "Frequency Domain", "FreqRangeOption", "User Defined", "FreqF1", "0.5", "FreqF2", "10", "nRecur", "5", "RecurFact", "2"),
+                R("Name", "My match", "Time", "0.02", "Value", "0.0186"), R("Name", "My match", "Time", "0.04", "Value", "0")];
+            var path = Path.Combine(Path.GetTempPath(), "cpm-matched-" + Guid.NewGuid().ToString("N") + ".s2k");
+            try
+            {
+                var written = CsiProMax.S2k.S2kWriter.WriteFile(m, path);
+                var tables = CsiProMax.CsiTables.CsiTableText.Parse(written.Text);
+                Check(!tables.Keys.Any(k => k.Contains("MATCHED", StringComparison.OrdinalIgnoreCase)), "no matched table in the text");
+                var rows = tables.Single(t => t.Key.Equals("FUNCTION - TIME HISTORY - USER", StringComparison.OrdinalIgnoreCase)).Value.Where(r => r["Name"] == "My match").ToList();
+                Check(rows.Count == 3 && rows.All(r => r.Count == 3) && rows[1]["Time"] == "0.02" && rows[0]["Value"] == "-0.0256", "its three points: " + rows.Count);
+                Check(written.Notes.Any(n => n.Contains("My match") && n.Contains(".sdb")), "said so");
+            }
+            finally { File.Delete(path); }
+        });
         if (Environment.GetEnvironmentVariable("CPM_SAP_MATCHED") is not { Length: > 0 } folder) yield break;
         yield return ("sdb matched history: SAP2000's own M1 and M2 read as their forms showed them, and are written back byte for byte (CPM_SAP_MATCHED)", () =>
         {
