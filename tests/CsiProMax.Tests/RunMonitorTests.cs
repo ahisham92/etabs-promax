@@ -1353,14 +1353,31 @@ static class RunMonitorTests
         {
             string[] every = ["steel", "concrete", "composite", "composite_column", "joist", "shear_wall", "slab", "shell", "connection"];
             var m = Templates.ConcreteFrame("F", [6, 6], [6], 2, 3);
-            m.Materials.RemoveAll(x => x.Type == "Steel");
+
+            if (!m.Materials.Exists(x => x.Type == "Steel")) m.Materials.Add(new Material { Name = "A992Fy50", Lines = [["TYPE", "\"Steel\""]] }); // every new ETABS model has one, used or not
             Check(EngineRun.NothingFor(CsiProgram.Etabs, m, every).SequenceEqual(["joist", "shear_wall", "shell", "connection"]), string.Join(",", EngineRun.NothingFor(CsiProgram.Etabs, m, every)));
             Check(EngineRun.NothingFor(CsiProgram.Safe, m, every).Count == 0, "only ETABS has them in its menu alone");
             m.LineAssigns[0].Extra.Add(["PIER", "P1"]);
-            m.Materials.Add(new Material { Name = "A992" }); m.FrameSections.Add(new FrameSection { Name = "J", });
+            m.Materials.Add(new Material { Name = "A992" }); m.FrameSections.Add(new FrameSection { Name = "J", }); m.LineAssigns[1].Section = "J";
             Check(EngineRun.NothingFor(CsiProgram.Etabs, m, every).SequenceEqual(["shell"]), "a label, a material and a section whose kind is not known are left to ETABS");
         });
 
+        yield return ("large table: the program's rows are held as text and come back value for value, in a fraction of the memory (2027-01-02)", () =>
+        {
+            const int width = 24, count = 40_000;
+            string V(int r, int c) => c switch { 0 => "Story" + r % 7, 1 => "", 2 => "Böden ° ✓ " + r % 3, _ => (r * 31 + c * 1.37).ToString("R", System.Globalization.CultureInfo.InvariantCulture) };
+            var all = new string[count * width];
+            for (var r = 0; r < count; r++) for (var c = 0; c < width; c++) all[r * width + c] = V(r, c);
+            var before = GC.GetTotalMemory(true);
+            var rows = new CsiProMax.Assistant.Etabs.TableRows(width);
+            for (var r = 0; r < count; r++) rows.Add(all, r * width);
+            rows.Done();
+            var held = (GC.GetTotalMemory(true) - before) / 1048576.0;
+            Check(rows.Count == count && held < 14, $"{held:0} MB for {count} rows");
+            var n = 0;
+            foreach (var row in rows) { for (var c = 0; c < width; c++) if (row[c] != V(n, c)) throw new Exception($"row {n}, column {c}: {row[c]}"); n++; row[3] = "changed"; }
+            Check(n == count && rows[count - 1].SequenceEqual(Enumerable.Range(0, width).Select(c => V(count - 1, c))) && rows[17][3] == V(17, 3), "every value as given, and a row given is the reader's own");
+        });
         yield return ("pack: large tables handed to the window stand on the disk, and come back row for row, by load case and by name (Ahmed 2027-01-02)", () =>
         {
             var (least, part) = (LaterRows.LeastValues, LaterRows.PartBytes);
