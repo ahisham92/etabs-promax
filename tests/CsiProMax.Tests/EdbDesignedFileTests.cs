@@ -45,6 +45,21 @@ static class EdbDesignedFileTests
                 Check(back.ToArray().AsSpan().SequenceEqual(s.ToArray()), "written back byte for byte");
             }
         });
+        // W78t of 2026-12-31: a run copy whose second check went by another equation than the first could not be opened.
+        yield return ("edb records: a composite column's design result reads with its second check's equation empty or not, and is written back the same", () =>
+        {
+            foreach (var second in new[] { "", "(H1.2,H1-1b)" })
+            {
+                var s = new MemoryStream(); var w = new BinaryWriter(s);
+                void Text(string t) { w.Write((byte)t.Length); w.Write(System.Text.Encoding.ASCII.GetBytes(t)); }
+                w.Write((byte)1); Text("CompositeColumnEnvelopes"); w.Write(4); Text(Guid.Empty.ToString()); w.Write(new byte[37]); Text("(H1-1b)");
+                w.Write(new byte[48]); Text(second); w.Write(new byte[148]); w.Write(3); w.Write((byte)1); w.Write(0); w.Write(new byte[8 + 3]);
+                var record = RecordLayouts.Shipped("ETABS").ReadRecord(s.ToArray(), 2305);
+                Check(record.Field("Equation")!.Text == "(H1-1b)" && record.Field("SecondEquation")!.Text == second && record.Field("Envelopes")!.Items is { Count: 0 }, "the two equations");
+                var back = new MemoryStream(); RecordReader.Write(record, back);
+                Check(back.ToArray().AsSpan().SequenceEqual(s.ToArray()), "written back byte for byte");
+            }
+        });
         // The empty ETABS file is not in the public repository: the generic save on this PC, else the project's small model.
         const string small = "/mnt/project-files/pc-captures/big-test/models/etabs-small-00-base.EDB";
         if ((BlankFiles.For("etabs") ?? (File.Exists(small) ? File.ReadAllBytes(small) : null)) is { } start) yield return ("edb records: several composite beams' overwrites, their design envelopes only when the file says so, and a joist's capacities", () =>
