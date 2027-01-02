@@ -32,7 +32,7 @@ public sealed partial class SdbEdits
         var list = List("Links", create: true);
         Unique(list, 0, name, "link");
         if (list.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"link {name} in a model whose links are of a record not seen");
-        var link = Model.Layouts.ReadRecord(Convert.FromHexString(LinkRecordP19a), Model.Version);
+        var link = Model.Layouts.ReadRecord(Convert.FromHexString(LinkRecordP19a), ProvenVersion);
         if (!Is(link, "S_NLLINKOBJECTS", 3)) throw NoTemplate("a link");
         var f = link.Items!;
         SetText(f[0], name);

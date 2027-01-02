@@ -94,7 +94,7 @@ S_MaterialPropertiesSoil@2: i i o:Hysteresis i d d d d d i i L(o):SSIUserShear o
 S_MaterialPropertiesSoilSSIUserShearProperties@1: d d d
 S_SSCurve@3: i L(i):PointIds L(d):Strain L(d):Stress o:Acceptance
 S_SSCurve@1: i L(i):PointIds L(d):Strain L(d):Stress -o:Acceptance
-S_SSCurve@2: i L(i):PointIds L(d):Strain L(d):Stress o:Acceptance b
+S_SSCurve@2: i L(i):PointIds L(d):Strain L(d):Stress o:Acceptance A(b)
 S_MaterialDamping@1: d:ModalRatio d:ViscousMass d:ViscousStiff d:HystereticMass d:HystereticStiff
 S_MaterialHeatTransfer@1: d L(d) L(d) d L(d)
 S_MaterialCoupledVonMises@1:
@@ -108,9 +108,9 @@ S_CP@1: b i:RebarMatL i:RebarMatC i d d d d d d i:ReinfConfig i:LateralReinf d:C
 S_SectionBridge@1: i i i i i b b:HasParts i:PartCount L(o):Parts i:NumDims L(d):Dims   # Dims: a precast girder's sizes (P9 CPM-PCI, 14 of them), none on every other section. Parts: a Built Up I's (Z3 CPM-CP1, CPM-CP2, 2026-12-23), none on every other section
 S_BuiltUpItem@1: i:Type i:Section d:FyTop d:FyWeb d:FyBottom d:Thick d:Width i:Material x26   # Z3: Type 1 the I section, 2 the top plate, 3 the bottom one
 S_SectTimeDependentParam@1: i:TypeSize d d d
-S_TendonLayoutData@3: i b b b b d*7 b d o:Pick
+S_TendonLayoutData@3: i b b b b d*7 -d -d -d -d -d b d o:Pick
 S_TendonLayoutData@4: i b b b b d*12 b d o:Pick
-S_TendonPickData@1: d d d b i L(b) b
+S_TendonPickData@1: d d d b -b -b -b -b i L(b) b
 S_TendonPickData@2: d d d b b b b b i L(b) b
 REBARARRAY@2: s:Name b d:Area d:Diameter s:Units   # SAP2000 26: the bar's unit system (US Customary, SI)
 REBARARRAY@1: s:Name b d:Area d:Diameter -s:Units

@@ -54,7 +54,7 @@ public sealed partial class SdbEdits
             along[i] = along[i - 1] + step;
         }
 
-        var e = Model.Layouts.ReadRecord(ReferenceElevationSeed, Model.Version);
+        var e = Model.Layouts.ReadRecord(ReferenceElevationSeed, ProvenVersion);
         SetText(e.Field("Name")!, name);
         SetDoubles(e.Field("X")!, plan.Select(p => p.X).ToList());
         SetDoubles(e.Field("Y")!, plan.Select(p => p.Y).ToList());
@@ -64,7 +64,7 @@ public sealed partial class SdbEdits
         elevations.Add(e);
         Recount("DevelopedElevations");
 
-        var l = Model.Layouts.ReadRecord(ReferenceLineSeed, Model.Version);
+        var l = Model.Layouts.ReadRecord(ReferenceLineSeed, ProvenVersion);
         SetText(l.Field("Name")!, name);
         l.Items![3].Number = elevations.Count;
         void Put(string list, string count, Func<int, (double X, double Y, double Z, double S)> at)
@@ -323,7 +323,7 @@ public sealed partial class SdbEdits
         Value e2;
         if (fresh)
         {
-            e2 = Model.Layouts.ReadRecord(ReferenceElevationSeed, Model.Version);
+            e2 = Model.Layouts.ReadRecord(ReferenceElevationSeed, ProvenVersion);
             SetText(e2.Field("Name")!, name);
             elevations.Add(e2);
             Recount("DevelopedElevations");
@@ -341,7 +341,7 @@ public sealed partial class SdbEdits
         var first = Math.Sqrt(Math.Pow(drawing[1].X - drawing[0].X, 2) + Math.Pow(drawing[1].Y - drawing[0].Y, 2));
         if (e2.Items[11].Items is { Count: 3 } along && first > 0) { SetDouble(along[0], (drawing[1].X - drawing[0].X) / first); SetDouble(along[1], (drawing[1].Y - drawing[0].Y) / first); }
 
-        var l = Model.Layouts.ReadRecord(ReferenceLineSeed, Model.Version);
+        var l = Model.Layouts.ReadRecord(ReferenceLineSeed, ProvenVersion);
         SetText(l.Field("Name")!, name);
         l.Items![2].Number = place + 1;
         l.Items[3].Number = fresh ? elevations.Count : holder.Items![at].Items![3].Number;
@@ -384,7 +384,7 @@ public sealed partial class SdbEdits
         if (general.Items is { Count: > 0 }) return;
         var system = cs.Field("Name")!.Text;
         if (cs.Items![1].Number is not (1 or 2)) throw Refused($"general reference line {line} in {system}, which is no Cartesian and no cylindrical system");
-        var like = Model.Layouts.ReadRecord(Convert.FromHexString(GridLineSf1), Model.Version);
+        var like = Model.Layouts.ReadRecord(Convert.FromHexString(GridLineSf1), ProvenVersion);
         for (var axis = 0; axis < 3; axis++)
         {
             if (GridLines(cs, axis).Count > 0) continue;

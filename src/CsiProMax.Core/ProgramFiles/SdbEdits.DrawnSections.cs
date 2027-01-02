@@ -67,7 +67,7 @@ public sealed partial class SdbEdits
         {
             var at = bars.FindIndex(b => b.Field("Name")?.Text == size);
             if (at < 0) throw Refused($"{name} with bars {size}, a size the file does not have");
-            var bar = Clone(DrawnSeed(1, Model.Layouts, Model.Version).Field("Shapes")!.Items![0].Field("Solid")!.Items![7].Items![0]);
+            var bar = Clone(DrawnSeed(1, Model.Layouts, ProvenVersion).Field("Shapes")!.Items![0].Field("Solid")!.Items![7].Items![0]);
             bar.Items![1].Number = at + 1;
             if (!whole) return bar;
             // Single precision numbers in inches there (SD25).
@@ -92,7 +92,7 @@ public sealed partial class SdbEdits
         }
 
         // The section designer's entry.
-        var entry = DrawnSeed(1, Model.Layouts, Model.Version);
+        var entry = DrawnSeed(1, Model.Layouts, ProvenVersion);
         var s1 = entry.Items!;
         SetText(s1[0], name);
         s1[2].Number = Material(drawn.Material); // its place in the list, not its type (Q-DT1 to Q-DT3, 2026-12-31)
@@ -139,7 +139,7 @@ public sealed partial class SdbEdits
         entry.Field("Shapes")!.Columns = shapes.Count;
 
         // The frame section.
-        var section = DrawnSeed(0, Model.Layouts, Model.Version);
+        var section = DrawnSeed(0, Model.Layouts, ProvenVersion);
         var f = section.Items!;
         SetText(f[0], name);
         if (drawn.Design == 2) f[f.IndexOf(section.Field("Concrete")!)] = DrawnConcrete(drawn.Designed);

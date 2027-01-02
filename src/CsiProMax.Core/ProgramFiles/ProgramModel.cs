@@ -73,6 +73,16 @@ public sealed class ProgramModel
         return taken[section - 1] = HasTowers && !TowersAsFiled ? TowerRecords.Of(() => Section(1), section, values) : values;
     }
 
+    bool raised;
+
+    /// <summary>An older SAP2000 file's one section with the newest version's records, to change; written in its own again.</summary>
+    internal Value Raised()
+    {
+        if (raised) return Section(1);
+        raised = true;
+        return taken[0] = SapOlderRecords.UpSection(Section(1), Layouts, Version);
+    }
+
     /// <summary>The model data with every taken section written from its values, and the section table moved to match.
     /// The header texts and the sections not taken are the bytes as read.</summary>
     public byte[] Data(out long[]? sections)
@@ -91,7 +101,7 @@ public sealed class ProgramModel
             if (taken[i - 1] is { } values)
             {
                 Turn(i, TowerRecords.Down);
-                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
+                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : raised ? SapOlderRecords.Down(values, Layouts, Version) : values, data);
                 Turn(i, TowerRecords.Up);
             }
             else { var (start, end) = Bounds(i); data.Write(File.Data, start, end - start); }

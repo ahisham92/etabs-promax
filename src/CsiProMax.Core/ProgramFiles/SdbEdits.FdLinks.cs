@@ -112,7 +112,7 @@ public sealed partial class SdbEdits
         var list = FdLinks($"frequency dependent link property {name}", create: true);
         if (list.Any(l => l.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true))
             throw new InvalidDataException($"The model already has a frequency dependent link property {name}.");
-        list.Add(Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version));
+        list.Add(Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), ProvenVersion));
         Recount("FDLinkProperties");
     }
 
@@ -124,7 +124,7 @@ public sealed partial class SdbEdits
         var p = list.FindIndex(l => l.Field("Name")?.Text == name);
         if (p < 0) throw new InvalidDataException($"The file has no frequency dependent link property {name}.");
         if (FdPoints(list[p]) is null) throw Refused($"a change to frequency dependent link property {name}, whose record is of a form no save shows");
-        list[p] = Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), Model.Version);
+        list[p] = Model.Layouts.ReadRecord(FdLinkRecord(name, guid, notes, color, points), ProvenVersion);
     }
 
     /// <summary>Takes out a frequency dependent link property. Link objects name one by place (X4c), and a later

@@ -419,6 +419,9 @@ public static partial class ModelUnits
         return (over.Count == 0 ? "1" : string.Join("-", over)) + (under.Count == 0 ? "" : "/" + string.Join("/", under));
     }
 
+    /// <summary>A program's own tables in other units.</summary>
+    internal static void Tables(Dictionary<string, List<Dictionary<string, string>>> tables, Units from, Units to) => Tables(tables, d => Factor(d, from, to));
+
     private static void Tables(Dictionary<string, List<Dictionary<string, string>>>? tables, Func<Dim, double> k)
     {
         if (tables is null) return;
