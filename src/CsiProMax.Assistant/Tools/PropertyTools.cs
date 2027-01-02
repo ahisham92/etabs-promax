@@ -215,6 +215,7 @@ public static class PropertyTools
                 var link = Offline(e);
                 var name = a.Need("name");
                 if (a.Flag("delete")) { Core(() => link.Edit(m => { PropertyDefs.DeleteLink(m, name); StructureExtras.RemoveLink(m, name); return 0; })); return new JsonObject { ["deleted"] = name }; }
+                if (PropertyDefs.UnreadLink(link.Model, name) is { } unread) throw new ToolInputException(unread);
                 CheckExtras(a, StructureExtras.LinkFields, "A link property");
                 var dofs = new Dictionary<string, (double, double)>();
                 if (a.TryGetProperty("dofs", out var d) && d.ValueKind == JsonValueKind.Object)

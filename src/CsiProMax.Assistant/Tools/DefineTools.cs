@@ -170,6 +170,8 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        if (StructureExtras.IsLinkTable(table) && PropertyDefs.UnreadLink(link.Model, a.Need("name").Trim()) is { } unread && a.TryGetProperty("rows", out var givenRows) && givenRows.ValueKind == JsonValueKind.Array && givenRows.GetArrayLength() > 0)
+            throw new ToolInputException(unread);
         // Convert Auto To User Prop, on a hinge ETABS made for a wall (its .EDB before and after, WALLHINGE of 2026-12-31).
         if (table == GeneratedHinge.Table)
         {

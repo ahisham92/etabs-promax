@@ -833,6 +833,12 @@ public static class PropertyDefs
     /// analysis uses these; a nonlinear type's own curve goes in by Edit > Model Text).</summary>
     public sealed record LinkDef(string Name, string Type, Dictionary<string, (double Stiff, double Damp)> Dofs);
 
+    /// <summary>What the forms say of a link whose type the Engine does not read from the file yet (bilinear, friction spring and Sumitomo dampers, T/C
+    /// friction, triple pendulum, high damping rubber: TYPE and a number), or null. Its form showed it as Linear, and OK made it linear (2027-01-02):
+    /// until its record is read it is not changed here, so the file keeps every value of it.</summary>
+    public static string? UnreadLink(StructuralModel m, string name) => Links(m).Find(l => l.Name == name) is { } l && l.Type.StartsWith("TYPE", StringComparison.Ordinal)
+        ? $"Link property {name} is of a type the Engine does not read from the file yet, so its values are kept in the file as they are and nothing of it is changed here. Change it in the program itself." : null;
+
     public static List<LinkDef> Links(StructuralModel m)
     {
         var list = new List<LinkDef>();
