@@ -243,6 +243,7 @@ public static partial class S2kReader
             }
             if (!lines.ContainsKey(label)) { lines[label] = line; m.Lines.Add(line); }
             var assign = new LineAssign { Label = label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind)] };
+            PropertyDefs.Remove(assign.Extra, "CARDINALPT"); // a file that says nothing has the program's own, the centroid
             if (sections.TryGetValue(name, out var sec) && sec.Length > 0) assign.Section = sec;
             m.LineAssigns.Add(assign);
             frameAt[name] = (label, story);
