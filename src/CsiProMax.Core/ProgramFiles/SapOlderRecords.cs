@@ -184,18 +184,17 @@ public static class SapOlderRecords
             if (items[i].Kind == Kind.List && inner.Count > 0 && inner[0].Class is { } kept && FormatOf(kept, version) is null && NewestOf(kept) is not null && inner.All(Idle))
             {
                 made ??= [.. items];
-                if (ReferenceEquals(made, items)) items = made;
                 made[i] = new Value { Kind = Kind.List, Name = items[i].Name };
                 continue;
             }
             var down = Down(items[i], layouts, version, owner);
             if (ReferenceEquals(down, items[i])) continue;
             made ??= [.. items];
-            if (ReferenceEquals(made, items)) items = made;
             made[i] = down;
         }
-        if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_AREAOBJECTS") AreaPlaces(items);
-        if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_SOLIDOBJECTS") SolidPlaces(items);
+        // The list as it is written, with what was turned in it: the places went to the records from before (2027-01-02).
+        if (v.Kind == Kind.List && (made ?? items) is { Count: > 0 } areas && areas[0].Class == "S_AREAOBJECTS") AreaPlaces(areas);
+        if (v.Kind == Kind.List && (made ?? items) is { Count: > 0 } solids && solids[0].Class == "S_SOLIDOBJECTS") SolidPlaces(solids);
         if (made is null && file == v.FileFormat) return v;
         return new Value { Kind = v.Kind, Name = v.Name, Number = v.Number, Class = v.Class, Format = v.Format, FileFormat = file, Items = made ?? items, Rows = v.Rows, Columns = v.Columns, Depth = v.Depth, Absent = v.Absent, Bytes = v.Kind == Kind.Raw ? v.Bytes : [], After = v.After };
     }
