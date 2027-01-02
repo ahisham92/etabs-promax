@@ -718,8 +718,8 @@ public static class EngineRun
                 else
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
-                    connections = designed["ran"] is JsonArray did && did.Any(k => k?.ToString() == "connection");
-                    surfaces = program.Key == CsiProgram.Sap2000.Key && designed["ran"] is JsonArray kindsRan && kindsRan.Any(k => k?.ToString() == "concrete");
+                    connections = Designed(designed, "connection");
+                    surfaces = program.Key == CsiProgram.Sap2000.Key && Designed(designed, "concrete");
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
@@ -1045,7 +1045,7 @@ public static class EngineRun
                     window.Link.Save();
                     Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
                 }
-                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); Trace(folder, Lines[^1]); } }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
             // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
             if (numeric is not null && !_cancel)
@@ -1873,6 +1873,10 @@ public static class EngineRun
         try { File.Delete(LeftFile(copy)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
+
+    /// <summary>Whether a kind of design ran, as run_design answers it: SAP2000's names them "designed", the others' "ran". Its interaction surfaces were never read
+    /// after a Run for that (RS2V at the PC, 2027-01-02).</summary>
+    internal static bool Designed(JsonNode? answer, string kind) => (answer?["ran"] ?? answer?["designed"]) is JsonArray did && did.Any(k => k?.ToString() == kind);
 
     /// <summary>True for ETABS's box that the steel connection design has no combinations.</summary>
     internal static bool NoConnectionCombos(string box) => box.Contains("No design load combinations have been selected", StringComparison.OrdinalIgnoreCase) && box.Contains("connection", StringComparison.OrdinalIgnoreCase);
