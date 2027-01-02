@@ -304,7 +304,7 @@ static class FrameStressesTests
         }));
 
         if (Environment.GetEnvironmentVariable("CPM_ROUNDED_STRESSES") is { Length: > 0 } rounded)
-            yield return ("the rounded frame stresses of a real SAP2000 model, made from its frame forces, are taken as its own", () => RealRounded(rounded));
+            yield return ("the rounded frame stresses of a real SAP2000 model, made from its frame forces, are taken as its own", () => { for (var n = 0; n < (int.TryParse(Environment.GetEnvironmentVariable("CPM_ROUNDED_TIMES"), out var t) ? t : 1); n++) RealRounded(rounded, n); });
 
         if (Environment.GetEnvironmentVariable("CPM_FRAME_STRESSES") is { Length: > 0 } real)
             yield return ("the frame stresses of a real SAP2000 model, made from its frame forces, are SAP2000's own rows", () => Real(real));
@@ -329,8 +329,9 @@ static class FrameStressesTests
     }
 
     /// <summary>A real model's rows (stresses.tsv, frames.tsv, a "FrameForce {load case}.tsv" each), every load case asked for as a Run does.</summary>
-    static void RealRounded(string from)
+    static void RealRounded(string from, int round)
     {
+        var mixed = new Random(round); // another order of load cases and members each time, so that others are asked for
         var folder = Path.Combine(Path.GetTempPath(), "cpm-stresses-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
@@ -338,11 +339,14 @@ static class FrameStressesTests
             var rows = File.ReadLines(Path.Combine(from, "stresses.tsv")).Select(l => l.Split('\t')).GroupBy(r => r[2]).ToDictionary(g => g.Key, g => g.ToList());
             if (Environment.GetEnvironmentVariable("CPM_ROUNDED_CASES")?.Split(',') is { } some) foreach (var c in rows.Keys.Except(some).ToList()) rows.Remove(c); // only some of its load cases
             var frames = File.ReadLines(Path.Combine(from, "frames.tsv")).Select(l => l.Split('\t')).Select(f => new FrameRow(f[0], f[1], "", "", 0, 0, 0, 1, 0, 0)).ToList();
-            var cases = rows.Keys.ToArray();
+            var cases = round == 0 ? rows.Keys.ToArray() : rows.Keys.OrderBy(_ => mixed.Next()).ToArray();
+            var order = frames.ToDictionary(f => f.Name, f => round == 0 ? 0 : mixed.Next());
             File.WriteAllText(Path.Combine(folder, "index.json"), new JsonObject { ["stamp"] = "S", ["cases"] = new JsonArray(cases.Select(c => (JsonNode)c).ToArray()), ["calls"] = new JsonArray("FrameForce"), ["complete"] = true }.ToJsonString());
             for (var c = 0; c < cases.Length; c++)
             {
                 var lines = File.ReadLines(Path.Combine(from, $"FrameForce {cases[c]}.tsv")).Select(l => l.Split('\t')).ToList();
+                var named = Array.IndexOf(lines[0], "Obj");
+                lines = [lines[0], .. lines.Skip(1).OrderBy(r => order.GetValueOrDefault(r[named]))];
                 var one = new NumericResults.Read { Rows = lines.Count - 1 };
                 foreach (var n in new[] { "Obj", "Elm", "StepType" }) one.Texts.Add((n, lines.Skip(1).Select(r => r[Array.IndexOf(lines[0], n)]).ToArray()));
                 foreach (var n in (string[])["ObjSta", "ElmSta", "StepNum", .. F6]) one.Numbers.Add((n, lines.Skip(1).Select(r => double.Parse(r[Array.IndexOf(lines[0], n)], Inv)).ToArray()));
@@ -374,7 +378,9 @@ static class FrameStressesTests
                 var at = t["fields"]!.AsArray().Select(f => f!.ToString()).ToList();
                 var mine = new Dictionary<string, JsonArray>();
                 foreach (var r in t["rows"]!.AsArray()) mine[r![at.IndexOf("FrameElem")] + "|" + Math.Round(double.Parse(r[at.IndexOf("ElemStation")]!.ToString(), Inv), 3) + "|" + r[at.IndexOf("Point")]] = r.AsArray();
-                var (off, seen, far, where) = (0.0, 0, 0, "");
+                var (off, seen, far, where, refused) = (0.0, 0, 0, "", "");
+                var section = frames.ToDictionary(f => f.Name, f => f.Section);
+                var largest = rows[c].GroupBy(r => section[r[0]]).ToDictionary(g => g.Key, g => g.Max(r => Enumerable.Range(7, 3).Max(k => Math.Abs(N(r[k])))));
                 foreach (var r in rows[c])
                     if (mine.TryGetValue(r[25] + "|" + Math.Round(double.Parse(r[26], Inv), 3) + "|" + r[4], out var m))
                         for (var k = 7; k < 13; k++)
@@ -382,10 +388,13 @@ static class FrameStressesTests
                             if (r[k].Length == 0) continue;
                             var d = Math.Abs(N(r[k]) - N(m[at.IndexOf(Fields[k])]!.ToString()));
                             seen++;
-                            if (d > 0.0051 + 1e-4 * Math.Abs(N(r[k]))) far++;
+                            // what the check allows a row of this frame at the least: the largest stress its section was learnt from is among the members asked for
+                            var digit = 0.005 + 1e-4 * largest[section[r[0]]];
+                            if (d > digit + (c == "ULT" ? 2.9 * digit * (k < 10 ? 1 : Math.Sqrt(3)) : k < 10 ? 0 : 0.005 * Math.Sqrt(3)) && ++far > 0 && refused.Length < 600) refused += $" {r[0]} at {r[1]}, {r[4]}: {Fields[k]} {r[k]}, {m[at.IndexOf(Fields[k])]} (section's largest {largest[section[r[0]]]});";
                             if (d > off) (off, where) = (d, $"frame {r[0]} at {r[1]}, point {r[4]}: {Fields[k]} {r[k]}, made {m[at.IndexOf(Fields[k])]}");
                         }
-                Console.WriteLine($"      {c}: {seen:N0} values, {far} more than the last digit off, the furthest {off:0.0000} ({where})");
+                Console.WriteLine($"      {c}: {seen:N0} values, {far} the check would refuse, the furthest {off:0.0000} ({where})");
+                Check(far == 0, $"{c}: {far} values would be refused:{refused}");
             }
         }
         finally { Directory.Delete(folder, true); }
