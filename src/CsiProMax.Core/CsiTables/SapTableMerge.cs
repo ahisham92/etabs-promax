@@ -202,6 +202,7 @@ public static class SapTableMerge
         var text = CsiTableText.Document("File " + model.Title, mine.Where(t => t.Value.Count > 0).Select(t => CsiTableText.Table(t.Key, t.Value.Select(r => (IReadOnlyList<(string Key, string Value)>)r.Where(c => c.Value.Length > 0).Select(c => (c.Key, c.Value)).ToList()))));
         var made = S2kReader.Read(text, model.Title).Model;
         made.Target = model.Target;
+        SectionDesigner.Carry(model, made);
         // What the Engine keeps that SAP2000's tables do not have (work planes, dimension lines and the like) stays.
         var copy = ModelFile.FromJson(ModelFile.ToJson(model));
         SapFoundations.Take(copy, made);

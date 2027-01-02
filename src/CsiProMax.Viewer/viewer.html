@@ -18997,6 +18997,7 @@ function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
   if (a === "alive") { etn.alive = !etn.alive; return hmSay(etn.alive ? "Model Alive is on: the model is analysed again after each change." : "Model Alive is off."); }
   if (a === "merge") return etnMergeForm();
+  if (a === "geometry" && program !== "sap2000") return hmSay("Modify Undeformed Geometry is greyed for " + (program === "safe" ? "SAFE" : "ETABS") + ": the Engine has no form of it there yet.", true); // as in the menu
   if (a === "geometry") return sapGeometryForm();
   if (a === "check") return etnCheckModel();
   if (a === "messages") return etnMessages();
@@ -22879,6 +22880,7 @@ async function eteBeamsToSlab() {
   const n = j.result.floors.length, left = j.result.left;
   hmSay(n + (n === 1 ? " beam is" : " beams are") + " now slab areas." + (left.length ? " Left as they were: " + left.slice(0, 3).join("; ") + (left.length > 3 ? " and " + (left.length - 3) + " more" : "") + "." : ""), !!left.length);
 }
+// SAFE keeps no curved beams, walls or floor edges, so its Edit menu has none of the three curve types (the full test of 0.5.3, 2027-01-02).
 function eteEditMenu() {
   const s = hm.state || {}, links = edxSelLinks().length, objs = eteObjects().length, any = objs || selJ.size, fr = hmSelected("f"), ar = hmSelected("a");
   const beams = fr.filter(n => { const o = [...sel].map(objOf).find(x => x && x.name === n); return o && o.kind === "beam"; });
@@ -22890,10 +22892,10 @@ function eteEditMenu() {
     ["Interactive Database...", "m:ete:idb", "Ctrl+E"], 0,
     ["Replicate...", "m:ete:replicate", "Ctrl+R"], ["Extrude", [["Extrude Joints to Frames...", "m:ete:extJ"], ["Extrude Frames to Shells...", "m:ete:extF"]]], 0,
     ["Merge Joints...", "m:ete:merge"], ["Align Joints/Frames/Edges...", "m:ete:align", "Shift+Ctrl+M"], ["Move Joints/Frames/Shells...", "m:ete:move", "Ctrl+M"], 0,
-    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !beams.length], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], 0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]]], 0,
+    ["Edit Frames", [["Divide Frames...", "m:ete:divide"], ["Join Frames", "m:ete:join", "", !fr.length], ["Convert Beams to Slab Areas", "m:ete:beamsToSlab", "", !beams.length], 0, ["Reverse Frame Connectivity", "m:ete:reverse", "", !fr.length], ...(program === "safe" ? [] : [0, ["Modify/Show Frame Type...", "m:ete:frameType", "", !fr.length]])]], 0,
     ["Edit Shells", [["Divide Shells...", "m:ete:divShells"], ["Merge Shells", "m:ete:mergeShells", "", !ar.length], ["Expand/Shrink Shells...", "m:ete:expand"], 0, ["Split Shell Edges", "m:ete:splitEdges", "", !ar.length], ["Remove Joints from Shells", "m:ete:removeJoints", "", !(ar.length && selJ.size)], 0, ["Chamfer Slab Corners...", "m:ete:chamfer"], 0,
       ["Explode User Mesh to Shells", "m:ete:explode", "", !ar.length], ["Merge Shells to Create User Mesh", "m:ete:userMesh", "", !ar.length], ["Remove User Mesh From Shell Object", "m:ete:removeMesh", "", !ar.length], ["Convert Current Mesh to User Mesh", "m:ete:convertMesh", "", !ar.length || !meshOf.size], 0,
-      ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], 0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]]], 0,
+      ["Reverse Wall Local 3 Axis", "m:ete:reverseWall", "", !walls.length], ["Divide Walls for Openings", "m:ete:wallOpenings", "", !walls.length], ...(program === "safe" ? [] : [0, ["Modify/Show Slab Edge Type...", "m:ete:edgeType", "", !ar.length], ["Modify/Show Wall Curve Type...", "m:ete:wallCurve", "", !walls.length]])]], 0,
     // ETABS 23.2 Ultimate (edit-links-reverse.jpg, Ahmed's PC 2026-12-14): Edit Links holds Reverse Link Connectivity
     // only (Divide Links left it: edit_links refuses a divide on an ETABS model, Ehab 2026-12-07), then the Add/Edit
     // submenus for tendons (greyed as pictured), slab rebar, slab panels, support lines and design strips. Their
@@ -24044,9 +24046,10 @@ async function modelAct(a) {
     case "f2k": return hmExport("f2k");
     case "xlsxOut": return etnOn() ? etfChooseTables("excel") : hmTablesOut();
     case "xlsxIn": return hmTablesIn();
-    case "new": return hmNew();
+    // A changed model is asked about first, as each program does: its changes went without a word (the full test of 0.5.3, 2027-01-02).
+    case "new": return etfSaveFirst().then(go => go && hmNew());
     case "program": return hmProgram();
-    case "open": return hmOpen();
+    case "open": return etfSaveFirst().then(go => go && hmOpen());
     case "materials": return hmMaterials();
     case "workPlanes": return hmWorkPlanes();
     case "etwp": return etWorkingPlanes();
