@@ -1,1 +1,22 @@
 # program|form|part of what the save says, or HANG|number in the faults list
+# The form changes nothing of the file in this test: a value the file has already, a list left empty, or something only read (each looked at, 2027-01-02).
+sap2000|Define > Functions > Time History...|the model changed and nothing was written|the points are those of the file's own RampTH; a new one is an Engine case
+sap2000|Define > Functions > Steady State...|the model changed and nothing was written|RPM is how the list shows the frequencies; the file keeps Hz
+sap2000|Define > Functions > Power Spectral Density...|the model changed and nothing was written|RPM is how the list shows the frequencies; the file keeps Hz
+sap2000|Design > Aluminum Frame Design > Reset All Aluminum Overwrites...|the model changed and nothing was written|no overwrite to reset
+sap2000|Design > Cold-Formed Steel Frame Design > Reset All Cold Formed Steel Overwrites...|the model changed and nothing was written|no overwrite to reset
+sap2000|Design > Steel Frame Design > Reset All Steel Overwrites...|the model changed and nothing was written|no overwrite to reset
+sap2000|Design > Concrete Frame Design > Reset All Concrete Overwrites...|the model changed and nothing was written|no overwrite to reset
+sap2000|Options > Database > Documentation to Word...|the model changed and nothing was written|a file of its own
+sap2000|Define > Mass Source...|the model changed and nothing was written|the factor of a load not added to the list
+sap2000|Options > Set Program Default Display Units...|the model changed and nothing was written|the units the model has
+sap2000|Edit > Edit Points > Merge Joints...|the model changed and nothing was written|no joints that near
+sap2000|Design > Steel Frame Design > Set Displacement Targets...|the model changed and nothing was written|no target in the list
+sap2000|Design > Steel Frame Design > Set Time Period Targets...|the model changed and nothing was written|no target in the list
+sap2000|Design > Aluminum Frame Design > Select Design Groups...|the model changed and nothing was written|only read
+sap2000|Design > Steel Frame Design > Select Design Groups...|the model changed and nothing was written|only read
+sap2000|Design > Cold-Formed Steel Frame Design > Select Design Groups...|the model changed and nothing was written|only read
+sap2000|Assign > Area > Edge Releases...|the model changed and nothing was written|no release given
+sap2000|Analyze > Set Load Cases to Run...|the model changed and nothing was written|every case runs already
+sap2000|Analyze > Modify Undeformed Geometry...|the model changed and nothing was written|only read before a Run
+sap2000|Define > Generalized Displacements...|the model changed and nothing was written|no joint in the list

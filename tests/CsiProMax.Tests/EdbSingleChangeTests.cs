@@ -44,7 +44,7 @@ static class EdbSingleChangeTests
         static string[] Real(StructuralModel m) => [m.Stories.Last(s => s.Height > 0).Name];
         var concrete = ("define_material", (Func<StructuralModel, object>)(_ => new { name = "E-CON", fc = 30000, elastic_modulus = 3e7, unit_weight = 25 }));
         var refused = new List<string>();
-        foreach (var (what, steps) in new (string, (string Tool, Func<StructuralModel, object> Args)[])[]
+        var singles = new (string, (string Tool, Func<StructuralModel, object> Args)[])[]
         {
             ("2-column", [("add_columns", m => new { points = new[] { new[] { 50.0, 50.0 } }, stories = Real(m), section = m.FrameSections[0].Name })]),
             ("3-beam", [("add_beams", m => new { lines = new[] { new[] { 50.0, 50.0, 56.0, 50.0 } }, stories = Real(m), section = m.FrameSections[0].Name })]),
@@ -56,7 +56,9 @@ static class EdbSingleChangeTests
             ("7-sections", [concrete, ("define_frame_section", _ => new { name = "E-COL", kind = "column", depth = 0.6, width = 0.6, material = "E-CON" }),
                 ("define_frame_section", _ => new { name = "E-BM", kind = "beam", depth = 0.7, width = 0.3, material = "E-CON" }),
                 ("define_frame_shape", _ => new { name = "E-TEE", shape = "Concrete Tee", material = "E-CON", dims = new { D = 0.7, B = 1.2, TF = 0.2, TW = 0.3 } })]),
-        })
+        };
+        // And all of them in one file, for one look in ETABS a version (Ahmed 2027-01-02).
+        foreach (var (what, steps) in singles.Append(("8-all", [.. singles.SelectMany(s => s.Item2).Where(s => s.Tool != "define_material").Prepend(concrete)])))
             try
             {
                 var engine = Engine(path);
@@ -65,6 +67,19 @@ static class EdbSingleChangeTests
                 if (!r.Written || r.Refused.Count > 0) refused.Add(what + ": " + string.Join(" | ", r.Refused));
             }
             catch (Exception e) { refused.Add(what + ": " + e.Message); }
+        // What no file of an older version shows: a joint's own mass and temperature, and a hinge definition.
+        try
+        {
+            var model = ProgramModel.Open(path);
+            var edits = new EdbEdits(model);
+            var joint = edits.AddJoint(90, 90, Engine(path).Model.Stories.Max(s => s.Elevation));
+            edits.SetJointMass(joint, [1.5, 1.5, 0, 0, 0, 0]);
+            edits.AddJointTemperature(joint, Engine(path).Model.LoadPatterns[0].Name, 20);
+            edits.AddUserHinge("CPM-M3", new EdbEdits.UserHinge(6, 0, true, true, 0, 0, 0, 0, [(1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [(1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [2, 4, 6], [2, 4, 6], 1, false));
+            model.Write(To("9-assumed"));
+            _ = ProgramModelOpen.ReadItself(To("9-assumed"))!;
+        }
+        catch (Exception e) { refused.Add("9-assumed: " + e.Message); }
         if (refused.Count > 0) throw new Exception(string.Join("\n", refused));
     }
 

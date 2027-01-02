@@ -56,8 +56,13 @@ public static class SapTemplates
         /// <summary>Locate Origin...: where the template's origin stands in the model and how it is turned (X, Y, Z in m,
         /// about global Z, Y, X in degrees); nothing for the model's own origin.</summary>
         public double[]? Origin { get; set; }
+        /// <summary>Use Custom Grid Spacing and Locate, Edit Grid...: where the template's own lines along X, Y and Z stand instead
+        /// (in m, as many as it has; nothing for the ones left even). Its members go with their lines.</summary>
+        public (double[]? X, double[]? Y, double[]? Z)? Grid { get; set; }
         /// <summary>The model the template is added to (Edit > Add to Model From Template): its sections are the ones picked.</summary>
         public StructuralModel? Host { get; set; }
+        /// <summary>Puts the sections defined with the form's "+" into a new model made without a start file, before the template picks them.</summary>
+        public Action<StructuralModel>? Define { get; set; }
         /// <summary>The host is a new model started from another file's definitions: "Default" is then its first section.</summary>
         public bool Fresh { get; set; }
 
@@ -84,18 +89,12 @@ public static class SapTemplates
         var types = Types[kind];
         var type = types.FirstOrDefault(t => t.Equals(f.Type, StringComparison.OrdinalIgnoreCase)) ?? (string.IsNullOrWhiteSpace(f.Type) ? types[0]
             : throw new ArgumentException($"The {kind[4..].Replace('_', ' ')} type is one of {string.Join(", ", types)}, not '{f.Type}'."));
-        // These two are built from SAP2000's own tables of each default model, at the model's origin only.
-        if (kind == SapUnderground.Kind || kind == SapPipesPlates.Kind)
-        {
-            var pipe = kind == SapPipesPlates.Kind;
-            var what = pipe ? "Pipes and Plates" : "Underground Concrete";
-            if (f.Host is not null && !pipe) throw new ArgumentException($"Add to Model From Template: {what} brings materials, sections and loads of its own, and no SAP2000 save shows how it adds them to a model yet. Make it with File > New Model.");
-            if (Placed(f.Origin) && !pipe) throw new ArgumentException($"Locate Origin...: {what} is built at the model's origin only for now.");
-        }
+        // These two are built from SAP2000's own tables of each default model.
         if (kind == SapUnderground.Kind) return SapUnderground.Build(f, type);
         if (kind == SapPipesPlates.Kind) return SapPipesPlates.Build(f, type);
         var m = ModelEdit.New(string.IsNullOrWhiteSpace(f.Title) ? "Model" : f.Title.Trim());
         m.Target = "sap2000";
+        f.Define?.Invoke(m);
         var g = new Geo();
         string Sec(string key, string fallback, bool shell)
         {
@@ -152,6 +151,11 @@ public static class SapTemplates
             case "sap_storage": Storage(g, f, type, Sec("areas", "Wall1", true)); break;
         }
         if (!f.Restraints) g.Restraints.Clear();
+        if (f.Grid is { } lines)
+        {
+            if (!(kind is "sap_beam" or "sap_2d_frames" or "sap_3d_frames" or "sap_wall" or "sap_flat_slab" || type is "Sloped Truss" or "Vertical Truss" or "Roof Truss")) throw new ArgumentException($"{type} has no Use Custom Grid Spacing and Locate in SAP2000.");
+            g.Regrid(lines.X, lines.Y, lines.Z);
+        }
         if (f.Host is null && Placed(f.Origin)) g.Place(f.Origin!);
         g.Into(m, f.Gridlines);
         if (g.Solids.Count > 0)
@@ -236,17 +240,42 @@ public static class SapTemplates
         var objects = new Dictionary<string, Dictionary<string, string>> { ["Frame"] = new(StringComparer.Ordinal), ["Area"] = new(StringComparer.Ordinal), ["Solid"] = new(StringComparer.Ordinal) };
         foreach (var (key, table) in new[] { ("Frame", "CONNECTIVITY - FRAME"), ("Area", "CONNECTIVITY - AREA"), ("Solid", "CONNECTIVITY - SOLID") })
             foreach (var r in template.Rows(table)) objects[key][r[key]] = sheet.Next(key.ToLowerInvariant(), table, key);
-        // A template with a section of its own (the pipe) brings it and its material when the model has none of that name, as
-        // SAP2000 brings an underground wall's WALL and 4000Psi (S9ug, 2026-12-23).
-        var section = template.Rows("AREA SECTION PROPERTIES").Find(r => f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase) && template.Rows("AREA SECTION ASSIGNMENTS").Exists(a => a.GetValueOrDefault("Section") == r.GetValueOrDefault("Section")));
-        if (section is not null && !m.ShellSections.Exists(x => x.Name == section["Section"]))
+        // A template with sections of its own (the pipe, Underground Concrete) brings them and their material when the model has none
+        // of that name, as SAP2000 brings an underground wall's WALL and 4000Psi (S9ug, 2026-12-23). One the model has with another
+        // thickness stays as it is, and the template's goes beside it under the next free name.
+        var ground = f.Kind.Equals(SapUnderground.Kind, StringComparison.OrdinalIgnoreCase);
+        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+        var brought = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var section in template.Rows("AREA SECTION PROPERTIES").Where(r => (ground || f.Kind.Equals(SapPipesPlates.Kind, StringComparison.OrdinalIgnoreCase)) && template.Rows("AREA SECTION ASSIGNMENTS").Exists(a => a.GetValueOrDefault("Section") == r.GetValueOrDefault("Section"))))
         {
+            static double Thick(Dictionary<string, string> r) => double.TryParse(r.GetValueOrDefault("Thickness"), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            var name = section["Section"];
+            if (sheet.Rows("AREA SECTION PROPERTIES").Find(r => r.GetValueOrDefault("Section") == name) is { } has)
+            {
+                if (Math.Abs(Thick(has) - Thick(section)) < 1e-6 * Math.Max(1, Thick(section))) continue;
+                var k = 1; while (m.ShellSections.Exists(x => x.Name == $"{name}-{k}")) k++;
+                renamed[name] = $"{name}-{k}";
+            }
             var material = section.GetValueOrDefault("Material") ?? "";
-            var bring = !m.Materials.Exists(x => x.Name == material);
+            var bring = !m.Materials.Exists(x => x.Name == material) && brought.Add(material);
             foreach (var (table, rows) in template.Have.Where(t => t.Key.StartsWith("AREA SECTION PROPERT", StringComparison.Ordinal) || bring && t.Key.StartsWith("MATERIAL PROPERTIES", StringComparison.Ordinal)))
                 foreach (var r in rows)
                     if (table.StartsWith("AREA", StringComparison.Ordinal) ? r.GetValueOrDefault("Section") == section["Section"] : r.GetValueOrDefault("Material") == material)
-                        sheet.Add(table, [.. r.Select(c => (c.Key, c.Value))]);
+                        sheet.Add(table, [.. r.Select(c => (c.Key, c.Key == "Section" ? renamed.GetValueOrDefault(c.Value, c.Value) : c.Value))]);
+        }
+        // Underground Concrete's load patterns, their cases, its joint patterns and COMB1 under SAP2000's own names (S9ug). Those the
+        // model has are used as they are, a COMB1 it has gets the next number. SAP2000's save has SELF where the new model had DEAD:
+        // here a pattern of the model is never taken away, so DEAD stays beside it.
+        if (ground)
+        {
+            foreach (var (table, key) in new[] { ("LOAD PATTERN DEFINITIONS", "LoadPat"), ("LOAD CASE DEFINITIONS", "Case"), ("JOINT PATTERN DEFINITIONS", "Pattern"), ("CASE - STATIC 1 - LOAD ASSIGNMENTS", "Case") })
+            {
+                var have = sheet.Rows(table.StartsWith("CASE -", StringComparison.Ordinal) ? "LOAD CASE DEFINITIONS" : table).Select(r => r.GetValueOrDefault(key) ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var r in template.Rows(table)) if (!have.Contains(r.GetValueOrDefault(key) ?? "") && r.GetValueOrDefault(key) != "MODAL") sheet.Add(table, [.. r.Select(c => (c.Key, c.Value))]);
+            }
+            var combos = sheet.Rows("COMBINATION DEFINITIONS").Select(r => r.GetValueOrDefault("ComboName") ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var k = 1; while (combos.Contains("COMB" + k.ToString(CultureInfo.InvariantCulture))) k++;
+            foreach (var r in template.Rows("COMBINATION DEFINITIONS")) sheet.Add("COMBINATION DEFINITIONS", [.. r.Select(c => (c.Key, c.Key == "ComboName" ? "COMB" + k.ToString(CultureInfo.InvariantCulture) : c.Value))]);
         }
         foreach (var (table, rows) in template.Have)
         {
@@ -261,7 +290,7 @@ public static class SapTemplates
                 foreach (var r in rows)
                     if (objects[key].TryGetValue(r[key], out var name))
                         sheet.Add(table, [.. r.Where(c => !(table.StartsWith("CONNECTIVITY", StringComparison.Ordinal) && c.Key is "Length" or "CentroidX" or "CentroidY" or "CentroidZ" or "GUID"))
-                            .Select(c => (c.Key, c.Key == key ? name : table.StartsWith("CONNECTIVITY", StringComparison.Ordinal) && c.Key.StartsWith("Joint", StringComparison.Ordinal) ? joints[c.Value] : c.Value))]);
+                            .Select(c => (c.Key, c.Key == key ? name : table.StartsWith("CONNECTIVITY", StringComparison.Ordinal) && c.Key.StartsWith("Joint", StringComparison.Ordinal) ? joints[c.Value] : table == "AREA SECTION ASSIGNMENTS" && c.Key == "Section" ? renamed.GetValueOrDefault(c.Value, c.Value) : c.Value))]);
         }
         var now = SapFoundations.Read(m, sheet.Text(written));
         var system = "";
@@ -847,6 +876,29 @@ public static class SapTemplates
         public (bool Cylindrical, List<(string Id, double At)> X, List<(string Id, double At)> Y)? Named;
         public void GridX(IEnumerable<double> at) => gridX.AddRange(at);
         public void GridY(IEnumerable<double> at) => gridY.AddRange(at);
+
+        /// <summary>Edit Grid...: the template's lines moved to the places given, everything on them with them and what stands between
+        /// two lines in proportion.</summary>
+        public void Regrid(double[]? x, double[]? y, double[]? z)
+        {
+            static List<double> Own(IEnumerable<double> v) => [.. v.Select(Clean).Distinct().OrderBy(a => a)];
+            Func<double, double> To(string axis, List<double> was, double[]? now)
+            {
+                if (now is null) return v => v;
+                if (now.Any(v => !double.IsFinite(v)) || now.Zip(now.Skip(1)).Any(p => p.Second - p.First < 1e-6)) throw new ArgumentException($"Edit Grid...: the {axis} lines go up from one to the next.");
+                if (now.Length != was.Count) throw new ArgumentException($"Edit Grid...: the template has {was.Count} lines along {axis}, not {now.Length}. Change its number of bays, stories or divisions first.");
+                return v =>
+                {
+                    if (was.Count == 1) return v - was[0] + now[0];
+                    var i = Math.Clamp(was.FindLastIndex(a => a <= v + 1e-9), 0, was.Count - 2);
+                    return now[i] + (v - was[i]) / (was[i + 1] - was[i]) * (now[i + 1] - now[i]);
+                };
+            }
+            var fx = To("X", Own(gridX), x); var fy = To("Y", gridY.Count == 0 ? [0] : Own(gridY), y); var fz = To("Z", Own(Levels.Count > 0 ? Levels : Joints.Select(j => j.Z)), z);
+            for (var i = 0; i < Joints.Count; i++) Joints[i] = (Clean(fx(Joints[i].X)), Clean(fy(Joints[i].Y)), Clean(fz(Joints[i].Z)));
+            if (gridY.Count == 0 && y is not null) gridY.Add(0);
+            foreach (var (list, to) in new[] { (gridX, fx), (gridY, fy), (Levels, fz) }) for (var i = 0; i < list.Count; i++) list[i] = Clean(to(list[i]));
+        }
 
         private double[]? origin;
         private List<double> ownLevels = [];

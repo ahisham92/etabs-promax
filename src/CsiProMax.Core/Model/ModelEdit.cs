@@ -231,6 +231,9 @@ public static class ModelEdit
         if (corners.Count < 3) throw new ArgumentException("A slab needs at least 3 corners.");
         m.RequireStory(story, 0);
         var names = corners.Select(c => m.PointAt(c.X, c.Y).Name).ToList();
+        // A corner given again right after itself is one corner; what is then no more than a line is said here, not at the save (a line extruded by 0, full test of 0.5.3, 2027-01-02).
+        names = names.Where((n, i) => n != names[(i + names.Count - 1) % names.Count]).ToList();
+        if (names.Distinct().Count() < 3) throw new ArgumentException("The corners lie on one line or at one place, so the area has no size. Give it a distance.");
         return m.AssignArea(AreaKind.Floor, names, names.Select(_ => 0).ToList(), "F", story, section, diaphragm);
     }
 

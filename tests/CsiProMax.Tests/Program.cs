@@ -1887,6 +1887,18 @@ Test("link: a call made from inside another call runs at once instead of waiting
     Check(clock.ElapsedMilliseconds < 2000, $"it took {clock.ElapsedMilliseconds} ms: the inner call waited behind the outer one");
 });
 
+Test("link: an Engine run waits on for a call its program is at work on, and gives up on one that only waits (fault F105, 2027-01-02)", () =>
+{
+    var used = TimeSpan.Zero;
+    ComEtabs Link(double share) { var l = new ComEtabs(CsiProgram.Etabs, () => new object()) { CallLimit = TimeSpan.FromMilliseconds(200), BusyLimit = TimeSpan.FromSeconds(20), Look = TimeSpan.FromMilliseconds(100) }; l.Used = () => used += TimeSpan.FromMilliseconds(100 * share); return l; }
+    using (var busy = Link(0.9)) Equal(5, (int)busy.Raw("read a table", _ => { Thread.Sleep(900); return 5; })!, "the answer that took longer than the limit");
+    using var idle = Link(0.01);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    try { idle.Raw("read a table", _ => { Thread.Sleep(3000); return 5; }); throw new Exception("a program that only waits was waited for"); }
+    catch (EtabsException ex) { Check(ex.NoAnswer && clock.ElapsedMilliseconds < 2500, $"{clock.ElapsedMilliseconds} ms: {ex.Message}"); }
+    Equal(TimeSpan.Zero, new ComEtabs(CsiProgram.Etabs, () => new object()).BusyLimit, "the chat's own link waits no longer than before");
+});
+
 Test("link: a call the program does not come back from is given up on, later calls say so at once, and it recovers", () =>
 {
     using var link = new ComEtabs(CsiProgram.Sap2000, () => new object()) { CallLimit = TimeSpan.FromMilliseconds(300), AnalysisLimit = TimeSpan.FromMilliseconds(600) };

@@ -1940,9 +1940,35 @@ function columnRows(t) {
       }
     }
   };
+  // One row for each place where one of these columns changes, with these columns alone: what the cases of a table are found from. Every row was written out whole for
+  // it, 3.8 million of them, and Show Tables and the shell stresses stood for 35 to 80 seconds (F122 and F123 of the full test of 0.5.3, 2027-01-02).
+  const changes = function* (wanted, start = 0) {
+    for (const p of parts) {
+      if (p.to <= start) continue; const of = wanted.filter(i => i >= 0).map(i => [i, p.order ? p.order[i] < 0 ? null : p.columns[p.order[i]] : p.columns[i]]), by = of.map(x => x[1] && (x[1].at || x[1].values)).filter(Boolean), last = new Array(by.length), n = by.length;
+      for (let k = Math.max(0, start - p.from), first = true; k < p.to - p.from; k++) {
+        let same = !first; for (let i = 0; i < n; i++) if (by[i][k] !== last[i]) { same = false; last[i] = by[i][k]; }
+        if (same) continue; first = false; const r = []; for (const [i, c] of of) r[i] = !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits); yield r;
+      }
+    }
+  };
+  // The rows of one case or step alone, with the columns asked for alone and their numbers as numbers. "test" is asked once for the rows that share the columns of "by".
+  // A colour of the shells went through every case's rows, written out whole, to find one's (F122).
+  const where = function* (by, test, wanted) {
+    for (const p of parts) {
+      const at = is => is.filter(i => i >= 0).map(i => [i, p.order ? p.order[i] < 0 ? null : p.columns[p.order[i]] : p.columns[i]]), keys = at(by), cells = at(wanted.filter(i => !by.includes(i)));
+      const turns = keys.map(x => x[1] && (x[1].at || x[1].values)).filter(Boolean), last = new Array(turns.length); let base = null, yes = false;
+      for (let k = 0; k < p.to - p.from; k++) {
+        let same = base !== null; for (let i = 0; i < turns.length; i++) if (turns[i][k] !== last[i]) { same = false; last[i] = turns[i][k]; }
+        if (!same) { base = []; for (const [i, c] of keys) base[i] = !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits); yes = test(base); if (!yes && !turns.length) break; }
+        if (!yes) continue; const r = base.slice(); for (const [i, c] of cells) r[i] = !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : c.values[k]; yield r;
+      }
+    }
+  };
   return new Proxy(made, {
     get(a, n) {
       if (n === "plain") return plain;
+      if (n === "changes") return changes;
+      if (n === "where") return where;
       if (n === "addColumns") return (more, order) => { const from = a.length; a.length = from + more.count; parts.push({from, to: a.length, columns: more.columns, order}); };
       if (typeof n === "string" && a[n] === undefined && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return row(+n); // not kept: a whole table of them is what this is there to avoid
       return a[n];
@@ -3454,7 +3480,14 @@ function allCombos() {
   const name = c => typeof c === "string" ? c : String(c && c.name || c), ran = P && P.engine && typeof engine !== "undefined" && engine.res && engine.res.model;
   return [...new Set([...((P && P.model && P.model.combinations) || []), ...((ran && ran.combinations) || [])].map(name))];
 }
-const laterCases = () => [...((P && P.model && P.model.load_cases) || []), ...allCombos(), ...later.modes];
+// A case that was not run has no results to ask for: the forms began with SAP2000's MODAL, second in every list, when it had been left out of the Run (F127, 2027-01-02).
+// The pack names them from the program's own status (ETABS, SAP2000, SAFE); SAP2000's table of its load cases has it too.
+function casesNotRun() {
+  const t = P && P.tables && P.tables["Load Case Definitions"], off = new Set((P && P.manifest && P.manifest.cases_without_results) || []);
+  if (t && t.fields && t.rows) { const c = t.fields.indexOf("Case"), s = t.fields.indexOf("CaseStatus"); if (c >= 0 && s >= 0 && t.rows.some(r => r[s] === "Finished")) for (const r of t.rows) if (r[s] === "Not Run") off.add(String(r[c])); }
+  return off;
+}
+const laterCases = () => { const off = casesNotRun(), all = (P && P.model && P.model.load_cases) || [], ran = all.filter(c => !off.has(c)); return [...(ran.length ? ran : all), ...allCombos(), ...later.modes]; };
 const laterLike = test => [...later.names].filter(n => test(norm(n)));
 function laterFor(mode) {
   if (!later.names.size) return [];
@@ -3599,13 +3632,13 @@ const envSeen = new WeakMap(), envMade = new Map();
 // The cases of a table with a Min row; only the rows that came since are gone through again.
 function envCases(t) {
   let s = envSeen.get(t); if (!s || s.n > t.rows.length || s.rows !== t.rows) envSeen.set(t, s = {n: 0, rows: t.rows, cases: new Set()});
-  const c = caseCol(t.fields), st = stepCol(t.fields); if (c >= 0 && st >= 0) for (let i = s.n; i < t.rows.length; i++) if (/^min/i.test(t.rows[i][st])) s.cases.add(String(t.rows[i][c]));
+  const c = caseCol(t.fields), st = stepCol(t.fields); if (c >= 0 && st >= 0 && t.rows.changes) { for (const r of t.rows.changes([c, st], s.n)) if (/^min/i.test(r[st])) s.cases.add(String(r[c])); } else if (c >= 0 && st >= 0) for (let i = s.n; i < t.rows.length; i++) if (/^min/i.test(t.rows[i][st])) s.cases.add(String(t.rows[i][c]));
   s.n = t.rows.length; return s.cases;
 }
 const envHas = (mode, base) => !!envModes[mode] && !!P && tablesLike(envModes[mode]).some(t => envCases(t).has(String(base)));
 // The rows of one table for a part of an envelope, with the case named after it and no step type, as a case with one value has them.
 function envRows(t, key) {
-  const {base, part} = envOf(key), f = t.fields, c = caseCol(f), st = stepCol(f), rows = t.rows.filter(r => String(r[c]) === base), as = r => { const x = [...r]; x[c] = key; x[st] = ""; return x; };
+  const {base, part} = envOf(key), f = t.fields, c = caseCol(f), st = stepCol(f), rows = [...rowsWhere(t, [c, st, stepNumCol(f)], r => String(r[c]) === base, f.map((_, i) => i))], as = r => { const x = [...r]; x[c] = key; x[st] = ""; return x; };
   const min = rows.filter(r => /^min/i.test(r[st])); if (part === "Min") return {name: t.name, fields: f, rows: min.map(as)};
   const value = f.map(x => /^(u[xyz123]|r[xyz123]|p|v[23]|t|m[xyz123]|f[xyz123]|[fmvsegn](11|22|33|12|13|23|max|min|vm|maxv|1|2|3)?(top|bot|avg|angle)*)$/.test(norm(x))), id = r => r.filter((_, i) => !value[i] && i !== st).join("\u0001");
   const low = new Map(min.map(r => [id(r), r]));
@@ -3652,11 +3685,13 @@ const caseCol = f => col(f, "OutputCase", "Output Case", "Load Case/Combo", "Loa
 const stepCol = f => col(f, "StepType", "Step Type");
 const stepNumCol = f => col(f, "StepNum", "Step Num", "StepNumber", "Step");
 const objWords = ["UniqueName", "Unique Name", "Frame", "Beam", "Column", "Brace", "Link", "Area", "Shell", "Wall", "Slab", "Element", "Elem", "Line", "Tendon", "Cable", "Solid"];
+// The rows of a table that pass a test of their case and step, in the quick way where it is kept by columns; only the columns asked for can be counted on.
+function rowsWhere(t, by, test, wanted) { return t.rows.where ? t.rows.where(by, test, wanted) : t.rows.filter(test); }
 function numericCols(t, skip, all) {
-  const out = [];
+  const out = [], head = t.rows.slice(0, 300); // once: a row of a table kept by columns is written out each time it is looked at (F123)
   t.fields.forEach((x, i) => {
     if (skip.has(i) || !all && /^(story|label|uniquename|outputcase|casetype|steptype|stepnum|steplabel|location|direction|dir|pier|spandrel|joint|point|area|frame|link|element|elem|ishell|shell)$/.test(norm(x))) return;
-    let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; }
+    let n = 0, m = 0; for (const r of head) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; }
     if (m > 0 && n >= m * 0.6) out.push({i, name: x});
   });
   return out;
@@ -3839,7 +3874,7 @@ function shellParts(split) {
     for (const [t, field, k] of design ? from : s0 && P.tables[s0.t] ? [[envOf(res.case).part === "Max" ? P.tables[s0.t] : envRows(P.tables[s0.t], res.case), s0.f, 1]] : []) {
       const f = t.fields, v = f.findIndex(x => norm(x) === norm(field || "")), c = design ? -1 : caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "Point", "PointElm"), o = col(f, "UniqueName", "Unique Name", "Area", "Shell", "Solid"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm", "SolidElem"), g = ["GlobalX", "GlobalY", "GlobalZ"].map(x => col(f, x));
       if (v < 0 || o < 0) continue;
-      for (const r of t.rows) { const x = parseFloat(r[v]); if (isNaN(x) || !design && (st >= 0 && /min/i.test(r[st]) || caseKey(t, r, c, st, sn) !== res.case)) continue;
+      for (const r of rowsWhere(t, [c, st, sn], r => design || !(st >= 0 && /min/i.test(r[st])) && caseKey(t, r, c, st, sn) === res.case, [v, j, o, e, ...g])) { const x = parseFloat(r[v]); if (isNaN(x)) continue;
         let pn = j >= 0 ? runName("p", r[j]) : ""; if (!pointXyz.has(pn) && !meshPts.has(pn) && g.every(q => q >= 0)) pn = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? "");
         const on = runName("a", r[o]), en = e >= 0 ? String(r[e]) : "";
         for (const d of new Set([dom(en, on), "o:" + on])) { const n = d + "\u0001" + pn; let w = sums[i].get(n); if (!w) sums[i].set(n, w = [0, 0]); w[0] += x * k; w[1]++; } } } });
@@ -3876,7 +3911,7 @@ function rowPlacer(t) {
   };
 }
 const valueTables = () => Object.values(P.tables).filter(t => t.rows && t.rows.length && numericCols(t, new Set()).length);
-const tableCases = t => { const c = caseCol(t.fields); if (c < 0) return []; const st = stepCol(t.fields), sn = stepNumCol(t.fields); return [...new Set((t.rows.kinds || t.rows).map(r => caseKey(t, r, c, st, sn)))]; };
+const tableCases = t => { const c = caseCol(t.fields); if (c < 0) return []; const st = stepCol(t.fields), sn = stepNumCol(t.fields); if (t.rows.kinds) return [...new Set(t.rows.kinds.map(r => caseKey(t, r, c, st, sn)))]; if (t.rows.changes) { const out = new Set(); for (const r of t.rows.changes([c, st, sn])) out.add(caseKey(t, r, c, st, sn)); return [...out]; } return [...new Set(t.rows.map(r => caseKey(t, r, c, st, sn)))]; };
 function buildValuesView(spec) {
   // Any number of any table on the model: on each member, wall, pier, spandrel, joint or story the row names, the
   // value of largest size for the chosen case, coloured on the model and written beside it.
@@ -5121,7 +5156,7 @@ function shellSpread(k, comp) {
   const s = shellFields.find(x => x.name === comp), t = s && !s.derived && P.tables[s.t]; if (!t || k === etgShellCase) return null;
   const sig = [k, comp, t.rows.length].join("\u0001"); if (shellSpreadKept && shellSpreadKept.sig === sig && shellSpreadKept.t === t) return shellSpreadKept.v;
   const {base, part} = envOf(k), t1 = part === "Max" ? t : envRows(t, k), f = t1.fields, v = f.findIndex(x => norm(x) === norm(s.f)), c = caseCol(f), st = stepCol(f), sn = stepNumCol(f); let a = 1e30, b = -1e30;
-  if (v >= 0) for (const r of t1.rows) { if (st >= 0 && /min/i.test(r[st]) || caseKey(t1, r, c, st, sn) !== k) continue; const x = parseFloat(r[v]); if (isNaN(x)) continue; if (x < a) a = x; if (x > b) b = x; }
+  if (v >= 0) for (const r of rowsWhere(t1, [c, st, sn], r => !(st >= 0 && /min/i.test(r[st])) && caseKey(t1, r, c, st, sn) === k, [v])) { const x = parseFloat(r[v]); if (isNaN(x)) continue; if (x < a) a = x; if (x > b) b = x; }
   shellSpreadKept = {sig, t, v: b >= a ? [a, b] : null}; return shellSpreadKept.v;
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
@@ -7058,7 +7093,7 @@ function stepRows(test, name, key, read) {
   for (const t of tablesLike(test)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"); if (u < 0 || c < 0) continue;
     const nm = /joint/i.test(t.name) ? jointNamer(t, u) : r => String(r[u]);
-    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key && (time === null || sn < 0 || Math.abs(parseFloat(r[sn]) - time) <= 1e-6 * Math.max(1, Math.abs(time)))) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
+    for (const r of rowsWhere(t, [c, st, sn], r => String(r[c]) === key.split(" · Mode ")[0] && caseKey(t, r, c, st, sn) === key, t.fields.map((_, i) => i))) if (nm(r) === name && (time === null || sn < 0 || Math.abs(parseFloat(r[sn]) - time) <= 1e-6 * Math.max(1, Math.abs(time)))) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
   }
   return [max, min.length ? min : null];
 }
@@ -10631,15 +10666,17 @@ function etrStoryResponse() {
     const c = q(d, "#srC"), g = c.getContext("2d"), T = theme(), data = etrStoryData(S), w = c.width, h = c.height;
     g.fillStyle = "#d3d3d3"; g.fillRect(0, 0, w, h); g.fillStyle = "#ffffff"; g.fillRect(56, 30, w - 76, h - 76); g.fillStyle = "#000"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic bold 14px Segoe UI, sans-serif"; // white on grey, as b11-1
     g.fillText(data ? data.title : S.type, w / 2, 14);
-    const all = data ? data.series.flatMap(s => s.pts) : [], L = 56, R = 20, Tm = 30, B = 46;
+    const all = data ? data.series.flatMap(s => s.pts) : [], R = 20, Tm = 30, B = 46;
     const sts = stories.filter(s => { const top = stories.find(q => q.name === S.top), bot = stories.find(q => q.name === S.bottom); return (!top || s.elevation <= top.elevation + tol()) && (!bot || s.elevation >= bot.elevation - tol()); });
+    g.font = "10.5px Segoe UI, sans-serif"; const L = Math.min(w / 2, Math.max(56, ...sts.map(s => g.measureText(s.name + " \u2013").width + 8))); // the longest story name whole
     const z0 = Math.min(...sts.map(s => s.elevation - (s === sts[0] ? s.height || 0 : 0)), ...all.map(q => q.z)), z1 = Math.max(...sts.map(s => s.elevation), ...all.map(q => q.z));
     let v0 = Math.min(0, ...all.map(q => q.v)), v1 = Math.max(0, ...all.map(q => q.v)); if (!(v1 > v0)) { v0 = -6e-6; v1 = 6e-6; }
     const ticks = niceTicks(v0, v1, 10), stp = ticks.length > 1 ? ticks[1] - ticks[0] : 1; while (ticks[ticks.length - 1] < v1 - stp * 1e-9) ticks.push(+(ticks[ticks.length - 1] + stp).toPrecision(12)); v0 = ticks[0]; v1 = ticks[ticks.length - 1];
     const X = v => L + (w - L - R) * (v - v0) / (v1 - v0), Y = z => h - B - (h - B - Tm) * (z - z0) / ((z1 - z0) * 1.145 || 1); // ETABS leaves an eighth free over the top story
     g.strokeStyle = "#d0d0d0"; g.lineWidth = 1; for (const v of ticks) { g.beginPath(); g.moveTo(X(v), Tm); g.lineTo(X(v), h - B); g.stroke(); }
     g.font = "10.5px Segoe UI, sans-serif"; g.fillStyle = "#000"; g.textAlign = "right"; sts.forEach(s => { g.fillText(s.name + " –", L - 2, Y(s.elevation)); g.strokeStyle = "#e4e4e4"; g.beginPath(); g.moveTo(L, Y(s.elevation)); g.lineTo(w - R, Y(s.elevation)); g.stroke(); });
-    const e = Math.max(...ticks.map(Math.abs)), pw = e ? Math.floor(Math.log10(e)) : 0, sc = Math.abs(pw) >= 4 ? Math.pow(10, pw) : 1;
+    // Small numbers that two decimals would write the same way twice are written in thousandths or millionths, as the program's other plots do (F124, 2027-01-02).
+    const e = Math.max(...ticks.map(Math.abs)), p10 = e ? Math.floor(Math.log10(e)) : 0, twice = Math.abs(p10) < 4 && new Set(ticks.map(v => v.toFixed(2))).size < ticks.length, pw = twice ? Math.floor(p10 / 3) * 3 : p10, sc = Math.abs(p10) >= 4 || twice && pw < 0 ? Math.pow(10, pw) : 1;
     g.textAlign = "center"; ticks.forEach(v => g.fillText((v / sc).toFixed(2), X(v), h - B + 10)); if (sc !== 1) { g.textAlign = "left"; g.fillText("E" + (pw > 0 ? "+" : "") + pw, w - R + 2, h - B + 10); }
     g.strokeStyle = "#ff0000"; g.beginPath(); g.moveTo(X(0), Tm); g.lineTo(X(0), h - B); g.moveTo(L, h - B); g.lineTo(w - R, h - B); g.stroke();
     g.font = "bold 13px Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText(data ? data.axis : "", (L + w - R) / 2, h - 16);
@@ -10671,7 +10708,7 @@ const fnIsStep = v => /^(step|time)/i.test(String(v ?? "")), fnSeen = new WeakMa
 function fnHasSteps(t) {
   if (!t || !t.rows || !t.rows.length) return false;
   const had = fnSeen.get(t); if (had && had.n === t.rows.length) return had.yes;
-  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && (t.rows.kinds || t.rows).some(r => fnIsStep(r[st]) && isNum(r[sn]));
+  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && (t.rows.kinds ? t.rows.kinds.some(r => fnIsStep(r[st]) && isNum(r[sn])) : t.rows.changes ? t.rows.changes([st, sn]).some(r => fnIsStep(r[st]) && isNum(r[sn])) : t.rows.some(r => fnIsStep(r[st]) && isNum(r[sn])));
   fnSeen.set(t, {n: t.rows.length, yes}); return yes;
 }
 // Tables with steps, and the ones a run left to be read when they are shown.
@@ -17572,6 +17609,8 @@ function sapListsWire(d, id, moved) {
   on(); return {right: () => [...D.options].map(o => o.value), fill: (a, b) => { L.innerHTML = a.map(x => `<option>${esc(x)}</option>`).join(""); D.innerHTML = b.map(x => `<option>${esc(x)}</option>`).join(""); on(); }};
 }
 const sapDesignWord = {steel: "Steel", concrete: "Concrete", aluminum: "Aluminum", cold_formed: "Cold Formed"};
+// The automatic combinations' own tables say Coldformed (SAP2000 26.3, Q06 of 2026-12-31).
+const sapComboWord = {...sapDesignWord, cold_formed: "Coldformed"};
 async function sapDesignGroups(kind) {
   const all = ["ALL", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], now = (((await dmRead()).designs || {})[kind] || {}).groups || [];
   const d = dialog(`${sapDesignWord[kind]} Design Group Selection`, `${sapListCss}<fieldset><legend>Choose Groups</legend>${sapLists("sg", "List of Groups", "Design Groups", all.filter(g => !now.includes(g)), all.filter(g => now.includes(g)))}</fieldset>`,
@@ -17579,7 +17618,7 @@ async function sapDesignGroups(kind) {
   const l = sapListsWire(d, "sg"); return d;
 }
 async function sapDesignCombos(kind) {
-  const T = "Auto Combination Option Data 01 - General", word = sapDesignWord[kind], now = (((await dmRead()).designs || {})[kind] || {}).combinations || {Strength: []}, types = Object.keys(now), all = ((await hmDefs()).combinations || []).map(c => c.name || c);
+  const T = "Auto Combination Option Data 01 - General", word = sapComboWord[kind], now = (((await dmRead()).designs || {})[kind] || {}).combinations || {Strength: []}, types = Object.keys(now), all = ((await hmDefs()).combinations || []).map(c => c.name || c);
   const rows = ((((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {}).rows || [], had = rows.find(r => r.DesignType === word), auto = !had || had.AutoGen !== "No";
   const pick = Object.fromEntries(types.map(t => [t, [...now[t]]])); let at = types[0];
   const d = dialog("Design Load Combinations Selection", `${sapListCss}<fieldset><legend>Load Combinations for Design</legend><fieldset><legend>Select Type of Design Load Combination</legend><div class="gu" style="grid-template-columns:160px 1fr"><span>Load Combination Type</span><select id="scT">${opts(types, at)}</select></div></fieldset>
@@ -17596,7 +17635,7 @@ async function sapDesignCombos(kind) {
 }
 // Code-Generated Automatic Load Combinations: the load cases SAP2000 makes its own combinations from, for each limit state (Auto Combination Option Data 02).
 async function sapAutoCombos(kind, types) {
-  const T = "Auto Combination Option Data 02 - User Data", word = sapDesignWord[kind], defs = await hmDefs(), dd = (((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {rows: []}, form = ((hm.forms || {}).designs || []).find(x => x.design === kind) || {};
+  const T = "Auto Combination Option Data 02 - User Data", word = sapComboWord[kind], defs = await hmDefs(), dd = (((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {rows: []}, form = ((hm.forms || {}).designs || []).find(x => x.design === kind) || {};
   const cases = (defs.load_cases || []).filter(c => !/^modal/i.test(c.type || "")), rows = (dd.rows || []).filter(r => r.DesignType === word), states = types.filter(t => t === "Strength" || t === "Deflection");
   const pick = Object.fromEntries(states.map(s => [s, rows.length ? rows.filter(r => r.LSType === s).map(r => r.LCName) : cases.map(c => c.name)])), was = JSON.stringify(pick); let at = states[0];
   const d = dialog(`Code-Generated Automatic Load Combinations for ${word} Frame Design - ${sapCodeShown(kind, form, form.code || "")}`, `${sapListCss}<fieldset><legend>Choose Load Cases to Use for Limit State</legend><div class="gu" style="grid-template-columns:90px 160px"><span>Limit State</span><select id="saT">${opts(states, at)}</select></div>
@@ -25197,7 +25236,7 @@ async function sapFrameOverwrites(wave) {
   d.querySelectorAll("[data-pd]").forEach(c => c.onchange = () => tick(c.dataset.pd, c.checked));
   const reset = () => { for (const it of items) if (it[2] === "yn") d.querySelector(`[data-k="${it[1]}"]`).value = it[3]; else tick(it[1], true); q(d, "[name=owO][value=replace]").checked = true; };
   q(d, "#owR").onclick = reset;
-  q(d, "#owF").onclick = () => { if (!have) return; for (const it of items) { const v = have[it[1]]; if (it[2] === "yn") { if (v) d.querySelector(`[data-k="${it[1]}"]`).value = v; } else tick(it[1], v === undefined || v === "", v); } };
+  q(d, "#owF").onclick = () => { if (!have) return; for (const it of items) { const v = have[it[1]]; if (it[2] === "yn") { if (v) d.querySelector(`[data-k="${it[1]}"]`).value = v; } else tick(it[1], v === undefined || v === "" || +v === -1, v); } }; // -1 is SAP2000's own word for its default
   return d;
 }
 function hmSapFrameWave() { return sapFrameOverwrites(true); }
@@ -49395,11 +49434,12 @@ function sapLocateOrigin(name, at, u, then) {
   d.querySelectorAll("[name=loO]").forEach(r => r.onchange = sync); sync();
   return d;
 }
-// What the form's lists of sections hold: Default and the new model's own (New Model), or the sections of the model open now
+// What the form's lists of sections hold: Default and those defined with "+" (New Model), or the sections of the model open now
 // (Edit > Add to Model From Template, pictured 2026-12-22 with FSEC1 and no Default). A "+" opens the section list there.
 function sapTplSections(u, kind) {
   if (u.add) return opts(kind === "f" ? u.add.frames : u.add.areas, (kind === "f" ? u.add.frames : u.add.areas)[0] || "");
-  return opts(kind === "f" ? ["Default", "SteelBm", "SteelCol", "ConcBm", "ConcCol", "ConcBm1", "ConcCol1"] : ["Default", "Slab1", "Wall1", "Drop1", "Plank1"], "Default");
+  // Default alone, as pictured: a new SAP2000 model has none of ETABS's SteelBm, ConcCol or Slab1, which were listed here and then refused (2027-01-02).
+  return opts(["Default", ...(u.made || []).filter(x => (x.kind === "frame") === (kind === "f")).map(x => x.name)], "Default");
 }
 const sapTplShown = (u, v, kind) => kind === "L" || sapPer[kind] || kind === "f" ? +(v / sapScale(u, kind)).toFixed(4) : v;
 function sapTplForm(parent, name, u) {
@@ -49435,7 +49475,7 @@ function sapTplForm(parent, name, u) {
         : `<label style="flex:1"><input type="checkbox" id="stCG"> Use Custom Grid Spacing and Locate</label><button type="button" id="stEG" disabled style="width:110px">Edit Grid...</button>`}</div>`;
     q(f, "#stS").innerHTML = `<div style="display:grid;grid-template-columns:90px minmax(0,190px) 24px;gap:8px;align-items:center">${ty.s.map(([k, l, kind]) => `<span style="text-align:right">${esc(l)}</span><select data-ss="${k}">${sapTplSections(u, kind)}</select><button type="button" data-plus="${kind}" style="width:22px;padding:0">+</button>`).join("")}</div>`;
     if (located) q(f, "#stLO").onclick = () => sapLocateOrigin(u.add ? u.add.system : "CSYS1", origin, u, v => { origin = v; });
-    else sapTplLive(f, "#stCG", "#stEG");
+    else sapTplLive(f, "#stCG", "#stEG", u, () => sapTplLines(name, t, Object.fromEntries([...f.querySelectorAll("#stP [data-sk]")].map(x => [x.dataset.sk, parseFloat(x.value)]))));
     sapTplPlus(f, u);
     if (q(f, "#stAdd")) {
       // Add Row: a row under the last one, as SAP2000's grid adds it, on the last row's values until they are changed.
@@ -49462,7 +49502,7 @@ function sapTplForm(parent, name, u) {
 // The "+" beside each section list: the model's own sections form when adding to a model; a model not made yet has none.
 function sapTplPlus(f, u) {
   f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => u.add ? (b.dataset.plus === "f" || !b.dataset.plus ? hmSapFrameSections() : hmSapAreaSections())
-    : formError(f, "+: SAP2000's section form for a model not made yet is not in the Engine. Make the model with Default, then define the sections (Define > Section Properties)."));
+    : sapTplNewSection(f, u, b.dataset.plus, b.previousElementSibling));
 }
 // SAP2000 26.3's Underground Concrete Structures (pictured 2026-12-04, pc-captures/templates tpl-ug*): the six structures as
 // buttons, then <structure> Properties, Loading Data and Truck Load as tabs; Restraints, Gridlines, Locate Origin... and Units
@@ -49531,7 +49571,8 @@ function sapUgForm(parent, tpl, u) {
 // category and type with Define and Add..., the components added with Modify..., Add Copy..., Delete and Undo Delete, Locate...,
 // Auto Add Area Sections and Auto Add Constraints (greyed until a component is added) and the Model Preview. Add New Component
 // is a property list (General, Dimensions, Meshing Options) beside the Parametric Definition. SAP2000's own OK froze with
-// components in the list on 2026-12-04, so one Straight pipe (read from its save) is what the Engine builds; others are refused.
+// components in the list on 2026-12-04: a Straight pipe is as its save has it, the others are built from their sizes and named as not
+// compared with SAP2000 (SapPipeMesh.cs, 2027-01-02).
 const sapPipeRad = ["Number of Radial Meshes", 24], sapPipeAlong = v => ["Mesh Size Along Length (m)", v];
 const sapPipeParts = {
   "Pipes": {
@@ -49595,19 +49636,27 @@ function sapPipesForm(parent, tpl, u) {
     <fieldset style="margin:0"><legend>Model Preview</legend><div id="ppV" style="background:#fff;border:1px solid #555;height:380px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;overflow:auto"></div></fieldset></div>`,
     [["OK", f => {
       if (!parts.length) return formError(f, "Add a component first (Define and Add...)."), false;
-      const p = parts[0];
-      if (parts.length > 1 || p.cat !== "Pipes" || p.type !== "Straight" || p.v["Close Ends"] === "Yes") return formError(f, `${parts.length > 1 ? "More than one component" : p.cat + " " + p.type + (p.v["Close Ends"] === "Yes" ? " with closed ends" : "")}: SAP2000's own model of it has not been read yet (its form stopped answering on OK), so none is made. One Straight pipe with open ends is.`), false;
-      const g = k => +p.v[k];
-      (async () => {
-        const title = (P && P.manifest && P.manifest.model) || "Model";
-        const sap = {type: "Straight Pipe", gridlines: true, values: {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)")}};
+      // Each component as its own form has it; a Straight pipe by its own keys, the others by the boxes' names (SapPipeMesh.cs).
+      const sapOf = p => {
+        const g = k => +p.v[k], yes = k => p.v[k] === "Yes" ? 1 : 0, straight = p.cat === "Pipes" && p.type === "Straight";
+        const sap = {type: straight ? "Straight Pipe" : p.cat + ": " + p.type, gridlines: true, values: straight ? {diameter: g("Diameter, D (m)"), length: g("Length, L (m)"), thickness: g("Pipe Thickness (m)"), radial_meshes: g("Number of Radial Meshes"), mesh_size: g("Mesh Size Along Length (m)"), close_ends: yes("Close Ends")}
+          : Object.fromEntries(Object.keys(p.v).filter(k => k !== "Name").map(k => [k.replace(/ \((m|deg)\)$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_"), /^Close/.test(k) ? yes(k) : g(k)]))};
         if (all) { sap.origin = [...all.move, all.turn[2], all.turn[1], all.turn[0]]; ["x", "y", "z"].forEach((a, i) => { sap.values["scale_" + a] = all.scale[i]; }); ["xy", "xz", "yz"].forEach((a, i) => { sap.values["mirror_" + a] = all.mirror[i]; }); }
         if (p.at) { [1, 2, 3].forEach((a, i) => { sap.values["own_move_" + a] = p.at.move[i]; sap.values["own_turn_" + a] = p.at.turn[i]; sap.values["own_scale_" + a] = p.at.scale[i]; }); ["12", "13", "23"].forEach((a, i) => { sap.values["own_mirror_" + a] = p.at.mirror[i]; }); }
-        // Edit > Add to Model From Template: the pipe with its own section, as the other templates are added.
-        if (u.add) { const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error); f.close(); parent.close(); const r = a.result || {}; return hmSay(`Straight pipe added: ${r.joints} joints, ${r.areas} areas.`); }
-        const j = await hmRun("new_model", {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined}, true);
-        if (!j.ok) return formError(f, j.error);
-        if (!u.start) await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true); f.close(); parent.close(); hmSay("New SAP2000 model: Pipes and Plates.");
+        return sap;
+      };
+      (async () => {
+        const title = (P && P.manifest && P.manifest.model) || "Model"; let joints = 0, areas = 0, note = "";
+        // The first makes the new model; the others, and all of them in Edit > Add to Model From Template, are added to it.
+        for (const [i, p] of parts.entries()) {
+          const make = !i && !u.add, sap = sapOf(p), a = await hmRun(make ? "new_model" : "add_template", make ? {title, program: "sap2000", template: tpl.k, sap, start_from: u.start || undefined} : {kind: tpl.k, sap}, true);
+          // What is in the model already is not added twice: the form goes on with the rest.
+          if (!a.ok) { if (i && u.add) { parts.splice(0, i); paint(0); } return formError(f, `${p.v.Name}: ${a.error}${i && u.add ? ` (the ${i} before it ${i > 1 ? "are" : "is"} in the model)` : ""}`); }
+          const r = a.result || {}; joints += r.joints || 0; areas += r.areas || 0; note = r.note || note;
+        }
+        if (!u.add && !u.start) await hmRun("set_display_units", {force: u.force, length: u.length, temperature: u.temp}, true);
+        f.close(); parent.close();
+        hmSay((u.add ? `${parts.length > 1 ? parts.length + " components" : parts[0].v.Name} added: ${joints} joints, ${areas} areas.` : "New SAP2000 model: Pipes and Plates.") + (note ? " " + note : ""));
       })();
       return false;
     }, true], ["Cancel"]], {width: 1000});
@@ -49659,6 +49708,8 @@ async function sapTplOk(parent, f, tpl, u, origin, more) {
     values[x.dataset.sk] = n * sapScale(u, x.dataset.kind);
   }
   for (const x of f.querySelectorAll("[data-ss]")) sections[x.dataset.ss] = x.value;
+  // Sections defined with "+" for the new model, those picked; Edit Grid...'s lines and place while its box is ticked.
+  const own = u.add ? [] : (u.made || []).filter(x => Object.values(sections).includes(x.name)), grid = f.cgTick && f.cgTick.isConnected && f.cgTick.checked ? f.cgGrid : null; if (grid) origin = f.cgOrigin;
   // The trucks, as truckN_x ... truckN_active (lengths in m, the total load in kN).
   const trucks = [...f.querySelectorAll("#stK tr")].filter(r => r.querySelector("[data-tk]"));
   if (q(f, "#stK")) values.trucks = trucks.length;
@@ -49677,6 +49728,7 @@ async function sapTplOk(parent, f, tpl, u, origin, more) {
     }
   for (const tr of f.querySelectorAll("#stR tr")) { const i = tr.querySelectorAll("input"); if (i.length < 2 || (i[0].value === "" && i[1].value === "")) continue; const v = [...i].map(x => parseFloat(x.value)); if (!v.every(isFinite)) return formError(f, "Give a number in each box of each row."); rows.push(v.map((x, c) => c < 2 ? x * u.l : x)); }
   const sap = {type: q(f, "#stT") ? q(f, "#stT").value : Object.keys(tpl.types)[0], values, sections, restraints: !more && q(f, "#stRs").checked, gridlines: !more && (q(f, "#stG").hidden || q(f, "#stGl").checked), ...(origin && origin.some(v => v) ? {origin} : {}), ...(rows.length ? {rows} : {}), ...(more || {})};
+  if (own.length) sap.new_sections = own; if (grid) sap.grid = grid; if (more && more.values) sap.values = {...more.values};
   // Edit > Add to Model From Template: the same form adds to the model open now, on its own sections.
   if (u.add) {
     const a = await hmRun("add_template", {kind: tpl.k, sap}, true); if (!a.ok) return formError(f, a.error);
@@ -49740,16 +49792,67 @@ function sapSolidModels(parent, u) {
   body();
   return f;
 }
-// A template form's "+" beside each section list and Edit Grid... (live while Use Custom Grid Spacing and Locate is
-// ticked), open as SAP2000 has them (recount 2026-12-15). SAP2000's forms behind them for a model not made yet (its
-// frame section and template grid forms) are not in the Engine yet, so each says so by name and changes nothing: the
-// sections and grid are set after the model is made (Define > Section Properties > Frame Sections; Define >
-// Coordinate Systems/Grids).
-function sapTplLive(f, tick, edit) {
-  const t = q(f, tick), e = q(f, edit);
-  t.onchange = () => { e.disabled = !t.checked; };
-  e.onclick = () => formError(f, "Edit Grid...: SAP2000's grid form for a template is not in the Engine yet. Untick Use Custom Grid Spacing and Locate, and change the grid after the model is made (Define > Coordinate Systems/Grids).");
-  f.querySelectorAll("[data-plus]").forEach(b => b.onclick = () => formError(f, "+: SAP2000's frame section form for a model not made yet is not in the Engine. Make the model with Default, then define the sections (Define > Section Properties > Frame Sections)."));
+// Use Custom Grid Spacing and Locate with Edit Grid... (live while it is ticked; Ahmed's small gaps, 2027-01-02): the template's own lines
+// along X, Y and Z to be moved, and where its system stands. SAP2000's form keeps them in a coordinate system of their own; no save of
+// SAP2000's with moved lines was seen, so what stands between two lines goes in proportion (not proven).
+// lines: what the form's numbers give now, in the form's length.
+function sapTplLive(f, tick, edit, u, lines) {
+  const t = q(f, tick), e = q(f, edit); f.cgTick = t;
+  t.onchange = () => { e.disabled = !t.checked; }; t.onchange();
+  e.onclick = () => {
+    const now = lines(), L = u.l || 1, count = JSON.stringify(now); if (!["x", "y", "z"].every(a => now[a].length && now[a].every(isFinite))) return formError(f, "Give a number in every box first.");
+    // Lines moved before stay while the form still gives as many.
+    const had = f.cgGrid && ["x", "y", "z"].every(a => f.cgGrid[a].length === now[a].length) ? f.cgGrid : null;
+    const shown = Object.fromEntries(["x", "y", "z"].map(a => [a, had ? had[a].map(v => +(v / L).toFixed(6)) : now[a].map(v => +v.toFixed(6))])), name = {x: i => sapLetters(i), y: i => String(i + 1), z: i => "Z" + (i + 1)};
+    let at = f.cgOrigin || [0, 0, 0, 0, 0, 0];
+    const d = dialog("Define Grid System Data", `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px">${["x", "y", "z"].map(a => `<fieldset style="margin:0"><legend>${a.toUpperCase()} Grid Data</legend><div style="max-height:46vh;overflow:auto"><table class="grid" style="width:100%"><tr><th>Grid ID</th><th>Ordinate (${esc(u.L || u.length || "m")})</th></tr>${shown[a].map((v, i) => `<tr><td>${name[a](i)}</td><td><input data-cg="${a}" value="${sapPt(v)}" style="width:80px;border:0;text-align:center"></td></tr>`).join("")}</table></div></fieldset>`).join("")}</div>
+      <div style="display:flex;gap:10px;margin-top:10px"><button type="button" id="cgL">Locate System Origin...</button><button type="button" id="cgR">Reset to Default</button></div>`,
+      [["OK", d => {
+        const g = Object.fromEntries(["x", "y", "z"].map(a => [a, [...d.querySelectorAll(`[data-cg="${a}"]`)].map(x => parseFloat(x.value))]));
+        for (const a of ["x", "y", "z"]) if (!g[a].every(isFinite) || g[a].some((v, i) => i && !(v - g[a][i - 1] > 1e-6))) return formError(d, `The ${a.toUpperCase()} lines go up from one to the next.`), false;
+        f.cgGrid = Object.fromEntries(Object.entries(g).map(([a, l]) => [a, l.map(v => v * L)])); f.cgOrigin = at; formError(f, "");
+      }], ["Cancel"]], {width: 620});
+    q(d, "#cgL").onclick = () => sapLocateOrigin(u.add ? u.add.system : "CSYS1", at, u, v => { at = v; });
+    q(d, "#cgR").onclick = () => { ["x", "y", "z"].forEach(a => d.querySelectorAll(`[data-cg="${a}"]`).forEach((x, i) => { x.value = sapPt(+now[a][i].toFixed(6)); })); at = [0, 0, 0, 0, 0, 0]; };
+    return d;
+  };
+}
+const sapLetters = i => (i >= 26 ? sapLetters(Math.floor(i / 26) - 1) : "") + String.fromCharCode(65 + i % 26);
+// The lines a template has with its form's numbers as they are (SapTemplates.cs), in the form's length.
+function sapTplLines(name, type, v) {
+  const mid = (n, w) => Array.from({length: n + 1}, (_, i) => -n * w / 2 + i * w), up = (n, w) => Array.from({length: n + 1}, (_, i) => i * w), ok = n => Number.isInteger(n) && n > 0 && n <= 500 ? n : NaN;
+  const m = (n, w) => isNaN(ok(n)) ? [NaN] : mid(n, w), g = (n, w) => isNaN(ok(n)) ? [NaN] : up(n, w);
+  if (name === "2D Trusses") return {x: type === "Sloped Truss" ? m(2 * v.divisions, v.division_length / 2) : m(v.divisions, v.division_length), y: [0], z: [0, v.height]};
+  if (name === "2D Frames") return {x: m(v.bays, v.bay_width), y: [0], z: g(v.stories, v.story_height)};
+  if (name === "3D Frames") return {x: m(v.bays_x, v.bay_width_x), y: m(v.bays_y, v.bay_width_y), z: g(v.stories, v.story_height)};
+  if (name === "Wall") return {x: m(v.divisions_x, v.width_x), y: [0], z: g(v.divisions_z, v.width_z)};
+  if (name === "Flat Slab") return {x: m(v.divisions_x, v.width_x), y: m(v.divisions_y, v.width_y), z: [0]};
+  // Roof Truss: the bottom layer's lines, every division of every bay; the top layer stands half way between them.
+  return {x: m(v.bays_x * v.divisions_x, v.span_x / v.divisions_x), y: m(v.bays_y * v.divisions_y, v.span_y / v.divisions_y), z: [0, v.height]};
+}
+// The "+" of a new model's section list: the section is defined here, goes into the new model with the template, and is picked at once.
+// (On an open model the "+" opens that model's own list.)
+function sapTplNewSection(f, u, kind, pick) {
+  const frame = kind === "f" || !kind, L = u.l || 1, steel = "A992Fy50", conc = "4000Psi", made = u.made || (u.made = []), shapes = Object.keys(sapShapeForms);
+  const d = dialog(frame ? "Frame Section Property Data" : "Shell Section Data", `<div class="g2"><span>Section Name</span><input id="tsN" value="${sapNextName(frame ? "FSEC" : "ASEC", made.map(x => x.name))}">${frame ? `<span>Shape</span><select id="tsS">${opts(shapes, shapes[0])}</select>` : ""}
+      <span>Material</span><input id="tsM" list="tsL" value="${frame ? steel : conc}"><datalist id="tsL"><option>${steel}</option><option>${conc}</option></datalist></div><fieldset style="margin-top:8px"><legend>Dimensions (${esc(u.L || u.length || "m")})</legend><div class="g2" id="tsD"></div></fieldset>`,
+    [["OK", d => {
+      const name = q(d, "#tsN").value.trim(), material = q(d, "#tsM").value.trim(), dims = {};
+      if (!name || !material) return formError(d, "Give the section a name and a material."), false;
+      if (made.some(x => x.name.toLowerCase() === name.toLowerCase())) return formError(d, `There is a section ${name} already.`), false;
+      for (const x of d.querySelectorAll("[data-td]")) { const v = parseFloat(x.value); if (!(v > 0)) return formError(d, "Each dimension is above 0."), false; dims[x.dataset.td] = v * L; }
+      made.push(frame ? {kind: "frame", name, shape: q(d, "#tsS").value, material, dims} : {kind: "area", name, material, thickness: dims.T});
+      f.querySelectorAll("[data-ss]").forEach(s => { const p = s.parentElement.querySelectorAll("[data-plus]"), b = s.nextElementSibling; if (b && b.dataset && (b.dataset.plus === "f" || !b.dataset.plus) === frame) s.insertAdjacentHTML("beforeend", `<option value="${esc(name)}">${esc(name)}</option>`); });
+      if (pick) pick.value = name;
+      formError(f, "");
+    }], ["Cancel"]], {width: 430});
+  const dims = () => {
+    const s = frame ? q(d, "#tsS").value : "", rows = frame ? sapShapeForms[s][1].filter(([k]) => !/Rad$/.test(k)) : [["T", "Thickness"]];
+    q(d, "#tsD").innerHTML = rows.map(([k, l]) => `<span>${esc(l)}</span><input data-td="${k}" value="${sapFmt(((frame ? sapShapeDefaults[s] || {} : {T: .25})[k] || 0) / L) || ""}">`).join("");
+  };
+  if (frame) q(d, "#tsS").onchange = () => { q(d, "#tsM").value = /^Concrete/.test(q(d, "#tsS").value) ? conc : steel; dims(); };
+  dims();
+  return d;
 }
 // SAP2000 26.3's Beam (pictured New Model - Beam): the beam's picture on the left; Beam Dimensions with Number of Spans
 // and Span Length side by side (no unit labels), Use Custom Grid Spacing and Locate with Edit Grid... (greyed); Section
@@ -49761,13 +49864,13 @@ function sapBeam(d, u) {
       <div><fieldset style="margin:0 0 8px"><legend>Beam Dimensions</legend><div style="display:grid;grid-template-columns:auto 70px auto 70px;gap:8px 10px;align-items:center">
           <span style="text-align:right">Number of Spans</span><input id="bN" type="number" value="2"><span style="text-align:right">Span Length</span><input id="bL" type="text" inputmode="decimal" value="${sapPt(u.L === "m" ? 6 : +(6 / u.l).toFixed(3))}"></div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><label><input type="checkbox" id="bC"> Use Custom Grid Spacing and Locate</label><button type="button" id="bEG" disabled style="width:110px">Edit Grid...</button></div></fieldset>
-      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select data-ss="beams">${u.add ? sapTplSections(u, "f") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
+      <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center"><span style="text-align:right;min-width:70px">Beams</span><select data-ss="beams">${u.add || u.made ? sapTplSections(u, "f") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>
     <label style="display:block;margin-top:8px"><input type="checkbox" id="bR" checked> Restraints</label>`,
     [["OK", b => { const n = Math.max(1, parseInt(q(b, "#bN").value) || 1), L = fnum(b, "#bL"); if (!(L > 0)) return formError(b, "The span length must be above 0."), false;
-      if (u.add || u.start) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
+      if (u.add || u.start || q(b, "[data-ss]").value !== "Default" || q(b, "#bC").checked && b.cgGrid) { sapTplOk(d, b, {k: "sap_beam", types: {Beam: 1}}, u, null, {values: {spans: n, span_length: L * u.l}, restraints: q(b, "#bR").checked, gridlines: true}); return false; }
       nmBuild(d, {init: {}, kind: "beam", grids: {x: Array.from({length: n + 1}, (_, i) => ({id: String(i + 1), at: i * L, visible: true})), y: [{id: "1", at: 0, visible: true}]}, stories: [{name: "Story1", height: 3 / u.l}], u},
         {restraints: q(b, "#bR").checked ? "pinned" : "none"}, b); return false; }, true], ["Cancel"]], {width: 600});
-  sapTplLive(b, "#bC", "#bEG"); sapTplPlus(b, u);
+  sapTplLive(b, "#bC", "#bEG", u, () => { const n = parseInt(q(b, "#bN").value), L = fnum(b, "#bL"); return {x: n > 0 && n <= 500 && L > 0 ? Array.from({length: n + 1}, (_, i) => i * L) : [NaN], y: [0], z: [0]}; }); sapTplPlus(b, u);
   // The beam in white on black, its supports marked, as SAP2000 draws it.
   const c = q(b, "#bPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height);
   x.strokeStyle = "#888"; x.strokeRect(24, 4, 48, 40); x.strokeStyle = "#fff"; x.beginPath(); x.moveTo(28, 24); x.lineTo(68, 24); x.stroke();

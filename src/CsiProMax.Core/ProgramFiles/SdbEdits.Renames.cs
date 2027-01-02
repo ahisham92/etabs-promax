@@ -48,7 +48,7 @@ public sealed partial class SdbEdits
     {
         Unlocked();
         static Value? NameOf(Value v) => v.Field("Name") ?? v.Items?[0];
-        var all = List(list).Select(NameOf).OfType<Value>().ToList();
+        var all = (list is "TendonSections" or "CableSections" ? Nested(root, list)?.Items ?? [] : List(list)).Select(NameOf).OfType<Value>().ToList();
         var here = all.Where(v => names.ContainsKey(v.Text)).ToList();
         if (here.Count != names.Count) throw new InvalidDataException($"The model does not have every {kind} to rename.");
         if (all.Select(v => names.GetValueOrDefault(v.Text) ?? v.Text).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice)
@@ -160,10 +160,18 @@ public sealed partial class SdbEdits
         var lane = lanes.Items?.FirstOrDefault(l => l.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no lane {name}.");
         var n = lanes.Items!.Count;
         if (!LaneFactorsAsSaved(n)) throw Refused($"deleting lane {name}: a load case's lane factors are not the defaults the saves show");
-        // A moving load case names its lanes by place (S_AD): one it uses stays, the later places move down one.
+        // A moving load case names its lanes by place (S_AD): this one goes out of it, and the later places move down one. A case left with no lane loads one at
+        // most, as SAP2000's own new model from a file has it (13-new, 2026-12-31; a lane that went with its frame, full test of 0.5.3, 2027-01-02).
         var place = lanes.Items!.IndexOf(lane) + 1;
         foreach (var c in List("LoadCases").Where(IsMovingCase))
-            if ((c.Field("MovingAssignments")?.Items ?? []).Any(a => (a.Field("Lanes")?.Items ?? []).Any(l => l.Number == place))) throw Refused($"deleting lane {name}, which moving load case {c.Field("Name")?.Text} uses");
+            foreach (var a in c.Field("MovingAssignments")?.Items ?? [])
+            {
+                if (a.Field("Lanes") is not { Items: { } its } used || its.RemoveAll(l => l.Number == place) == 0) continue;
+                a.Field("NumLanes")!.Number = its.Count;
+                a.Field("MinLoaded")!.Number = Math.Min(a.Field("MinLoaded")!.Number, its.Count);
+                a.Field("MaxLoaded")!.Number = Math.Max(1, Math.Min(a.Field("MaxLoaded")!.Number, its.Count));
+                if (its.Count == 0) { used.Items = null; used.Rows = used.Columns = 0; } else Count(used);
+            }
         foreach (var l in List("LoadCases").Where(IsMovingCase).SelectMany(c => c.Field("MovingAssignments")?.Items ?? []).SelectMany(a => a.Field("Lanes")?.Items ?? [])) if (l.Number > place) l.Number--;
         foreach (var c in List("LoadCases"))
         {

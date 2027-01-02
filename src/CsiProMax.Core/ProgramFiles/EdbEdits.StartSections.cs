@@ -1,3 +1,4 @@
+using Kind = CsiProMax.ProgramFiles.RecordLayouts.Kind;
 using Value = CsiProMax.ProgramFiles.Value;
 
 namespace CsiProMax.ProgramFiles;
@@ -21,6 +22,9 @@ public sealed partial class EdbEdits
         // Its other sizes in inches, which a rectangle has no use for.
         var inch = depth / seed.Items[12].Double;
         foreach (var k in new[] { 14, 15, 16, 18 }) SetDouble(seed.Items[k], seed.Items[k].Double * inch);
+        // ETABS 20 and 21 (formats 14 and 15) have no list of a joist's loads before the concrete design parts: one byte, always 0.
+        if (Model.WrittenFormat("FrameSection", 19) is <= 15 && seed.Items.FindIndex(v => v.Kind == Kind.List && v.Name == "JoistCapacities") is > 0 and var joist
+            && seed.Items[joist - 1] is { Kind: Kind.List, Items: not null } loads && loads.Items.TrueForAll(v => v.Double == 0)) loads.Items = null;
         SetText(seed.Items[0], name + " ");
         sections.Items!.Add(seed);
         AddFrameSection(name, name + " ", depth, width);

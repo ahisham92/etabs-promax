@@ -27,7 +27,7 @@ public static class ModelerTools
               "program":{"type":"string","enum":["etabs","sap2000","safe"],"description":"The CSI program the model is for (default etabs): the Modeler then offers what that program has, and saving writes its file (.e2k, .s2k or .f2k) beside the Modeler's own file (.cpme, .cpms or .cpmf)."},
               "start_from":{"type":"string","description":"SAP2000: a .sdb model or a saved .sdbi settings file (list_model_settings) whose units and definitions the new model takes, as New Model's Initialize Model from an Existing File or from Saved Settings; its objects are left behind, and its grid lines but the first each way. With template empty, blank, grid_only or a sap_ one."},
               "template":{"type":"string","enum":["empty","concrete_frame","blank","grid_only","beam","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","single_footing","combined_footing","base_mat","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage","sap_underground","sap_pipes_plates","sap_solid_models"],"description":"empty or concrete_frame; or one of the program's New Model Quick Templates (blank ... two_way_or_ribbed_slab), built from x_grids, y_grids, story_data and 'quick'; or one of SAP2000's New Model templates (sap_...), built in 3D from 'sap' (the model is for SAP2000)."},
-              "sap":{"type":"object","description":"SAP2000 templates: {type, values, sections, restraints, gridlines, rows, origin}. origin: Locate Origin..., [X, Y, Z, about Z, about Y, about X] in m and degrees. type is one of the template form's types (2D Trusses: Sloped Truss, Vertical Truss, Pratt Truss; 3D Trusses: Roof Truss, Transmission Tower 1-4; 2D Frames: Portal, Braced (Concentric), Braced (Eccentric); 3D Frames: Open Frame Building, Perimeter Frame Building, Beam-Slab Building, Flat Plate Building; Shells: Cylinder, Barrel Shell, Multi-Bay Cylindrical Shell, Hyperbolic Paraboloid, Partial Sphere, Spherical Dome, Parabolic Dome; Staircases: Staircase 1, Staircase 2, Spiral Staircase; Storage Structures: Water Tower Type 1, Water Tower Type 2, Circular Silo; Underground Concrete: Top Slab, Bottom Slab, Riser, Top Section, Bottom Section, 3-Sided Bridge; Pipes and Plates: Straight Pipe; Solid Models: Thick Arch, Variable Arch, Prism 1, Block, its section list solids; boxes height thickness t1 t2 radius divisions_radial divisions_angular divisions_z, h1 h2 w1 w2 divisions_top_z, bottom_x bottom_y top_x top_y offset_x offset_y divisions_x divisions_y). values: the form's boxes in m and degrees, by key (divisions, division_length, height, l1 n1 l2 n2 h1 h2 h3, bays_x bays_y span_x span_y divisions_x divisions_y, stories story_height bays bay_width gap_width bay_width_x bay_width_y, width_x width_z divisions_z middle_strip_x middle_strip_y, radius divisions_angular length divisions_axial roll_down_angle ty1 ty2 tz1 tz2 start_x end_x c, left_width stair_length right_width opening width_1 width_2 max_mesh t1 t2 inner_radius outer_radius total_height divisions_radial, max_spacing_z; Underground Concrete in kN and m: length width height spaces_x spaces_y spaces_z top_thickness bottom_thickness wall_thickness k_spring soil_unit_weight overburden ka water_table (1 or 0) water_unit_weight water_depth traffic_q surcharge_p top_structure_w haunch opening_axis_y (3-Sided Bridge: 1 for an opening along Y), trucks (Number of Trucks, 2) and per truck N truckN_x truckN_y truckN_size_x truckN_size_y truckN_load (total, kN) truckN_pattern (Load, 1: its pattern number, TRAFFIC-N) truckN_active (1 or 0, 0 by default); holes (Number of Holes, 2) and per hole N holeN_x holeN_y holeN_size_x holeN_size_y holeN_circular (1 or 0) holeN_active (1 or 0, 0 by default), on Top Slab, Bottom Slab, Top Section and Bottom Section; Pipes and Plates in m: diameter length thickness radial_meshes mesh_size). sections: chords, braces, beams, columns, areas (the model's section names). rows: [[elevation, width or diameter]] for storage structures; towers [[elevation, width, a, b]] as SAP2000's Elevation / Width / a[H] / b[W] table (a: where on the leg the panel's braces start, as a part of its height; b: where on the side above they end, as a part of the width)."},
+              "sap":{"type":"object","description":"SAP2000 templates: {type, values, sections, restraints, gridlines, rows, origin, grid, new_sections}. grid (Edit Grid...; beam, 2D and 3D frames, wall, slab, sloped, vertical and roof truss): {x, y, z}, where the template's own lines stand instead, in m, as many as it has. new_sections (new_model only): sections to define first, {kind frame, name, shape, material, dims} or {kind area, name, material, thickness}, in m, then named in sections. origin: Locate Origin..., [X, Y, Z, about Z, about Y, about X] in m and degrees. type is one of the template form's types (2D Trusses: Sloped Truss, Vertical Truss, Pratt Truss; 3D Trusses: Roof Truss, Transmission Tower 1-4; 2D Frames: Portal, Braced (Concentric), Braced (Eccentric); 3D Frames: Open Frame Building, Perimeter Frame Building, Beam-Slab Building, Flat Plate Building; Shells: Cylinder, Barrel Shell, Multi-Bay Cylindrical Shell, Hyperbolic Paraboloid, Partial Sphere, Spherical Dome, Parabolic Dome; Staircases: Staircase 1, Staircase 2, Spiral Staircase; Storage Structures: Water Tower Type 1, Water Tower Type 2, Circular Silo; Underground Concrete: Top Slab, Bottom Slab, Riser, Top Section, Bottom Section, 3-Sided Bridge; Pipes and Plates: Straight Pipe, or Category: Type as in the form (Pipes: Bent Arc; Tubes: Straight; Transitions: Pipe to Pipe; Rectangular Plates: With Circular Hole; Circular Plates: Without Hole; Connections: Pipe and Circular Plate; ...), whose values are the boxes' names in small letters with _ (diameter_d, length_l1, angle_t) and whose mesh is not compared with SAP2000; Solid Models: Thick Arch, Variable Arch, Prism 1, Block, its section list solids; boxes height thickness t1 t2 radius divisions_radial divisions_angular divisions_z, h1 h2 w1 w2 divisions_top_z, bottom_x bottom_y top_x top_y offset_x offset_y divisions_x divisions_y). values: the form's boxes in m and degrees, by key (divisions, division_length, height, l1 n1 l2 n2 h1 h2 h3, bays_x bays_y span_x span_y divisions_x divisions_y, stories story_height bays bay_width gap_width bay_width_x bay_width_y, width_x width_z divisions_z middle_strip_x middle_strip_y, radius divisions_angular length divisions_axial roll_down_angle ty1 ty2 tz1 tz2 start_x end_x c, left_width stair_length right_width opening width_1 width_2 max_mesh t1 t2 inner_radius outer_radius total_height divisions_radial, max_spacing_z; Underground Concrete in kN and m: length width height spaces_x spaces_y spaces_z top_thickness bottom_thickness wall_thickness k_spring soil_unit_weight overburden ka water_table (1 or 0) water_unit_weight water_depth traffic_q surcharge_p top_structure_w haunch opening_axis_y (3-Sided Bridge: 1 for an opening along Y), trucks (Number of Trucks, 2) and per truck N truckN_x truckN_y truckN_size_x truckN_size_y truckN_load (total, kN) truckN_pattern (Load, 1: its pattern number, TRAFFIC-N) truckN_active (1 or 0, 0 by default); holes (Number of Holes, 2) and per hole N holeN_x holeN_y holeN_size_x holeN_size_y holeN_circular (1 or 0) holeN_active (1 or 0, 0 by default), on Top Slab, Bottom Slab, Top Section and Bottom Section; Pipes and Plates in m: diameter length thickness radial_meshes mesh_size). sections: chords, braces, beams, columns, areas (the model's section names). rows: [[elevation, width or diameter]] for storage structures; towers [[elevation, width, a, b]] as SAP2000's Elevation / Width / a[H] / b[W] table (a: where on the leg the panel's braces start, as a part of its height; b: where on the side above they end, as a part of the width)."},
               "x_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}},"description":"Quick templates: the grid lines spaced along X (a line at x = at), in m."},
               "y_grids":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"at":{"type":"number"},"visible":{"type":"boolean"},"bubble":{"type":"string"}}}},
               "story_data":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"height":{"type":"number"}}},"description":"Quick templates: the stories from the lowest up, heights in m."},
@@ -141,7 +141,11 @@ public static class ModelerTools
                 // SAP2000's Beam template too: the tee ConcBm1's bars of ETABS's new model stopped its save as .SDB (Ahmed's test of 0.5.3, 2027-01-02).
                 if (program == "sap2000") OnlyUsed(model);
             }
-            else if (SapTemplates.Kinds.Contains(template)) model = SapTemplates.Build(SapForm(a, title, template));
+            else if (SapTemplates.Kinds.Contains(template))
+            {
+                var form = SapForm(a, title, template); form.Define = m => NewSections(a, m);
+                model = SapTemplates.Build(form);
+            }
             else if (template == "concrete_frame")
             {
                 var xs = a.Items("x_spans").Select(v => v.GetDouble()).ToArray();
@@ -202,6 +206,7 @@ public static class ModelerTools
         {
             var form = SapForm(a, title, template);
             (form.Host, form.Fresh) = (m, true);
+            NewSections(a, m);
             var built = ModelUnits.Convert(SapTemplates.Build(form), m.Units);
             var grids = form.Gridlines ? built.Grids : [];
             m.Stories = built.Stories; // the template's own levels, not the start file's
@@ -250,6 +255,28 @@ public static class ModelerTools
         return new JsonObject { ["saved"] = path };
     }
 
+    /// <summary>The sections defined with a template form's "+" for the model being made (Ahmed's small gaps, 2027-01-02): they are in
+    /// the new model before the template picks them. Lengths in m.</summary>
+    private static void NewSections(JsonElement a, StructuralModel m)
+    {
+        if (!a.TryGetProperty("sap", out var s) || s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("new_sections", out var list) || list.ValueKind != JsonValueKind.Array) return;
+        foreach (var x in list.EnumerateArray())
+        {
+            var (name, material) = (x.Need("name"), x.Need("material"));
+            if (x.Text("kind", "frame") == "area")
+            {
+                if (m.ShellSections.Exists(y => y.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ToolInputException($"The new model has an area section '{name}' already: give another name.");
+                if (!m.Materials.Exists(y => y.Name == material)) throw new ToolInputException($"There is no material '{material}'.");
+                if (!(x.Number("thickness", 0) > 0)) throw new ToolInputException("The thickness is above 0.");
+                m.AddSlabSection(name, material, m.FromMetres(x.Number("thickness", 0)));
+                continue;
+            }
+            if (m.FrameSections.Exists(y => y.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) throw new ToolInputException($"The new model has a frame section '{name}' already: give another name.");
+            var dims = x.TryGetProperty("dims", out var d) && d.ValueKind == JsonValueKind.Object ? d.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Number).ToDictionary(p => p.Name, p => m.FromMetres(p.Value.GetDouble())) : [];
+            PropertyDefs.SetShape(m, name, null, x.Need("shape"), material, dims);
+        }
+    }
+
     /// <summary>A SAP2000 template form's values from the tool's 'sap' object.</summary>
     internal static SapTemplates.Form SapForm(JsonElement a, string title, string kind)
     {
@@ -267,6 +294,12 @@ public static class ModelerTools
         // Locate Origin... of the template forms: [X, Y, Z, about Z, about Y, about X].
         if (s.TryGetProperty("origin", out var o) && o.ValueKind == JsonValueKind.Array)
             f.Origin = o.GetArrayLength() == 6 && o.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number) ? [.. o.EnumerateArray().Select(v => v.GetDouble())] : throw new ToolInputException("'origin' is [X, Y, Z, about Z, about Y, about X].");
+        // Use Custom Grid Spacing and Locate, Edit Grid...: {x, y, z}, the lines' places in m.
+        if (s.TryGetProperty("grid", out var g) && g.ValueKind == JsonValueKind.Object)
+        {
+            double[]? Lines(string axis) => !g.TryGetProperty(axis, out var l) ? null : l.ValueKind == JsonValueKind.Array && l.EnumerateArray().All(v => v.ValueKind == JsonValueKind.Number) ? [.. l.EnumerateArray().Select(v => v.GetDouble())] : throw new ToolInputException($"grid.{axis} is the list of its lines' places.");
+            f.Grid = (Lines("x"), Lines("y"), Lines("z"));
+        }
         if (s.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array)
             foreach (var row in rows.EnumerateArray())
             {
@@ -487,6 +520,9 @@ public static class ModelerTools
         var have = o.Model.Grids.Select(g => g.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var twice = items.Where(g => !have.Add(g.Label)).Select(g => g.Label).ToList();
         if (twice.Count > 0) throw new ToolInputException($"There is already a grid named {string.Join(", ", twice)}.");
+        // As define_grids: SAP2000's save takes one line at a place (one-file test, 2027-01-02).
+        if (o.Model.Target == "sap2000" && items.FirstOrDefault(g => items.Count(x => x.Direction == g.Direction && x.At == g.At) > 1 || o.Model.Grids.Exists(x => x.System is null && x.Direction == g.Direction && x.Coordinate == g.At)) is { Label: { } same } at)
+            throw new ToolInputException($"There is already a grid line in {at.Direction} at {at.At.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)}, the place of {same}: give it a place of its own.");
         o.Edit(m => { foreach (var g in items) m.AddGrid(g.Label, g.Direction, g.At); return 0; });
         return new JsonObject { ["added"] = items.Count, ["grids"] = o.Model.Grids.Count };
     }

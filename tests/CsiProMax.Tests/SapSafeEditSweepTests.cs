@@ -92,10 +92,11 @@ static class SapSafeEditSweepTests
         Do(link, "assign_frame_data", new { objects = new[] { B(5) }, release_i = new[] { "M3" }, offset_i = 0.2, offset_j = 0.3, rigid_zone = 0.5 });
         Do(link, "set_loads", new { areas = new[] { S(m0, Rect(0, Y0 + 15, 6, 6, 3)) }, pattern = dead, value = 3 });
         Do(link, "set_supports", """{"type":"fixed","at_base":true}""");
+        var hinges = Environment.GetEnvironmentVariable("CPM_SWEEP_NO_HINGES") is null; // without, to see which part a program stops at
         if (!safe)
         {
-            Do(link, "assign_frame_data", $$"""{"objects":["{{B(3)}}"],"hinges":[{"at":0.1,"dof":"M3"},{"at":0.9,"dof":"M3"}]}""");
-            Do(link, "assign_frame_data", $$"""{"objects":["{{F(m0, 60, Y0 + 5, 3, 66, Y0 + 5, 3)}}"],"hinges":[{"at":0.1,"dof":"M3"}]}""");
+            if (hinges) Do(link, "assign_frame_data", $$"""{"objects":["{{B(3)}}"],"hinges":[{"at":0.1,"dof":"M3"},{"at":0.9,"dof":"M3"}]}""");
+            if (hinges) Do(link, "assign_frame_data", $$"""{"objects":["{{F(m0, 60, Y0 + 5, 3, 66, Y0 + 5, 3)}}"],"hinges":[{"at":0.1,"dof":"M3"}]}""");
             Do(link, "define_link", """{"name":"SWL","type":"Linear","dofs":{"U1":{"stiffness":1000}}}""");
             Do(link, "draw_sap_object", $$"""{"kind":"link","name":"L1","property":"SWL","points":[[0,{{N(Y0 + 30)}},3],[2,{{N(Y0 + 30)}},3]]}""");
             Do(link, "draw_sap_object", $$"""{"kind":"link","name":"L2","property":"SWL","points":[[4,{{N(Y0 + 30)}},3],[6,{{N(Y0 + 30)}},3]]}""");
@@ -390,6 +391,7 @@ static class SapSafeEditSweepTests
                         if (a.Version != b.Version || a.Version2 != b.Version2) throw new Exception($"the version went from {SafeVersions.Name(a)} to {SafeVersions.Name(b)}");
                         var edits = Edits("sap2000").ToList();
                         if (Environment.GetEnvironmentVariable("CPM_SWEEP_ONLY") is { Length: > 0 } only) edits = edits.Where(e => only.Split('|').Any(w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+                        if (Environment.GetEnvironmentVariable("CPM_SWEEP_TOGETHER") is { Length: > 0 } joined) { Together(start, edits, joined); return; }
                         var answers = new string?[edits.Count];
                         Parallel.For(0, edits.Count, k => answers[k] = Try(start, edits[k].Name, edits[k].Edit));
                         var refused = edits.Select((e, k) => (e.Name, Answer: answers[k])).Where(x => x.Answer is not null).ToList();

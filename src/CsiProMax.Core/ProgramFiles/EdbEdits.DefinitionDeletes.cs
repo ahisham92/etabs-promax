@@ -407,7 +407,7 @@ public sealed partial class EdbEdits
     /// <summary>The table sets of the Show Tables form (section 10) name their load cases (list 3), combinations (4) and load
     /// patterns (5) by place: the one deleted goes out of them and a later one comes down one (Ehab's RC-PN, whose DB1 shows
     /// DCON2, 2026-12-23). No save shows what the program does with a set that showed it.</summary>
-    void LeaveTableSets(int list, int at, string what)
+    internal void LeaveTableSets(int list, int at, string what)
     {
         foreach (var places in TableSetPlaces(list))
         {
