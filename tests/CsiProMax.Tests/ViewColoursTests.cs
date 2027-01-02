@@ -233,6 +233,18 @@ static class ViewColoursTests
             foreach (var part in new[] { "program === \"sap2000\" && !opt.fThick && platesOf(sh)", "drop = sh ? beamDrop(f, sh) : 0", "opt.fThick, opt.extrudeA", "if (sap) for (const g of grids.X) for (const h of grids.Y) rise(g.at, h.at)", "(sap || program === \"etabs\") && zt - z" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: SAP2000's own size of a diagram, its camera and its plane views", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            string One(string from, string to) { var a = html.IndexOf(from, StringComparison.Ordinal); var b = html.IndexOf(to, a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost " + from); return html[a..b]; }
+            // RS2U's two windows: 4.5% of the height of the window in the model's units, whatever the zoom; the camera's angle is that of the window's shorter side (2027-01-02).
+            var js = "let program = 'sap2000', geometryStamp = 1; const planeCam = () => ({}), fitCam = () => ({hh: 55}), FOV = 40 * Math.PI / 180;\n" + One("function sapAutoK(", "\n// A joint this window shows") + "\n" + One("const fovOf = ", "\n")
+                + "\nconst p = {mode: 'elev', cam: {hh: 9}, hold: {getBoundingClientRect: () => ({width: 545, height: 708})}}, deg = a => (a * 180 / Math.PI).toFixed(1);"
+                + "console.log([sapAutoK(p, 2.391).toFixed(3), sapAutoK(p, 0), deg(fovOf({fov: Math.PI / 3}, 545 / 708)), deg(fovOf({fov: Math.PI / 3}, 1363 / 708))].join(' '));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "2.070 0 73.7 60.0", "sizes: " + said);
+            foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
         {
             var m = Templates.ConcreteFrame("Shapes", [6], [4], 1, 3);

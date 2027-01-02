@@ -4104,6 +4104,8 @@ function lookAt(eye, d, right, up) {
 function orthoM(w2, h2, n, f) { return new Float32Array([1 / w2, 0, 0, 0, 0, 1 / h2, 0, 0, 0, 0, -2 / (f - n), 0, 0, 0, -(f + n) / (f - n), 1]); }
 function perspM(fovy, asp, n, f) { const t = 1 / Math.tan(fovy / 2); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]); }
 const FOV = 40 * Math.PI / 180;
+// The camera's angle over the window's height: SAP2000's aperture is that of the window's shorter side (RS2U's tall window and DM's wide one, 2027-01-02).
+const fovOf = (c, asp) => program === "sap2000" && asp < 1 ? 2 * Math.atan(Math.tan((c.fov || FOV) / 2) / asp) : c.fov || FOV;
 const center = () => [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
 const radius = () => Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 1e-6);
 function camAxes(c) {
@@ -4119,7 +4121,7 @@ function matrices(p, w, h) {
   const persp = c.persp && p.mode === "3d";
   let eye, proj;
   if (persp) {
-    const fov = c.fov || FOV, dist = c.hh / Math.tan(fov / 2);
+    const fov = fovOf(c, asp), dist = c.hh / Math.tan(fov / 2);
     eye = sub(c.target, mul(d, dist));
     proj = perspM(fov, asp, Math.max(R * 0.002, dist * 0.01), dist + R * 3 + off);
   } else {
@@ -4127,14 +4129,14 @@ function matrices(p, w, h) {
     eye = sub(c.target, mul(d, D));
     proj = orthoM(c.hh * asp, c.hh, R * 0.001, D + R * 3 + off);
   }
-  const view = lookAt(eye, d, right, up), vp = m4mul(proj, view);
+  const view = lookAt(eye, d, right, up), vp = m4mul(proj, view), sh = persp && c.sh || [0, 0]; for (let i = 0; i < 16; i += 4) { vp[i] -= sh[0] * vp[i + 3]; vp[i + 1] -= sh[1] * vp[i + 3]; } // the picture moved on the screen, the eye left where it is
   const to = q => {
     const x = vp[0] * q[0] + vp[4] * q[1] + vp[8] * q[2] + vp[12], y = vp[1] * q[0] + vp[5] * q[1] + vp[9] * q[2] + vp[13], z = vp[2] * q[0] + vp[6] * q[1] + vp[10] * q[2] + vp[14], ww = vp[3] * q[0] + vp[7] * q[1] + vp[11] * q[2] + vp[15];
     const iw = 1 / (Math.abs(ww) < 1e-12 ? 1e-12 : ww);
     return [(x * iw + 1) / 2 * w, (1 - y * iw) / 2 * h, z * iw, ww > 0];
   };
   // A screen point back to the model, on the plane through the target that faces the camera.
-  const back = (x, y) => { const nx = x / w * 2 - 1, ny = 1 - y / h * 2; return add(add(c.target, mul(right, nx * c.hh * asp)), mul(up, ny * c.hh)); };
+  const back = (x, y) => { const nx = x / w * 2 - 1 + sh[0], ny = 1 - y / h * 2 + sh[1]; return add(add(c.target, mul(right, nx * c.hh * asp)), mul(up, ny * c.hh)); };
   return {vp, d, right, up, eye, asp, w, h, to, back, persp, p3d: p.mode === "3d"};
 }
 
@@ -4851,11 +4853,20 @@ function etrAutoK(p, top, share = 0.0745, storyShare = 0.75) {
   const story = etrStoryHigh(), x = Math.min(share * (high || size), story ? storyShare * story : 1e30) / top; if (!(x > 0)) return 0;
   const e = Math.pow(10, Math.floor(Math.log10(x) + 1e-9)); return Math.floor(x / e + 1e-9) * e;
 }
+// SAP2000's automatic size of a diagram and of the deformed shape: the largest value this window shows is drawn 4.5% of the window's height long, a movement 5.1%, the window as
+// first fitted to the model; the factor isn't rounded (RS2U in its plane and in 3-D, and DM: 30 to 34 of 708 dots, 2027-01-02).
+function sapAutoK(p, top, share = 0.045) {
+  if (!(top > 0) || !p.hold) return 0; const b = p.hold.getBoundingClientRect(), sig = [geometryStamp, p.visSig, p.mode, p.story, p.line ? p.line.dir + p.line.at : "", Math.round(b.width), Math.round(b.height)].join("|");
+  if (p.sapFitSig !== sig) { p.sapHigh = 2 * fitCam(p, {...p.cam, ...planeCam(p)}).hh; p.sapFitSig = sig; } return share * p.sapHigh / top;
+}
+// A joint this window shows: in a plane view, one that lies in the plane.
+const inPlaneOf = p => p.mode === "elev" && p.line ? q => onLine(q, p.line) : p.mode === "plan" ? (z => q => z === null || Math.abs(q[2] - z) <= tol() * 10)(elevationOf(p.story) ?? null) : () => true;
 function deformK(p = panes[active]) {
   if (!(res.mode === "deformed" || res.mode === "contour" && res.defContour && (etrOn() || program === "sap2000") || sapR.shellDef && program === "sap2000" && res.mode === "shell" || etrShellDeformed()) || !disp.has(res.case)) return 0;
   if (etrShellDeformed() && res.etrS.scale === "user") return res.etrS.sf;
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
+  if (program === "sap2000" && max > 0) { let top = 0; const see = inPlaneOf(p), at = disp.get(res.case); if (p.mode !== "3d") at.forEach((d, n) => { const q = pointXyz.get(n) || meshPts.get(n); if (q && see(q)) top = Math.max(top, Math.hypot(...d)); }); return sapAutoK(p, top || max, 0.051) * Math.pow(res.scale / 50, 2); }
   if (etrOn() && max > 0) return etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.0782, 0.68) * Math.pow(res.scale / 50, 2); // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
@@ -4972,7 +4983,7 @@ function sapMarks(p, g, to, T) {
   if (p.mode === "plan" || !opt.supports || res.mode === "reactions") return;
   const w = sapMark(p), D = curDefK && disp.get(res.case), moved = q => { const i = D ? pointAt.get(key(...q)) : undefined, d = i === undefined ? null : D.get(String(i)); return d ? add(q, mul(d, curDefK)) : q; };
   const shown = q => (p.mode !== "elev" || !p.line || onLine(q, p.line)) && etvInLimits({type: "f", a: q, b: q}, p);
-  const put = (q, list, ink) => { g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); for (const line of list) { const pts = line.map(to); if (pts.some(v => !v[3])) continue; pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); } g.stroke(); };
+  const put = (q, list, ink) => { g.strokeStyle = ink; g.lineWidth = 1 / ((p.R && p.R.d) || window.devicePixelRatio || 1); g.beginPath(); for (const line of list) { const pts = line.map(to); if (pts.some(v => !v[3])) continue; pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); } g.stroke(); };
   const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diag = [[0, 1, 1], [1, 0, 1], [1, -1, 0]], red = "#ff0000";
   g.save();
   for (const sp of supports) {
@@ -4996,7 +5007,7 @@ function sapMarks(p, g, to, T) {
   const under = sapResView() && shownWords.onSprings;
   if (under) {
     const seen = new Set(), names = new Set(under), bare = n => String(n).split("@")[0];
-    for (const q0 of frames.filter(f => names.has("f|" + bare(f.name))).flatMap(f => [f.a, f.b]).concat(areas.filter(a => names.has("a|" + bare(a.name))).flatMap(a => a.pts))) {
+    for (const q0 of frames.filter(f => names.has("f|" + bare(f.name))).map(f => [f.a, f.b]).concat(areas.filter(a => names.has("a|" + bare(a.name))).map(a => a.pts)).filter(x => x.every(shown)).flat()) {
       const k = key(...q0); if (seen.has(k) || !shown(q0)) continue; seen.add(k);
       const q = moved(q0), on = (x, z) => add(q, [x * w, 0, z * w]);
       put(q, [[on(-0.25, -0.12), on(0.25, -0.12), on(0.25, 0.12), on(-0.25, 0.12), on(-0.25, -0.12)], [on(-0.05, 0.12), on(-0.05, 0), on(0.05, 0), on(0.05, -0.12)]].concat(sapHeld(q, "fixed", w)), T.support);
@@ -5053,10 +5064,10 @@ function auxLines(p) {
   };
   if (p.mode === "elev") {
     const along = p.line && p.line.dir === "X" ? grids.Y : grids.X, ax = p.line && p.line.dir === "X" ? 1 : 0, at = p.line ? p.line.at : 0;
-    const q = (c, z) => { const v = [at, at, z]; v[ax] = c; return v; }, left = ax ? s.y0 : s.x0, right = ax ? s.y1 : s.x1;
+    const q = (c, z) => { const v = [at, at, z]; v[ax] = c; return v; }, ends = program === "sap2000" && along.length > 1, left = ends ? along[0].at : ax ? s.y0 : s.x0, right = ends ? along[along.length - 1].at : ax ? s.y1 : s.x1;
     mesh(first(along, ax), last(along, ax), s.z0, s.z1, first(along, ax), s.z0, q);
     for (const st of stories) { seg(L, q(left, st.elevation), q(right, st.elevation), 0); lev.push({at: q(left, st.elevation), name: st.name, z: st.elevation}); }
-    for (const g of along) { seg(G, q(g.at, s.z0 - s.pad * 0.3), q(g.at, s.z1 + s.pad), dash); bub.push({at: q(g.at, s.z1 + s.pad), from: q(g.at, s.z0), label: g.label, labels: g.labels}); }
+    for (const g of along) { const bare = program === "sap2000" && !g.label, zb = s.z1 + (bare ? 0 : s.pad); seg(G, q(g.at, s.z0 - (bare ? 0 : s.pad * 0.3)), q(g.at, zb), dash); bub.push({at: q(g.at, zb), from: q(g.at, s.z0), label: g.label, labels: g.labels}); }
   } else {
     const z = p.mode === "plan" ? (elevationOf(p.story) ?? lo[2]) : s.z0;
     mesh(first(grids.X, 0), last(grids.X, 0), first(grids.Y, 1), last(grids.Y, 1), first(grids.X, 0), first(grids.Y, 1), (x, y) => [x, y, z]);
@@ -5067,8 +5078,8 @@ function auxLines(p) {
     const sap = program === "sap2000", z = s.z0, out = bay * (sap ? 0.35 : 1.1), far = sap ? 0 : bay * 0.25;
     const X0 = grids.X[0].at, X1 = grids.X[grids.X.length - 1].at, Y0 = grids.Y[0].at, Y1 = grids.Y[grids.Y.length - 1].at;
     // SAP2000 has the X lines' names at their far ends, as in its plan.
-    for (const g of grids.X) { const ya = sap ? Y1 + out : Y0 - out, yb = sap ? Y0 : Y1; seg(G, [g.at, ya, z], [g.at, sap ? yb : yb + far, z], dash); bub.push({at: [g.at, ya, z], from: [g.at, yb, z], label: g.label, dir: "X", flat: bay * (sap ? 0.11 : 0.09)}); }
-    for (const g of grids.Y) { seg(G, [X0 - out, g.at, z], [X1 + far, g.at, z], dash); bub.push({at: [X0 - out, g.at, z], from: [X1, g.at, z], label: g.label, dir: "Y", flat: bay * (sap ? 0.11 : 0.09)}); }
+    for (const g of grids.X) { const ya = sap ? Y1 + (g.label ? out : 0) : Y0 - out, yb = sap ? Y0 : Y1; seg(G, [g.at, ya, z], [g.at, sap ? yb : yb + far, z], dash); bub.push({at: [g.at, ya, z], from: [g.at, yb, z], label: g.label, dir: "X", flat: bay * (sap ? 0.11 : 0.09)}); }
+    for (const g of grids.Y) { const xa = X0 - (sap && !g.label ? 0 : out); seg(G, [xa, g.at, z], [X1 + far, g.at, z], dash); bub.push({at: [xa, g.at, z], from: [X1, g.at, z], label: g.label, dir: "Y", flat: bay * (sap ? 0.11 : 0.09)}); }
     // In an ETABS model the grid stands as a cube lattice, as ETABS's 3-D view shows it: every grid line is drawn again
     // at every story above the base, across the outer grids only (flush, no bubble and no run-out past them), and an
     // edge rises at both ends of each line from the base to the top story. The top story's lines cap the lattice; the
@@ -5119,8 +5130,8 @@ function diagram(p, M) {
   const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...(k => k ? mul(rgb(c), 1 / (k + len(rgb(c)))) : rgb(c))(etrLit({p3d: p.mode === "3d"}, "frame")), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const own = etrOn() && !isLoad, lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
   // ETABS sizes a diagram by the largest value of the members this window shows (etrAutoK).
-  let top = 0; if (own) for (const m of maps) for (const f of frames) if (p.vis && p.vis[f.id] && m.has(f.name)) for (const o of m.get(f.name)) top = Math.max(top, Math.abs(o[comp]));
-  const k = res.userScale ? res.userScale : (own && etrAutoK(p, top) || typical * 0.42 / max) * (res.scale / 50);
+  let top = 0; if (own || sap) for (const m of maps) for (const f of frames) if (p.vis && p.vis[f.id] && m.has(f.name)) for (const o of m.get(f.name)) top = Math.max(top, Math.abs(o[comp]));
+  const k = res.userScale ? res.userScale : (own && etrAutoK(p, top) || sap && sapAutoK(p, top) || typical * 0.42 / max) * (res.scale / 50);
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};
   // SAP2000's diagrams are solid: blue above 0, red under it, with a black line around. An envelope has its largest in light green and its smallest in dark blue;
@@ -5212,7 +5223,7 @@ function frame(now) {
 }
 function lerpCam(a, b, t) {
   let dy = b.yaw - a.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
-  return {target: a.target.map((v, i) => v + (b.target[i] - v) * t), yaw: a.yaw + dy * t, pitch: a.pitch + (b.pitch - a.pitch) * t, hh: Math.exp(Math.log(a.hh) + (Math.log(b.hh) - Math.log(a.hh)) * t), persp: t < 0.5 ? a.persp : b.persp};
+  return {target: a.target.map((v, i) => v + (b.target[i] - v) * t), yaw: a.yaw + dy * t, pitch: a.pitch + (b.pitch - a.pitch) * t, hh: Math.exp(Math.log(a.hh) + (Math.log(b.hh) - Math.log(a.hh)) * t), persp: t < 0.5 ? a.persp : b.persp, ap: b.ap, fov: b.fov, sh: b.sh && [0, 1].map(i => ((a.sh || [0, 0])[i]) * (1 - t) + b.sh[i] * t)};
 }
 // ---- each window's own display options ----
 // Set Display Options applies to the active window, or to every window with Apply to All Windows ticked, as in ETABS.
@@ -5488,7 +5499,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
   else if ((!see || contourOn) && !ownAreas) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid && !sapResView()) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, program === "sap2000" ? 1 : lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid && !sapResView()) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, program === "sap2000" ? 1 / ((p.R && p.R.d) || window.devicePixelRatio || 1) : lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
@@ -5549,7 +5560,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
-    const vwA = sapEnergyAreas(), dSig = vwA ? ["vw", sapVwShown.now.fc, sapVwShown.now.dc, sapVwShown.now.type, numberOf(etrEnergy.by), (bandsOwn || []).join(), p.visSig, geometryStamp].join("|") : res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
+    const vwA = sapEnergyAreas(), dSig = vwA ? ["vw", sapVwShown.now.fc, sapVwShown.now.dc, sapVwShown.now.type, numberOf(etrEnergy.by), (bandsOwn || []).join(), p.visSig, geometryStamp].join("|") : res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, program === "sap2000" ? p.hold.clientHeight + "x" + p.hold.clientWidth : "", p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
       const d = vwA ? sapEnergyDiag(p) : dSig ? diagram(p, M) : null;
       if (p.diag) { for (const b of [p.diag.tris, p.diag.outl]) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } }
@@ -5662,6 +5673,7 @@ function overlay(p, g, M, T, w, h) {
   g.lineJoin = "round"; g.setLineDash([]); drawPicked(p, g, M, T);
   if (opt.grid && p.auxInfo && !sapResView()) {
     for (const b of p.auxInfo.bub) {
+      if (program === "sap2000" && !b.label) continue; // SAP2000 draws no bubble for a grid line without a name (RS2U, 2027-01-02)
       const a = to(b.at), c = to(b.from), dx = a[0] - c[0], dy = a[1] - c[1], l = Math.hypot(dx, dy);
       if (l < 4) continue;
       if (b.flat) {
@@ -5675,7 +5687,7 @@ function overlay(p, g, M, T, w, h) {
     }
     font(11); g.fillStyle = T.text; g.textAlign = "right"; g.textBaseline = "middle";
     const ys = p.auxInfo.lev.map(s => to(s.at)[1]), gap = ys.length > 1 ? Math.min(...ys.slice(1).map((y, i) => Math.abs(y - ys[i]))) : 99, every = gap < 13 ? Math.ceil(13 / Math.max(gap, 1)) : 1;
-    if (opt.levels) p.auxInfo.lev.forEach((s, i) => { if (i % every && i !== p.auxInfo.lev.length - 1) return; const q = to(s.at); if (gap < 28) { g.fillText(s.name, q[0] - 6, q[1]); return; } g.fillText(s.name, q[0] - 6, q[1] - 7); g.fillStyle = T.dark ? "#8f9aa1" : "#6b7880"; g.fillText(num(s.z) + (unit ? " " + unit : ""), q[0] - 6, q[1] + 7); g.fillStyle = T.text; });
+    if (opt.levels && program !== "sap2000") p.auxInfo.lev.forEach((s, i) => { if (i % every && i !== p.auxInfo.lev.length - 1) return; const q = to(s.at); if (gap < 28) { g.fillText(s.name, q[0] - 6, q[1]); return; } g.fillText(s.name, q[0] - 6, q[1] - 7); g.fillStyle = T.dark ? "#8f9aa1" : "#6b7880"; g.fillText(num(s.z) + (unit ? " " + unit : ""), q[0] - 6, q[1] + 7); g.fillStyle = T.text; });
   }
   if (opt.arch && p.mode === "plan") archTexts(p, g, M, w, h);
   if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan" && !sapResView()) drawDims(g, to, T, p.auxInfo.bub);
@@ -6228,7 +6240,8 @@ const presetCam = {iso: {yaw: Math.PI / 4, pitch: 0.57}, top: {yaw: Math.PI / 2,
 function planeCam(p) {
   if (p.mode === "plan") return {...presetCam.top};
   if (p.mode === "elev") return p.line && p.line.dir === "X" ? {...presetCam.side} : {...presetCam.front};
-  return {...presetCam.iso};
+  // SAP2000's 3-D view opens in perspective, its aperture 60 degrees (Set 3-D View; RS2U, DM).
+  return program === "sap2000" ? {...presetCam.iso, pitch: sapView3dDefault[1] * Math.PI / 180, persp: true, ap: sapView3dDefault[2], fov: sapView3dDefault[2] * Math.PI / 180} : {...presetCam.iso};
 }
 function newPane(mode, n) {
   const lines = allLines();
@@ -6482,7 +6495,17 @@ function fitCamNow(p, cam) {
   const target = add(add(mul(right, (r0 + r1) / 2), mul(up, (u0 + u1) / 2)), mul(d, (d0 + d1) / 2));
   const margin = p.mode === "3d" ? 1.12 : 1.08, extra = (p.mode === "3d" ? 0 : p.mode === "elev" ? 60 : 34) / Math.max(Math.min(R.height, R.width), 100);
   let hh = Math.max((u1 - u0) / 2, (r1 - r0) / 2 / asp, size * 0.02) * margin * (1 + extra * 2);
-  if (cam.persp && p.mode === "3d") hh *= 1 + (d1 - d0) / 2 / Math.max(hh / Math.tan(FOV / 2), 1e-9);
+  if (cam.persp && p.mode === "3d") {
+    // In perspective the near side is the larger. The eye looks at the middle of the model's box from as far as the picture fills the window, and the picture is then moved to the window's
+    // middle, as SAP2000 does (its camera worked out from a picture of RS2U, 2027-01-02).
+    const k = Math.tan(fovOf(cam, asp) / 2), t = [0, 1, 2].map(i => { let a = 1e30, b = -1e30; for (const q of pts) { a = Math.min(a, q[i]); b = Math.max(b, q[i]); } return (a + b) / 2; }); let sh = [0, 0];
+    for (let i = 0; i < 16; i++) {
+      const dist = hh / k, b = [1e30, -1e30, 1e30, -1e30]; let near = false;
+      for (const q of pts) { const v = sub(q, t), z = dist + dot(v, d); if (z < dist * 0.05) { near = true; break; } const x = dot(v, right) * dist / z, y = dot(v, up) * dist / z; b[0] = Math.min(b[0], x); b[1] = Math.max(b[1], x); b[2] = Math.min(b[2], y); b[3] = Math.max(b[3], y); }
+      if (near) { hh *= 1.5; continue; }
+      sh = [(b[0] + b[1]) / 2 / hh / asp, (b[2] + b[3]) / 2 / hh]; const need = Math.max((b[3] - b[2]) / 2, (b[1] - b[0]) / 2 / asp, size * 0.02) * margin * (1 + extra * 2); if (i < 15) hh = (hh + need) / 2;
+    } return {...cam, target: t, hh, sh};
+  }
   return {...cam, target, hh};
 }
 function fit(p, animate) { const to = fitCam(p, p.cam); go(p, to, animate); }
@@ -8140,7 +8163,7 @@ function setMode(p, mode) {
   if (!p) return;
   p.mode = mode; p.sig = ""; p.diagSig = null; p.cut = null;
   if (mode === "elev" && !p.line) p.line = grids.Y[0] || allLines()[0] || null;
-  if (mode !== "plot") { p.cam = {...p.cam, ...planeCam(p), persp: mode === "3d" ? p.cam.persp : false, upAx: mode === "3d" ? p.cam.upAx : undefined}; p.vis = null; p.cam = fitCam(p, p.cam); }
+  if (mode !== "plot") { p.cam = {...p.cam, ...planeCam(p), persp: mode === "3d" ? program === "sap2000" || p.cam.persp : false, upAx: mode === "3d" ? p.cam.upAx : undefined}; p.vis = null; p.cam = fitCam(p, p.cam); }
   syncTools(); draw();
 }
 function setStory(name) {
