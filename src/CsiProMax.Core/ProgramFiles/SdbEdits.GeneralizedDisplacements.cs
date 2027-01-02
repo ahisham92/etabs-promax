@@ -30,7 +30,7 @@ public sealed partial class SdbEdits
         {
             Value v;
             if (place.TryGetValue(g.Key, out var at)) v = had[at];
-            else { v = Blank("GENDISPLARRAY", 1); v.Items![0].Number = 1; } // as every list of the program's marks its own
+            else { v = Blank("GENDISPLARRAY", 1); v.Items![0].Number = v.Items[^1].Number = 1; } // both 1 on each of SAP2000 26.3's own (gen-displ gd.sdb, 2027-01-02)
             SetText(v.Field("Name")!, g.Key);
             v.Field("Type")!.Number = g.First().Type;
             names.Add(v);
