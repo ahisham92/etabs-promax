@@ -256,6 +256,18 @@ public static partial class SdbSave
             if (own.Count == 0 && one) { own.Add(new(StringComparer.OrdinalIgnoreCase) { ["Case"] = name }); rows.Add(own[0]); }
             return own;
         }
+        // What a stage does to an object or a group that is deleted goes with it (line 910 of the 0.5.3 test, 2027-01-02).
+        if (engine.TryGetValue(OperationTable, out var operations))
+        {
+            bool There(string table, string field, string name) => engine.GetValueOrDefault(table)?.Exists(r => S(r, field).Equals(name, StringComparison.OrdinalIgnoreCase)) == true;
+            engine[OperationTable] = [.. operations.Where(o => S(o, "ObjType") is var type && S(o, "ObjName") is { Length: > 0 } name && type.ToUpperInvariant() switch
+            {
+                "FRAME" or "CABLE" or "TENDON" or "AREA" or "SOLID" or "LINK" => There("CONNECTIVITY - " + type.ToUpperInvariant(), type, name),
+                "GROUP" => name.Equals("ALL", StringComparison.OrdinalIgnoreCase) || !There("GROUPS 1 - DEFINITIONS", "GroupName", "ALL") || There("GROUPS 1 - DEFINITIONS", "GroupName", name),
+                _ => true,
+            })];
+            if (engine[OperationTable].Count == 0) engine.Remove(OperationTable);
+        }
         engine[definitions] = cases = cases.Select(c => new Dictionary<string, string>(c, StringComparer.OrdinalIgnoreCase)).ToList();
         foreach (var c in cases)
         {

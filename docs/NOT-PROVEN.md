@@ -1111,3 +1111,7 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - **Update All Generated Hinge Properties**: SAP2000 acts at once without a form; here the line says that SAP2000 makes the generated hinges again as it takes the model in. Not held against a changed hinge.
 - **Asolid stresses as arrows**: the tick is as pictured, the arrows are drawn as ETABS draws its own, in the plane of the element; not seen in SAP2000.
 - **Interactive Design in ETABS** of steel, composite beams, composite columns and joists shows the first design output at once, as the concrete one is pictured; the others were not pictured.
+
+## SAP2000: deleting what a staged case names (2027-01-02)
+
+- A frame, area, solid, link, cable, tendon or group that is deleted takes its operations in staged cases with it. A stage left with no operation stays, with its duration. SAP2000's own save after such a delete was not seen.

@@ -323,6 +323,40 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("edit sweep: a solid, a link and every frame and area deleted from a .sdb whose staged case adds the solid and the link, and a joint in two diaphragms keeps both (lines 907 and 910 of the 0.5.3 test, 2027-01-02)", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-staged-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "h.sdb");
+                Build("sap2000", file);
+                Dictionary<string, List<Dictionary<string, string>>> Tables() => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(ProgramFile.Read(file)).Text);
+                static Dictionary<string, string> R(params string[] x) => x.Select(f => f.Split('=', 2)).ToDictionary(f => f[0], f => f[1], StringComparer.OrdinalIgnoreCase);
+                var now = Tables();
+                void Add(string table, params Dictionary<string, string>[] rows) => now[table] = [.. now.GetValueOrDefault(table) ?? [], .. rows];
+                Add("LOAD CASE DEFINITIONS", R("Case=SG", "Type=StagedConst"));
+                Add("CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS", R("Case=SG", "Stage=1", "Duration=7"), R("Case=SG", "Stage=2", "Duration=7"));
+                Add("CASE - STATIC 6 - NONLINEAR STAGE DATA", R("Case=SG", "Stage=1", "Operation=Add Structure", "ObjType=Group", "ObjName=ALL", "Age=3"), R("Case=SG", "Stage=1", "Operation=Add Structure", "ObjType=Solid", "ObjName=SO1", "Age=3"),
+                    R("Case=SG", "Stage=2", "Operation=Add Structure", "ObjType=Link", "ObjName=L1", "Age=3"));
+                // The link's joint drawn on its own stands in two diaphragms.
+                foreach (var d in new[] { "DA", "DB" })
+                {
+                    Add("CONSTRAINT DEFINITIONS - DIAPHRAGM", R("Name=" + d, "CoordSys=GLOBAL", "Axis=Z", "MultiLevel=No"));
+                    Add("JOINT CONSTRAINT ASSIGNMENTS", R("Joint=" + now["CONNECTIVITY - LINK"].First(l => l["Link"] == "L1")["JointI"], "Constraint=" + d));
+                }
+                if (SdbSave.Save(file, now, file) is { Written: false } no) throw new Exception("the staged case: " + string.Join(" | ", no.Refused.Take(3)));
+                var link = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model);
+                Do(link, "draw_sap_object", """{"kind":"solid","delete":true,"objects":["SO1"]}""");
+                Do(link, "draw_sap_object", """{"kind":"link","delete":true,"objects":["L1"]}""");
+                Do(link, "delete_objects", new { frames = link.Model.LineAssigns.Select(x => x.Label + "@" + x.Story).ToArray(), areas = link.Model.AreaAssigns.Select(x => x.Label + "@" + x.Story).ToArray() });
+                if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said);
+                var back = Tables();
+                var left = back["CASE - STATIC 6 - NONLINEAR STAGE DATA"].Where(r => r["Case"] == "SG").Select(r => r["Stage"] + r["ObjName"]).ToList();
+                if (string.Join(" ", left) != "1ALL" || back["CASE - STATIC 5 - NONLINEAR STAGE DEFINITIONS"].Count(r => r["Case"] == "SG") != 2 || back.ContainsKey("CONNECTIVITY - FRAME")) throw new Exception("left: " + string.Join(" ", left));
+                if (back.GetValueOrDefault("CONSTRAINT DEFINITIONS - DIAPHRAGM")?.Count(r => r["Name"] is "DA" or "DB") != 2) throw new Exception("a diaphragm is gone");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("edit sweep: a drawing's layers go into a .sdb as SAP2000's own import puts them: plain frames and an area, no support, a group a layer (L418-dxf, 2026-12-31)", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-dxf-").FullName;
