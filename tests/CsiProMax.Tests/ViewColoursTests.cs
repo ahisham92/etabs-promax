@@ -242,7 +242,7 @@ static class ViewColoursTests
                 + "\nconst p = {mode: 'elev', cam: {hh: 9}, hold: {getBoundingClientRect: () => ({width: 545, height: 708})}}, deg = a => (a * 180 / Math.PI).toFixed(1);"
                 + "console.log([sapAutoK(p, 2.391).toFixed(3), sapAutoK(p, 0), deg(fovOf({fov: Math.PI / 3}, 545 / 708)), deg(fovOf({fov: Math.PI / 3}, 1363 / 708))].join(' '));";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "2.070 0 73.7 60.0", "sizes: " + said);
-            foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()" }) Check(html.Contains(part), "viewer.html lost " + part);
+            foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
