@@ -1482,6 +1482,18 @@ internal static class NumericResults
     internal static JsonObject? Tables(string folder, string stamp, IReadOnlyList<string> names, IReadOnlyList<string> cases, List<string> notes, List<string>? served = null, IReadOnlyDictionary<string, Combos.Def>? combos = null, bool text = false, bool reading = true, Columns? columns = null)
     {
         if (Index(folder) is not { } index || index.Stamp != stamp) return null;
+        // SAP2000's joint velocities, accelerations and absolute displacements, made from its files one table at a time (EarlyMotions.One)
+        if (combos is not null && names.Count > 0 && names.All(n => EarlyMotions.Serves(folder, n)) && SolvedResults.Of(folder) is { } moving)
+        {
+            var five = new JsonObject();
+            foreach (var n in names)
+            {
+                if (EarlyMotions.One(moving, n, index.Cases, cases, combos) is not { } data) return null;
+                five[n] = MadeTables.Json(n, data, "made from the run's result files");
+            }
+            served?.AddRange(cases);
+            return five;
+        }
         // Joint Drifts and Joint Design Reactions of a large model, made from the joint results (JointTables)
         // and its frame stresses and the forces its frames are designed for, made from the frame forces (FrameStresses, DesignForces)
         if (names.Where(n => JointTables.Serves(folder, stamp, n) || FrameStresses.Serves(folder, stamp, n) || DesignForces.Serves(folder, stamp, n)).ToList() is { Count: > 0 } joint)

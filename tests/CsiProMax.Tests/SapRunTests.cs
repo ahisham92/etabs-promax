@@ -659,6 +659,18 @@ static class SapRunTests
             Check(made.Count == 9, $"{made.Count} tables: {string.Join(", ", made.Select(t => t.Name))}");
             made.AddRange(EarlyEnergy.Make(solved, model.Model, SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos)));
             Check(made.Count == 11, $"{made.Count} tables with the energy");
+            // One of the joints' five made when it is opened, for what is picked, has the same rows as when all are made (gap 76, 2027-01-02).
+            var (every, defs) = (SolvedResults.CasesOf(model.Model), Combos.Of(model.Model.Combos));
+            var opened = 0;
+            foreach (var (name, data) in made.Where(t => EarlyMotions.Joints.Contains(t.Name)))
+                foreach (var pick in every.Concat(defs.Keys))
+                {
+                    List<string> Rows(TableData? d) => d!.Rows.Where(r => r[1] == pick).Select(r => string.Join("|", r)).Order(StringComparer.Ordinal).ToList();
+                    if (EarlyMotions.One(solved, name, every, [pick], defs) is not { } one) { Check(Rows(data).Count == 0 || defs.ContainsKey(pick), $"{name} of {pick} is not made"); continue; }
+                    Check(one.Rows.All(r => r[1] == pick) && Rows(one).SequenceEqual(Rows(data)), $"{name} of {pick}: {one.Rows.Count} rows, {Rows(data).Count} when all are made, or other values");
+                    opened += one.Rows.Count > 0 ? 1 : 0;
+                }
+            Check(opened > 10, $"only {opened} were made one at a time");
             foreach (var (name, data) in made) Same("RS12", Path.Combine(folder, "../tables"), name, data);
         }, "solved-sap-links"));
 
