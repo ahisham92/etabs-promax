@@ -1380,7 +1380,7 @@ static class RunMonitorTests
             var work = run.IndexOf("    private static void Work(", StringComparison.Ordinal);
             var end = run.IndexOf("\n    }\n", work, StringComparison.Ordinal);
             Check(work > 0 && end > work && !run[work..end].Contains("GiveBack("), "all that Work has read is still held while it runs, so nothing would go back");
-            Check(run.Contains("Post(() => { try { Work(") && run.Contains("finally { GiveBack(folder); } });"), "the worker gives it back after Work");
+            Check(run.Contains("Post(() => { try { Work(") && run.Contains("finally { turn?.Dispose(); GiveBack(folder); } });"), "the worker gives it back after Work");
             Check(run.Contains("lock (Gate) if (!_running) _made = new();"), "the tables made from the files are let go too");
         });
 
