@@ -158,8 +158,9 @@ public static class SapOlderRecords
             owner = cls;
         }
         List<Value>? made = ReferenceEquals(items, v.Items) ? null : items;
+        var held = made is null && v.Class is not null && items is not null;
         // A place this version has not got that the change filled in.
-        for (var i = 0; v.Class is not null && ReferenceEquals(items, v.Items) && i < (items?.Count ?? 0); i++)
+        for (var i = 0; held && i < items!.Count; i++)
         {
             if (items![i] is not { Absent: true } f || f.Number == 0 && f.Class is null && f.Items is not { Count: > 0 } && f.Bytes.All(b => b == 0)) continue;
             if (!Plain(v.Class!, i, f) && !Implied(v.Class!, i, items)) Missing($"this file's version of SAP2000 has no place for {f.Name ?? $"value {i}"} of {Word(v.Class!)}"); // SAP2000 itself
