@@ -20155,7 +20155,8 @@ function sapPathForm(then) {
 // Edit > Extrude > Add Solids between Areas: SAP2000's "Area to Area Extrusion" form (07c): Number of Subdivisions
 // Along Direction 1, 2 and 3 (2, 2, 2), Make Best Shape, Regular Shape (Block) and its Normal Direction (greyed until
 // Regular Shape is ticked; SAP2000 labels its radios XY, XZ, XZ, the last taken as YZ). The Engine fills the space corner for
-// corner; Make Best Shape as SAP2000 (EX6, EX8, 2027-01-01). With Regular Shape SAP2000 makes nothing of areas that are not a block's faces.
+// corner; Make Best Shape as SAP2000 (EX6, EX8, 2027-01-01). With Regular Shape SAP2000 makes nothing of areas that are not a block's faces, nor in a direction
+// they do not face (EX24, EX25, 2027-01-02): the form says so.
 async function sapAreaToAreaForm() {
   const props = await sapProps("solid", true);
   const d = dialog("Area to Area Extrusion", `<fieldset><legend>Number of Subdivisions</legend><div class="g2"><span>Along Direction 1</span><input id="aaN1" type="number" min="1" value="2" style="width:90px"><span>Along Direction 2</span><input id="aaN2" type="number" min="1" value="2" style="width:90px"><span>Along Direction 3</span><input id="aaN3" type="number" min="1" value="2" style="width:90px"></div>

@@ -574,7 +574,7 @@ public static class SapOtherObjects
     /// <summary>
     /// Make Best Shape of that form: the second area's corners paired with the first's so that the solids between them are twisted the least
     /// (of the four starting corners and two ways round, the pairing with the shortest edges across; the corners' own order when it is as good).
-    /// As SAP2000 makes it of a straight pair and of one with a corner moved (Ahmed's PC, 2027-01-01, EX6 and EX8); a turned pair was not seen.
+    /// As SAP2000 makes it of a straight pair and of one with a corner moved (Ahmed's PC, 2027-01-01, EX6 and EX8), and of one turned 90 degrees (EX26, 2027-01-02).
     /// </summary>
     public static List<double[]> BestPairing(IReadOnlyList<double[]> first, IReadOnlyList<double[]> second)
     {
@@ -589,7 +589,8 @@ public static class SapOtherObjects
     /// <summary>
     /// Regular Shape (Block) of that form: the two opposite faces of the upright block that holds both areas, the first on the first area's side.
     /// <paramref name="normal"/> is the axis the faces look along: 2 for the form's XY, 1 for its XZ, 0 for its last one (labelled XZ too, taken as YZ).
-    /// Of areas that are not two faces of a block SAP2000 makes nothing, without a message (EX9 to EX11, 2027-01-01). Of two that are it makes the solids Make Best Shape does (EX12, its first direction).
+    /// Of areas that are not two faces of a block SAP2000 makes nothing, without a message (EX9 to EX11, 2027-01-01). Of two that are it makes the solids Make Best Shape does (EX12, its first direction),
+    /// and nothing, again without a word, when the direction is another than the one the areas face: two floors with the second or third direction (EX24, EX25, 2027-01-02).
     /// </summary>
     public static (List<double[]> First, List<double[]> Second) Block(IReadOnlyList<double[]> first, IReadOnlyList<double[]> second, int normal)
     {
@@ -599,6 +600,7 @@ public static class SapOtherObjects
         double[] lo = [.. Enumerable.Range(0, 3).Select(k => all.Min(p => p[k]))], hi = [.. Enumerable.Range(0, 3).Select(k => all.Max(p => p[k]))];
         if (Enumerable.Range(0, 3).Any(k => hi[k] - lo[k] < 1e-9)) throw new ArgumentException("The two areas lie in one plane, so there is no block between them.");
         if (all.Any(p => Enumerable.Range(0, 3).Any(k => p[k] - lo[k] > 1e-6 && hi[k] - p[k] > 1e-6))) throw new ArgumentException("The two areas are not two faces of an upright block, and then SAP2000 makes no solids with Regular Shape (Block). Untick it to fill the space corner for corner.");
+        if (new[] { first, second }.Any(a => a.Max(p => p[normal]) - a.Min(p => p[normal]) > 1e-6)) throw new ArgumentException("The two areas do not face along this Normal Direction, and then SAP2000 makes no solids with Regular Shape (Block). Pick the direction across the areas: for two floors the first, XY.");
         var (u, v) = normal == 2 ? (0, 1) : normal == 1 ? (0, 2) : (1, 2);
         List<double[]> Face(double at) => [.. new[] { (lo[u], lo[v]), (hi[u], lo[v]), (hi[u], hi[v]), (lo[u], hi[v]) }.Select(c => { var p = new double[3]; p[normal] = at; p[u] = c.Item1; p[v] = c.Item2; return p; })];
         var up = first.Average(p => p[normal]) <= second.Average(p => p[normal]);
