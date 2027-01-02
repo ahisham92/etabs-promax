@@ -5122,8 +5122,8 @@ public sealed partial class SdbEdits
         // The design section of its design overwrite is the frame's own while SAP2000 chooses it: the same in every record of 38 files
         // SAP2000 26.3 saved (2026-12-31).
         if (SapDesign.Kinds.FirstOrDefault(k => k.Overwrites.Length > 0 && OverwriteShape(k.Kind).Procedure == record.Items[FOverwrite].Number) is { Kind: not null } kind
-            && Nested(root, kind.Overwrites)?.Items is { } own && (int)record.Items[FMesh].Number is > 0 and var at && at <= own.Count && OverwriteBlocks(own[at - 1]) is { } blocks
-            && blocks.Frame == List("Frames").IndexOf(record) + 1 && (blocks.Frame, own[at - 1].Items![blocks.At[0]], OverwriteShape(kind.Kind).Section) is var design && OverwriteSection(design) > 0)
+            && Nested(root, kind.Overwrites)?.Items is { } own && (int)record.Items[FMesh].Number is > 0 and var at && at <= own.Count && OverwriteSectionOf(kind.Kind, own[at - 1]) is { } design
+            && design.Frame == List("Frames").IndexOf(record) + 1 && OverwriteSection(design) > 0)
             OverwriteSection(design, (int)place);
     }
 
