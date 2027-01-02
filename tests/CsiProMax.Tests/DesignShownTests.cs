@@ -164,6 +164,44 @@ static class DesignShownTests
             finally { File.Delete(file); }
         });
 
+        // ETABS 23.2's Display Concrete Frame Design Results (c2 pictures, 2027-01-01): a beam's zones are a quarter of its clear length at each end, and a display ETABS
+        // keeps out of its tables shows N/A, never a number of ours.
+        yield return ("design shown: ETABS's own list of frame results, a beam in its three zones and the numbers as its window writes them (F52, F53, 2027-01-02)", () =>
+        {
+            var tables = new JsonObject();
+            foreach (var t in new[]
+            {
+                Table("Concrete Beam Design Summary - ACI 318-19", "Story|Label|UniqueName|DesignSect|Station|Status|AsTop|AsMinTop|AsBot|AsMinBot|VRebar|TLngRebar|TTrnRebar|totTopRebar|totBotRebar|WarnMsg|ErrMsg",
+                    "Story1|B1|1|B300|0|No Message|0.0005|0|0.0006|0|0.0004|0|0.0001|0.0005|0.0006|No Message|No Message", "Story1|B1|1|B300|1.5|No Message|0.0002|0|0.0003|0|0.0003|0|0|0.0002|0.0003|No Message|No Message",
+                    "Story1|B1|1|B300|3|No Message|0.0001|0|0.0007|0|0.0001|0|0|0.0001|0.0007|No Message|No Message", "Story1|B1|1|B300|4.5|No Message|0.0003|0|0.0002|0|0.0003|0|0|0.0003|0.0002|No Message|No Message",
+                    "Story1|B1|1|B300|6|No Message|0.0009|0|0.0004|0|0.0006|0|0.0002|0.0009|0.0004|No Message|No Message"),
+                Table("Concrete Column Design Summary - ACI 318-19", "Story|Label|UniqueName|DesignSect|Station|DesignOpt|Status|PMMRatio|As|VMajRebar|VMinRebar|WarnMsg|ErrMsg", "Story1|C1|2|C500|0|Check|No Message|0.62|0.0041|0.0004|0.0006|No Message|No Message"),
+            }) tables[t["name"]!.GetValue<string>()] = t;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, tables.ToJsonString());
+            try
+            {
+                var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+                int a = html.IndexOf("const etgFrameOut = {", StringComparison.Ordinal), b = html.IndexOf("const etgNone = t =>", StringComparison.Ordinal);
+                Check(a > 0 && b > a, "the viewer's frame displays");
+                var js = Viewer(html) + "\nconst hmSay = t => console.log(\"said: \" + t), etgAreaU = () => [1e6, \"mm²/m\", 1e6, \"mm²\"], etgPeaks = v => [v.indexOf(Math.max(...v))];\n" + html[a..b] + """
+                    readRatios(); const fam = design.find(f => f.key === "concrete"); res.dfam = "concrete";
+                    const show = name => { etgFrameView(fam, "fo" + etgFrameOut.concrete.findIndex(x => x[0] === name)); console.log(name + ": " + dview.labels.map(l => l.text + "@" + l.at.map(x => +x.toFixed(2)) + (l.dy < 0 ? "^" : "")).join(" ")); };
+                    ["Total Longitudinal Reinforcing", "Shear Plus Torsion Reinforcing", "Joint Shear Capacity Ratios", "Column P-M-M Interaction Ratios"].forEach(show);
+                    res.etgB = {type: "l", bars: "tot", vals: true}; etgBeamView(fam); console.log("beam: " + dview.labels.map(l => l.text).join(" ") + " " + dview.title);
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("""
+                    Total Longitudinal Reinforcing: 500@1,0,3^ 600@1,0,3 300@3,0,3^ 700@3,0,3 900@5,0,3^ 400@5,0,3 4100@0,0,1.5^
+                    Shear Plus Torsion Reinforcing: 600@1,0,3^ 300@3,0,3^ 1000@5,0,3^ 400@0,0,1.5^ 600@0,0,1.5
+                    Joint Shear Capacity Ratios: N/A@0,0,2.4^ N/A@0,0,2.4
+                    Column P-M-M Interaction Ratios: 0.620@0,0,1.5
+                    beam: 900 700 Beam Total Longitudinal Rebar  [mm²]
+                    """.ReplaceLineEndings("\n").Trim(), said.ReplaceLineEndings("\n").Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
         // SAP2000 26.3's own tables of the model DM designed for each combination alone, and the numbers of its form's Tabular Data of columns 2 and 12 (error 39, 2027-01-02).
         yield return ("design shown: every combination of a concrete column, designed one at a time, is the list SAP2000's own form has (error 39, 2027-01-02)", () =>
         {
