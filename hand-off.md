@@ -18,6 +18,80 @@ Standing rules: never change or remove anything another user added unless Ahmed 
 
 ## Releases
 
+### 0.5.3 (2027-01-02, the gaps of 0.5.2 closed, on Ahmed's ask): PR 1404, 1407 to 1420
+
+This release corrects faults of earlier versions, closes most of the gaps 0.5.2 named, and shows results as ETABS, SAP2000 and SAFE show them. **Please read the first part: some of these faults changed a model, a result or a picture you may have used.**
+
+**1. Faults of earlier versions, corrected here. Check these**
+
+*They could change a model or a value*
+- **SAP2000: a frame reversed in the Engine** (up to 0.5.2) got other loads along axes 1 and 3, and another axis angle, than SAP2000's own Reverse Connectivity gives. *Do:* compare the loads and angle of members you reversed with your earlier model, or reverse them again from that model in this version. A column with its I end on top was also shown with its loads and releases at the wrong end.
+- **ETABS section cuts by a group through a meshed wall** (0.5.2 only). After a Run the cut's forces were wrong, as mesh joints along the wall's edge were left out, and the steps of stepped cases were missing. They were marked "not proven yet" and replaced when ETABS's own table came; after a Run that was stopped they stayed. Design was not touched. *Do again:* run the model again.
+- **ETABS and SAFE: stresses of ribbed and waffle slabs after a Run** (up to 0.5.2). S11 at the top and bottom was that of a plain slab (in one ribbed slab 0.38 times the right value at the top and 1.62 times at the bottom). Forces were right. *Do again:* run the model again.
+- **A modal case defined again in the Engine** lost its frequency shift, cut-off and tolerance, in all three programs (up to 0.5.2, the first version is not traced). In SAFE a hyperstatic case's three points were not kept either. *Do:* open these cases and set the values again.
+- **ETABS: the za and zs overwrites of Eurocode 3 steel design** were converted as lengths, so a value typed in other units than the file's was changed (up to 0.5.2). They are plain numbers in ETABS. *Do:* check them in models where you typed them.
+- **SAP2000: reactions of joints on area springs** (0.5.2) were about 0.2% off after a Run, in a P-delta case that follows a case without P-delta. *Do again:* run the model again.
+- **SAP2000: the shear areas of tubes with round corners** were up to 49% off in the Engine and in files it saved (up to 0.5.2). In a Run from the Engine SAP2000 worked them out again, so its results were right. *Do:* if you ran such a file directly in SAP2000, save it again with this version and run it again.
+- **SAP2000: layered shells** (up to 0.5.2). The view showed the mean of all layers and points as if it were one stress or strain. You now choose one layer at one place, as in SAP2000.
+- **SAP2000: the virtual work diagram** (0.5.0 to 0.5.2) gave beams with a load on them too much (0.61 where SAP2000 shows 0.05), so the colours and the relative percentages could be wrong too. In N, mm the frames' numbers were not SAP2000's either.
+
+*Results that were removed, or not shown*
+- **Opening another file in the Engine removed the finished Run's results** (.cpmx and its Viewer page) of the model before it (0.4.57 to 0.5.2, all three programs). Now and then those of the file being opened went too. The program's own analysis files stayed: run the model again to get the results back.
+- **A Run deleted the analysed copy and the program's result files of the model run before it** in the same Engine window, also of a model in another folder (0.4.57 to 0.5.2). Your own model file was never among them. Work you saved inside a "(CSI ProMax run)" file itself could be lost at a later Run. Such a file is now kept beside it as "... (kept date time)", and the Run Report says so.
+- **Two open files with the same title shared one run folder,** so one's Run wrote over the other's results (0.4.82 to 0.5.2). *Do again:* run a model again if another one with the same title was run after it.
+- **The result menus stayed grey** after a Run with very many results, or after opening such a model again (0.4.88 to 0.5.2).
+- **Steps of a pushover or a time history** were not offered after a Run of a small model (up to 0.5.2), and in a large model the step you picked showed nothing (0.5.1 and 0.5.2). No wrong number.
+- **SAP2000: Concrete Column Design Information** listed only the governing combination of each station (up to 0.5.2). It now lists every combination. A model that would take over 60 s keeps the governing rows, and the Run says so. A Run on a PC gave all six combinations with SAP2000's values.
+
+*Runs and files that were refused*
+- **SAP2000: a model on springs was stopped as loose** ("touches nothing that is supported") and the report spoke of a licence message (0.4.65 to 0.5.2). This touched models held only by area, frame or solid springs, links, cables, solids or constraints.
+- **Files that did not open in the Engine:** a .sdb saved with a concrete frame or shell design; a .sdb in which a frame hinge holds results, as after a pushover (0.4.116 at the latest to 0.5.2); an .EDB saved after the design of composite columns (0.5.0 to 0.5.2 with a second check, 0.4.107 to 0.4.130 with any). A model file double-clicked with no Engine open came up as an empty window.
+- **ETABS: a Run could leave shear walls or steel joists without a design,** and the steel connection design could wait 3 minutes and give nothing (up to 0.5.2). The menu is now found at once and tried again, and the Run Report says NOT DESIGNED in its headline if it still fails.
+- **ETABS: an unchanged file could be run through its text file** (up to 0.5.2). The likely cause is corrected; it was not proven on a PC.
+- **Small ones:** OK in Define Groups and 17 other ETABS forms made the change but left the form open. Group colours of ETABS and SAFE files showed red. The Run Report called ETABS's ordinary line RELATIVE ERROR an error. Model Alive stayed on in another model. F7 in SAP2000 opened two windows.
+
+**2. New**
+- **Results look as in each program.** Contours, diagrams, deformed shapes, reactions, design ratios and numbers, titles, scales, colours and arrows were laid beside ETABS 23.2's and SAP2000 26.3's own pictures. Also in: SAP2000's Interaction Surface and Hinge Results windows, Plot Functions of both programs, ETABS's Information forms and the design window of a right click. SAFE's follow ETABS's and have no picture to compare with yet.
+- **ETABS results sooner.** On a large building the results stand 41 s after the analysis, while ETABS still saves its model, and every value is the same as ETABS's. Shear wall design is taken in 2.7 s where it was 5.5 s.
+- **More results worked out here instead of waiting for the program,** equal to the program's own on test models. ETABS: materials with different stiffness each way, membranes, frames that change along their length, design forces with the Last Step choice. SAP2000: warmth and strain by joint pattern, layered shells, springs of leaning areas, target forces, energy by group, and joint velocities and accelerations of large time histories (521,220 values compared, none different).
+- **ETABS Ultimate:** a Run brought back a fast nonlinear time history (FNA) and models with layered walls and slabs, with no table missing. The values are ETABS's own.
+- **ETABS stays behind your own window** while it analyses and designs, and SAP2000 and SAFE do while they start.
+- **ETABS:** a response spectrum in a drawn section cut, confined concrete curves of heavily tied columns, time dependent curves of lightweight concrete, Merge Shells over several stories and sections, the CSI Calculator's seven function lists, and design overwrites that come back from the .e2k.
+- **SAP2000:** surface pressures on areas, extrusion paths with skew together with twist or scale and with several bends, solids between turned areas, pushover targets past the end of the curve, a time history matched to a spectrum, and Report Writer filters.
+- **The Tools menu** keeps CSI ProMax when a recent model stands on a drive that is not connected.
+- **SAFE:** slab design by finite elements is drawn, load case data and modal cases come back whole, and rib locations and SAFE 22.7's floor cracking go into the .FDB. None of it was checked in SAFE.
+
+**3. Section values still slightly off**
+
+Left open with Ahmed's agreement, to be fixed later. They show in the Engine's forms, and in a file saved by the Engine and then run directly in the program. **In a Run from the Engine, ETABS and SAP2000 work these values out themselves, so its results are not touched**.
+- **SAP2000, an angle with a fillet, plastic moduli:** 59 of 6,480 values are off (513 before), up to 20% on a few with a thick upright leg or a large fillet.
+- **SAP2000, an I with two flange sizes and a fillet, shear area along 2:** up to 1.1% off on 73 of 451.
+- **SAP2000, a fillet that ends on one of SAP2000's own 100 slices, shear area along 2:** up to 1.7% off on an I and 3% on a tee. On a channel or an angle it can be up to half off, where SAP2000's own value jumps: 96 of the 373 hardest channels are still off (189 before). Away from such a slice, a channel's shear areas are up to 3.2% off and an angle's up to 6.6%.
+- **SAP2000, a tube with round corners, shear areas:** 729 of 926 values equal, the rest up to about 0.5% off, three of them 1.1 to 2.7%.
+- **ETABS, a concrete L drawn in Section Designer, torsion constant:** 220 sizes were drawn for this version and are ETABS's own. Another size can be up to a fifth off. With a wrong value in the file, ETABS 23.2's own Run Analysis put its value back; this was seen with ETABS's command, not with the Engine's Run button.
+- **ETABS, a trapezoid that is almost a rectangle and stands upright, torsion constant:** up to 0.43% off, 2.4% on one size. A steel shape with a web almost as wide as its flange: shear area up to 0.7% off.
+
+0.5.2's notes said that SAP2000 does not work out drawn sections again in a Run. That was wrong: it does, so the torsion of drawn sections there never changed a Run's results.
+
+**4. Not proven yet**
+
+*For lack of a higher licence*
+- SAP2000: wave loads step by step, direct integration time histories, hinge states past yield with the energy of yielding links, and nonlinear layers of layered shells. Their results are read from SAP2000.
+- ETABS: flat slab templates with tendons, Auto Widen of design strips, tendon layouts from a .dxf, slab panels and support lines in an exported .e2k, and both force acceptance forms. Concrete shell design components, slab rebar on finite elements and crack widths are not in.
+
+*For lack of SAFE*
+- **Nothing of this version was opened or run in SAFE.** Results of SAFE 21 to 23, strip forces, punching and slab design are taken to follow SAFE 20.1 or ETABS. What the Engine saves into an .FDB is written by ETABS's rules. Keep a copy of the file, and check in SAFE before you use the results.
+
+*For lack of the version*
+- ETABS 24, SAP2000 27, SAFE 23.3 and SAFE 24: nothing has run in them. A Run in another version through the text file has run in no program yet.
+
+*Other*
+- ETABS minimised by hand while it analyses can give no values for its combinations. The Engine then shows its own, marked "not proven".
+- SAP2000: shells with an almost flat corner (39 of 120,365 in a large model) are read from SAP2000, as their last digits would differ. A large model lists its first modes, and a later one when you pick it. No value is wrong or missing.
+- SAP2000: a frame whose section changes by 0.1% to 1% along its length, with a load along it, is still read from SAP2000, so its values are right and come later in the Run.
+
+The full list, with what would prove each, is [docs/NOT-PROVEN.md](docs/NOT-PROVEN.md).
+
 ### 0.5.2 (2027-01-01, the list after 0.5.1 closed, on Ahmed's ask): PR 1346, 1361 to 1365, 1367 to 1403 and 1405
 
 This release corrects faults of earlier versions, adds more results and forms, and gives the Engine the look of Cobalt, by Joey. **Please read the first list and check your models.**
