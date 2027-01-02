@@ -1065,6 +1065,11 @@ Not had, and shown as "-": the capacities in the interactive steel form (tension
 call and not in the model it saves after the design (looked through record by record, 2027-01-02: it holds the ratios, the forces and the equation's name). They would have to be worked out by every steel code's rules.
 The course of a ratio along the member, and the blue points of the combinations' forces in the interaction window, are not in them either.
 
+The displays and windows made from the pictures of 2 January 2027 (composite beams, joists, connections, composite columns and walls) show what ETABS's tables hold. Not in them, so said or shown as "-":
+Pier D/C Ratios of a pier that was designed, Pier Edge/Boundary Zones Widths when the table leaves them empty, a connection's plate, weld and bolts and its single checks, a pier's flexural combination, its moments and
+its shear strength, a spandrel's shear strength, and the combinations of a composite column other than the governing one. ETABS's tables round a pier's shear bars: the picture has 625.00 where the table's 0.63 gives 630.00.
+The names of the boxes' values in the titles of Yield Stress and End Reactions, and the titles of Identify Failure for composite columns, are written from the others' pattern: no picture has them.
+
 Built, not seen in a Run yet (2027-01-02):
 - Every combination of a concrete column after a Run with ETABS (F92).
 - The Interaction button (F104): read from the run copy ETABS saved after its design, all ten points the picture shows are equal to its own window. Seen for one section with its bars worked out (ACI 318-19);
