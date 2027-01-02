@@ -969,7 +969,6 @@ ETABS has neither form: its Extrude is linear or radial only. Ahmed 2027-01-01: 
 
 | What | Built from | What would prove it |
 | --- | --- | --- |
-| SAP2000's Extrude: Regular Shape (Block) for two walls facing one another (its second and third direction) | The path's twist, skew, scale and bends, Make Best Shape, and Regular Shape for two floors are equal to SAP2000 joint for joint (EX1 to EX13 and EX20 to EX27, 2027-01-02); of two floors it makes nothing in the second and third direction, so a direction is taken as the one the areas face | Two walls with the second direction |
 | SAP2000's Interaction Surface of a concrete column in a model file not in kN and m, and the window's MM, PM3 and PM2 angles | The surfaces SAP2000 26.3 saved with a small model in kN and m; the numbers are taken in the file's own units, as its others are | A small model saved after its concrete design in kip and inch, and its Interaction window beside ours |
 
 ## Load tools in SAP2000 and SAFE (2026-12-31)
