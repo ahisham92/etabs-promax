@@ -487,7 +487,9 @@ public static class SourceTables
             if (_given.TryGetValue((kind, where), out var had)) return had;
             var used = _used[kind];
             var name = wanted;
-            for (var i = 1; used.Contains(name); i++) name = wanted + "~" + i.ToString(CultureInfo.InvariantCulture);
+            // A number the file gave another object: the lowest free one, as SAP2000 numbers what is drawn there, not "4~1" (F128, 2027-01-02). // SAP2000 itself
+            var number = wanted.Length > 0 && wanted.All(char.IsAsciiDigit);
+            for (var i = 1; used.Contains(name); i++) name = (number ? "" : wanted + "~") + i.ToString(CultureInfo.InvariantCulture);
             used.Add(name);
             return _given[(kind, where)] = name;
         }

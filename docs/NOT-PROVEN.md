@@ -15,6 +15,17 @@ Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ET
 | ETABS takes half a step at a point in the middle where its search fails (one point in C7, C9 and C10, two in C10); the Engine takes the whole step, a point of the same curve | The same tables | Nothing asked |
 | A steel shape other than the I in the concrete, and the strand or the parabola as a material's curve: the form says it is not compared. A channel, tee, angle, tube, pipe or arc is taken as its plates, each as the I's are, and the concrete inside a tube or pipe counts (2027-01-01, from knowledge). (Proven 2027-01-01, C7, C9, C10: a steel I in the concrete, a user curve, Park's rebar; a section without bars has no curve, C8) | The rules of the steel I | One table with a steel tube or channel |
 
+## ETABS: Modify Undeformed Geometry and a wall hinge's own bars
+
+Joints, columns and beams are as ETABS 23.2 saves them (forms-054 MG0 to MG3), and a wall's bars as in WH0 to WH4, 2027-01-02.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| Modify Undeformed Geometry with floors, walls, links or curved beams: their edges, axes, lengths and areas at the new joints | Those records' own rules; the saves seen have straight frames alone | The form's OK on a model with a wall, a floor and a link, saved |
+| Where a joint gets a plan point of its own (0.1 mm) and a column counts as sloping (1 mm); ETABS did neither at 0.045 mm and 0.6 mm, both at 0.37 mm and 1.5 mm. Largest displacement along X, Y or Z alone; original geometry put back after a mode shape | The saves on either side; the form's order | The same form with those values |
+| A wall hinge's specified bars: the spacing in the end zones and the number in the middle that the form works out (within 0.3 % of ETABS's) | WH2 | Another wall of other sizes |
+| A wall hinge's bars laid out as a spandrel are not written: the save names them | | The wall with a spandrel's layout, saved |
+
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
 Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
@@ -242,17 +253,16 @@ A material made temperature dependent, or given other temperatures, is written a
 
 ## SAP2000 20 to 26.2's own files (.SDB), saved in the version they have (2027-01-02)
 
-Every drawing and edit of the sweep saves and is read back equal in files of 20.1, 21.1, 22.1, 23.3 and 26.0. SAP2000 26.3 has opened small ones of 20.1, 21.1 and 22.1.
-Not seen yet:
+Proven in SAP2000 26.3 (2027-01-02): a whole building with hinges, a solid, links, areas and a constraint opens in every version held (17, from 20.1 to 26.2), and all 172
+drawings and edits of the sweep open in 20.1, whose text export equals what was drawn. In the other versions the 172 were only read back here (21.1, 22.1, 23.3, 24.3, 25.1, 26.0).
+No SAP2000 older than 26.3 has opened one. Not seen yet:
 
-- Hinges. A hinge property is written as the six of one 20.1 file; taken to be the same in 21 to 25.0, as no file of those with a hinge is there. Which of the last three
-  numbers is the frame's place is not known, as that file's hinges are all on frame 1.
-- An area new in a file of 26.0 has the concrete shell design settings the 65 areas of one file have.
+- Which of the last three numbers of an older hinge property is the frame's place, as the one 20.1 file's hinges are all on frame 1.
+- A concrete beam's automatic hinge drawn in an older file with "save fibre response" No is read as Yes by SAP2000: the older hinge has no place for it that we know.
 - A steel, concrete, aluminum or cold formed frame new in an older file has the start of 26.3's design overwrites. Equal byte for byte for steel in 25.2; for
   concrete before 24 the two whole numbers at byte 112 are left out.
 - An extruded solid has no edge constraint in a version whose solids have no place for one.
 - SAP2000 20.0, 20.2, 21.0.2, 22.0, 23.0.2 and 23.0.4: no file of them was there; written by the nearest version's rules.
-- S_HingeProp and S_FrameHingeResult are taken to have changed in 25.1, with the hinge itself.
 - A new Dead pattern's limit state choice, and the 0 of a field whose meaning isn't known.
 
 ## SAFE 20.1's own file (.FDB)

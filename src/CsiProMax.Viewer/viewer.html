@@ -19731,8 +19731,8 @@ function etnAnalyzeMenu(fm) {
     it("Cracking Analysis Options...", pf(/Cracking/i)), 0,
     ["Run Analysis", "eng:run", "F5"], ["Model Alive", "m:etn:alive"], ["Merge Analysis Results", "m:etn:merge"], 0,
     // ETABS greys these until there are analysis results (picture "00 Analyze menu model unlocked"). Modify Undeformed
-    // Geometry stays greyed until the picture of its form (asked of the capture thread) shows what it holds.
-    ["Modify Undeformed Geometry...", "m:etn:geometry", "", true], 0,
+    // Geometry stays open here: its form says what it lacks, and the original geometry can be put back without results.
+    ["Modify Undeformed Geometry...", "m:etn:geometry"], 0,
     ["Show Analysis Messages...", "m:etn:messages", "", !ran], ["Last Analysis Run Log...", "m:etn:log", "", !ran], 0,
     [locked ? "Unlock Model" : "Lock Model", "m:etn:lock"],
     // The Engine's own Analyze items are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
@@ -19795,7 +19795,8 @@ function etnAct(a) {
   if (a === "snapOnly") { hm.snapOnly = !hm.snapOnly; return hmSay(hm.snapOnly ? "Draw Using Snap Only is on: a click away from a grid crossing, joint or grid line draws nothing." : "Draw Using Snap Only is off."); }
   if (a === "alive") { etn.alive = !etn.alive; return hmSay(etn.alive ? "Model Alive is on: the model is analysed again after each change." : "Model Alive is off."); }
   if (a === "merge") return etnMergeForm();
-  if (a === "geometry" && program !== "sap2000") return hmSay("Modify Undeformed Geometry is greyed for " + (program === "safe" ? "SAFE" : "ETABS") + ": the Engine has no form of it there yet.", true); // as in the menu
+  if (a === "geometry" && program === "safe") return hmSay("Modify Undeformed Geometry is greyed for SAFE: the Engine has no form of it there.", true); // as in the menu
+  if (a === "geometry" && program === "etabs") return etaGeometryForm();
   if (a === "geometry") return sapGeometryForm();
   if (a === "check") return etnCheckModel();
   if (a === "messages") return etnMessages();
@@ -19850,6 +19851,38 @@ async function sapGeometryForm() {
       const r = j.result || {}, n = v => (+v || 0).toPrecision(4) + " " + mu;
       if (engine.res) engineClear();
       setTimeout(() => hmSay(`${r.joints_moved} joint${r.joints_moved === 1 ? "" : "s"} moved, ${n(r.largest_move)} at most${how === "target" ? `; before this the loaded shape was ${n(r.left_to_target_before)} from the target at most` : ""}. ${how === "reinstate" ? "The original geometry is back." : "Run the analysis again."}`), 60);
+    }], ["Cancel"]], {width: 620});
+  const steps = () => { const s = [...(rows.get(q(d, "#ugC").value) || {steps: new Map()}).steps.keys()]; q(d, "#ugS").innerHTML = opts(s, s[s.length - 1]); d.querySelectorAll(".ugSl").forEach(x => { x.style.display = s.length < 2 ? "none" : ""; }); };
+  const modes = () => { q(d, "#ugN").innerHTML = opts([...(rows.get(q(d, "#ugM").value) || {steps: new Map()}).steps.keys()], null); };
+  const sync = () => { const v = (q(d, "[name=ug]:checked") || {}).value; for (const [k, on] of [[".ugA", v === "target"], [".ugB", v === "mode"]]) { const g = q(d, k); g.style.opacity = on ? "" : ".5"; g.querySelectorAll("input,select").forEach(x => { x.disabled = !on; }); } };
+  q(d, "#ugC").onchange = steps; q(d, "#ugM").onchange = modes; steps(); modes(); d.querySelectorAll("[name=ug]").forEach(x => x.onchange = sync);
+  const first = q(d, "[name=ug]:not([disabled])"); if (first) first.checked = true; sync();
+  return d;
+}
+// ETABS 23.2's own form of it (pictures and saves of 2027-01-02, forms-054): the two changes need the run's results, each says so in its note,
+// and one does not follow the other before the original geometry is back.
+async function etaGeometryForm() {
+  const rows = engine.res ? sapGeometryRows() : new Map(), known = new Set((((await hmAnalysis()) || {}).cases_to_run || []).map(c => c.name)), st = (await hmRun("modify_undeformed_geometry", {how: "state"}, true)).result || {}, state = st.type || "None";
+  const cases = [...rows].filter(([n, r]) => !r.mode && known.has(n)).map(([n]) => n), modal = [...rows].filter(([n, r]) => r.mode && known.has(n)).map(([n]) => n), mu = modelU().length;
+  const isT = state === "Target Displacement", isM = state === "Scaled Mode Shape", offT = !cases.length || isM, offM = !modal.length || isT;
+  const now = isT ? `Target Displacement &nbsp; Load Case: ${esc(st.case || "")} &nbsp; Scale Factor:${esc(String(st.scale))}` : isM ? `Scaled Mode Shape &nbsp; Load Case: ${esc(st.case || "")} &nbsp; Mode: ${esc(String(st.mode))} &nbsp; Maximum Displacement: ${esc(String(+(+st.max_displacement).toPrecision(8)))} ${esc(mu)}` : "None";
+  const radio = (v, text, off, notes) => `<label style="display:block;margin:10px 0 4px" class="${off ? "dis" : ""}"><input type="radio" name="ug" value="${v}" ${off ? "disabled" : ""}> ${text}</label>${(notes || []).filter(Boolean).map(n => `<div style="margin-left:40px">Note: &nbsp;${n}</div>`).join("")}`, grid = 'style="display:grid;grid-template-columns:200px 150px 30px;gap:6px 10px;margin:8px 0 0 40px;align-items:center"';
+  const d = dialog("Modify Undeformed Geometry", `<fieldset><legend>Current Undeformed Geometry Modification Type</legend><div style="padding:2px 14px">${now}</div></fieldset><fieldset><legend>Undeformed Geometry Modification Options</legend>
+      ${radio("target", "Target Displacement -- Revise Original Joint Coordinates by Subtracting Displacements Obtained From this Case", offT, [!cases.length && "No static linear or nonlinear load case results are available for setting a target displacement.", isM && "The scaled mode shape option is active. Reinstate original geometry to set a target displacement."])}
+      <div ${grid} class="ugA"><span>Load Case</span><select id="ugC">${opts(cases, cases[0])}</select><span></span><span class="ugSl">Step</span><select id="ugS" class="ugSl"></select><span class="ugSl"></span><span>Scale Factor for Displacements</span><input id="ugF" value="1"><span></span></div>
+      ${radio("mode", "Scaled Mode Shape -- Modify Original Geometry Based on the Shape of this Mode", offM, [!modal.length && "No modal or buckling load case results are available for setting a scaled mode shape.", isT && "The target displacement option is active. Reinstate original geometry to set a scaled mode shape."])}
+      <div ${grid} class="ugB"><span>Load Case</span><select id="ugM">${opts(modal, modal[0])}</select><span></span><span>Mode</span><select id="ugN"></select><span></span><span>Maximum Displacement</span><input id="ugX" value=""><span>${esc(mu)}</span>
+        <span>Direction</span><span style="grid-column:2/4">${["X", "Y", "Z", "Resultant"].map(x => `<label style="margin-right:14px"><input type="radio" name="ugW" value="${x}" ${x === "Resultant" ? "checked" : ""}> ${x}</label>`).join("")}</span></div>
+      ${radio("reinstate", "Reinstate Original Undeformed Geometry", state === "None")}</fieldset>`,
+    [["OK", async d => {
+      const how = (q(d, "[name=ug]:checked") || {}).value; if (!how) return true;
+      const args = {how};
+      if (how === "target") { const c = q(d, "#ugC").value, f = +q(d, "#ugF").value; if (!isFinite(f) || f === 0) { formError(d, "The scale factor is a number other than 0."); return false; } Object.assign(args, {case: c, scale: f, displacements: rows.get(c).steps.get(q(d, "#ugS").value)}); }
+      if (how === "mode") { const c = q(d, "#ugM").value, s = q(d, "#ugN").value, x = +q(d, "#ugX").value; if (!isFinite(x) || x === 0) { formError(d, "Give the maximum displacement."); return false; } Object.assign(args, {case: c, mode: +s, max_displacement: x, direction: q(d, "[name=ugW]:checked").value, displacements: rows.get(c).steps.get(s)}); }
+      const j = await hmRun("modify_undeformed_geometry", args, true); if (!j.ok) { formError(d, j.error); return false; }
+      const r = j.result || {};
+      if (engine.res) engineClear();
+      setTimeout(() => hmSay(`${r.joints_moved} joint${r.joints_moved === 1 ? "" : "s"} moved, ${(+r.largest_move || 0).toPrecision(4)} ${mu} at most. ${how === "reinstate" ? "The original geometry is back." : "Run the analysis again."}`), 60);
     }], ["Cancel"]], {width: 620});
   const steps = () => { const s = [...(rows.get(q(d, "#ugC").value) || {steps: new Map()}).steps.keys()]; q(d, "#ugS").innerHTML = opts(s, s[s.length - 1]); d.querySelectorAll(".ugSl").forEach(x => { x.style.display = s.length < 2 ? "none" : ""; }); };
   const modes = () => { q(d, "#ugN").innerHTML = opts([...(rows.get(q(d, "#ugM").value) || {steps: new Map()}).steps.keys()], null); };
@@ -28022,6 +28055,9 @@ async function etaWallHingeLayout(r, mats) {
   // the left ("*" on a new row), the Start/Top row's open cells pale yellow and the End/Bottom row's pale cyan.
   // tone: "y", "c" or "" per row; star: the rows that are a grid's new row.
   const gd = (cols, rows, tone = [], star = []) => `<table class="list wlG" style="width:100%"><tr><th style="width:12px;padding:0"></th>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${rows.map((rr, i) => `<tr class="${tone[i] ? "wl" + tone[i] : ""}"><td style="width:12px;padding:0 2px;background:#f0f0f0;text-align:center">${star[i] ? "*" : ""}</td>${rr.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table>`;
+  // The Additional Individual Bars, a row each and an empty one for the next (WH2 of ETABS 23.2, 2027-01-02): material; distance; area.
+  const added = String(r.AddedBars || "").split("|").filter(x => x).map(x => { const p = x.split(";"); return [p.slice(0, -2).join(";"), S(p[p.length - 2]), String(+(p[p.length - 1] / (+M(1)) ** 2).toPrecision(8))]; }).concat([["", "", ""]]);
+  const addRow = ([m, x, v]) => [`<select class="wlAm">${opts(["", ...mats], m)}</select>`, `<input class="wlAd" value="${esc(x)}">`, `<input class="wlAa" value="${esc(v)}">`];
   return new Promise(done => {
     const d = dialog("Wall Hinge Reinforcement", `${etaCss}<style>.wlG tr.wly input:not([readonly]),.wlG tr.wly select:not(.wlSt){background:#ffffe1}.wlG tr.wlc input:not([readonly]),.wlG tr.wlc select:not(.wlSt){background:#e1ffff}</style><div class="etaF"><div style="display:grid;grid-template-columns:230px 1fr;gap:8px">
       <div><fieldset><legend>Wall Design Type</legend><label><input type="radio" name="wlT" value="Pier" ${sp ? "" : "checked"}> Pier</label><label><input type="radio" name="wlT" value="Spandrel" ${sp ? "checked" : ""}> Spandrel</label></fieldset>
@@ -28039,7 +28075,7 @@ async function etaWallHingeLayout(r, mats) {
             [st("Start"), `<select id="wlSbS">${bar(r.ShearBarSizeS, "#5")}</select>`, cell("wlSsS", S(r.ShearBarSpacingS) || "6"), yn("wlScS", r.ShearRebarConfinedS || "Yes")],
             [st("Center"), `<select id="wlSbC">${bar(r.ShearBarSizeC, "#5")}</select>`, cell("wlSsC", S(r.ShearBarSpacingC) || "12"), yn("wlScC", r.ShearRebarConfinedC || "No")],
             [st("End"), `<select id="wlSbE">${bar(r.ShearBarSizeE, "#5")}</select>`, cell("wlSsE", S(r.ShearBarSpacingE) || "6"), yn("wlScE", r.ShearRebarConfinedE || "Yes")]], ["y", "", "c"])}</div>
-          <div><b style="color:var(--fblue);font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${gd(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], [[`<select>${opts(["", ...mats], "")}</select>`, "<input>", "<input>"]], [], [1])}</div></div>
+          <div><b style="color:var(--fblue);font-weight:normal">Flexural Detail (Additional Individual Bars)</b>${gd(["Material", `Distance (${s.unit})`, `Area (${s.unit}2)`], added.map(addRow), [], added.map((x, i) => i === added.length - 1))}</div></div>
         <div class="wlS" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><b style="color:var(--fblue);font-weight:normal">Flexural Detail</b>${gd(["Location", "Bar Size", "Number of Bars", `Cover to Centroid (${s.unit})`], [
             [st("Top"), `<select id="wlTb">${bar(r.FlexBarSizeT, "#8")}</select>`, cell("wlTn", r.FlexNumBarsT || "12"), cell("wlTc", S(r.CoverToCenterT) || "3.625")],
             [st("Bottom"), `<select id="wlBb">${bar(r.FlexBarSizeB, "#8")}</select>`, cell("wlBn", r.FlexNumBarsB || "12"), cell("wlBc", S(r.CoverToCenterB) || "3.625")]], ["y", "c"])}</div>
@@ -28051,6 +28087,10 @@ async function etaWallHingeLayout(r, mats) {
         if (pier) {
           for (const id of ["wlC", "wlZS", "wlZE", "wlFsC", "wlSsS", "wlSsC", "wlSsE"]) if (!(num(id) > 0)) bad.push(id);
           for (const id of ["wlFnS", "wlFnE"]) if (!(Number.isInteger(num(id)) && num(id) >= 0)) bad.push(id);
+          const more = [...d.querySelectorAll(".wlAm")].map(m => { const tr = m.closest("tr"); return [m.value, q(tr, ".wlAd").value.trim(), q(tr, ".wlAa").value.trim()]; }).filter(x => x[0]);
+          if (more.some(x => !(+x[1] >= 0) || x[1] === "" || !(+x[2] > 0))) { formError(d, "Each additional bar has a distance and an area over 0."); return false; }
+          if (num("wlZS") + num("wlZE") > num("wlL") + 1e-6) { formError(d, "The two zones together are not longer than the wall."); return false; }
+          row.AddedBars = more.map(x => x[0] + ";" + M(x[1]) + ";" + +(x[2] * (+M(1)) ** 2).toPrecision(8)).join("|");
           Object.assign(row, {ClearCover: M(v("wlC")), StartZoneSize: M(v("wlZS")), EndZoneSize: M(v("wlZE")), FlexBarSizeS: v("wlFbS"), FlexNumBarsS: v("wlFnS"), FlexBarSizeC: v("wlFbC"), FlexBarSpacingC: M(v("wlFsC")), FlexBarSizeE: v("wlFbE"), FlexNumBarsE: v("wlFnE"),
             ShearBarSizeS: v("wlSbS"), ShearBarSpacingS: M(v("wlSsS")), ShearRebarConfinedS: v("wlScS"), ShearBarSizeC: v("wlSbC"), ShearBarSpacingC: M(v("wlSsC")), ShearRebarConfinedC: v("wlScC"), ShearBarSizeE: v("wlSbE"), ShearBarSpacingE: M(v("wlSsE")), ShearRebarConfinedE: v("wlScE")});
         } else {
@@ -28070,8 +28110,11 @@ async function etaWallHingeLayout(r, mats) {
       d.querySelectorAll(".wlP").forEach(x => x.style.display = pier ? "" : "none"); d.querySelectorAll(".wlS").forEach(x => x.style.display = pier ? "none" : "");
     };
     // The greyed Center Number of Bars: the centre zone (Length less the two zones) over the centre spacing, as ETABS
-    // fills it (288 in less 48 and 48, at 12 in: 16, picture Reinforcement for Wall Hinge 7).
-    const nC = () => { const c = +q(d, "#wlL").value - +q(d, "#wlZS").value - +q(d, "#wlZE").value, sp = +q(d, "#wlFsC").value; q(d, "#wlFnC").value = c > 0 && sp > 0 ? Math.floor(c / sp + 1e-9) : ""; };
+    // fills it (288 in less 48 and 48, at 12 in: 16, picture Reinforcement for Wall Hinge 7; 3500 mm at 300: 12, WH2).
+    const nC = () => { const c = +q(d, "#wlL").value - +q(d, "#wlZS").value - +q(d, "#wlZE").value, sp = +q(d, "#wlFsC").value; q(d, "#wlFnC").value = c > 0 && sp > 0 ? Math.ceil(c / sp - 1e-6) : ""; };
+    // A row given a material brings the next empty one.
+    const grow = () => { const last = [...d.querySelectorAll(".wlAm")].pop(); last.onchange = () => { if (!last.value) return; const tr = last.closest("tr"), next = tr.cloneNode(true); next.querySelectorAll("input,select").forEach(x => x.value = ""); tr.cells[0].textContent = ""; tr.after(next); last.onchange = null; grow(); }; };
+    grow();
     ["#wlZS", "#wlZE", "#wlFsC"].forEach(id => q(d, id).addEventListener("input", nC)); nC();
     d.querySelectorAll("[name=wlT]").forEach(x => x.onchange = draw); draw();
   });

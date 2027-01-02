@@ -259,7 +259,52 @@ static class OlderVersionTests
             Check(units[6] == "KN, m, C" && units[4] == "Kip, ft, F" && units[12] == "Tonf, m, C", string.Join("; ", units.Values));
         });
 
+        yield return ("older versions: SAP2000's design preferences of 20 to 25.1 are the newest ones with whole pieces missing, and each value is found at its own place", () =>
+        {
+            // The lengths SAP2000's own files have, by format (2027-01-02).
+            var lengths = new (string Record, int Newest, (int Format, int Length)[] Files)[]
+            {
+                ("SteelPreferences", 1206, [(9, 1202), (8, 1198), (7, 1166), (6, 1166), (5, 1158), (4, 1142)]),
+                ("ConcretePreferences", 1093, [(16, 1065), (15, 1061), (13, 1041), (12, 1013), (11, 1009), (10, 981), (7, 917)]),
+                ("AluminumPreferences", 461, [(4, 449), (3, 441), (2, 325)]),
+                ("ColdFormedPreferences", 481, [(3, 477), (2, 401), (1, 285)]),
+            };
+            foreach (var (record, newest, files) in lengths)
+                foreach (var (format, length) in files)
+                {
+                    var gaps = SdbOlderDesign.Missing(record, format, length, newest) ?? throw new Exception($"{record} format {format} is not {length} bytes");
+                    var own = Enumerable.Range(0, length).Select(i => (byte)(i % 251 + 1)).ToArray();
+                    var wide = SdbOlderDesign.Widened(own, gaps);
+                    Check(wide.Length == newest, $"{record} {format}: {wide.Length}");
+                    for (var at = 0; at < newest; at++)
+                        Check(SdbOlderDesign.OwnPlace(at, gaps) is var place && (place < 0 ? wide[at] == 0 : wide[at] == own[place]), $"{record} {format}, byte {at}");
+                }
+            Check(SdbOlderDesign.Missing("ConcretePreferences", 9, 965, 1093) is null, "SAP2000 21.0's concrete list has pieces no file has shown: it is named, not guessed");
+        });
+
         if (Environment.GetEnvironmentVariable("CPM_OLD_VERSIONS") is not { Length: > 0 } folder) yield break;
+        // A frame's design overwrite written into the file of its own version, and the design preferences and every other overwrite as they were.
+        foreach (var path in Directory.EnumerateFiles(folder, "*.sdb").Order(StringComparer.Ordinal))
+            yield return ($"older versions: {Path.GetFileName(path)}, a frame's design overwrite is written in the file's own version and read back", () =>
+            {
+                static Dictionary<string, string> Design(ProgramFile f) => CsiProMax.CsiTables.CsiTableText.Parse(SdbModel.S2k(f).Text)
+                    .Where(t => t.Key.StartsWith("OVERWRITES - ", StringComparison.Ordinal) || t.Key.StartsWith("PREFERENCES - ", StringComparison.Ordinal))
+                    .SelectMany(t => t.Value.SelectMany((r, i) => r.Select(c => ($"{t.Key}|{(t.Key[0] == 'O' ? r.GetValueOrDefault("Frame") : i.ToString())}|{c.Key}", c.Value)))).GroupBy(x => x.Item1).ToDictionary(g => g.Key, g => g.Last().Value);
+                var file = ProgramFile.Read(path);
+                var before = Design(file);
+                foreach (var kind in new[] { "STEEL", "CONCRETE", "ALUMINUM", "COLD FORMED" })
+                {
+                    var factor = before.Keys.FirstOrDefault(k => k.StartsWith($"OVERWRITES - {kind} DESIGN", StringComparison.Ordinal) && k.Split('|')[2] is "RLLF" or "LLRF");
+                    if (factor is null) continue;
+                    var model = ProgramModel.Open(path);
+                    var edits = new SdbEdits(model);
+                    edits.ClearResults();
+                    edits.SetFrameOverwrites(SapDesign.Kinds.First(k => k.Kind.Equals(kind, StringComparison.OrdinalIgnoreCase)).Kind, factor.Split('|')[1], new Dictionary<string, string> { [factor.Split('|')[2]] = "0.625" });
+                    var after = Design(ProgramFile.Read(model.Write()));
+                    var wrong = before.Keys.Union(after.Keys).Where(k => k == factor ? after.GetValueOrDefault(k) != "0.625" : before.GetValueOrDefault(k) != after.GetValueOrDefault(k)).ToList();
+                    Check(wrong.Count == 0, string.Join("; ", wrong.Take(5).Select(k => $"{k}: {before.GetValueOrDefault(k)} | {after.GetValueOrDefault(k)}")));
+                }
+            });
         foreach (var path in Directory.EnumerateFiles(folder).Where(ProgramModelOpen.Takes).Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(path);

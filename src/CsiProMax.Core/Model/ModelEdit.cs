@@ -75,7 +75,7 @@ public static class ModelEdit
             Lines =
             [
                 ["TYPE", "\"Concrete\"", "GRADE", E2kText.Quote(name), "WEIGHTPERVOLUME", E2kText.Number(weightPerVolume)],
-                ["SYMTYPE", "\"Isotropic\"", "E", E2kText.Number(elasticModulus), "U", "0.2", "A", "0.0000099"],
+                ["SYMTYPE", "\"Isotropic\"", "E", E2kText.Number(elasticModulus), "U", "0.2", "A", E2kText.Number(9.9e-6 * ModelUnits.TempC(m.Units.Temperature))], // 9.9E-6 a degree Celsius is 5.5E-6 a degree Fahrenheit (2027-01-02)
                 ["FC", E2kText.Number(fc)],
             ],
         };
@@ -183,10 +183,19 @@ public static class ModelEdit
         var assign = m.LineOn(line.Label, story);
         if (assign is null)
         {
-            m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind, m.Units)] });
+            m.LineAssigns.Add(assign = new LineAssign { Label = line.Label, Story = story, Extra = [LineAssignDefaults(kind, m)] });
         }
         assign.Section = section;
         return assign;
+    }
+
+    /// <summary>The same for a model's own program: ETABS puts a new beam at insertion point 8 (top center), SAP2000 every new frame at 10 (centroid). Beams drawn
+    /// in a SAP2000 model got ETABS's 8, which moves the beam down by half its depth in the analysis (F128's file, 2027-01-02).</summary>
+    public static List<string> LineAssignDefaults(LineKind kind, StructuralModel m)
+    {
+        var words = LineAssignDefaults(kind, m.Units);
+        if (m.Target == ProgramOptions.Sap2000 && words.IndexOf("CARDINALPT") is var at and >= 0) words.RemoveRange(at, 2);
+        return words;
     }
 
     /// <summary>The same in the model's own length unit: a beam's 0.5 m station spacing is 500 in a model in millimetres,

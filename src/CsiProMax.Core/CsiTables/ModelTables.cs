@@ -768,7 +768,7 @@ public static class ModelTables
                     var line = m.Line(x.Label) ?? throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame '{x.Label}' in {Frames}.");
                     if (x.Section.Length > 0 && !x.Section.Equals("None", StringComparison.OrdinalIgnoreCase) && !m.FrameSections.Exists(s => s.Name == x.Section)) throw new ArgumentException($"{r.Name}, row {x.Row}: there is no frame section '{x.Section}'.");
                     if (m.StoryIndex(x.Story) < Math.Abs(line.StoriesBelowI)) throw new ArgumentException($"{r.Name}, row {x.Row}: {x.Label} hangs {line.StoriesBelowI} story below {x.Story}, under the base.");
-                    var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m.Units)] };
+                    var a = m.LineOn(x.Label, x.Story) ?? new LineAssign { Label = x.Label, Story = x.Story, Extra = [ModelEdit.LineAssignDefaults(line.Kind, m)] };
                     a.Section = x.Section.Length > 0 ? x.Section : null;
                     assigns.Add(a);
                 }

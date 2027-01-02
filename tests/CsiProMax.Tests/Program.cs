@@ -760,6 +760,16 @@ Test("pack: it is saved in the model's own folder, beside the model file", () =>
     finally { OfflineEtabs.DefaultFolder = before; if (Directory.Exists(root)) Directory.Delete(root, true); }
 });
 
+Test("modeler: a new material's thermal expansion is a degree of the model's own temperature", () =>
+{
+    foreach (var (unit, a) in new[] { ("C", 9.9e-6), ("F", 5.5e-6) })
+    {
+        var m = new StructuralModel { Units = new() { Force = "KIP", Length = "IN", Temperature = unit } };
+        var first = ModelEdit.AddConcrete(m, "C1", 4, 3600, 8.7e-5).Number("A");
+        Check(first is { } x && Math.Abs(x - a) < 1e-12, $"{unit}: {first}");
+    }
+});
+
 Test("modeler: a building is modelled with no ETABS and saved as an ETABS text file", () =>
 {
     var folder = Path.Combine(Path.GetTempPath(), "cpm-modeler-" + Guid.NewGuid().ToString("N"));

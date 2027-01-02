@@ -62,7 +62,9 @@ public sealed partial class SdbEdits
 
     /// <summary>The blocks of a frame with nothing of the user's under this code: what one save of the kind has, with the preferences'
     /// values and the few numbers SAP2000 fills in another way for some codes.</summary>
-    byte[][] FreshOverwrite(string kind, string code, (string Record, int Length) own)
+    byte[][] FreshOverwrite(string kind, string code, (string Record, int Length) own) => FreshOverwrite(root, kind, code, own);
+
+    internal static byte[][] FreshOverwrite(Value root, string kind, string code, (string Record, int Length) own)
     {
         bool Is(params string[] codes) => codes.Any(c => code.StartsWith(c, StringComparison.OrdinalIgnoreCase));
         byte[][] of = kind == "Aluminum" && Is("AA") ? [NewAluminumOverwriteAa] : OverwriteShape(kind).Fresh;
@@ -76,7 +78,9 @@ public sealed partial class SdbEdits
             // The program's own frame type, by its number in the code's list (DS67, DS68, DS71, DS81).
             if ((Is("AS 3600-2018") ? 2 : Is("AS 3600", "Chinese") ? 3 : Is("Indian IRC") ? 4 : 1) is > 1 and var type) BinaryPrimitives.WriteInt32LittleEndian(fresh[0].AsSpan(8), type);
         }
-        if (root.Field(own.Record)?.Items?.FirstOrDefault(x => x.Kind == Kind.Raw)?.Bytes is not { } preferences || preferences.Length != own.Length) return fresh;
+        if (root.Field(own.Record) is not { } record || record.Items?.FirstOrDefault(x => x.Kind == Kind.Raw)?.Bytes is not { } preferences) return fresh;
+        if (SdbOlderDesign.Missing(own.Record, record.Format, preferences.Length, own.Length) is { } gaps) preferences = SdbOlderDesign.Widened(preferences, gaps);
+        if (preferences.Length != own.Length) return fresh;
         foreach (var (item, block, at) in FromPreferences.GetValueOrDefault(kind) ?? [])
             if (SapDesign.PlaceOf(kind, 'P', code, item) is not { } p) continue;
             else if (p.Type == 'D' && BitConverter.ToDouble(preferences, p.At) is > 0 and var v && SapDesign.Sane(v)) Number(block, at, v);
@@ -107,6 +111,15 @@ public sealed partial class SdbEdits
         _ => null,
     };
 
+    /// <summary>A design overwrite of any version: the frame's place and the newest blocks. For an older record (SdbOlderDesign) they are worked out from its own
+    /// values, and Stretches says where each is in it; null for a shape not learnt.</summary>
+    internal static (long Frame, byte[][] Blocks, int[] At, List<SdbOlderDesign.Stretch>? Stretches)? OverwriteOf(string kind, Value o, byte[][] fresh)
+    {
+        if (OverwriteBlocks(o) is var (frame, blocks, at)) return (frame, blocks, at, null);
+        if (!OlderOverwrite(kind, o) || SdbOlderDesign.Blocks(kind, o, fresh) is not { } worked) return null;
+        return (o.Items![0].Number, worked, [], SdbOlderDesign.Stretches(kind, o));
+    }
+
     /// <summary>The design section of every design overwrite: the frame's place, the bytes it stands in and where in them. It is the frame's
     /// own section's place while SAP2000 chooses it, and minus the place of one the user chose.</summary>
     List<(long Frame, Value Raw, int At)> OverwriteSections()
@@ -114,10 +127,14 @@ public sealed partial class SdbEdits
         var all = new List<(long, Value, int)>();
         foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
             foreach (var o in Nested(root, kind.Overwrites)?.Items ?? [])
-                if (OverwriteBlocks(o) is { } x) all.Add((x.Frame, o.Items![x.At[0]], OverwriteShape(kind.Kind).Section));
-                else if (OlderOverwrite(kind.Kind, o)) all.Add((o.Items![0].Number, o.Items[1], kind.Kind == "Concrete" ? 0 : OverwriteShape(kind.Kind).Section));
+                if (OverwriteSectionOf(kind.Kind, o) is { } one) all.Add(one);
         return all;
     }
+
+    /// <summary>Where one design overwrite, of any version, keeps its design section; null for a shape not learnt.</summary>
+    static (long Frame, Value Raw, int At)? OverwriteSectionOf(string kind, Value o) =>
+        OverwriteBlocks(o) is { } x ? (x.Frame, o.Items![x.At[0]], OverwriteShape(kind).Section)
+        : OlderOverwrite(kind, o) ? (o.Items![0].Number, o.Items[1], kind == "Concrete" ? 0 : OverwriteShape(kind).Section) : null;
 
     static int OverwriteSection((long Frame, Value Raw, int At) o) => o.Raw.Kind == Kind.Int32 ? (int)o.Raw.Number : BinaryPrimitives.ReadInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At));
 
@@ -206,22 +223,14 @@ public sealed partial class SdbEdits
     static bool OlderOverwrite(string kind, Value o) => o.Class == OverwriteShape(kind).Class && o.Format < OverwriteShape(kind).Format && o.Items is [{ Kind: Kind.Int32 }, _, ..];
 
     /// <summary>A record with nothing of the user's in an older file's own format. Each stretch of values of the older record is the start of the newest one's
-    /// (the steel ones of 23 to 26.0 and a 25.1 file's 57 frames, equal byte for byte; concrete ones before 24 lack two whole numbers at byte 112; seen
-    /// 2027-01-02). Without one SAP2000 26.3 says "an indexing error in the Steel Design Overwrites was detected and corrected" when it opens the file.</summary>
+    /// with the pieces its version lacks left out (SdbOlderDesign; until then the steel ones of 20 and 21 were filled as if none was missing, 2027-01-02). Without one SAP2000 26.3 says "an indexing error in the Steel Design Overwrites was detected and corrected" when it opens the file.</summary>
     static Value FreshOlderOverwrite(string kind, Value like, int frame, byte[][] fresh)
     {
-        var all = fresh[0];
-        byte[][] parts = kind switch
-        {
-            "Steel" => [all[..264], fresh[1][BeforeSecond..(BeforeSecond + BeforeLists)], fresh[1][^28..]],
-            "Concrete" => [like.Format < 8 ? [.. all[4..116], .. all[124..324]] : all[4..324], all[^336..]],
-            "Aluminum" => [all[..436], all[456..]],
-            _ => [all[..456], all[476..]],
-        };
         var one = Clone(like);
         var items = one.Items!;
         items[0].Number = frame;
         var (part, at) = (0, 0);
+        var stretches = SdbOlderDesign.Stretches(kind, like) ?? throw NoTemplate($"a {kind.ToLowerInvariant()} design overwrite of format {like.Format}");
         for (var i = 1; i < items.Count; i++)
         {
             var v = items[i];
@@ -240,8 +249,8 @@ public sealed partial class SdbEdits
                 continue;
             }
             var size = v.Kind == Kind.Raw ? v.Bytes.Length - v.Pad : v.Kind == Kind.Double ? 8 : v.Kind == Kind.Int32 ? 4 : 0;
-            if (size == 0 || part >= parts.Length || at + size > parts[part].Length) throw NoTemplate($"a {kind.ToLowerInvariant()} design overwrite of format {like.Format}");
-            var bytes = parts[part][at..(at + size)];
+            var bytes = new byte[size];
+            foreach (var s in stretches.Where(s => s.Item == i)) fresh[s.Block].AsSpan(s.At, s.Length).CopyTo(bytes.AsSpan(s.Own));
             if (v.Kind == Kind.Int32) v.Number = BinaryPrimitives.ReadInt32LittleEndian(bytes); else v.Bytes = [.. bytes, .. new byte[v.Pad]];
             at += size;
         }
@@ -359,7 +368,7 @@ public sealed partial class SdbEdits
             // SAP2000 keeps IRC 112's minor curvature factor at two places and reads the second (DS81, 2026-12-24).
             if (kind == "Concrete" && item.Name == "KcMinor" && p.At == 718) changes.Add((p with { At = 710 }, b));
         }
-        var record = holder?.Items?.Find(o => OverwriteBlocks(o) is { } x && x.Frame == place);
+        var record = holder?.Items?.Find(o => OverwriteBlocks(o) is { } x ? x.Frame == place : OlderOverwrite(kind, o) && o.Items![0].Number == place);
         if (record is null)
         {
             // Field 52 is the frame's design (1 steel, 2 concrete, 7 aluminum, 8 cold formed, 9 none), 53 its place in that design's list.
@@ -376,6 +385,14 @@ public sealed partial class SdbEdits
             EveryFrameOfTheDesign(kind, holder, frames, fresh);
             Count(holder);
             if (steel) MarkSteelOverwrites(root);
+        }
+        if (OverwriteBlocks(record) is null && OlderOverwrite(kind, record))
+        {
+            // An older version's record keeps its own shape; a value its version has no place for can't be kept in its file.
+            foreach (var (p, bytes) in changes)
+                if (!SdbOlderDesign.Write(kind, record, p.Block, p.At, bytes) && !bytes.AsSpan().SequenceEqual(fresh[p.Block].AsSpan(p.At, bytes.Length)))
+                    throw Refused($"frame {frame}'s {kind.ToLowerInvariant()} design overwrite {items.FirstOrDefault(i => SapDesign.PlaceOf(kind, 'O', code, i.Name) is { } q && q.Block == p.Block && q.At == p.At)?.Name}: the SAP2000 version of this file has no such value");
+            return;
         }
         var blocks = OverwriteBlocks(record) ?? throw NoTemplate($"a {kind.ToLowerInvariant()} design overwrite of the shape SAP2000 26.3 saved");
         foreach (var group in changes.GroupBy(c => c.At.Block))
@@ -398,7 +415,8 @@ public sealed partial class SdbEdits
         var place = List("Frames").FindIndex(x => x.Items![0].Text == frame) + 1;
         var its = List("Frames")[place - 1].Items!;
         if ((its[FOverwrite].Number == 2 ? DesignOf(its[FSection].Number) : its[FOverwrite].Number) == 1) SetFrameOverwrites("Steel", frame, new Dictionary<string, string>());
-        if (Nested(root, "SteelOverwrites")?.Items?.Exists(o => OverwriteBlocks(o) is { } x && x.Frame == place) == true) SapBracing.Set(Nested(root, "SteelOverwrites")!.Items!.First(o => OverwriteBlocks(o) is { } x && x.Frame == place), braces);
+        if (Nested(root, "SteelOverwrites")?.Items?.Exists(o => OverwriteBlocks(o) is { } x && x.Frame == place || OlderOverwrite("Steel", o) && o.Items![0].Number == place) == true)
+            SapBracing.Set(Nested(root, "SteelOverwrites")!.Items!.First(o => OverwriteBlocks(o) is { } x ? x.Frame == place : o.Items![0].Number == place), braces);
         // SAP2000 keeps the same braces a second time, in one list for the model (K1, 2026-12-30).
         var list = root.Field("BR")?.Field("LateralBraces") ?? throw NoTemplate("the model's list of lateral braces");
         list.Items ??= [];
