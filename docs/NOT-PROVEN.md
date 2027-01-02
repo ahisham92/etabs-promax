@@ -983,7 +983,10 @@ read as their forms showed them.
   saved them unchanged, with no message. The spectra on its form are SAP2000's own drawing: they stay empty until an input is changed and Match
   Time History is pressed there. One with a frequency range of its own
   (MATCH1, 0.5 to 10 cyc/s, 2027-01-02) reads with its range and all 1,501 points. SAP2000 leaves a matched function out of the .$2k it writes, so in our .s2k
-  it is a user time history with the same points, and the file's notes say so. The points the Engine itself makes are by its own matching, not SAP2000's.
+  it is a user time history with the same points, and the file's notes say so. Matched in the Engine with both boxes
+  on Program Default, in the frequency domain, the points are SAP2000's within 0.0001 g at all 1,501 (M1 and MATCH1, the largest 0.65 g). Not compared: the same rule
+  with a target or a record of the engineer's own, matching in the time domain (the Engine's own way), and ETABS's form, which has the same defaults here. Ss 2.2811 and S1 0.9453 of SAP2000's
+  default target are worked out from its points; its note names only the code, the zip code and the site class.
 - SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.
 
 ## A new model's .EDB and .SDB
