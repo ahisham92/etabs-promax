@@ -2877,7 +2877,7 @@ function sapDesignInfo(o) {
   const fixed = (v, n) => String(v).slice(0, n).padStart(n), every = beam ? null : sapEachCombo(it), rows = (every || it.rows).filter(r => steel ? val(r, "combo") : val(r, "pmmarea", "ftoparea", "fbotarea", "vrebar", "vmajrebar", "pmmratio")), pmm = it.rows.filter(r => val(r, "pratio", "mmajratio") && val(r, "combo")), list = steel && pmm.length ? pmm : rows;
   const shears = it.rows.find(r => val(r, "vmajorratio", "vmajratio")), head = steel ? ["COMBO     STATION /----MOMENT INTERACTION CHECK-----//-MAJ-SHR---MIN-SHR-/", "ID            LOC   RATIO   =    AXL + B-MAJ + B-MIN     RATIO     RATIO"] : beam ? ["COMBO     STATION        TOP     BOTTOM      SHEAR", "ID            LOC      STEEL      STEEL      STEEL"] : ["COMBO     STATION  LONGITUDINAL   MAJOR SHEAR   MINOR SHEAR", "ID            LOC REINFORCEMENT REINFORCEMENT REINFORCEMENT"];
   const line = r => { const c = (val(r, "combo", "pmmcombo", "ftopcombo", "vmajcombo", "vcombo") || "").slice(0, 9).padEnd(9) + fixed(sapVal(at(r)), 8);
-    if (steel) { const err = sapErr({...it, rows: [r]}), axial = +val(r, "pr", "p", "pu"); if (err && !/^section overstressed/i.test(err)) return c + " " + err; return c + fixed(sapVal(val(r, "totalratio", "ratio")), 8) + (axial > 0 ? "(T)" : "(C)") + " = " + fixed(sapVal(val(r, "pratio")), 7) + " +" + fixed(sapVal(val(r, "mmajratio")), 6) + " +" + fixed(sapVal(val(r, "mminratio")), 6) + fixed(sapVal(shears && val(shears, "vmajorratio", "vmajratio")), 10) + fixed(sapVal(shears && val(shears, "vminorratio", "vminratio")), 10); }
+    if (steel) { const err = sapErr({...it, rows: [r]}), axial = +val(r, "pr", "p", "pu"), ratio = v => isNum(v) && Math.abs(+v) < 1e-3 ? sapVal(+(+v).toFixed(3)) : sapVal(v) /* 5.628E-04 was cut to "5.628E-0" */; if (err && !/^section overstressed/i.test(err)) return c + " " + err; return c + fixed(ratio(val(r, "totalratio", "ratio")), 8) + (axial > 0 ? "(T)" : "(C)") + " = " + fixed(ratio(val(r, "pratio")), 7) + " +" + fixed(ratio(val(r, "mmajratio")), 6) + " +" + fixed(ratio(val(r, "mminratio")), 6) + fixed(ratio(shears && val(shears, "vmajorratio", "vmajratio")), 10) + fixed(ratio(shears && val(shears, "vminorratio", "vminratio")), 10); }
     return beam ? c + [["ftoparea", "astop"], ["fbotarea", "asbot"], ["vrebar"]].map(n => fixed(sapVal(val(r, ...n)), 11)).join("") : c + [["pmmarea", "pmmratio"], ["vmajrebar"], ["vminrebar"]].map(n => fixed(sapVal(val(r, ...n)), 14)).join(""); };
   if (!list.length) return false; const word = {steel: "Steel Stress Check", aluminum: "Aluminum Stress Check", coldformed: "Cold Formed Steel Stress Check"}[it.fam] || (beam ? "Concrete Beam Design" : "Concrete Column Design"), sec = first("designsect") || o.section || "", live = !!window.cpmLive, box = v => `<input value="${esc(v)}" disabled style="width:140px">`;
   const sheets = steel ? [["Details", ""]] : beam ? [["Summary", "Summary"], ["Flex. Details", "Flexural Details"], ["Shear Details", "Shear Details"]] : [["Summary", "Summary"], ["Flex. Details", "Flexural Details"], ["Shear Details", "Shear Details"], ["Interaction", sapSurface(sec) ? "Interaction" : null], ["Joint Shear", "Joint Shear Details"], ["B/C Details", "Beam/Column Capacity Ratio"]];
@@ -3561,7 +3561,13 @@ function readMesh() {
     for (const r of t.rows) { const n = js.map(i => runName("p", r[i] ?? "")); if (!n.every(x => at(x))) continue; for (const q of solidSides) { const k = runName("a", r[o]) + "\u0001" + q.join(), el = [0, 1, 3, 2].map(i => n[q[i] - 1]); el.elm = en >= 0 ? String(r[en]) : ""; if (!meshOf.has(k)) meshOf.set(k, []); meshOf.get(k).push(el); } }
   }
   meshList = [...meshPts.keys()];
+  // A member that ends between two stories (SAP2000's columns in two parts, DM) has no joint of the model at that end: the results name the mesh's joint there, and it moves with that.
+  const open = frames.filter(f => (f.ia < 0 || f.ib < 0) && !f.curve), place = open.length ? new Map([...meshPts].map(([n, q]) => [key(...q), n])) : null;
+  for (const f of open) { f.ma = f.ia < 0 ? place.get(key(...f.a)) : undefined; f.mb = f.ib < 0 ? place.get(key(...f.b)) : undefined; }
 }
+// The joint at a member's end, by name and by its place in the point texture.
+const endName = (f, k) => { const i = k ? f.ib : f.ia; return i >= 0 ? String(points[i][0]) : f.curve ? undefined : k ? f.mb : f.ma; };
+const endIdx = (f, k) => { const i = k ? f.ib : f.ia; return i >= 0 ? i : meshIdx.get(endName(f, k)) ?? -1; };
 const meshKey = a => a.face ? a.name + "\u0001" + a.face : a.name;
 // The model's points and then the mesh's own joints, in the order the point texture holds them.
 const meshIdx = new Map();
@@ -3643,7 +3649,7 @@ function readShellColumns(t, fields, at) {
 // readShells adds them up). An element in no group picked keeps its own. Pictured: None and the list (L12, 2026-12-31).
 function shellSplit() {
   // SAP2000's Stress Averaging: None, At All Joints, Over Objects and Groups (with Set Groups...).
-  if (program === "sap2000" && res.mode === "shell") return sapNormOn() ? "norm:" + sapR.avg + ":" + sapR.groups.join("|") : sapR.avg === "none" ? "none" : sapR.avg === "over" ? "sapg:" + sapR.groups.join("|") : "";
+  if (program === "sap2000" && res.mode === "shell") return sapNormOn() ? "norm:" + sapR.avg + ":" + sapR.groups.join("|") : sapR.avg === "none" ? "none" : sapR.avg === "over" ? "sapg:" + sapR.groups.join("|") : etrByFace() ? "every" : "";
   if (res.mode !== "shell" || !etrOn() || !res.etrS) return "";
   const avg = res.etrS.avg; if (etrByFace() && avg === "By Selected Groups" && etrShellGroups.includes("All")) return "every";
   return avg === "None" ? "none" : avg === "By Objects" ? "obj" : avg !== "By Selected Groups" ? "" : !etrShellGroups.length ? "obj" : !etrShellGroups.includes("All") ? "grp:" + etrShellGroups.join("|") : "";
@@ -3680,7 +3686,7 @@ function shellCorners() {
 let shellPartsKept = null;
 // Visible Face (b6-above, b6-below, b8 of 2027-01-01): each shell has the values of the face that looks at you, its positive one (the side its axis 3 points to) or
 // the other, as the view is turned; the colours, the largest and the smallest cover both faces.
-const etrByFace = () => res.mode === "shell" && program !== "sap2000" && !!res.etrS && res.etrS.type !== "forces" && res.etrS.face === "Visible Face" && /Top$/.test(res.comp) && shellFields.some(s => s.name === res.comp.replace(/Top$/, "Bot"));
+const etrByFace = () => res.mode === "shell" && (program === "sap2000" ? sapR.face === "Visible Face" && !sapNormOn() : !!res.etrS && res.etrS.type !== "forces" && res.etrS.face === "Visible Face") && /Top$/.test(res.comp) && shellFields.some(s => s.name === res.comp.replace(/Top$/, "Bot"));
 const etrSides = new Map();
 function etrFacing(p) {
   if (!etrByFace() || !p || !p.cam || !p.cam.target || p.mode === "plot") { delete res.facing; return; }
@@ -4348,12 +4354,12 @@ void main(){
   vec2 sa = ca.xy / max(ca.w, 1e-6) * uView * 0.5, sb = cb.xy / max(cb.w, 1e-6) * uView * 0.5;
   vec2 dv = sb - sa; float L = length(dv); vec2 dir = L > 1e-4 ? dv / L : vec2(1.0, 0.0); vec2 nr = vec2(-dir.y, dir.x);
   // A width below nought is the engineer's own for the object, in pixels; the pick buffer keeps its wide lines.
-  float wd = aES.z + aW, w = max(wd < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -wd * uDpr) : uWidth * wd, uMinW) * 0.5;
+  float wd = own && uColor.a > 0.5 ? 1.0 : aES.z + aW, w = max(wd < 0.0 ? (uMode == 1 ? uWidth * 2.2 : -wd * uDpr) : uWidth * wd, uMinW) * 0.5;
   vec4 c = aES.x < 0.5 ? ca : cb;
   vec2 off = nr * aES.y * w + dir * (aES.x < 0.5 ? -1.0 : 1.0) * w * 0.6;
   c.xy += off / (uView * 0.5) * c.w;
   c.z -= uBias * c.w;
-  gl_Position = c; vS = aES.x * L; vDash = aDash; vCol = (own ? o.rgb * uShade : uColor.rgb);
+  gl_Position = c; vS = aES.x * L; vDash = aDash; vCol = (own && uColor.a < 0.5 ? o.rgb * uShade : uColor.rgb); // a colour given with the lines is every line's: Wire Shadow (a12-shadow)
 }`;
 const LINE_FS = `#version 300 es
 precision highp float; precision highp int;
@@ -4656,19 +4662,20 @@ function buildGeometry() {
   for (const f00 of frames) for (const f1 of f00.curve ? edxPieces(f00) : [f00]) {
     const f0 = offsetOf(f1);
     const mid = opt.shrink && mul(add(f0.a, f0.b), 0.5), f = opt.shrink ? Object.assign(Object.create(f0), {a: add(mid, mul(sub(f0.a, mid), kShrink)), b: add(mid, mul(sub(f0.b, mid), kShrink))}) : f0;
-    seg(f.a, f.b, f.ia, f.ib, f.id, width(f));
+    const ia = endIdx(f, 0), ib = endIdx(f, 1);
+    seg(f.a, f.b, ia, ib, f.id, width(f));
     if (!extrude) continue;
     // A member whose section size the pack does not give is drawn as a line, even among extruded ones.
-    const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, f.ia, f.ib, f.id, width(f), 0, bare); continue; }
+    const sh = shapeOf(f.section); if (!sh) { seg(f.a, f.b, ia, ib, f.id, width(f), 0, bare); continue; }
     if (program === "sap2000") edgesIn = sapEdges;
     const ax = memberAxes(f), drop = beamDrop(f, sh);
     const at = (end, o) => { const q = end ? f.b : f.a; return [q[0] + ax.e2[0] * (o[0] - drop) + ax.e3[0] * o[1], q[1] + ax.e2[1] * (o[0] - drop) + ax.e3[1] * o[1], q[2] + ax.e2[2] * (o[0] - drop) + ax.e3[2] * o[1]]; };
-    const piA = [f.ia, -1, -1, -1], piB = [f.ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
+    const piA = [ia, -1, -1, -1], piB = [ib, -1, -1, -1], W = [1, 0, 0, 0], m = sh.pts.length;
     // SAP2000 without Show Frame Section Thickness in Extruded View: each flange and web is one flat plate.
     const plates = program === "sap2000" && !opt.fThick && platesOf(sh);
     if (plates) {
       for (const [p0, p1] of plates) {
-        const q = [at(0, p0), at(0, p1), at(1, p1), at(1, p0)], fn = unitv(add(mul(ax.e2, p1[1] - p0[1]), mul(ax.e3, p0[0] - p1[0]))), pi = [piA, piA, piB, piB], end = [f.ia, f.ia, f.ib, f.ib];
+        const q = [at(0, p0), at(0, p1), at(1, p1), at(1, p0)], fn = unitv(add(mul(ax.e2, p1[1] - p0[1]), mul(ax.e3, p0[0] - p1[0]))), pi = [piA, piA, piB, piB], end = [ia, ia, ib, ib];
         for (const k of [0, 1, 2, 0, 2, 3]) tri(solidF, q[k], fn, f.id, pi[k], W);
         for (let k = 0; k < 4; k += sh.kind === "pipe" ? 2 : 1) { const n = (k + 1) % 4; edge(q[k], end[k], q[n], end[n], f.id); }
       }
@@ -4681,11 +4688,11 @@ function buildGeometry() {
       const fn = unitv(add(mul(ax.e2, dv), mul(ax.e3, -du))), ni = nrm(sh.pts[i], fn), nj = nrm(sh.pts[j], fn);
       tri(solidF, A[i], ni, f.id, piA, W); tri(solidF, A[j], nj, f.id, piA, W); tri(solidF, B[j], nj, f.id, piB, W);
       tri(solidF, A[i], ni, f.id, piA, W); tri(solidF, B[j], nj, f.id, piB, W); tri(solidF, B[i], ni, f.id, piB, W);
-      edge(A[i], f.ia, A[j], f.ia, f.id); edge(B[i], f.ib, B[j], f.ib, f.id);
+      edge(A[i], ia, A[j], ia, f.id); edge(B[i], ib, B[j], ib, f.id);
     }
     const na = mul(ax.a, -1);
     for (const t of sh.tris) { for (const k of t) tri(solidF, A[k], na, f.id, piA, W); for (const k of [t[0], t[2], t[1]]) tri(solidF, B[k], ax.a, f.id, piB, W); }
-    for (const k of sh.long) edge(A[k], f.ia, B[k], f.ib, f.id);
+    for (const k of sh.long) edge(A[k], ia, B[k], ib, f.id);
   }
   edgesIn = edges;
   // ETABS 23.2 draws flat slabs just the same with the box on (views-last 5, 2027-01-01). Shading within Element in the other two: "a shading effect is added to the fill" (ETABS's help): the light falls on each element as on a slightly rounded one.
@@ -4819,8 +4826,8 @@ function hingeDots() {
 // The place of a hinge on its bent member (Cubic Curve).
 function bentAt(f, line, r) { const L = len(sub(f.b, f.a)), s = L * r; let i = 1; while (i + 1 < line.length && line[i][0] < s) i++; const [s0, u0] = line[i - 1], [s1, u1] = line[i], t = s1 > s0 ? Math.max(0, Math.min(1, (s - s0) / (s1 - s0))) : 0; return add(add(f.a, mul(sub(f.b, f.a), r)), mul(add(mul(u0, 1 - t), mul(u1, t)), curDefK)); }
 function hingeDraw(p, g, to, T, w, h) {
-  const list = hingeDots(); if (!list) return; const D = disp.get(res.case) || new Map(), moved = (q, i) => { const d = i >= 0 && curDefK && D.get(String(points[i][0])); return d ? add(q, mul(d, curDefK)) : q; };
-  for (const x of list) { if (p.vis && !p.vis[x.o.id]) continue; const a = moved(x.o.a, x.o.ia), b = moved(x.o.b, x.o.ib), line = bent.on && bent.lines && bent.lines.get(x.o.id), q = to(line ? bentAt(x.o, line, x.r) : add(a, mul(sub(b, a), x.r))); if (q[3] === false) continue; g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fillStyle = hingeInk[x.n]; g.fill(); g.strokeStyle = "#404040"; g.lineWidth = 0.6; g.stroke(); }
+  const list = hingeDots(); if (!list) return; const D = disp.get(res.case) || new Map(), moved = (q, n) => { const d = curDefK && D.get(n); return d ? add(q, mul(d, curDefK)) : q; };
+  for (const x of list) { if (p.vis && !p.vis[x.o.id]) continue; const a = moved(x.o.a, endName(x.o, 0)), b = moved(x.o.b, endName(x.o, 1)), line = bent.on && bent.lines && bent.lines.get(x.o.id), q = to(line ? bentAt(x.o, line, x.r) : add(a, mul(sub(b, a), x.r))); if (q[3] === false) continue; g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fillStyle = hingeInk[x.n]; g.fill(); g.strokeStyle = "#404040"; g.lineWidth = 0.6; g.stroke(); }
   const words = res.hingeDots === "acc" ? ["", "IO", "LS", "CP"] : ["A", "B", "C", "D", "E"], n = words.length; g.font = lookFont(11); g.textBaseline = "middle"; g.fillStyle = T.text;
   if (program === "sap2000") { const bw = Math.max(12, Math.min(25, w * 0.033)), bh = h * 0.7 / n, x = w - bw - Math.max(5, w * 0.02), y = h * 0.15; if (w < 120 || h < 120) return; g.textAlign = "right"; words.forEach((l, i) => { g.fillStyle = hingeInk[i]; g.fillRect(x, y + (n - 1 - i) * bh, bw, bh + 0.5); g.fillStyle = T.text; g.fillText(l, x - 4, y + (n - i) * bh); }); return; }
   const bw = w / n, y = h - 21; g.textAlign = "center"; words.forEach((l, i) => { if (i) { g.fillStyle = hingeInk[i]; g.fillRect(i * bw, y, bw + 0.5, 21); } g.fillStyle = "#202020"; g.fillText(l, i * bw + 5, y + 11); });
@@ -4928,9 +4935,10 @@ function contourEnds(a, b, n, own) {
   }
   return [a, b];
 }
-// The numbers of a scale as the programs write them: a power of ten in threes (E+3, E-3) said once, and the numbers before it.
+// The numbers of a scale as the programs write them: a power of ten in threes (E+3, E-3) said once, and the numbers before it. SAP2000's goes by the numbers it writes,
+// not by the ends of its first and last colour: -840 to 980 stand without a power (a5-s11).
 function scaleWords(lo, hi, n) {
-  const top = Math.max(Math.abs(lo), Math.abs(hi)), e = top > 0 ? 3 * Math.floor(Math.log10(top * (1 + 1e-9)) / 3) : 0, k = Math.pow(10, -e), step = (hi - lo) / n * k;
+  const own = program === "sap2000" && n > 2 ? (hi - lo) / n : 0, top = Math.max(Math.abs(lo + own), Math.abs(hi - own)), e = top > 0 ? 3 * Math.floor(Math.log10(top * (1 + 1e-9)) / 3) : 0, k = Math.pow(10, -e), step = (hi - lo) / n * k;
   let dec = 0; while (dec < 6 && Math.abs(Math.round(step * Math.pow(10, dec)) - step * Math.pow(10, dec)) > 1e-6 * Math.pow(10, dec) * step) dec++;
   const said = i => { const v = lo * k + step * i, x = Math.abs(v) < step * 1e-6 ? 0 : v; if (program !== "sap2000") return x; if (x === 0 && lo < 0 && !Number.isInteger(+(step / k).toPrecision(10) * 1024)) return "-0.";
     // Three figures of the largest number and no more, a half to the even one: a step of 7.5 up to 105 reads 8, 15, 22, 30, 38 (RS2U's virtual work of EX, 2027-01-01).
@@ -4951,7 +4959,7 @@ function contourOf() {
     let back = null; if (own && etrByFace()) { back = otherFace(() => { const q = shellParts(split); return corners.map(c => q.get(dom(c.e, c.o) + "\u0001" + c.pn)); }); for (const v of back) if (v !== undefined) { a0 = Math.min(a0, v); b0 = Math.max(b0, v); } }
     const front = own, mix = back ? own.map((v, i) => etrPositive(corners[i].o) ? v : back[i]) : own, by = etrShellBy();
     // The scale covers the values before they are averaged at the joints (ETABS: a case of +-0.611 averaged to +-0.548 has the scale of 0.611).
-    const raw = own && !etrOn() ? null : shellSpread(res.case, res.comp); if (raw) [a0, b0] = raw;
+    const raw = own && !etrOn() && !back ? null : shellSpread(res.case, res.comp); if (raw) [a0, b0] = raw;
     if (raw && back) { const r2 = shellSpread(res.case, res.comp.replace(/Top$/, "Bot")); shellSpreadKept = null; if (r2) { a0 = Math.min(a0, r2[0]); b0 = Math.max(b0, r2[1]); } }
     const min = a0, max = b0; [a0, b0] = contourEnds(...(res.range || [a0, b0]).map(v => v * by), bandSet().length, !!res.range).map(v => v / by);
     return {lo: a0, hi: b0, by, min, max, at: pn => vals.get(pn), own: mix, front, back, title: res.comp};
@@ -5051,7 +5059,7 @@ function bentCurve(ax, nodes, free, parts) {
 // without forces read, a member bends by the movements of its joints alone.
 const bendEI = {of: null, sig: "", by: null, busy: false};
 function bendForces() {
-  if (!etrOn() || !window.cpmLive || envOf(res.case).part !== "Max" || envHas("forces", casePart(res.case).base)) return null; // an envelope's moments do not stand together
+  if (!window.cpmLive || envOf(res.case).part !== "Max" || envHas("forces", casePart(res.case).base)) return null; // an envelope's moments do not stand together
   const go = () => { pointsDirty = true; panes.forEach(p => p.sig = ""); draw(); };
   if (!forces.has(res.case)) { const n = laterFor("forces"), key = res.case; if (n.length && bendEI.asked !== key) { bendEI.asked = key; laterAsk(n, casePart(key).base, go, true); } return null; }
   if (bendEI.of !== frames || bendEI.sig !== geometryStamp) { if (!bendEI.busy) readBendEI(frames, geometryStamp).then(go).catch(() => { bendEI.busy = false; }); return null; }
@@ -5065,20 +5073,20 @@ async function readBendEI(of, sig) {
   Object.assign(bendEI, {of, sig, by, busy: false});
 }
 // The places along a member and how far each moves: on the straight line between two joints that lie on it, and from there a cubic curve with the slopes its bending gives
-// the two ends, u'' = M / EI along the axis the moment bends it towards. The cubic is ETABS's "Cubic Curve": with the exact line the sizes of AS3 and AS4 in 3-D can't both come out.
+// the two ends (between two stations the moment bows by the load the change of the shear tells: a brace with three stations rose where SAP2000's sags, a12-uz), u'' = M / EI along the axis the moment bends it towards. The cubic is ETABS's "Cubic Curve": with the exact line the sizes of AS3 and AS4 in 3-D can't both come out. SAP2000's is the exact line: a brace held at both ends sags in a12-uz.
 function loadedCurve(ax, nodes, rows, EI, parts) {
-  const out = [], at = (s, m) => { let i = 1; while (i + 1 < rows.length && rows[i].s < s) i++; const a = rows[i - 1], b = rows[i], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0; return a[m] + (b[m] - a[m]) * t; };
+  const out = [], at = (s, m) => { let i = 1; while (i + 1 < rows.length && rows[i].s < s) i++; const a = rows[i - 1], b = rows[i], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0; const v = m === "M3" ? "V2" : "V3", bow = program === "sap2000" ? (b[v] - a[v]) * (b.s - a.s) / 2 : 0; return a[m] + (b[m] - a[m]) * t + (bow || 0) * t * (1 - t); };
   for (let i = 0; i + 1 < nodes.length; i++) { const [s0, u0] = nodes[i], [s1, u1] = nodes[i + 1], h = (s1 - s0) / parts;
-    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0; for (let j = 1; j <= parts; j++) { const a = at(s0 + h * (j - 1), m), b = at(s0 + h * j, m); v.push(v[j - 1] + th * h + (a / 3 + b / 6) * h * h / EI[k]); th += (a + b) / 2 * h / EI[k]; } const L = s1 - s0, a = -v[parts], b = th * L - v[parts]; return v.map((x, j) => { const t = j / parts; return a * (t * t * t - 2 * t * t + t) + b * (t * t * t - t * t); }); });
+    const way = ["M3", "M2"].map((m, k) => { const v = [0]; if (!(EI[k] > 0)) return null; let th = 0, x = 0; const fine = program === "sap2000" ? Math.max(1, Math.ceil(16 / parts)) : 1, e = h / fine; for (let j = 1; j <= parts * fine; j++) { const a = at(s0 + e * (j - 1), m), b = at(s0 + e * j, m); x += th * e + (a / 3 + b / 6) * e * e / EI[k]; if (j % fine === 0) v.push(x); th += (a + b) / 2 * e / EI[k]; } const L = s1 - s0, a = -v[parts], b = th * L - v[parts]; return v.map((x, j) => { const t = j / parts; if (program === "sap2000") return x - v[parts] * t; return a * (t * t * t - 2 * t * t + t) + b * (t * t * t - t * t); }); });
     for (let j = i ? 1 : 0; j <= parts; j++) { const t = j / parts; out.push([s0 + h * j, [0, 1, 2].map(c => u0[c] + (u1[c] - u0[c]) * t + (way[0] ? ax.e2[c] * way[0][j] : 0) + (way[1] ? ax.e3[c] * way[1][j] : 0))]); } }
   return out;
 }
 // The lines of every member in pieces, whose places go behind the joints' own in the texture of movements: from is the first free one there.
 function bentRows(dm, from) {
   const nodes = bentNodes(), rows = new FL(frames.length * 8 * LROW), moves = [], lines = new Map(), plain = res.cubic === false, parts = plain ? 1 : frames.length > 20000 ? 3 : 8, F = plain ? null : bendForces(); let at = from; bent.top = 0; bent.topOf = res.case;
-  for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = f.ia >= 0 && dm.get(String(points[f.ia][0])), u1 = f.ib >= 0 && dm.get(String(points[f.ib][0]));
+  for (const f of frames) { const w = -lookWidth(f) || (f.kind === "column" ? 3 : 2.2), u0 = dm.get(endName(f, 0)), u1 = dm.get(endName(f, 1));
     const put = (A, B, i, j) => { rows.need(LROW); rows.a.set([...A, ...B, i, j, w, f.id], rows.n); rows.n += LROW; }, ax = memberAxes(f);
-    if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, g.ia, g.ib); continue; }
+    if (!u0 || !u1 || !u0.turn || !u1.turn || !(ax.len > 0) || f.curve) { for (const g of f.curve ? edxPieces(f) : [f]) put(g.a, g.b, f.curve ? g.ia : endIdx(g, 0), f.curve ? g.ib : endIdx(g, 1)); continue; }
     const on = (nodes.get(f.id) || []).filter(([, n]) => (dm.get(n) || {}).turn).map(([s, n]) => [s, dm.get(n)]), t = (assign.f || {})[f.name] || {};
     const fr = F && F.get(f.name), EI = fr && fr.length > 1 && bendEI.by.get(f.name), n = on.length > 3 ? Math.max(1, parts >> 2) : parts;
     const line = EI ? loadedCurve(ax, [[0, u0], ...on, [ax.len, u1]], fr, EI, n) : bentCurve(ax, [[0, u0], ...on, [ax.len, u1]], [String(t.rel_i || ""), String(t.rel_j || "")], n);
@@ -5660,7 +5668,7 @@ function drawScene(p, M, R, dpr, mode) {
   if (opt.arch) archDraw(p, M);
   const savedK = curDefK, vwAreas = !!(p.diag && p.diag.areas), sapLines = !vwAreas && sapResView() && !contourOn && !extrude, ownAreas = vwAreas || sapLines;
   // The shape before loading, faint behind the deformed one.
-  if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
+  if (curDefK && res.ghost) { curDefK = 0; const ink = program === "sap2000" ? T.grid : T.ghost; if (program === "sap2000") gl.depthMask(false); thick(bufs.lines, 1, 1, ink, 1, 0); if (program === "sap2000") { thin(bufs.edges, 1, ink); gl.depthMask(true); } curDefK = savedK; }
   // In plan and elevation the floors and walls lie under the members, faint, so every beam stays readable.
   const under = see && !contourOn && p.mode !== "3d" && !ownAreas;
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : look.ink.floor ? 0.5 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
@@ -9978,8 +9986,8 @@ function sapResTitle() {
   const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by === "Time" ? ` - Step ${sapTimes(k.base).findIndex(x => x.n === k.n)}; Time ${/\./.test(k.n) ? k.n : k.n + "."}` : k.by ? ` - ${k.by} ${k.n}` : "";
   if (m === "deformed" || m === "contour") { const t = k.by === "Mode" ? sapPeriod(k) : ""; if (m === "contour") return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : ""} - Contours for ${{UX: "Ux", UY: "Uy", UZ: "Uz", UN: "Normal to Surface"}[res.comp] || "Resultant"}${L ? `\u00a0 [${L}]` : ""}`; return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : L ? ` [${L}]` : ""}`; }
   if (m === "reactions") return `Joint Reactions\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : F ? `\u00a0 [${F}, ${F}-${L}]` : "");
-  if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
-  if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
+  if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
+  if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
   if (res.comp === rwSoil) return `Soil Pressure\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
   const s = shellFields.find(x => x.name === res.comp) || {}, elem = /^element(stresses|strains)(a?solid|plane)/.exec(norm(s.t || "")); if (elem) return `${s.f} ${elem[2] === "solid" ? elem[1] === "strains" ? "Strain " : "Stress " : ""}Contours\u00a0\u00a0 (${k.base}${env})${step ? step + ";" : ""}`;
   const e = /^strain|strains/.test(norm(s.t || "")) || /strain/i.test(s.t || "");
@@ -9999,7 +10007,7 @@ function sapResHint() {
   if (!P || !res.case) return "";
   const n = v => sapVal(Math.abs(v) < 1e-12 ? 0 : v); if (res.mode === "shell" && res.case === etgShellCase) return "";
   return res.mode === "deformed" || res.mode === "contour" ? (res.mode === "contour" && contour ? `MIN=${n(contour.min)}, MAX=${n(contour.max)}, ` : "") + "Right Click on any joint for displacement values" : res.mode === "forces" ? "Right Click on any Frame Element for detailed diagram" : res.mode === "reactions" ? "Right Click on any Joint for reaction values"
-    : res.mode === "shell" && sapNormOn() && contour ? `MIN=${n(contour.min)}, MAX=${n(contour.max)}, Right Click on any Area Element for detailed diagram` : res.mode === "shell" && shellSpread(res.case, res.comp) ? `MIN=${n(shellSpread(res.case, res.comp)[0])}, MAX=${n(shellSpread(res.case, res.comp)[1])}, Right Click on any Area Element for detailed diagram` : "";
+    : res.mode === "shell" && (sapNormOn() || etrByFace()) && contour ? `MIN=${n(contour.min)}, MAX=${n(contour.max)}, Right Click on any Area Element for detailed diagram` : res.mode === "shell" && shellSpread(res.case, res.comp) ? `MIN=${n(shellSpread(res.case, res.comp)[0])}, MAX=${n(shellSpread(res.case, res.comp)[1])}, Right Click on any Area Element for detailed diagram` : "";
 }
 // The scale: upright at the right of the window, the largest on top, the numbers at its left between the colours and the power of ten over them.
 function sapBar(g, T, w, h, lo, hi) {
@@ -10099,7 +10107,7 @@ function sapFrameForm() {
     <fieldset id="srDf"><legend>Options for Diagram</legend><div class="srg3">${radio("srD", "fill", "Fill Diagram")}<span id="srDc">${radio("srD", "cont", "Fill Diagram Contours")}</span>${radio("srD", "vals", "Show Values")}</div></fieldset>
     <fieldset id="srRf"><legend>Contour Range</legend>${sapRangeBox("Automatic", "User Defined")}</fieldset>`, 420,
     (d, first, set) => { const o = first ? sapRFirst() : sapR; set("srX", has ? o.what : "f"); set("srZ", o.stress); q(d, "#srQ").value = o.point; set("srL", o.plot); set("srP", !first && res.mode === "forces" ? res.comp : "M3"); set("srS", !first && res.userScale ? "user" : "auto"); q(d, "#srF").value = first ? "" : res.userScale || ""; q(d, "#srF").disabled = first || !res.userScale; set("srD", o.opt); sapRangePut(d, first || res.mode !== "forces", set); wire(d); },
-    (d, got) => { res.comp = got("srP"); res.userScale = got("srS") === "user" ? Math.abs(parseFloat(q(d, "#srF").value)) || 0 : 0; res.range = q(d, "#srRf").style.display === "none" ? null : sapRange(d, got); Object.assign(sapR, {opt: got("srD"), what: got("srX"), stress: got("srL") === "cont" && got("srX") === "s" ? "S11" : got("srZ"), point: q(d, "#srQ").value, plot: got("srL")}); });
+    (d, got) => { res.comp = got("srP"); res.userScale = got("srS") === "user" ? Math.abs(parseFloat(q(d, "#srF").value)) || 0 : 0; res.range = q(d, "#srRf").style.display === "none" ? null : sapRange(d, got); Object.assign(sapR, {opt: got("srD"), what: got("srX"), stress: got("srL") === "cont" && got("srX") === "s" ? "S11" : got("srZ"), point: got("srL") === "cont" && got("srX") === "s" ? "Max/Min" : q(d, "#srQ").value, plot: got("srL")}); /* the contour has no list of points: SAP2000 takes both (a10-stress-contour) */ });
   range = sapRangeWire(d); d.querySelectorAll("[name=srS]").forEach(x => { x.onchange = () => { q(d, "#srF").disabled = x.value !== "user"; }; }); d.querySelectorAll("[name=srX],[name=srL],[name=srD]").forEach(x => x.addEventListener("change", () => wire(d))); wire(d); return d;
 }
 // The stresses along the members from SAP2000's own table, "Element Stresses - Frames": at each station the largest and the smallest of the section's points, or one point's.
