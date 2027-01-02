@@ -163,7 +163,7 @@ public sealed partial class SdShapes
 
     /// <summary>Whether ETABS's own saves (E9, SDALL, SDBAR, SDN, and NP04 it opened and kept) show such a section: its record, and its values as
     /// ours (docs/NOT-PROVEN.md). Not: a turned steel shape (ETABS's torsion constant of an I turned 10 degrees is 0.3% over ours, of one turned 5 0.03%, of the others seen within 0.013%: EdbEdits.TurnedTorsion) or an L of a size not seen (EllsSeen).</summary>
-    public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second))));
+    public static bool Seen(IReadOnlyList<Shape> shapes) => shapes.All(s => (s.Turn == 0 || !s.Steel) && (s.Kind != Kind.Ell || EllsSeen.Any(l => l.Zip(s.Size).All(p => p.First == p.Second)) || EllsMade.Value.ContainsKey(EllKey(s.Size))));
 
     // The Ls ETABS leaves the left column of its torsion mesh out of: D, B, TF, TW.
     static readonly double[][] EllsCut = [[600, 500, 150, 200], [1000, 600, 300, 200], [700, 500, 150, 250]];
@@ -171,6 +171,74 @@ public sealed partial class SdShapes
     // The Ls ETABS was seen to make (S09, L01 to L06, SDN), in mm: it left part of its torsion mesh out of the first, by no rule found (Own).
     static readonly double[][] EllsSeen = [[600, 500, 150, 200], [600, 600, 200, 200], [600, 500, 200, 200], [800, 500, 150, 200], [500, 600, 150, 200], [600, 500, 150, 100], [1000, 1000, 250, 250],
         [700, 500, 150, 250], [800, 400, 120, 160], [500, 500, 100, 100], [1000, 600, 300, 200], [600, 900, 200, 300], [900, 900, 250, 150], [650, 450, 80, 120], [400, 1200, 150, 150]];
+
+    // 220 Ls drawn in ETABS 23.2's Section Designer on 2027-01-02 (gap 4; results/FINE3-ETABS.zip), D B TF TW in mm with the one that varies as a star, and ! where ETABS left the left column of its torsion
+    // mesh out. Which ones it does that to follows the last digits of its own sums, by no rule found; all of them but one are ETABS's value to 1e-7 this way.
+    const string EllsMadeText = """
+        * 500 150 200: 300 310 320 330 350 360 370 380 390 400 410 420 430 440 450! 460 470! 480! 490! 500! 510! 520! 530 540! 550 560 570! 580! 590 600! 610! 620! 630! 640! 650 660 670 680 690 700 710 720 730 740 750! 760 770! 780! 790 800 810! 820 830 840! 850! 860 870 880 890! 900!;
+        600 * 150 200: 250 260 270 280 290! 300! 310! 320! 330! 340! 350! 360! 370! 380! 390! 400! 410 420! 430 440! 450 460! 470 480! 490! 510 520 530! 540 550 560! 570 580! 590! 600! 610 620 630 640 650 660 670 680 690 700 710 720 730 740 750 760 770 780 790 800;
+        600 500 150 *: 80 90 100 110 120 130! 140 150! 160! 170! 180 190! 210! 220! 230! 240! 250! 260! 270! 280! 290! 300 310! 320! 330! 340! 350!;
+        600 500 * 200: 60! 70 80! 90! 100! 110! 120! 130! 140! 160! 170 180 190 200 210 220 230 240! 250 260 270 280 290 300;
+        * 1000 300 400: 1200!;
+        * 250 75 100: 300;
+        * 500 120 120: 500;
+        * 2000 600 800: 2400!;
+        * 590 290 300: 720!;
+        * 390 70 80: 580;
+        * 580 230 200: 470;
+        * 530 190 180: 750;
+        * 740 170 220: 740!;
+        * 470 250 170: 750!;
+        * 260 80 100: 400;
+        * 590 130 250: 620!;
+        * 880 80 320: 200;
+        * 360 80 170: 190;
+        * 680 250 230: 590;
+        * 430 130 80: 640;
+        * 570 230 220: 850;
+        * 810 130 220: 820;
+        * 710 90 160: 380;
+        * 420 180 260: 750!;
+        * 330 230 100: 740;
+        * 510 260 210: 470;
+        * 550 190 200: 460;
+        * 670 280 190: 620;
+        * 720 260 180: 730;
+        * 580 90 190: 770;
+        * 280 70 100: 530;
+        * 390 80 290: 500;
+        * 300 110 80: 590;
+        * 680 150 250: 250!;
+        * 810 160 230: 300;
+        * 350 170 80: 600;
+        * 780 190 270: 590;
+        * 890 270 320: 810;
+        * 590 70 280: 290;
+        * 390 290 140: 770;
+        * 250 110 80: 500;
+        * 750 90 160: 270;
+        * 890 280 300: 580;
+        * 490 60 90: 510;
+        * 410 110 210: 500!;
+        * 380 230 240: 410;
+        * 570 220 210: 630;
+        * 510 190 130: 560;
+        * 770 230 290: 900!;
+        * 720 150 340: 290;
+        * 760 180 180: 870;
+        * 690 240 230: 860!;
+        * 290 190 210: 870!;
+        * 440 150 210: 680;
+        * 490 140 100: 650;
+        * 470 200 240: 770!;
+        * 440 230 200: 450!;
+        * 220 250 90: 730
+        """;
+
+    static (long, long, long, long) EllKey(IReadOnlyList<double> z) => ((long)Math.Round(z[0] * 1000), (long)Math.Round(z[1] * 1000), (long)Math.Round(z[2] * 1000), (long)Math.Round(z[3] * 1000));
+
+    static readonly Lazy<Dictionary<(long, long, long, long), bool>> EllsMade = new(() => EllsMadeText.Split(';', StringSplitOptions.TrimEntries).Select(row => row.Split(':')).SelectMany(row => row[1].Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Select(v => (Key: EllKey([.. row[0].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => double.Parse(t == "*" ? v.TrimEnd('!') : t, System.Globalization.CultureInfo.InvariantCulture))]), Cut: v.Contains('!')))).ToDictionary(e => e.Key, e => e.Cut));
 
     static bool Clockwise((double X, double Y)[] p) => p.Select((a, i) => (A: a, B: p[(i + 1) % p.Length])).Sum(e => e.A.X * e.B.Y - e.B.X * e.A.Y) < 0;
 
@@ -582,10 +650,13 @@ public sealed partial class SdShapes
             case Kind.Tee or Kind.SteelTee: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, z[0] - z[2], z[0]]);
             // ETABS leaves the left column of its mesh out of the 600 x 500 x 150 x 200 L, and of none of the six other sizes seen (S09, R02,
             // L01 to L06): its constant of that one is a fifth less. So too for 2 of the 8 sizes of SDN (2026-12-31). No rule found, so only those sizes (and them made larger or smaller) have it.
-            case Kind.Ell when EllsCut.Any(l => l.Zip(z).All(p => Math.Abs(p.First / l[0] - p.Second / z[0]) < 1e-9)):
-                var first = z[3] / 10;
-                return EdbEdits.MeshTorsion([first, z[3], z[1]], [0, z[0] - z[2], z[0]], [(first, 0), (first, z[0]), (z[1], z[0]), (z[1], z[0] - z[2]), (z[3], z[0] - z[2]), (z[3], 0)], z[0] * z[3] + z[2] * (z[1] - z[3]));
-            case Kind.Ell: return Mesh([0, z[3], z[1]], [0, z[0] - z[2], z[0]]);
+            // It leaves the bottom row out where the height under the flange, cut into its steps and added up again, comes out longer in the last digit (gap 4, 2027-01-02: 6 of 239 sizes, every one of them).
+            case Kind.Ell:
+                double legs = z[0] * z[3] + z[2] * (z[1] - z[3]), cell = Math.Sqrt(legs / 400), under = z[0] - z[2], rows = Math.Ceiling(under / cell - 1e-9);
+                var cut = EllsMade.Value.TryGetValue(EllKey(z), out var made) ? made : EllsCut.Any(l => l.Zip(z).All(p => Math.Abs(p.First / l[0] - p.Second / z[0]) < 1e-9));
+                double first = cut ? z[3] / Math.Ceiling(z[3] / cell - 1e-9) : 0, lowest = under / rows * rows > under ? under / rows : 0;
+                if (first == 0 && lowest == 0) return Mesh([0, z[3], z[1]], [0, under, z[0]]);
+                return EdbEdits.MeshTorsion([first, z[3], z[1]], [lowest, under, z[0]], [(first, lowest), (first, z[0]), (z[1], z[0]), (z[1], under), (z[3], under), (z[3], lowest)], legs);
             case Kind.Channel: return Mesh([0, z[3], z[1]], [0, z[2], z[0] - z[2], z[0]]);
             case Kind.Cross: return Mesh([0, (z[1] - z[3]) / 2, (z[1] + z[3]) / 2, z[1]], [0, (z[0] - z[2]) / 2, (z[0] + z[2]) / 2, z[0]]);
             case Kind.Arc: return Middle(s.Outline).Area * z[1] * z[1] / 3;
