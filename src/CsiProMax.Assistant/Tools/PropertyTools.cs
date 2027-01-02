@@ -92,7 +92,7 @@ public static class PropertyTools
                 if (ToolPrograms.SafeShapeRefusal(link.Model, Was(a) ?? a.Need("name"), a.Need("shape")) is { } noShape) throw new ToolInputException(noShape);
                 var dims = Values(a, "dims", true); var mods = Values(a, "modifiers", true);
                 Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.FrameModifiers, mods); return 0; });
-                CheckExtras(a, PropertyDefs.FrameExtraFields(a.Need("shape")), "A " + a.Need("shape") + " section");
+                CheckExtras(a, [.. PropertyDefs.FrameExtraFields(a.Need("shape")), .. a.Need("shape") == "Auto Select" ? new[] { "Color" } : []], "A " + a.Need("shape") + " section");
                 var shape = a.Need("shape");
                 var fields = a.TryGetProperty("extras", out var ex0) && ex0.ValueKind == JsonValueKind.Object
                     ? ex0.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() ?? "" : p.Value.ToString()) : new Dictionary<string, string>();
@@ -471,6 +471,10 @@ public static class PropertyTools
                 if (m0.LineAssigns.Count(y => y.Label == label) > 1) throw new ToolInputException($"{label} is on more than one story: reversing it would reverse every one of them. Select it on every story, or give it its own label first.");
             }
         if (tables is not null) Core(() => { AssignTables.Set(new LineAssign(), tables); return 0; });
+        // The programs keep these for a frame of a nonprismatic section only: ETABS took the row for another and kept nothing (forms-054, N1 and N2).
+        if (m0.Target != ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals(AssignTables.Nonprismatic, StringComparison.OrdinalIgnoreCase)) == true
+            && objects.FirstOrDefault(o => m0.FrameSections.Find(s => s.Name == m0.LineOn(o.Item1, o.Item2)?.Section)?.Shape != "Nonprismatic") is { Item1: { } plain })
+            throw new ToolInputException($"{plain} has no nonprismatic section: nonprismatic parameters are for frames of a nonprismatic section. Assign one first.");
         // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (Model-A's B1, 2026-12-24).
         if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
             && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })
@@ -556,6 +560,9 @@ public static class PropertyTools
         return list;
     }
 
+    static readonly HashSet<string> WallAssigns = new(StringComparer.OrdinalIgnoreCase)
+        { "Area Assignments - Wall Hinge Reinforcement", "Area Assignments - Wall Auto Mesh Options", "Area Assignments - Wall Rebar Ratio for Creep Analysis" };
+
     private static JsonNode AssignShells(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -571,6 +578,9 @@ public static class PropertyTools
         if (m0.Target == ProgramOptions.Safe && tables?.Keys.Any(t => t.Equals(SafeKept.RibTable, StringComparison.OrdinalIgnoreCase)) == true
             && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Floor) is { Item1: { } wall })
             throw new ToolInputException($"{wall} is not a slab: rib locations are a slab's only.");
+        // What only a wall has: the programs keep it for walls, so on a floor it was refused at the save (F28, 2027-01-02).
+        if (tables?.FirstOrDefault(t => t.Value.Count > 0 && WallAssigns.Contains(t.Key)) is { Key: { } wallOnly } && objects.FirstOrDefault(o => m0.Area(o.Item1)?.Kind != AreaKind.Wall) is { Item1: { } floor })
+            throw new ToolInputException($"{floor} is not a wall: {wallOnly["Area Assignments - ".Length..].ToLowerInvariant()} are a wall's only.");
         Core(() => { PropertyDefs.CheckModifiers(PropertyDefs.ShellModifiers, mods); return 0; });
         return Core(() => link.Edit(m =>
         {
@@ -582,6 +592,13 @@ public static class PropertyTools
                 // A wall of a stack or a floor repeated on other stories: the one made an opening gets a label of its own (SAFE, 2027-01-01).
                 if (opening == true && m.Target == ProgramOptions.Safe) SlabDefs.OwnLabel(m, x);
                 if (opening is { } op) PropertyDefs.Put(x.Extra, "OPENING", op ? "\"Yes\"" : null);
+                // An opening keeps no section, so one made an area again has none until it is given one.
+                if (opening == false && string.IsNullOrEmpty(x.Section))
+                {
+                    x.Section = "None";
+                    var words = ModelEdit.AreaAssignDefaults(AreaKind.Null);
+                    for (var k = 0; k < words.Count; k += 2) if (PropertyDefs.Value(x.Extra, words[k]) is null) PropertyDefs.Put(x.Extra, words[k], words[k + 1]);
+                }
                 if (tables is not null) AssignTables.Set(x, tables);
                 if (unique is not null) x.UniqueName = unique;
             }

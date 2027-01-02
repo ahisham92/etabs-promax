@@ -149,6 +149,10 @@ public static class FrameTableShapes
             foreach (var r in list)
                 if (r.TryGetValue(f, out var s) && !m.FrameSections.Exists(x => x.Name == s) && !(f == "StartSect" && shape == "Auto Select"))
                     throw new ArgumentException($"There is no frame section '{s}'.");
+        // ETABS keeps no design type of its own for a list: it is the one of its sections, so a concrete list of steel sections came back as steel (2027-01-02).
+        if (shape == "Auto Select" && m.Target != ProgramOptions.Sap2000 && row.GetValueOrDefault("DesignType") is "Steel" or "Concrete" && list.Select(r => r.GetValueOrDefault("IncludedSec"))
+            .FirstOrDefault(i => m.FrameSections.Find(x => x.Name == i) is { } x && m.Materials.Find(y => y.Name == x.Material) is { Type.Length: > 0 } made && made.IsConcrete != (row["DesignType"] == "Concrete")) is { } odd)
+            throw new ArgumentException($"{odd} is not a {row["DesignType"].ToLowerInvariant()} section: a {row["DesignType"].ToLowerInvariant()} auto select list holds {row["DesignType"].ToLowerInvariant()} sections only.");
         foreach (var f in new[] { "ISection", "TopRootISection", "BottomRootISection", "EmbedISect", "TopChord", "BottomChord", "WebMembers" })
             if (row.TryGetValue(f, out var s) && !m.FrameSections.Exists(x => x.Name == s && x.Name != (was ?? name))) throw new ArgumentException($"There is no frame section '{s}'.");
         foreach (var f in new[] { "FillMat", "EncaseMat", "TPMaterial", "BPMaterial", "SteelMat", "ConcMat" })
@@ -187,6 +191,8 @@ public static class FrameTableShapes
         var row = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (k, v) in given)
         {
+            // The form sends the colour it shows; an auto select list has none, in the program's table either.
+            if (shape == "Auto Select" && k.Equals("Color", StringComparison.OrdinalIgnoreCase)) continue;
             var f = fields.FirstOrDefault(x => x.Equals(k, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ArgumentException($"A {shape} section has no field '{k}'. It has: {string.Join(", ", fields)}.");
             if (v.Trim().Length > 0) row[f] = v.Trim();

@@ -68,7 +68,8 @@ public sealed partial class EdbEdits
         var record = FindArea(area);
         var p = PatternIndex(pattern);
         RemoveLoad(record.Items![ShellField(record, SUniformLoads)], $"area {area}'s uniform load in {pattern}",
-            l => l.Class == "ShellUniformLoad" && l.Field("LoadPattern")!.Number == p && l.Field("Dir")!.Number == dir && Same(l.Field("Load")!.Double, value));
+            // SAFE 20.1 keeps gravity as 10 in some of its files (F48, 2027-01-02), as it does on a frame.
+            l => l.Class == "ShellUniformLoad" && l.Field("LoadPattern")!.Number == p && (l.Field("Dir")!.Number == dir || (IsSafe20 || IsSafe227) && dir == 6 && l.Field("Dir")!.Number == 10) && Same(l.Field("Load")!.Double, value));
     }
 
     /// <summary>Takes an area's temperature load off.</summary>

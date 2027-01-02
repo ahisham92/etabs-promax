@@ -90,6 +90,12 @@ public static partial class EdbSave
             // A model an earlier version saved has the floor meshing option as a row.
             if (a.Tables?.ContainsKey(AssignTables.FrameInMesh) == true) AssignTables.SetFloorMesh(a, AssignTables.InFloorMesh(a));
             Take(a, FrameCreepTable, row => Creep(a, row, "RebarOpt"));
+            Take(a, AssignTables.Nonprismatic, row =>
+            {
+                if (!Value(row, "ClearLength", out var clear) || !Value(row, "RelDist", out var start)) return false;
+                PutWords(a.Extra, AssignTables.NonprismaticWords, "NPCLEARLENGTH", E2kText.Number(clear), "NPSTARTRD", E2kText.Number(start));
+                return true;
+            });
             Take(a, FrameMeshTable, row =>
             {
                 if (!SaysYes(row.GetValueOrDefault("AutoMesh"))) { PutWords(a.Extra, FrameMeshWords); return true; }
@@ -200,7 +206,7 @@ public static partial class EdbSave
         }
     }
 
-    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS", AssignTables.FloorMeshWord, DesignChoices.ProcedureWord];
+    static readonly string[] FrameWordsWritten = [.. FrameMeshWords, "COLSPLICEOVERWRITE", "COLSPLICEHEIGHT", "REBARRATIOUSER", "TRANSFORMSTIFF", "OFFSETSYS", .. AssignTables.NonprismaticWords, AssignTables.FloorMeshWord, DesignChoices.ProcedureWord];
 
     /// <summary>A frame's mesh, splice and creep ratio, where its words differ from the file's.</summary>
     static void FrameWordSteps(string label, string unique, List<List<string>> was, List<List<string>> now, Action<string, Action<EdbEdits>> Do)
@@ -234,6 +240,11 @@ public static partial class EdbSave
             {
                 if (option == "At Height") e.SetColumnSplice(unique, height); else e.SetColumnSpliceOption(unique, option is null ? 1 : 2);
             });
+        }
+        if (Words(was, AssignTables.NonprismaticWords) != Words(now, AssignTables.NonprismaticWords))
+        {
+            var (clear, start) = (Number(now, "NPCLEARLENGTH"), Number(now, "NPSTARTRD") ?? 0);
+            Do($"{label}: nonprismatic parameters {(clear is null ? "the default" : $"{N(clear.Value)} long, from {N(start)}")}", e => e.SetNonprismaticParameters(unique, clear, start));
         }
         if (Number(was, "REBARRATIOUSER") != Number(now, "REBARRATIOUSER"))
         {

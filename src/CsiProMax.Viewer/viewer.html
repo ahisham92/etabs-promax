@@ -23361,6 +23361,8 @@ function eteExtrude(what) {
     if (lin) { const v = [n("#exX"), n("#exY"), n("#exZ"), n("#exN")]; if (!v.every(isFinite) || !(v[3] >= 1)) { formError(d, "Enter numbers for dx, dy, dz and a Number of 1 or more."); return; } for (let k = 1; k <= Math.round(v[3]); k++) steps.push(p => [p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k]); }
     else { const v = [n("#exCX"), n("#exCY"), n("#exA"), n("#exRN"), n("#exD")]; if (!v.every(isFinite) || !(v[3] >= 1)) { formError(d, "Enter the point, an Angle, a Number of 1 or more and the Total Drop."); return; } const N = Math.round(v[3]); for (let k = 1; k <= N; k++) { const t = v[2] * k * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); steps.push(p => [v[0] + (p[0] - v[0]) * c - (p[1] - v[1]) * s, v[1] + (p[0] - v[0]) * s + (p[1] - v[1]) * c, p[2] - v[4] * k / N]); } }
     if (steps.length > 100) { formError(d, "Extrude up to 100 times at once."); return; }
+    if (lin && ![n("#exX"), n("#exY"), n("#exZ")].some(v => v !== 0)) { formError(d, "Give a distance in dx, dy or dz."); return; }
+    if (!lin && n("#exA") === 0 && n("#exD") === 0) { formError(d, "Give an Angle or a Total Drop."); return; }
     const calls = [];
     const st = z => eteStoryAt(z);
     if (!frames_) {
@@ -27182,7 +27184,7 @@ async function etaCreep(shell) {
   const f = await etaFirst(shell ? "a" : "f"), T = shell ? "Area Assignments - Wall Rebar Ratio for Creep Analysis" : "Frame Assignments - Rebar Ratio For Creep Analysis", r = (f.t[T] || [])[0];
   const d = dialog((shell ? "Shell" : "Frame") + " Assignment - Rebar Ratio for Creep Analysis", `${etaCss}<div class="etaF"><fieldset><legend>${shell ? "Vertical" : "Longitudinal"} Rebar Ratio</legend><div style="display:grid;grid-template-columns:1fr 90px;gap:6px;align-items:center">
     <label><input type="radio" name="cR" value="d" ${r ? "" : "checked"}> From Design</label><span></span><label><input type="radio" name="cR" value="u" ${r ? "checked" : ""}> User Specified Ratio</label><input id="cV" value="${esc((r || {}).UserRatio || "")}"></div></fieldset></div>`,
-    etaTableApply(shell ? "assign_shell_data" : "assign_frame_data", () => hmSelected(shell ? "a" : "f"), T, d => {
+    etaTableApply(shell ? "assign_shell_data" : "assign_frame_data", () => shell ? etaWalls() : hmSelected("f"), T, d => {
       if (q(d, "[name=cR]:checked").value === "d") return [];
       const v = q(d, "#cV").value.trim(); if (!(+v >= 0 && +v < 1) || v === "") { formError(d, "The ratio is from 0 to 1."); return false; }
       return [{[shell ? "RebarOption" : "RebarOpt"]: "User", UserRatio: String(+v)}];
@@ -27319,7 +27321,7 @@ async function etaWallHingeRebar() {
       <span style="padding-left:30px">Horizontal Rebar</span><input id="wrH" value="${esc(r0.HorizRebar || "2.500E-03")}"><select id="wrHM">${opts(mats, r0.HorizRebarMat || m0)}</select>
       <label><input type="radio" name="wrO" value="s" ${opt0 === "s" ? "checked" : ""}> Specified Rebar Layout</label><button id="wrM">More...</button><span></span></div></fieldset></div>`,
     sapOkCloseApply(async d => {
-      const n = hmSelected("a"); if (!etaNeed(n, "shells")) return false;
+      const n = etaWalls(); if (!etaNeed(n, "walls")) return false;
       const o = q(d, "[name=wrO]:checked").value;
       if (o === "d") return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[etaWH.R]: []}}));
       if (o === "u") {
@@ -27696,7 +27698,9 @@ function sapSelectNamed(viewOnly) {
 const etaShells = () => hmSelected("a");
 // The selected shells that are not walls: what only a slab has goes to them alone, whatever else is selected (Ahmed 2026-12-24).
 const etaFloors = () => etaShells().filter(n => (areas.find(a => a.name === n) || {}).kind !== "wall");
-const etaShellTable = (T, rows, of = etaShells) => sapOkCloseApply(async d => { const n = of(); if (!etaNeed(n, "shells")) return false; const r = rows(d); if (r === false) return false; return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[T]: r}})); });
+// The walls among them, for what only a wall has (2027-01-02).
+const etaWalls = () => etaShells().filter(n => (areas.find(a => a.name === n) || {}).kind === "wall");
+const etaShellTable = (T, rows, of = etaShells) => sapOkCloseApply(async d => { const n = of(); if (!etaNeed(n, of === etaWalls ? "walls" : "shells")) return false; const r = rows(d); if (r === false) return false; return etaDone(await hmRun("assign_shell_data", {objects: n, tables: {[T]: r}})); });
 // Shell Assignment - Slab Section, Deck Section, Wall Section: None and the sections of that kind.
 async function etaShellSection(kind) {
   const f = await etaFirst("a"), title = {slab: "Slab", deck: "Deck", wall: "Wall"}[kind];
@@ -28018,7 +28022,7 @@ async function etaShellWallMesh() {
       if (o === "d") return rs === "Yes" ? [] : [{MeshOption: "Default", Restraints: rs}];
       if (o === "m") { const v = +q(d, "#wmV").value, h = +q(d, "#wmH").value; if (!(Number.isInteger(v) && v >= 1 && Number.isInteger(h) && h >= 1)) { formError(d, "Mesh into whole numbers, 1 or more."); return false; } return [{MeshOption: "Mesh Object", Nv: String(v), Nh: String(h), Restraints: rs}]; }
       return [{MeshOption: "Auto Rectangular", Restraints: rs}];
-    }), {width: 590});
+    }, etaWalls), {width: 590});
   q(d, `[name=wmO][value=${now}]`).checked = true;
   if (now === "m") { q(d, "#wmV").value = r.Nv || "1"; q(d, "#wmH").value = r.Nh || "1"; }
   const sync = () => { const o = q(d, "[name=wmO]:checked").value; q(d, "#wmV").disabled = q(d, "#wmH").disabled = o !== "m"; if (o === "m") { q(d, "#wmV").value ||= "1"; q(d, "#wmH").value ||= "1"; } else q(d, "#wmV").value = q(d, "#wmH").value = ""; };
@@ -36971,7 +36975,7 @@ function hmEtabsPanelZone(all, nlRows, pd, n, copy, after) {
     d.querySelectorAll("[name=zA]").forEach(r => { r.disabled = !link && r.value === "User"; if (!link && r.value === "Column") r.checked = true; });
     const user = link && q(d, "[name=zA]:checked").value === "User"; en("zA2", user); en("zAd", user); if (user && q(d, "#zA2").value === "") q(d, "#zA2").value = 0;
     d.querySelectorAll("[name=zD]").forEach(r => r.disabled = link);
-    const now = q(d, "[name=zAc]:checked") ? q(d, "[name=zAc]:checked").value : (r0.AcceptType || "None");
+    const now = q(d, "[name=zAc]:checked") ? q(d, "[name=zAc]:checked").value : (/link/i.test(r0.AcceptType || "") ? "Link" : r0.AcceptType || "None");
     q(d, "#zAcc").innerHTML = link ? rad("zAc", "None", "None", now === "Link" ? "" : "None") + rad("zAc", "Link", "Use Acceptance Criteria from Link Property", now === "Link" ? "Link" : "")
       : rad("zAc", "None", "None", ["None", "User", "Auto"].includes(now) ? now : "None") + `<div style="display:flex;justify-content:space-between;align-items:center">${rad("zAc", "User", "User Defined", now)}<button id="zAcM" style="width:110px">Modify/Show...</button></div>` + rad("zAc", "Auto", "Auto Based on ASCE 41-17 Table 9-7.2 (Steel Only)", now);
     if (!q(d, "[name=zAc]:checked")) q(d, "[name=zAc]").checked = true;
@@ -41963,6 +41967,7 @@ async function hmEtabsWalk(name, names, it, after, copy) {
       const num = s => { const v = parseFloat(q(d, s).value); return isFinite(v) ? v : NaN; };
       const vals = [num("#wvD"), num("#wvW"), num("#wvF"), num("#wvQ"), num("#wvV"), num("#wvT")];
       if (vals.some(v => !isFinite(v) || v < 0) || g.rows.some(r => !isFinite(parseFloat(r.x)) || !isFinite(parseFloat(r.y)))) { formError(d, "Every value is a number, 0 or more."); return false; }
+      if (!user && !(Number.isInteger(num("#wvR")) && num("#wvR") >= 1)) { formError(d, "Ritz Modes per Step is a whole number, 1 or more."); return false; }
       if (th === "User" && !(num("#wvU") > 0)) { formError(d, "Give the user specified threshold."); return false; }
       // ETABS's own lines (pictured e2k WALKING VIBRATIONS). Program Default writes RITZMODESPERSTEP and the threshold
       // words Dining and Rhythmic are UNVERIFIED; Office and User are the ones ETABS saved (H17).

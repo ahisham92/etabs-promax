@@ -164,6 +164,9 @@ public static class AssignTables
     public static IReadOnlyDictionary<string, List<Dictionary<string, string>>> Shown(Assign a)
     {
         var shown = ShownByOthers(a);
+        // What a saved file holds as words: the form opened on its defaults and could not take the value off again (2027-01-02).
+        foreach (var (table, row) in WordRows(a))
+            if (!shown.ContainsKey(table)) shown = new Dictionary<string, List<Dictionary<string, string>>>(shown, StringComparer.OrdinalIgnoreCase) { [table] = [row] };
         if (a is not LineAssign || shown.ContainsKey(MomentBeam.Table) || MomentBeam.Of(a) is not { } type) return shown;
         return new Dictionary<string, List<Dictionary<string, string>>>(shown, StringComparer.OrdinalIgnoreCase) { [MomentBeam.Table] = [type.Row()] };
     }
@@ -178,6 +181,26 @@ public static class AssignTables
         }
         if (a is not LineAssign || InFloorMesh(a) is not { } include) return a.Tables ?? new(StringComparer.OrdinalIgnoreCase);
         return new Dictionary<string, List<Dictionary<string, string>>>(a.Tables ?? [], StringComparer.OrdinalIgnoreCase) { [FrameInMesh] = [new() { ["MeshOption"] = include ? InMesh : NotInMesh }] };
+    }
+
+    /// <summary>A frame's own nonprismatic parameters: the clear length and the relative distance its start has on it.</summary>
+    public const string Nonprismatic = "Frame Assignments - Advanced Nonprismatic Section Parameters";
+    const string Splice = "Frame Assignments - Column Splice Overwrites", FrameCreep = "Frame Assignments - Rebar Ratio For Creep Analysis", WallCreep = "Area Assignments - Wall Rebar Ratio for Creep Analysis";
+    public static readonly string[] NonprismaticWords = ["NPCLEARLENGTH", "NPSTARTRD"];
+    static readonly Dictionary<string, string[]> RowWords = new(StringComparer.OrdinalIgnoreCase)
+        { [Nonprismatic] = NonprismaticWords, [Splice] = ["COLSPLICEOVERWRITE", "COLSPLICEHEIGHT"], [FrameCreep] = ["REBARRATIOUSER"], [WallCreep] = ["REBARRATIOUSER"] };
+
+    /// <summary>The row of a frame's nonprismatic parameters, from its words; null when it has the default ones.</summary>
+    public static Dictionary<string, string>? NonprismaticRow(Assign a) => PropertyDefs.Value(a.Extra, "NPCLEARLENGTH") is { } clear
+        ? new() { ["ClearLength"] = clear, ["RelDist"] = PropertyDefs.Value(a.Extra, "NPSTARTRD") ?? "0" } : null;
+
+    static IEnumerable<(string Table, Dictionary<string, string> Row)> WordRows(Assign a)
+    {
+        if (a is LineAssign && NonprismaticRow(a) is { } own) yield return (Nonprismatic, own);
+        if (a is LineAssign && PropertyDefs.Value(a.Extra, "COLSPLICEOVERWRITE")?.Trim('"') is { } splice)
+            yield return (Splice, splice == "None" ? new() { ["SpliceOpt"] = "No Splice" } : new() { ["SpliceOpt"] = "User Splice Height", ["SpliceHt"] = PropertyDefs.Value(a.Extra, "COLSPLICEHEIGHT") ?? "0" });
+        if (PropertyDefs.Value(a.Extra, "REBARRATIOUSER") is { } ratio)
+            yield return a is LineAssign ? (FrameCreep, new() { ["RebarOpt"] = "User", ["UserRatio"] = ratio }) : (WallCreep, new() { ["RebarOption"] = "User", ["UserRatio"] = ratio });
     }
 
     public const string PartialFixity = "Frame Assignments - Releases and Partial Fixity";
@@ -251,6 +274,8 @@ public static class AssignTables
                 SetFloorMesh(a, InFloorMesh(option));
                 continue;
             }
+            // These stand in the object's own words once the file is saved, so the row given, or none, takes the place of the words.
+            if (RowWords.TryGetValue(name, out var words)) foreach (var w in words) PropertyDefs.Put(a.Extra, w, null);
             if (name == EndOffsets) { SetEndOffsets(a, clean.FirstOrDefault()); continue; }
             if (clean.Count == 0) a.Tables.Remove(name);
             else a.Tables[name] = clean;
