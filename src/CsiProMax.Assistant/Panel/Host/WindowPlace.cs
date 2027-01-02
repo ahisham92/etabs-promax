@@ -6,6 +6,10 @@ namespace CsiProMax.Host;
 /// </summary>
 internal static class WindowPlace
 {
+    /// <summary>The Engine window's title: the model's file first, so that several windows are told apart in the taskbar (2027-01-02).</summary>
+    internal static string EngineTitle(string product, string version, string file) =>
+        (file.Length > 0 ? System.IO.Path.GetFileName(file) + " - " : "") + $"{product} {version}";
+
     /// <summary>The window's title: the product and version that run, and the program and model it works beside.</summary>
     internal static string TitleFor(string product, string version, string? program, string? model) =>
         $"{product} {version}" + (program is null ? "" : " with " + program + (string.IsNullOrWhiteSpace(model) ? "" : " - " + model));

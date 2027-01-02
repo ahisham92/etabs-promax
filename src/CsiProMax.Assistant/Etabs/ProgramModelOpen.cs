@@ -160,7 +160,7 @@ public static class ProgramModelOpen
         var program = IsSafe(path) ? CsiProgram.Safe : Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase) ? CsiProgram.Sap2000 : null;
         if (program is null) return null;
         var was = CsiInstalls.Chosen(program);
-        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Environment.ProcessId);
         try
         {
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
@@ -199,7 +199,7 @@ public static class ProgramModelOpen
     public static Result OpenInProgram(string path, Action<string>? say = null)
     {
         var program = CsiProgram.Etabs;
-        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Environment.ProcessId);
         Directory.CreateDirectory(folder);
         var copy = Path.Combine(folder, Path.GetFileName(path));
         File.Copy(path, copy, overwrite: true);

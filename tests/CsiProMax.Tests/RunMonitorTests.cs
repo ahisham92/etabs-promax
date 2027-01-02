@@ -104,7 +104,7 @@ static class RunMonitorTests
             Check(scratch.Contains("CsiInstalls.Chosen(_program)") && scratch.Contains("GetMethod(\"CreateObject\", [typeof(string)])!.Invoke(helper, [chosen.Exe])"), "the window starts the chosen version");
             var bridge = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Plugin/ApiBridge.cs"));
             Check(bridge.Contains("progId.EndsWith(\".exe\"") && bridge.Contains("GetMethod(\"CreateObject\""), "older programs through PowerShell start the chosen version too");
-            Check(page.Contains("function engineNoticeShow(st)") && page.Contains("last = st; paint(); engineNoticeShow(st);"), "the Run Monitor shows the notice of another version");
+            Check(page.Contains("function engineNoticeShow(st)") && page.Contains("last = st; if (!st.done) engineWaits(st.waiting); paint(); engineNoticeShow(st);"), "the Run Monitor shows the notice of another version");
             var run = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
             Check(run.Contains("[\"notice\"] = _notice?.DeepClone()") && run.Contains("so it goes in as its text file"), "the run goes on and says so, with the import messages");
             var field = File.ReadAllText(Path.Combine(root, "src/CsiProMax.Assistant/FieldTest.cs"));
@@ -641,7 +641,7 @@ static class RunMonitorTests
             Check(page.Contains("program === \"sap2000\" ? sapOpt(\"Sound\") : etoMisc(\"AniSound\")") && page.Contains("moving = true; animSound(now);"), "a mode shape's animation has its sound when the option is on");
             Check(run.Contains("var oneRead = need > 0 ? CsiProMax.Assistant.Etabs.PackSession.Start(window.Link) : null;") && run.Contains("finally { oneRead?.Dispose();"), "the first tables are read once, not again for the full pack (Ahmed's run 2026-11-29)");
             Check(page.Contains("const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;") && page.Contains("on('[data-act=\"eng:clear\"]', modelLocked());")
-                && page.Contains("engine.running = true;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
+                && page.Contains("engineWaits(j.waiting);") && page.Contains("const on = !waiting;") && page.Contains("engine.running = on;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
         });
         // The PC's test of 2027-01-02: a copy of the open model, with a run of its own, lost its results when it was opened.
         yield return ("run results: opening another file never removes a result file, also when it is a copy of the open one and a slow look at the first is still going; a change removes its own only", () =>
