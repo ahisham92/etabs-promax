@@ -3962,7 +3962,7 @@ function ptShown(p, at) {
 // ---- the values window: Display > Table Values on Model, and its short ways in (pier, spandrel, link, spring...) ----
 const valuePresets = {
   pier: [/^pierforces/, /^m3$/], spandrel: [/^spandrelforces/, /^v2$/], link: [/link.*(force|deform)|(force|deform).*link/, /^(p|u1)$/],
-  spring: [/spring|soilpressure/, /^(f3|fz|pressure)$/], soil: [/^elementsoilpressure/, /pressure/], plane: [/^elementstressesplane/, /^s11$/], asolid: [/^elementstressesasolid/, /^s11$/], solid: [/^elementstressessolid/, /^s11$/], hinge: [/hinge/, /state|^(rotation|r3plastic|r2plastic)$/], cut: [/sectioncut/, /^(f1|fx|p)$/],
+  spring: [/spring|soilpressure/, /^(f3|fz|pressure)$/], soil: [/^elementsoilpressure/, /pressure/], plane: [/^elementstresses(area)?plane/, /^s11$/], asolid: [/^elementstresses(area)?asolid/, /^s11$/], solid: [/^elementstressessolid/, /^s11$/], hinge: [/hinge/, /state|^(rotation|r3plastic|r2plastic)$/], cut: [/sectioncut/, /^(f1|fx|p)$/],
   diaphragm: [/diaphragmforce/, /^(f1|fx|p|vx)$/], joint: [/^joint(?!displacement|reaction)/, /./], tendon: [/tendon|cable/, /^(p|f)$/],
 };
 function openValues(kind) {
@@ -10200,7 +10200,7 @@ function sapResTitle() {
   if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
   if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
   if (res.comp === rwSoil) return `Soil Pressure\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
-  const s = shellFields.find(x => x.name === res.comp) || {}, elem = /^element(stresses|strains)(a?solid|plane)/.exec(norm(s.t || "")); if (elem) return `${s.f} ${elem[2] === "solid" ? elem[1] === "strains" ? "Strain " : "Stress " : ""}Contours\u00a0\u00a0 (${k.base}${env})${step ? step + ";" : ""}`;
+  const s = shellFields.find(x => x.name === res.comp) || {}, elem = /^element(stresses|strains)(?:area)?(a?solid|plane)/.exec(norm(s.t || "")); if (elem) return `${s.f} ${elem[2] === "solid" ? elem[1] === "strains" ? "Strain " : "Stress " : ""}Contours\u00a0\u00a0 (${k.base}${env})${step ? step + ";" : ""}`;
   const e = /^strain|strains/.test(norm(s.t || "")) || /strain/i.test(s.t || "");
   const own = sapShellName(res.comp), stressed = s.stress || /^S/.test(res.comp), strained = e || /^[EG]/.test(res.comp), lay = /^Layer /.test(own[1]), what = (lay ? "Layer " : "") + (stressed ? "Stress " : strained ? "Strain " : "Resultant ") + own[0], face = own[1] ? " - " + own[1].replace(/^Layer /, "") : "", un = sapNormOn() ? "" : stressed ? `${F}/${L}²` : strained ? "" : e ? "" : /^M/.test(res.comp) ? `${F}-${L}/${L}` : `${F}/${L}`;
   return `${what} Diagram${face}\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : un ? `\u00a0 [${un}]` : "");
@@ -10412,7 +10412,7 @@ function sapShellForm() {
 // fault F60). The values are of SAP2000's own tables, read with the shells'; a plane or a solid with no values in the case stays as it is drawn.
 const sapElemForms = {
   soil: {title: "Display Soil Pressure"},
-  plane: {title: "Display Plane Stresses", re: /^elementstressesplane/, comps: ["S11", "SMax", "S22", "SMin", "S33", "SVM", "S12", ""]}, asolid: {title: "Display Asolid Stresses", re: /^elementstressesasolid/, comps: ["S11", "SMax", "S22", "SMin", "S33", "SVM", "S12", ""]},
+  plane: {title: "Display Plane Stresses", re: /^elementstresses(area)?plane/, comps: ["S11", "SMax", "S22", "SMin", "S33", "SVM", "S12", ""]}, asolid: {title: "Display Asolid Stresses", re: /^elementstresses(area)?asolid/, comps: ["S11", "SMax", "S22", "SMin", "S33", "SVM", "S12", ""]},
   solid: {title: "Display Solid Stresses", re: /^elementstressessolid/, strain: /^elementstrainssolid/, comps: ["S11", "SMax", "S22", "SMid", "S33", "SMin", "S12", "SVM", "S13", "", "S23", ""]}};
 const sapElemField = (re, c) => shellFields.find(s => re.test(norm(s.t || "")) && norm(s.f) === norm(c));
 function sapElemForm(kind) {
@@ -27987,7 +27987,7 @@ function sapDisplayMenu(has) {
       ["Area...", "sdl:shell", "", !areas.some(o => !o.other)], ["Solid...", "sdl:solid", "", of("solid")], ["Link...", "sdl:link", "", of("link")], 0, ["Load Pattern...", "sdl:pattern"], ["Load Case...", "sdl:case"]]],
     ["Show Element Load Assigns", misc("l")], ["Show Paths...", "sdl:paths", "", true], 0,
     ["Show Load Case Tree...", "sdl:tree"], 0,
-    ["Show Deformed Shape...", "dlg:deformed", "F6", !resCan("deformed")], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "F7", !resCan("reactions")], ["Soil Pressure...", "vals:soil", "", !has(/^elementsoilpressure/)], ["Frames/Cables/Tendons...", "dlg:forces", "F8", !resCan("forces")], ["Shells...", "dlg:shells", "F9", !resCan("shell") && !shellLacks.length], ["Planes...", "vals:plane", "", !has(/^elementstressesplane/)], ["Asolids...", "vals:asolid", "", !has(/^elementstressesasolid/)], ["Solids...", "vals:solid", "F10", !has(/^elementstressessolid/)], ["Links...", "vals:link", "F11", !has(/link/)]], "", !resCan("reactions") && !resCan("forces") && !resCan("shell")],
+    ["Show Deformed Shape...", "dlg:deformed", "F6", !resCan("deformed")], ["Show Forces/Stresses", [["Joints...", "dlg:reactions", "F7", !resCan("reactions")], ["Soil Pressure...", "vals:soil", "", !has(/^elementsoilpressure/)], ["Frames/Cables/Tendons...", "dlg:forces", "F8", !resCan("forces")], ["Shells...", "dlg:shells", "F9", !resCan("shell") && !shellLacks.length], ["Planes...", "vals:plane", "", !has(/^elementstresses(area)?plane/)], ["Asolids...", "vals:asolid", "", !has(/^elementstresses(area)?asolid/)], ["Solids...", "vals:solid", "F10", !has(/^elementstressessolid/)], ["Links...", "vals:link", "F11", !has(/link/)]], "", !resCan("reactions") && !resCan("forces") && !resCan("shell")],
     ["Show Virtual Work Diagram...", "edl:energy", "", !resCan("forces") && !rwHas("vw")], ["Show Influence Lines...", "vals:", "", !has(/influence/)], 0,
     ["Show Response Spectrum Curves...", "rw:spectra", "", !rwHas("acc")], ["Show Plot Functions...", "xy:history", "F12", !fnTables().length && !has(/timehistory|historycase|plotfunction/)], 0,
     ["Show Static Pushover Curve...", "rw:push", "", !rwHasPush()], ["Show Hinge Results...", "rw:hinges", "", !rwHas("hinge")], 0,
