@@ -10,6 +10,20 @@ public static partial class SdbSave
     static List<(double X, double Y)> Chords(double cx, double cy, double r, double from, double sweep, int n) =>
         [.. Enumerable.Range(0, n + 1).Select(k => (from + sweep * k / n) * Math.PI / 180).Select(t => (cx + r * Math.Cos(t), cy + r * Math.Sin(t)))];
 
+    /// <summary>How far a fillet's ends stand from the corner it rounds, in SAP2000's own last digit: from the circle's middle, r / sin 45 from the corner, by Pythagoras. That is r, or r and one or
+    /// two last digits more, and those decide which side of a slice line the end counts on and whether a point of SAP2000's comes back where it was (found 2027-01-02 from 2,500 angles made by SAP2000 26.3).</summary>
+    internal static double SapFilletLength(double r) { var h = r / Math.Sin(Math.PI / 4); return Math.Sqrt(h * h - r * r); }
+
+    /// <summary>The fillet in the corner (x, y) whose room lies towards (sx, sy), as SAP2000 draws it: from its end on the upright side to the one on the level side, or the other way round.</summary>
+    internal static List<(double X, double Y)> SapFillet(double x, double y, int sx, int sy, double r, int n, bool uprightFirst)
+    {
+        double length = SapFilletLength(r), cx = x + sx * r, cy = y + sy * r;
+        var points = Enumerable.Range(0, n + 1).Select(k => k * Math.PI / 2 / n).Select(t => (Math.Round(cx - sx * r * Math.Cos(t), 10), Math.Round(cy - sy * r * Math.Sin(t), 10))).ToList();
+        points[0] = (x, y + sy * length); points[n] = (x + sx * length, y);
+        if (!uprightFirst) points.Reverse();
+        return points;
+    }
+
     /// <summary>The outline of the shape, clockwise from its upper left corner, and a tube's inside; null when the fillets do not fit.
     /// SAP2000 cuts it into triangles from that corner: begun there the shear area along 3 of a channel or an angle is its own to 9 digits, begun at the lower one it
     /// was up to 0.06% off (SECVAL V01 to V03, 341 channels and 180 angles of 2026-12-31).</summary>
@@ -21,11 +35,11 @@ public static partial class SdbSave
         switch (code)
         {
             case 2 when d - 2 * tf >= 2 * r && b - tw >= r:
-                return [[(0, d), (b, d), (b, d - tf), .. Chords(tw + r, d - tf - r, r, 90, 90, n), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0), (0, 0)]];
+                return [[(0, d), (b, d), (b, d - tf), .. SapFillet(tw, d - tf, 1, -1, r, n, false), .. SapFillet(tw, tf, 1, 1, r, n, true), (b, tf), (b, 0), (0, 0)]];
             case 3 when d - tf >= r && m - w >= r:
-                return [[(0, d), (b, d), (b, d - tf), .. Chords(m + w + r, d - tf - r, r, 90, 90, n), (m + w, 0), (m - w, 0), .. Chords(m - w - r, d - tf - r, r, 0, 90, n), (0, d - tf)]];
+                return [[(0, d), (b, d), (b, d - tf), .. SapFillet(m + w, d - tf, 1, -1, r, n, false), (m + w, 0), (m - w, 0), .. SapFillet(m - w, d - tf, -1, -1, r, n, true), (0, d - tf)]];
             case 4 when d - tf >= r && b - tw >= r:
-                return [[(0, d), (tw, d), .. Chords(tw + r, tf + r, r, 180, 90, n), (b, tf), (b, 0), (0, 0)]];
+                return [[(0, d), (tw, d), .. SapFillet(tw, tf, 1, 1, r, n, true), (b, tf), (b, 0), (0, 0)]];
             case 6 when Math.Min(d, b) >= 2 * r:
                 // A tube's corners have 5 chords in metres and 6 in millimetres (Q02-sections and Q04-millimetres, 2026-12-31), and 6 for a radius of 0.1 m where one of
                 // 0.08 has 5 (SECVAL V04): one per 0.03 of arc in the model's own unit, 5 at least and 6 at most, fits them all.
@@ -76,6 +90,7 @@ public static partial class SdbSave
         f["Area"] = area; f["I33"] = i33; f["I22"] = i22; f["R33"] = Math.Sqrt(i33 / area); f["R22"] = Math.Sqrt(i22 / area);
         f["S33Top"] = i33 / (d - cy); f["S33Bot"] = i33 / cy; f["S22Left"] = i22 / cx; f["S22Right"] = i22 / (b - cx);
         f["Z33"] = OutlineModulus(outlines, true); f["Z22"] = OutlineModulus(outlines, false);
+        if (code == 4) { f["Z33"] += AngleModulusOff(area, b, tf, tw, radius, false); f["Z22"] += AngleModulusOff(area, d, tw, tf, radius, true); }
         f["22"] = code is 2 or 4 ? b / 2 - cx : 0; f["23"] = code is 3 or 4 ? cy - d / 2 : 0;
         f["24"] = shearX - f["22"]; f["25"] = shearY - f["23"];
         f["47"] = i23; f["48"] = mid + rad; f["49"] = mid - rad;
@@ -92,8 +107,7 @@ public static partial class SdbSave
         if (code == 6) { f["As2"] = TubeShearArea(outlines, false, i33); f["As3"] = TubeShearArea(outlines, true, i22); }
         else
         {
-            var rounded = outlines[0].Select(p => (Math.Round(p.X, 10), Math.Round(p.Y, 10))).ToArray();
-            f["As2"] = EdbEdits.OutlineShearArea(rounded, false, i33); f["As3"] = EdbEdits.OutlineShearArea(rounded, true, i22);
+            f["As2"] = EdbEdits.OutlineShearArea(outlines[0], false, i33, code is 2 or 4 ? LostSlice(d, tf, tw, radius) : null); f["As3"] = EdbEdits.OutlineShearArea(outlines[0], true, i22);
         }
         return f;
     }
@@ -131,6 +145,58 @@ public static partial class SdbSave
             strips.Add((at[i], at[i + 1], w1 - (w3 - w1) / 2, w3 + (w3 - w1) / 2));
         }
         return strips;
+    }
+
+    /// <summary>Where the lower fillet of a channel or an angle ends against the 100 slice lines, in the last digit: null when it ends on none of them, 0 exactly on one,
+    /// -1 just short of it and 1 just past it. The lines are a running sum, as ETABS's are.</summary>
+    internal static (int Line, int Side)? FilletEnd(double d, double tf, double r)
+    {
+        if (!FilletOnSlice(d, tf, r)) return null;
+        var k = (int)Math.Round((tf + r) / d * 100);
+        return k is > 0 and < 100 ? (k, (tf + SapFilletLength(r)).CompareTo(EdbEdits.SliceLines(d)[k])) : null;
+    }
+
+    /// <summary>The web SAP2000 loses in the slice above a fillet that ends exactly on a slice line: half a slice of it, less the web triangle's narrowing there (94 channels and 79 angles of 2026-12-31 and 2027-01-02, every one
+    /// of them; just short of the line, 65 and 121, nothing is lost). Just past it SAP2000's own value jumps by far more, by no rule found: ShapeUnproven names it.</summary>
+    static (int Slice, double Area)? LostSlice(double d, double tf, double tw, double r) => FilletEnd(d, tf, r) is (var k, 0) ? (k, tw * d / 200 * (1 - 1.0 / (100 - k))) : null;
+
+    /// <summary>Whether a point of SAP2000's comes back where it was: it finds the far end of an edge as the near end and the way there, and the last digit can differ.</summary>
+    static int Back(double from, double to) => (from + (to - from)).CompareTo(to);
+
+    /// <summary>What SAP2000's plastic modulus of an angle with a fillet is above the true one, where the line that halves the area runs inside one leg (gap 5 of 0.5.2; 2,530 angles of SAP2000 26.3, 2027-01-02).
+    /// Where the far end of the leg, or the heel's side, does not come back to the same last digit seen from the fillet's end, SAP2000 takes its point for another one and counts a triangle beside the line
+    /// twice or leaves it out. Z22 follows from that triangle; for Z33 the amount was read from 98 angles and depends on nothing but where the line runs.</summary>
+    /// <param name="leg">The leg the line runs in: its length, its thickness, and the other leg's thickness.</param>
+    static double AngleModulusOff(double area, double leg, double thick, double other, double r, bool upright)
+    {
+        var x = area / (2 * leg * thick); // the line's place, in thicknesses of the leg
+        if (x >= 1) return 0;
+        double end = other + SapFilletLength(r), twice = 0, gone = 0, third = 0;
+        if (upright)
+        {
+            var near = Back(end, other) != 0;
+            if (Back(end, leg) > 0) twice = 1 - end / leg;
+            if (near) gone = 1 - other / leg;
+        }
+        else if (Back(end, leg) != 0) (twice, gone, third) = (0.81299, 0, 0.12276);
+        if (twice == 0 && gone == 0) return 0;
+        // The line SAP2000 finds: both sides the same with the piece counted wrongly, 2X + first X + twice X^2/2 + third X^3/3 - gone X(1 - X)/2 = 2x.
+        double first = upright ? 0 : 1.12354, low = 0, high = 1;
+        for (var i = 0; i < 60; i++)
+        {
+            var at = (low + high) / 2;
+            if ((2 + first) * at + twice * at * at / 2 + third * at * at * at / 3 - gone * at * (1 - at) / 2 < 2 * x) low = at; else high = at;
+        }
+        var line = (low + high) / 2;
+        return leg * thick * thick * ((line - x) * (line - x) + first * line * line / 2 + twice * line * line * line / 6 + third * line * line * line * line / 12 - gone * (1 - line) * line * line / 6);
+    }
+
+    /// <summary>The angles AngleModulusOff is not sure of: a fillet of half a millimetre or less, one of four chords or more, or a thick upright leg, each where the halving line runs inside that leg.</summary>
+    static bool AngleModulusUnsure(double d, double b, double tf, double tw, double r)
+    {
+        double area = d * tw + (b - tw) * tf + (1 - Math.PI / 4) * r * r, end = tf + SapFilletLength(r);
+        var round = SapFilletChords(r) > 3;
+        return r < b * 0.006 || round && area < 2 * d * tw && Back(end, tf) != 0 || (round || tw > 0.12 * b) && area < 2.5 * b * tf;
     }
 
     /// <summary>The plastic modulus about the line that halves the area.</summary>

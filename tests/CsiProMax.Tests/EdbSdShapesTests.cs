@@ -271,6 +271,9 @@ static class EdbSdShapesTests
             {
                 (rectangle + "D 600 B 300 XC 0 YC 0 ROT 30", 3708698329.0363507, 1e-9), (rectangle + "D 600 B 300 XC 0 YC 0 ROT 45", 3714213342.5018077, 1e-4),
                 (rectangle + "D 300 B 300 XC -150 YC 0\nSHAPE 2 MATERIAL \"C\" SHAPETYPE " + rectangle + "D 300 B 300 XC 150 YC 0", 3709581563.230268, 1e-9),
+                // Ls whose mesh ETABS leaves a row or a column out of (gap 4, 2027-01-02): the bottom row, the left column, both, and neither.
+                ("\"CONC L\" D 600 B 500 TF 150 TW 80 XC 0 YC 0", 542180370.7417486, 1e-7), ("\"CONC L\" D 450 B 500 TF 150 TW 200 XC 0 YC 0", 1075156395.9345398, 1e-7), ("\"CONC L\" D 600 B 500 TF 150 TW 350 XC 0 YC 0", 4652245175.589027, 1e-7),
+                ("\"CONC L\" D 400 B 500 TF 150 TW 200 XC 0 YC 0", 1102027171.7542305, 1e-7),
                 ("\"CONC L\" D 600 B 600 TF 200 TW 200 XC 0 YC 0 ROT 20", 2456280440.2922487, 1e-6), ("\"CONC PIPE\" D 600 T 150 XC 0 YC 0", 11773622484.974714, 1e-5), ("\"CONCRETE CIRCLE\" D 500 XC 0 YC 0", 6057101694.186715, 1e-9),
                 ("\"POLYGON\" NUMCORNERPTS 5\nSHAPE 1 POLYCORNER 1 X -250 Y 250\nSHAPE 1 POLYCORNER 2 X 350 Y 250\nSHAPE 1 POLYCORNER 3 X 350 Y -250\nSHAPE 1 POLYCORNER 4 X 0 Y -400\nSHAPE 1 POLYCORNER 5 X -250 Y -250", 17434854476.083607, 1e-9),
             })
