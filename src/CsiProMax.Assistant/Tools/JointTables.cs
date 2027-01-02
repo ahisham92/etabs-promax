@@ -76,7 +76,8 @@ internal static class JointTables
         foreach (var name in tables.Select(t => t.Key).Where(n => Call(n) is not null).ToList())
         {
             if (tables[name] is not JsonObject table || table["rows"] is not JsonArray rows || table["fields"] is not JsonArray titles) continue;
-            var given = new TableData([.. titles.Select(f => f!.ToString())], [.. rows.Select(r => r!.AsArray().Select(x => x?.ToString() ?? "").ToArray())]);
+            var given = new TableData([.. titles.Select(f => f!.ToString())], PackRows.Texts(rows));
+            var all = given.Rows.ToList(); // as texts: half a million rows as JSON objects took over 3 GB (F133, 2027-01-02)
             int of = Field(given.Fields, "OutputCase"), kind = Field(given.Fields, "CaseType");
             if (of < 0 || given.Rows.Count == 0) continue;
             var there = given.Rows.Select(r => r[of]).ToHashSet(StringComparer.Ordinal);
@@ -95,7 +96,8 @@ internal static class JointTables
             var least = Least(given.Rows, of);
             foreach (var c in wanted)
             {
-                if (rows.Count > Combos.MostBuilt) { silent = $"over {Combos.MostBuilt:N0} rows"; missing.Add(c); continue; }
+                SpareMemory.Between();
+                if (all.Count > Combos.MostBuilt) { silent = $"over {Combos.MostBuilt:N0} rows"; missing.Add(c); continue; }
                 if (made is not null && made["combinations"]?[KindOf(solved, defs[c], defs)]?.GetValue<bool>() == true && Kept(made, solved, c, defs))
                     try
                     {
@@ -106,7 +108,7 @@ internal static class JointTables
                             for (var k = 0; k < keys.Length; k++) if (keys[k] >= 0) row[keys[k]] = key[k];
                             for (var k = 0; k < values.Length; k++) if (values[k] >= 0) row[values[k]] = value[k].ToString("G10", CultureInfo.InvariantCulture);
                             if (kind >= 0) row[kind] = "Combination";
-                            rows.Add((JsonNode)new JsonArray([.. row.Select(x => (JsonNode)x)]));
+                            all.Add(row);
                         }
                         built++;
                         continue;
@@ -122,7 +124,7 @@ internal static class JointTables
                         if (own.Rows.Count > 0)
                         {
                             int[] from = [.. given.Fields.Select(f => Field(own.Fields, f))]; // a combination alone may come without the columns of the steps
-                            foreach (var r in own.Rows) rows.Add((JsonNode)new JsonArray([.. from.Select(i => (JsonNode)(i < 0 ? "" : r[i]))]));
+                            foreach (var r in own.Rows) all.Add([.. from.Select(i => i < 0 ? "" : r[i])]);
                             asked++;
                             continue;
                         }
@@ -130,6 +132,7 @@ internal static class JointTables
                     catch (EtabsException ex) { silent = ex.Message; }
                 missing.Add(c);
             }
+            if (all.Count > given.Rows.Count) table["rows"] = PackRows.Of(all);
             if (built + asked > 0) said.Add($"{name}: {built} combinations made from the joint results and {asked} read from {link.Program.Name}.");
             if (missing.Count > 0) said.Add($"Not read: {name} for {string.Join(", ", missing.Take(8))}{(missing.Count > 8 ? $" and {missing.Count - 8} more" : "")} ({silent ?? "it gave no rows"}).");
         }
@@ -214,7 +217,7 @@ internal static class JointTables
             if (of < 0) continue;
             known ??= link.Tables();
             if (known.FirstOrDefault(t => t.Name == name) is not { } listed || !Pack.Later(listed)) continue;
-            var there = rows.Select(r => r![of]?.ToString() ?? "").ToHashSet(StringComparer.Ordinal);
+            var there = PackRows.Each(rows).Select(r => r[of]).ToHashSet(StringComparer.Ordinal);
             var wanted = defs.Keys.Where(c => !there.Contains(c)).ToList();
             if (wanted.Count == 0) continue;
             string? why = table["left_out"] is not null ? "the table is not whole"
@@ -225,17 +228,19 @@ internal static class JointTables
                 {
                     say?.Invoke($"Reading the combinations of {name}");
                     var own = Pack.ReadTableFor(link, listed, [], wanted);
+                    var all = PackRows.Texts(rows);
                     // A column only the combinations have (their largest and smallest): blank for the load cases.
                     foreach (var f in own.Rows.Count == 0 ? [] : own.Fields.Where(f => !fields.Contains(f)).ToList())
                     {
                         fields.Add(f);
                         titles.Add((JsonNode)f);
-                        foreach (var r in rows) r!.AsArray().Add((JsonNode)"");
+                        for (var i = 0; i < all.Count; i++) all[i] = [.. all[i], ""];
                     }
                     int[] from = [.. fields.Select(f => Field(own.Fields, f))];
                     var case0 = Field(own.Fields, "OutputCase");
                     foreach (var r in own.Rows.Where(r => case0 >= 0 && wanted.Contains(r[case0])))
-                        rows.Add((JsonNode)new JsonArray([.. from.Select(i => (JsonNode)(i < 0 ? "" : r[i]))]));
+                        all.Add([.. from.Select(i => i < 0 ? "" : r[i])]);
+                    table["rows"] = PackRows.Of(all);
                     // One it gives no rows for has none in the program either (an energy of a linear combination).
                     continue;
                 }

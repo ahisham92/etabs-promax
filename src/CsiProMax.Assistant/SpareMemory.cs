@@ -55,6 +55,13 @@ public static class SpareMemory
         finally { Interlocked.Exchange(ref _busy, 0); }
     }
 
+    /// <summary>Between two large pieces of one piece of work (a large building's combinations): clears what the last one left, once it is over 512 MB. .NET itself
+    /// lets several GB gather first on a PC with much memory (F133, Ahmed 2027-01-02).</summary>
+    internal static void Between()
+    {
+        if (GC.GetTotalMemory(false) - GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes > Kept) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+    }
+
     /// <summary>Gives back what is kept beside what is in use, when it is much; false when it is not.</summary>
     internal static bool GiveRoom()
     {

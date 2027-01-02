@@ -199,6 +199,8 @@ public static class Combos
         public readonly double[]?[] Max = new double[]?[fields];
         public readonly double[]?[] Min = new double[]?[fields];
         public bool Multi;
+        /// <summary>Whether its columns are the load case's own, which others read too.</summary>
+        public bool Shared;
         /// <summary>Whether its largest and smallest are of a nonlinear case's steps, which the program adds up step by step.</summary>
         public bool Stepped;
     }
@@ -320,6 +322,17 @@ public static class Combos
         public int Rows;
         /// <summary>The load cases that are nonlinear, as the combinations say (<see cref="Def.Nonlinear"/>).</summary>
         public IReadOnlySet<string> Nonlinear = NoCases;
+        /// <summary>Columns of parts already added up, used again for the next: the large building's envelope has 5,273 parts within parts, each
+        /// with columns of its own before (F133, 2027-01-02).</summary>
+        public readonly Stack<double[]> Spare = new();
+        /// <summary>A column of zeros.</summary>
+        public double[] Column()
+        {
+            double[]? c;
+            lock (Spare) if (!Spare.TryPop(out c)) return new double[Rows];
+            Array.Clear(c);
+            return c;
+        }
         /// <summary>Gives a load case's steps, when they can be had here.</summary>
         public Func<string, Steps?>? StepsOf;
 
@@ -460,6 +473,7 @@ public static class Combos
             // one value a row, in the combination's own order: the load case's own columns
             var own = steps.Count == 0 && to.Length == Rows;
             for (var i = 0; own && i < to.Length; i++) own = to[i] == i;
+            part.Shared = own;
             var isMin = new bool[r.Rows];
             var both = new bool[r.Rows];
             var seenMax = new bool[Rows];
@@ -478,10 +492,10 @@ public static class Combos
             {
                 if (After.Contains(Fields[f])) return;
                 if (own && at[f] >= 0 && r.Numbers[values[at[f]].k].Values is var column && column.Length == Rows) { part.Max[f] = part.Min[f] = column; return; }
-                double[] max = part.Max[f] = new double[Rows], min = part.Min[f] = new double[Rows];
+                double[] max = part.Max[f] = Column(), min = part.Min[f] = steps.Count == 0 ? max : Column(); // one value a row: the largest and the smallest alike
                 if (at[f] < 0) return;
                 var v = r.Numbers[values[at[f]].k].Values;
-                if (own) { Array.Copy(v, max, Rows); Array.Copy(v, min, Rows); return; }
+                if (own) { Array.Copy(v, max, Rows); if (min != max) Array.Copy(v, min, Rows); return; }
                 for (var i = 0; i < r.Rows; i++)
                 {
                     var j = to[i];
@@ -524,6 +538,7 @@ public static class Combos
         if (!defs.TryGetValue(name, out var def)) return shape.Of(name);
         if (!inside.Add(name)) throw new NotBuilt($"the combination {name} holds itself");
         if (def.Parts.Count == 0) throw new NotBuilt($"the combination {name} has no load case");
+        if (!def.ByStep) return OneByOne(def, defs, shape, scale, inside);
         var parts = def.Parts.Select(p => (p.Factor, Part: p.IsCombo || defs.ContainsKey(p.Name) ? Eval(p.Name, defs, shape, 1.0, inside) : shape.Of(p.Name))).ToList();
         inside.Remove(name);
         var rows = shape.Rows;
@@ -586,6 +601,68 @@ public static class Combos
                 if (o.Multi) outMin[j] = scale * min;
             }
             });
+        }
+        return o;
+    }
+
+    /// <summary>
+    /// The same, a part at a time: each is added and let go before the next is made. The large building's envelope of 400 combinations held them all at once, 5 GB
+    /// (F133, 2027-01-02). In the same order, so to the same last digit.
+    /// </summary>
+    private static Part OneByOne(Def def, IReadOnlyDictionary<string, Def> defs, Shape shape, double scale, HashSet<string> inside)
+    {
+        Part? o = null;
+        bool several = def.Type != "linear", stepped = false, first = true;
+        foreach (var p in def.Parts)
+        {
+            var part = p.IsCombo || defs.ContainsKey(p.Name) ? Eval(p.Name, defs, shape, 1.0, inside) : shape.Of(p.Name);
+            (several, stepped) = (several || part.Multi, stepped || part.Stepped);
+            o ??= new Part(shape.Fields.Length);
+            for (var f = 0; f < shape.Fields.Length; f++)
+            {
+                if (shape.After.Contains(shape.Fields[f])) continue;
+                double[] max = o.Max[f] ??= shape.Column(), min = o.Min[f] ??= shape.Column(), most = part.Max[f]!, least = part.Min[f]!;
+                var (factor, start) = (p.Factor, first);
+                Each(shape.Rows, (from, till) =>
+                {
+                    for (var j = from; j < till; j++)
+                    {
+                        double a = factor * most[j], b = factor * least[j], hi = Math.Max(a, b), lo = Math.Min(a, b);
+                        switch (def.Type)
+                        {
+                            case "envelope": if (start) { max[j] = hi; min[j] = lo; } else { max[j] = Math.Max(max[j], hi); min[j] = Math.Min(min[j], lo); } break;
+                            case "absolute": max[j] += Math.Max(Math.Abs(hi), Math.Abs(lo)); break;
+                            case "srss": var m = Math.Max(Math.Abs(hi), Math.Abs(lo)); max[j] += m * m; break;
+                            case "range": max[j] += Math.Max(0, hi); min[j] += Math.Min(0, lo); break;
+                            default: max[j] += hi; min[j] += lo; break;
+                        }
+                    }
+                });
+            }
+            first = false;
+            if (!part.Shared)
+                for (var f = 0; f < shape.Fields.Length; f++)
+                {
+                    if (part.Max[f] is { } max) shape.Spare.Push(max);
+                    if (part.Min[f] is { } min && min != part.Max[f]) shape.Spare.Push(min);
+                }
+        }
+        inside.Remove(def.Name);
+        (o!.Multi, o.Stepped) = (several, stepped);
+        for (var f = 0; f < shape.Fields.Length; f++)
+        {
+            if (o.Max[f] is not { } max || o.Min[f] is not { } min) continue;
+            Each(shape.Rows, (from, till) =>
+            {
+                for (var j = from; j < till; j++)
+                {
+                    if (def.Type == "srss") max[j] = Math.Sqrt(max[j]);
+                    if (def.Type is "absolute" or "srss") min[j] = -max[j];
+                    max[j] = scale * max[j];
+                    min[j] = scale * min[j];
+                }
+            });
+            if (!several) { o.Min[f] = max; shape.Spare.Push(min); }
         }
         return o;
     }
@@ -785,6 +862,8 @@ public static class Combos
 
     /// <summary>The most rows of combinations built into one table of the results.</summary>
     internal static int MostBuilt { get; set; } = 500_000;
+    /// <summary>The most rows of combinations of a table of sums that are added up at once, for the memory they take meanwhile; one with more is added up by itself.</summary>
+    private const int AtOnce = 250_000;
 
     private static readonly HashSet<string> CaseFields = new(StringComparer.OrdinalIgnoreCase) { "OutputCase", "Output Case", "CaseType", "Case Type", "StepType", "Step Type", "StepNum", "Step Num", "StepNumber", "StepLabel", "Step Label" };
 
@@ -840,20 +919,31 @@ public static class Combos
         }
         var turned = TurnedRound(table);
         // A load case is in most combinations of a building (109 load cases, 497 combinations): its rows are made into numbers once.
-        var loaded = new System.Collections.Concurrent.ConcurrentDictionary<(string Case, string Union), Lazy<NumericResults.Read>>();
-        NumericResults.Read Load(string c, (string Id, Dictionary<string, string[]>? Rows) whole) => loaded.GetOrAdd((c, whole.Id), _ => new(() => Loaded(c, whole.Rows))).Value;
-        NumericResults.Read Loaded(string c, Dictionary<string, string[]>? union)
+        var loaded = new System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<NumericResults.Read>>(StringComparer.Ordinal);
+        // The first load case of a combination gives it its rows, so it is made with those of all of them; the others have only their own, and nothing in the rest.
+        // Each of them had all before: some 30 load cases of 1,451 rows made 214,164 each for one combination (F133, 2027-01-02).
+        Func<string, NumericResults.Read> Load(Dictionary<string, string[]>? union)
+        {
+            var first = true;
+            return c =>
+            {
+                if (first && union is not null) { first = false; return Loaded(c, union, whole: true); }
+                first = false;
+                return !byCase.ContainsKey(c) ? Loaded(c, union, whole: false) : loaded.GetOrAdd(c, _ => new(() => Loaded(c, null, whole: false))).Value;
+            };
+        }
+        NumericResults.Read Loaded(string c, Dictionary<string, string[]>? union, bool whole)
         {
             if (!byCase.TryGetValue(c, out var rows))
             {
                 if (union is null || none?.Contains(c) != true) throw new KeyNotFoundException($"{table} has no rows for it");
                 rows = [];
             }
-            if (union is { } whole && (rows.Count == 0 || sets[setOf[c]].Count < whole.Count))
+            if (whole && union is not null && (rows.Count == 0 || sets[setOf[c]].Count < union.Count))
             {
                 var own = rows.Count == 0 ? null : sets[setOf[c]];
                 // No value and no step: nothing to the largest and nothing to the smallest.
-                rows = [.. rows, .. whole.Where(w => own?.ContainsKey(w.Key) != true).Select(w => { var x = new string[f.Count]; Array.Fill(x, ""); foreach (var k in keys) x[k] = k < w.Value.Length ? w.Value[k] : ""; return x; })];
+                rows = [.. rows, .. union.Where(w => own?.ContainsKey(w.Key) != true).Select(w => { var x = new string[f.Count]; Array.Fill(x, ""); foreach (var k in keys) x[k] = k < w.Value.Length ? w.Value[k] : ""; return x; })];
             }
             var r = new NumericResults.Read { Rows = rows.Count, Nonlinear = ct >= 0 && rows.Exists(x => ct < x.Length && x[ct] is "NonStatic" or "Nonlinear Static") };
             // ETABS's own rows of a combination read whole, which has its largest and smallest the other way round here
@@ -873,9 +963,33 @@ public static class Combos
         // what comes after the program's analysis must not be felt; the piers' 294,002 rows of the large building took most of 10 s).
         var most = Math.Max(4, 2 * Environment.ProcessorCount);
         var toBuild = combos.Where(c => !(byCase.ContainsKey(c) && read.Contains(c))).ToList(); // of the others the program's own rows are in the table
-        for (var from = 0; from < toBuild.Count; from += most)
+        // An envelope of 400 combinations held them all to be left out at the end: whatever isn't added up alone, or holds such a one, has a largest and a smallest row.
+        bool Two(string combo, int deep = 0) => deep < 20 && defs.TryGetValue(combo, out var d) && (d.Type != "linear" || d.Parts.Any(p => Two(p.Name, deep + 1)));
+        // The rows a combination has at the least: those of its largest load case, twice for a largest and a smallest. Null when one of its load cases has none to add, which is for the building to say.
+        int? Least(string combo)
         {
-            var some = toBuild.Skip(from).Take(most).Select(c => (Name: c, Whole: strips && !Linear(c, defs) ? default : Ready(c))).ToArray();
+            var parts = Cases(combo, defs);
+            return parts.Count == 0 || strips && !Linear(combo, defs) || !parts.Any(setOf.ContainsKey) || parts.Any(c => !setOf.ContainsKey(c) && none?.Contains(c) != true) ? null : parts.Where(setOf.ContainsKey).Max(c => sets[setOf[c]].Count) * (Two(combo) ? 2 : 1);
+        }
+        for (var from = 0; from < toBuild.Count;)
+        {
+            // The large building's combinations with a notional load case have over 214,164 rows each, and 64 of them at once held 17.6 GB, nearly all to be left out at the
+            // end for their size (F133, Ahmed 2027-01-02). What has no room is not built, and no more at once than have AtOnce rows together.
+            var few = new List<(string Name, (string Id, Dictionary<string, string[]>? Rows) Whole)>();
+            var (held, room) = (0L, MostBuilt - (all.Count - cases.Rows.Count));
+            for (; from < toBuild.Count && few.Count < most; from++)
+            {
+                var c = toBuild[from];
+                if (Least(c) is { } least)
+                {
+                    if (least > room) { noRoom.Add(c); continue; }
+                    if (few.Count > 0 && held + least > AtOnce) break;
+                    held += least;
+                }
+                few.Add((c, strips && !Linear(c, defs) ? default : Ready(c)));
+            }
+            var some = few.ToArray();
+            SpareMemory.Between();
             var built = new NumericResults.Read?[some.Length];
             var why = new string?[some.Length];
             Parallel.For(0, some.Length, c =>
@@ -883,7 +997,7 @@ public static class Combos
                 try
                 {
                     if (strips && !Linear(some[c].Name, defs)) throw new NotBuilt("the program makes a strip's envelope from the floor's own, not from the strip's forces");
-                    built[c] = Build(table, some[c].Name, defs, name => Load(name, some[c].Whole));
+                    built[c] = Build(table, some[c].Name, defs, Load(some[c].Whole.Rows));
                 }
                 catch (NotBuilt ex) { why[c] = ex.Message; }
             });
@@ -915,6 +1029,8 @@ public static class Combos
                 made[c] = rows;
             });
             foreach (var rows in made) if (rows is not null) all.AddRange(rows);
+            // The rows made into numbers are kept for the combinations after, a large load case's only for these.
+            foreach (var k in loaded.Keys.Where(k => sets[setOf[k]].Count > AtOnce / 10)) loaded.TryRemove(k, out _);
         }
         if (noRoom.Count > 0) notes.Add($"'{table}': {noRoom.Count} combinations left out, for the results to stay small enough to open: {string.Join(", ", noRoom.Take(4))}{(noRoom.Count > 4 ? ", ..." : "")}. Their load cases are there.");
         if (notBuilt.Count > 0) notes.Add($"'{table}': {notBuilt.Count} combinations not built from the load cases: {string.Join("; ", notBuilt.Take(4))}{(notBuilt.Count > 4 ? "; ..." : "")}.");

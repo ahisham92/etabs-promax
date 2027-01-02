@@ -344,6 +344,10 @@ static class LargeModelTests
             string[] fields = ["Joint", "OutputCase", "CaseType", "StepType", "FX"];
             var three = new TableData(fields, [["1", "A", "LinStatic", "", "10"], ["1", "B", "LinStatic", "", "5"], ["2", "B", "LinStatic", "", "7"]]);
             var sums = new Dictionary<string, Combos.Def> { ["SUM"] = new("SUM", "linear", [new("A", false, 1), new("B", false, 2), new("IDLE", false, 1)]), ["ENV"] = new("ENV", "envelope", [new("SUM", true, 1), new("A", false, 1)]) };
+            // combinations within combinations use one another's columns again, and keep their values (F133, 2027-01-02)
+            sums["DEEP"] = new("DEEP", "linear", [new("ENV", true, 1), new("SUM", true, 1), new("A", false, 1), new("ENV", true, -1)]);
+            Equal("1 Max 40; 1 Min 20; 2 Max 28; 2 Min 0", string.Join("; ", CsiProMax.Assistant.Tools.Combos.WithCombos(three, sums, ["DEEP"], [], "Joint Reactions", ["IDLE"]).Rows.Where(r => r[1] == "DEEP")
+                .Select(r => $"{r[0]} {r[3]} {r[4]}").Order(StringComparer.Ordinal)), "a combination of combinations");
             string Made(IReadOnlyCollection<string>? idle) => string.Join("; ", CsiProMax.Assistant.Tools.Combos.WithCombos(three, sums, ["SUM", "ENV"], [], "Story Forces", idle).Rows.Skip(3).Select(r => $"{r[1]} {r[0]} {r[3]} {r[4]}".Replace("  ", " ")));
             Equal("SUM 1 20; SUM 2 14; ENV 1 Max 20; ENV 1 Min 10; ENV 2 Max 14; ENV 2 Min 0", Made(["IDLE"]), "every joint, the idle load case as nothing");
             Equal("", Made(null), "one that was not read stays not built");
