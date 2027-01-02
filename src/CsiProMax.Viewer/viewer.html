@@ -38457,7 +38457,9 @@ async function hmSapGridSystems() {
     const u = hmU(), global = sys === "GLOBAL";
     // A cylindrical system (Quick Grid Lines' Cylindrical tab): R and T lines (T in degrees) in place of X and Y, kept as
     // SAP2000's Grid Lines rows with AxisDir R / T (T's angle as TAngle) and the system's Type Cylindrical (P4, 2026-12-14).
-    let cyl = !global && (cylNow !== undefined ? cylNow : /cyl/i.test((find(sys) || {}).Type || ""));
+    // GLOBAL itself is cylindrical when it has R and T lines, as SAP2000's Solid Models arches make it (2027-01-02).
+    const wasRound = gl.some(r => r.CoordSys === "GLOBAL" && /^[RT]$/i.test(r.AxisDir || ""));
+    let cyl = cylNow !== undefined ? cylNow : global ? wasRound : /cyl/i.test((find(sys) || {}).Type || "");
     const ax = dir => cyl ? ({X: "R", Y: "T"}[dir] || dir) : dir;
     const mk = (id, at, extra) => Object.assign({id: String(id), at: +at, type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"}, extra || {});
     const T = {X: [], Y: [], Z: []};
@@ -38465,7 +38467,8 @@ async function hmSapGridSystems() {
       defs.grids.filter(g => g.direction === "X" || g.direction === "Y").sort((a, b) => a.coordinate - b.coordinate).forEach(g => T[g.direction].push(mk(g.label, g.coordinate, {visible: g.visible !== false, bubble: g.bubble || (g.direction === "Y" ? "Start" : "End")})));
       let z = (defs.base || {}).elevation || 0; T.Z.push(mk((defs.base || {}).name || "Base", z, {was: (defs.base || {}).name, base: true}));
       (defs.stories || []).forEach(st => { z += +st.height; T.Z.push(mk(st.name, +z.toFixed(6), {was: st.name})); });
-    } else gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = ({R: "X", T: "Y"})[(r.AxisDir || "X").toUpperCase()] || (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord ?? r.TAngle, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
+    }
+    if (!global || wasRound) gl.filter(r => r.CoordSys === sys).forEach(r => { const dir = ({R: "X", T: "Y"})[(r.AxisDir || "X").toUpperCase()] || (r.AxisDir || "X").toUpperCase(); if (T[dir]) T[dir].push(mk(r.GridID, r.XRYZCoord ?? r.TAngle, {type: r.LineType || "Primary", visible: !/^no/i.test(r.Visible || ""), bubble: r.BubbleLoc || "End", color: r.LineColor || "Gray8Dark"})); });
     if (!global && fresh && !T.X.length) { [0, 1, 2, 3].forEach(i => { T.X.push(mk(String.fromCharCode(65 + i), i * 6)); T.Y.push(mk(i + 1, i * 6, {bubble: "Start"})); }); [0, 1, 2, 3, 4].forEach(i => T.Z.push(mk("Z" + (i + 1), i * 3))); }
     const was = JSON.stringify(T);
     let spacing = false, pick = {X: -1, Y: -1, Z: -1};
@@ -38486,8 +38489,12 @@ async function hmSapGridSystems() {
       [["OK", async d => {
         read(); const bubble = fnum(d, "#sgB");
         if (global) {
-          const j = await hmRun("define_grids", {system_name: "GLOBAL", bubble_size: bubble || undefined, grids: ["X", "Y"].flatMap(dir => T[dir].map(g => ({label: g.id.trim(), direction: dir, coordinate: g.at, visible: g.visible, bubble: g.bubble})))}, true);
+          const j = await hmRun("define_grids", {system_name: "GLOBAL", bubble_size: bubble || undefined, grids: cyl ? [] : ["X", "Y"].flatMap(dir => T[dir].map(g => ({label: g.id.trim(), direction: dir, coordinate: g.at, visible: g.visible, bubble: g.bubble})))}, true);
           if (!j.ok) { formError(d, j.error); return false; }
+          if (cyl || wasRound) {
+            const jr = await hmRun("define_table_rows", {table: "Grid Lines", name: "GLOBAL", rows: cyl ? ["X", "Y"].flatMap(dir => T[dir].map(g => ({CoordSys: "GLOBAL", AxisDir: ax(dir), GridID: g.id.trim(), [dir === "Y" ? "TAngle" : "XRYZCoord"]: String(g.at), LineType: g.type, LineColor: g.color, Visible: g.visible ? "Yes" : "No", BubbleLoc: g.bubble}))) : []}, true);
+            if (!jr.ok) { formError(d, jr.error); return false; }
+          }
           if (JSON.stringify(T.Z) !== JSON.stringify(JSON.parse(was).Z)) {
             const z = T.Z.slice().sort((a, b) => a.at - b.at); if (z.length < 2) { formError(d, "GLOBAL's Z grid lines are the model's levels: keep the base and at least one above it."); return false; }
             const j2 = await hmRun("define_stories", {base_name: z[0].id, base_elevation: z[0].at, ...(z[0].base ? {} : {base_was: z[0].was || ""}), stories: z.slice(1).map((g, i) => ({name: g.id.trim(), height: +(g.at - z[i].at).toFixed(6), was: g.was || undefined}))}, true);
@@ -38563,16 +38570,16 @@ async function hmSapGridSystems() {
         const n = id => Math.max(1, Math.min(200, parseInt(q(d, id).value) || 1)), f = id => parseFloat(q(d, id).value) || 0;
         const line = (dir, i, at) => ({id: dir === "X" ? String.fromCharCode(65 + i % 26) + (i >= 26 ? Math.floor(i / 26) : "") : dir === "Y" ? String(i + 1) : "Z" + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: dir === "Y" ? "Start" : "End", color: "Gray8Dark"});
         if (q(d, "#qgY").style.display !== "none") {
-          // GLOBAL's X and Y lines are the Engine's own grid (its plans and objects work on them), which is Cartesian.
-          if (sys === "GLOBAL") { formError(d, "GLOBAL's grid lines are the model's plan grid, which the Engine keeps Cartesian: add a new system (Add New System...) for a cylindrical grid."); return false; }
           const cl = (k, i, at) => ({id: k + (i + 1), at: +at.toFixed(6), type: "Primary", visible: true, bubble: "End", color: "Gray8Dark"});
           T.X = Array.from({length: n("#qrN")}, (_, i) => cl("R", i, f("#qr0") + i * f("#qrS"))); T.Y = Array.from({length: n("#qtN")}, (_, i) => cl("T", i, f("#qt0") + i * f("#qtS")));
-          T.Z = Array.from({length: n("#qzzN")}, (_, i) => cl("Z", i, f("#qzz0") + i * f("#qzzS"))); done(true); return;
+          const zc = Array.from({length: n("#qzzN")}, (_, i) => cl("Z", i, f("#qzz0") + i * f("#qzzS")));
+          if (sys === "GLOBAL") zc.forEach((z, i) => { if (T.Z[i]) { z.id = T.Z[i].id; z.was = T.Z[i].was; z.base = T.Z[i].base; } });
+          T.Z = zc; done(true); return;
         }
         T.X = Array.from({length: n("#qxN")}, (_, i) => line("X", i, f("#qx0") + i * f("#qxS"))); T.Y = Array.from({length: n("#qyN")}, (_, i) => line("Y", i, f("#qy0") + i * f("#qyS")));
         const zs = Array.from({length: n("#qzN")}, (_, i) => line("Z", i, f("#qz0") + i * f("#qzS")));
         if (sys === "GLOBAL") zs.forEach((z, i) => { if (T.Z[i]) { z.id = T.Z[i].id; z.was = T.Z[i].was; z.base = T.Z[i].base; } });
-        T.Z = zs; done(sys === "GLOBAL" ? undefined : false);
+        T.Z = zs; done(false);
       }], ["Cancel"]], {width: 300});
     d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { d.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b)); q(d, "#qgC").style.display = b.dataset.tab === "c" ? "" : "none"; q(d, "#qgY").style.display = b.dataset.tab === "y" ? "" : "none"; });
     return d;
@@ -49415,14 +49422,13 @@ function sapGrid(d, t, u) {
 // SAP2000 26.3's Solid Models (pictured File/Solid Models - type list, Thick Arch, Variable Arch, Prism 1 and Block,
 // 2026-12-14): Solid Model Type (Thick Arch, Variable Arch, Prism 1, Block) with the solid's picture under it and
 // Parametric Definition (not on Block), "<type> Dimensions" two boxes to a row with SAP2000's starting values as shown
-// there, Locate Origin..., Section Properties (Solids, Default, "+"), Restraints and Gridlines, OK and Cancel. The
-// Engine's New Model has no solid template yet, so OK says so by name and makes nothing. Parametric Definition and
-// Locate Origin... open as pictured on 2026-12-22.
+// there, Locate Origin..., Section Properties (Solids, Default, "+"), Restraints and Gridlines, OK and Cancel. OK makes the model as SAP2000
+// does (SapSolids.cs). Parametric Definition and Locate Origin... open as pictured on 2026-12-22.
 const sapSolidTypes = {
-  "Thick Arch": [["Height, H", "20."], ["Thickness, W", "2."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "20."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Z", "10"]],
-  "Variable Arch": [["Bottom Height, H1", "20."], ["Top Height, H2", "10."], ["Bottom Thickness, W1", "12."], ["Top Thickness, W2", "4."], ["Start Angle, T1", "45"], ["End Angle, T2", "135"], ["Outer Radius, R", "40."], ["Num. of Divisions, Radial", "3"], ["Num. of Divisions, Angular", "20"], ["Num. of Divisions, Bot. Z", "10"], ["Num. of Divisions, Top Z", "5"]],
-  "Prism 1": [["Bottom Length, X", "20."], ["Bottom Length, Y", "30."], ["Top Length, X", "15."], ["Top Length, Y", "15."], ["Top Offset, dX", "3."], ["Top Offset, dY", "3."], ["Height, H", "20."], ["Number of Divisions, Z", "4"], ["Number of Divisions, X", "3"], ["Number of Divisions, Y", "5"]],
-  "Block": [["Bottom Length, X", "40."], ["Bottom Length, Y", "40."], ["Height", "50."], ["Number of Divisions, Z", "10"], ["Number of Divisions, X", "5"], ["Number of Divisions, Y", "8"]]};
+  "Thick Arch": [["Height, H", 20, "height", "L"], ["Thickness, W", 2, "thickness", "L"], ["Start Angle, T1", 45, "t1", "a"], ["End Angle, T2", 135, "t2", "a"], ["Outer Radius, R", 20, "radius", "L"], ["Num. of Divisions, Radial", 3, "divisions_radial", "n"], ["Num. of Divisions, Angular", 20, "divisions_angular", "n"], ["Num. of Divisions, Z", 10, "divisions_z", "n"]],
+  "Variable Arch": [["Bottom Height, H1", 20, "h1", "L"], ["Top Height, H2", 10, "h2", "L"], ["Bottom Thickness, W1", 12, "w1", "L"], ["Top Thickness, W2", 4, "w2", "L"], ["Start Angle, T1", 45, "t1", "a"], ["End Angle, T2", 135, "t2", "a"], ["Outer Radius, R", 40, "radius", "L"], ["Num. of Divisions, Radial", 3, "divisions_radial", "n"], ["Num. of Divisions, Angular", 20, "divisions_angular", "n"], ["Num. of Divisions, Bot. Z", 10, "divisions_z", "n"], ["Num. of Divisions, Top Z", 5, "divisions_top_z", "n"]],
+  "Prism 1": [["Bottom Length, X", 20, "bottom_x", "L"], ["Bottom Length, Y", 30, "bottom_y", "L"], ["Top Length, X", 15, "top_x", "L"], ["Top Length, Y", 15, "top_y", "L"], ["Top Offset, dX", 3, "offset_x", "L"], ["Top Offset, dY", 3, "offset_y", "L"], ["Height, H", 20, "height", "L"], ["Number of Divisions, Z", 4, "divisions_z", "n"], ["Number of Divisions, X", 3, "divisions_x", "n"], ["Number of Divisions, Y", 5, "divisions_y", "n"]],
+  "Block": [["Bottom Length, X", 40, "bottom_x", "L"], ["Bottom Length, Y", 40, "bottom_y", "L"], ["Height", 50, "height", "L"], ["Number of Divisions, Z", 10, "divisions_z", "n"], ["Number of Divisions, X", 5, "divisions_x", "n"], ["Number of Divisions, Y", 8, "divisions_y", "n"]]};
 function sapSolidModels(parent, u) {
   const types = Object.keys(sapSolidTypes);
   const f = dialog("Solid Models", `<div style="display:grid;grid-template-columns:170px 1fr;gap:12px">
@@ -49430,8 +49436,8 @@ function sapSolidModels(parent, u) {
         <canvas id="smPic" width="166" height="100" style="display:block;margin-top:8px"></canvas><button type="button" id="smPD" style="margin-top:8px">Parametric Definition</button>
         <div style="margin-top:auto"><label style="display:block"><input type="checkbox" id="smR" checked> Restraints</label><label style="display:block"><input type="checkbox" id="smG" checked> Gridlines</label></div></div>
       <div><fieldset style="margin:0 0 8px"><legend id="smDL"></legend><div id="smP"></div><button type="button" id="smLO" style="margin-top:10px">Locate Origin...</button></fieldset>
-        <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:flex;gap:6px;align-items:center;justify-content:center"><span>Solids</span><select style="width:150px"><option>Default</option></select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>`,
-    [["OK", f => { formError(f, `Solid Models (${q(f, "#smT").value}): the Engine's New Model has no solid template yet, so no model is made. Start from Grid Only and draw the solids, or make it in SAP2000 itself.`); return false; }, true], ["Cancel"]], {width: 700});
+        <fieldset style="margin:0"><legend>Section Properties</legend><div style="display:flex;gap:6px;align-items:center;justify-content:center"><span>Solids</span><select data-ss="solids" style="width:150px">${u && u.add ? opts(u.add.solids || [], (u.add.solids || [])[0] || "") : "<option>Default</option>"}</select><button type="button" data-plus style="width:22px;padding:0">+</button></div></fieldset></div></div>`,
+    [["OK", f => { const t = q(f, "#smT").value; sapTplOk(parent, f, {k: "sap_solid_models", types: sapSolidTypes}, u || {l: 1}, origin, {type: t, restraints: q(f, "#smR").checked, gridlines: q(f, "#smG").checked}); return false; }, true], ["Cancel"]], {width: 700});
   const pic = t => {
     const c = q(f, "#smPic"), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, c.width, c.height); x.strokeStyle = "#888"; x.strokeRect(48, 10, 72, 80); x.fillStyle = "#ddd";
     x.beginPath();
@@ -49444,7 +49450,7 @@ function sapSolidModels(parent, u) {
   const body = () => {
     const t = q(f, "#smT").value;
     q(f, "#smDL").textContent = t + " Dimensions";
-    q(f, "#smP").innerHTML = `<div style="display:grid;grid-template-columns:auto 60px auto 60px;gap:8px 10px;align-items:center">${sapSolidTypes[t].map(([l, v]) => `<span style="text-align:right">${esc(l)}</span><input value="${esc(v)}">`).join("")}</div>`;
+    q(f, "#smP").innerHTML = `<div style="display:grid;grid-template-columns:auto 60px auto 60px;gap:8px 10px;align-items:center">${sapSolidTypes[t].map(([l, v, key, kind]) => `<span style="text-align:right">${esc(l)}</span><input data-sk="${key}" data-kind="${kind}" value="${kind === "L" ? sapPt(sapTplShown(u || {l: 1}, v, kind)) : v}">`).join("")}</div>`;
     q(f, "#smPD").style.visibility = t === "Block" ? "hidden" : "";
     pic(t);
   };
@@ -50258,7 +50264,7 @@ async function sapTendonForm() {
 // Edit > Add to Model From Template: the sections of this model and the next free coordinate system name for its forms.
 async function sapAddTemplate() {
   const defs = await hmDefs(), t = await sapRows().catch(() => ({})), used = ((t && t["Coordinate Systems"] || {}).rows || t && t["Coordinate Systems"] || []).map(r => r.Name);
-  return hmNewSap({frames: (defs.frame_sections || []).map(s => s.name || s), areas: (defs.shell_sections || []).map(s => s.name || s), system: sapNextName("CSYS", used)});
+  return hmNewSap({frames: (defs.frame_sections || []).map(s => s.name || s), areas: (defs.shell_sections || []).map(s => s.name || s), solids: (await sapXDefRows("Solid Property Definitions", "SolidProp")).map(r => r.SolidProp || r), system: sapNextName("CSYS", used)});
 }
 async function sapEditAct(a) {
   switch (a) {

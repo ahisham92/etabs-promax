@@ -155,7 +155,7 @@ public static partial class S2kReader
         // GLOBAL converted to a general grid has no Grid Lines rows (S5a, 2026-12-22): its straight lines along X or Y still stand as the plan's grids.
         foreach (var r in T(t, "GENERAL GRIDS").Where(gg => S(gg, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(gg, "LineType") is ("" or "Straight")))
             if (S(r, "X1") == S(r, "X2")) m.AddGrid(S(r, "GridID"), "X", D(r, "X1")); else if (S(r, "Y1") == S(r, "Y2")) m.AddGrid(S(r, "GridID"), "Y", D(r, "Y1"));
-        KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
+        KeepSap("Grid Lines", gridRows.Where(gl => DefineTables.IsGlobalRound(gl) || otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
             var dir = S(r, "AxisDir").ToUpperInvariant();
