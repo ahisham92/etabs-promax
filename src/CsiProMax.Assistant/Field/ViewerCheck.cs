@@ -279,7 +279,7 @@ public static class ViewerCheck
           closeDialogs();
           if (storyTables().length || disp.size) {
             etrStoryResponse(); await wait(150); const d = [...document.querySelectorAll(".dlg")].pop(), types = [...d.querySelectorAll('[data-k="type"] option')].map(o => o.value);
-            if (types.length !== 9) fails.push(`Story Response lists ${types.length} display types, the program lists 9`); else done.push("Story Response (" + d.querySelector("#srMM").textContent + ")");
+            if (types.length < 7 || types.length > 9) fails.push(`Story Response lists ${types.length} display types, the program lists 7, and 9 with automatic lateral loads`); else done.push("Story Response (" + d.querySelector("#srMM").textContent + ")");
             closeDialogs();
           }
           // Show Tables (Ctrl+T): Choose Tables for Display, the table window with its menus and Record line, and the Format form.
