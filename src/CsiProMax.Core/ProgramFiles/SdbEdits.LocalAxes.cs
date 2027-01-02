@@ -26,11 +26,13 @@ public sealed partial class SdbEdits
         "Frame" => (FAngle, FAngle + 1, null, FAngle + 2, FAxes, FAxes2),
         "Area" => (AAngle, AAngle + 1, null, AAngle + 2, AAxes, AAxes2),
         "Link" => (11, 12, 13, 14, 15, 16),
+        "Solid" => (7, 8, 9, 10, 11, 12), // three angles and a whole number, -1 when the axes are advanced (SR01, SR02, 2027-01-02)
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
     static AdvancedAxes DefaultAxes(string kind) => kind == "Area"
         ? new(32, new(1, 3, 2, [1, 0, 0]), null)
+        : kind == "Solid" ? new(31, new(1, 1, 2, [1, 0, 0]), new(1, 3, 1, [0, 0, 1]))
         : new(12, new(1, 3, 1, [1, 0, 0]), kind == "Link" ? new(1, 3, 1, [0, 0, 1]) : null);
 
     static double[] UnitOf(long way) => Math.Abs(way) switch { 1 => [Math.Sign(way), 0, 0], 2 => [0, Math.Sign(way), 0], _ => [0, 0, Math.Sign(way)] };
@@ -88,7 +90,7 @@ public sealed partial class SdbEdits
             };
         }
         var plane = int.TryParse(V("LocalPlane"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) ? p : had.Plane;
-        if (!(kind == "Area" ? plane is 31 or 32 : plane is 12 or 13)) throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes by local plane {V("LocalPlane")}");
+        if (!(kind == "Area" ? plane is 31 or 32 : kind == "Solid" ? plane is 12 or 13 or 21 or 23 or 31 or 32 : plane is 12 or 13)) throw Refused($"{kind.ToLowerInvariant()} {name}'s advanced axes by local plane {V("LocalPlane")}");
         return new(plane, One("Pl", "CoordDir1", "CoordDir2", had.InPlane), had.Axis is { } axis ? One("Ax", "AxCoordDir", null, axis) : null);
     }
 
@@ -96,7 +98,7 @@ public sealed partial class SdbEdits
     public static Dictionary<string, string>? AdvancedRow(string kind, Value record, Func<long, string> joint, Func<long, string>? system = null)
     {
         var at = AxesAt(kind);
-        if (record.Items![at.Angle].Bytes is not { Length: 9 } angle || angle[8] == 0) return null;
+        if (!IsAdvanced(kind, record) || record.Items is null) return null;
         var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = record.Items[0].Text, ["LocalPlane"] = record.Items[at.Plane].Number.ToString(CultureInfo.InvariantCulture) };
         static string Way(long n) => (n < 0 ? "-" : "") + (Math.Abs(n) switch { 1 => "X", 2 => "Y", 3 => "Z", _ => "" });
         string Joint(long n) => n == 0 ? "None" : joint(n);
@@ -124,7 +126,7 @@ public sealed partial class SdbEdits
         static string Num(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? N(x) : s;
         static string Way(string s) => s.TrimStart('+').ToUpperInvariant();
         var row = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = V(kind, ""), ["LocalPlane"] = V("LocalPlane", d.Plane.ToString(CultureInfo.InvariantCulture)) };
-        foreach (var pre in kind == "Link" ? new[] { "Ax", "Pl" } : ["Pl"])
+        foreach (var pre in kind is "Link" or "Solid" ? new[] { "Ax", "Pl" } : ["Pl"])
         {
             var option = V(pre + "Option1", AxisChoices[0]);
             row[pre + "Option1"] = AxisChoices.FirstOrDefault(c => c.Equals(option, StringComparison.OrdinalIgnoreCase)) ?? option;
@@ -132,7 +134,7 @@ public sealed partial class SdbEdits
             if (row[pre + "Option1"] == AxisChoices[1]) foreach (var k in new[] { "VecJt1", "VecJt2" }) row[pre + k] = V(pre + k, "None") is "0" ? "None" : V(pre + k, "None");
             else if (row[pre + "Option1"] == AxisChoices[2]) foreach (var k in new[] { "VecX", "VecY", "VecZ" }) row[pre + k] = Num(V(pre + k, "0"));
             else if (pre == "Ax") row["AxCoordDir"] = Way(V("AxCoordDir", "Z"));
-            else (row["CoordDir1"], row["CoordDir2"]) = (Way(V("CoordDir1", "Z")), Way(V("CoordDir2", kind == "Area" ? "Y" : "X")));
+            else (row["CoordDir1"], row["CoordDir2"]) = (Way(V("CoordDir1", kind == "Solid" ? "X" : "Z")), Way(V("CoordDir2", kind is "Area" or "Solid" ? "Y" : "X")));
         }
         return row;
     }
@@ -182,6 +184,7 @@ public sealed partial class SdbEdits
     /// <summary>The axes a record with an angle or advanced axes has with its joints at the places given.</summary>
     double[] AxesAtPlaces(string kind, Value record, IReadOnlyList<double[]> joints)
     {
+        if (kind == "Solid") return SolidAxesAt(record, joints);
         var at = AxesAt(kind);
         var f = record.Items!;
         var bytes = f[at.Angle].Bytes is { Length: 9 } nine ? nine : throw NoTemplate($"a {kind.ToLowerInvariant()}'s local axes");

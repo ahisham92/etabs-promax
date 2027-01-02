@@ -119,7 +119,8 @@ public sealed partial class SdbEdits
         var place = PointPlace(joint);
         var list = root.Field("JointMasses") ?? throw NoTemplate("joint masses");
         var had = list.Items?.Find(m => m.Field("Point")?.Number == place);
-        if (had is not null && (!Is(had, "TYMass", 1) || MassKind(had).Kind != (byWeight ? 1 : 0)))
+        // One by mass given by weight, or the other way round, is the same record with its kind changed (one-file test, 2027-01-02).
+        if (had is not null && (!Is(had, "TYMass", 1) || MassKind(had).Kind is not (0 or 1) || six is null && MassKind(had).Kind != (byWeight ? 1 : 0)))
             throw Refused($"joint {joint}'s added mass {(byWeight ? "by weight" : "by mass")}, which it already has in another way");
         if (six is null)
         {

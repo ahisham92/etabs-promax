@@ -17609,6 +17609,8 @@ function sapListsWire(d, id, moved) {
   on(); return {right: () => [...D.options].map(o => o.value), fill: (a, b) => { L.innerHTML = a.map(x => `<option>${esc(x)}</option>`).join(""); D.innerHTML = b.map(x => `<option>${esc(x)}</option>`).join(""); on(); }};
 }
 const sapDesignWord = {steel: "Steel", concrete: "Concrete", aluminum: "Aluminum", cold_formed: "Cold Formed"};
+// The automatic combinations' own tables say Coldformed (SAP2000 26.3, Q06 of 2026-12-31).
+const sapComboWord = {...sapDesignWord, cold_formed: "Coldformed"};
 async function sapDesignGroups(kind) {
   const all = ["ALL", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], now = (((await dmRead()).designs || {})[kind] || {}).groups || [];
   const d = dialog(`${sapDesignWord[kind]} Design Group Selection`, `${sapListCss}<fieldset><legend>Choose Groups</legend>${sapLists("sg", "List of Groups", "Design Groups", all.filter(g => !now.includes(g)), all.filter(g => now.includes(g)))}</fieldset>`,
@@ -17616,7 +17618,7 @@ async function sapDesignGroups(kind) {
   const l = sapListsWire(d, "sg"); return d;
 }
 async function sapDesignCombos(kind) {
-  const T = "Auto Combination Option Data 01 - General", word = sapDesignWord[kind], now = (((await dmRead()).designs || {})[kind] || {}).combinations || {Strength: []}, types = Object.keys(now), all = ((await hmDefs()).combinations || []).map(c => c.name || c);
+  const T = "Auto Combination Option Data 01 - General", word = sapComboWord[kind], now = (((await dmRead()).designs || {})[kind] || {}).combinations || {Strength: []}, types = Object.keys(now), all = ((await hmDefs()).combinations || []).map(c => c.name || c);
   const rows = ((((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {}).rows || [], had = rows.find(r => r.DesignType === word), auto = !had || had.AutoGen !== "No";
   const pick = Object.fromEntries(types.map(t => [t, [...now[t]]])); let at = types[0];
   const d = dialog("Design Load Combinations Selection", `${sapListCss}<fieldset><legend>Load Combinations for Design</legend><fieldset><legend>Select Type of Design Load Combination</legend><div class="gu" style="grid-template-columns:160px 1fr"><span>Load Combination Type</span><select id="scT">${opts(types, at)}</select></div></fieldset>
@@ -17633,7 +17635,7 @@ async function sapDesignCombos(kind) {
 }
 // Code-Generated Automatic Load Combinations: the load cases SAP2000 makes its own combinations from, for each limit state (Auto Combination Option Data 02).
 async function sapAutoCombos(kind, types) {
-  const T = "Auto Combination Option Data 02 - User Data", word = sapDesignWord[kind], defs = await hmDefs(), dd = (((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {rows: []}, form = ((hm.forms || {}).designs || []).find(x => x.design === kind) || {};
+  const T = "Auto Combination Option Data 02 - User Data", word = sapComboWord[kind], defs = await hmDefs(), dd = (((await hmRun("definition_data", {}, true)).result || {}).tables || {})[T] || {rows: []}, form = ((hm.forms || {}).designs || []).find(x => x.design === kind) || {};
   const cases = (defs.load_cases || []).filter(c => !/^modal/i.test(c.type || "")), rows = (dd.rows || []).filter(r => r.DesignType === word), states = types.filter(t => t === "Strength" || t === "Deflection");
   const pick = Object.fromEntries(states.map(s => [s, rows.length ? rows.filter(r => r.LSType === s).map(r => r.LCName) : cases.map(c => c.name)])), was = JSON.stringify(pick); let at = states[0];
   const d = dialog(`Code-Generated Automatic Load Combinations for ${word} Frame Design - ${sapCodeShown(kind, form, form.code || "")}`, `${sapListCss}<fieldset><legend>Choose Load Cases to Use for Limit State</legend><div class="gu" style="grid-template-columns:90px 160px"><span>Limit State</span><select id="saT">${opts(states, at)}</select></div>
@@ -25201,7 +25203,7 @@ async function sapFrameOverwrites(wave) {
   d.querySelectorAll("[data-pd]").forEach(c => c.onchange = () => tick(c.dataset.pd, c.checked));
   const reset = () => { for (const it of items) if (it[2] === "yn") d.querySelector(`[data-k="${it[1]}"]`).value = it[3]; else tick(it[1], true); q(d, "[name=owO][value=replace]").checked = true; };
   q(d, "#owR").onclick = reset;
-  q(d, "#owF").onclick = () => { if (!have) return; for (const it of items) { const v = have[it[1]]; if (it[2] === "yn") { if (v) d.querySelector(`[data-k="${it[1]}"]`).value = v; } else tick(it[1], v === undefined || v === "", v); } };
+  q(d, "#owF").onclick = () => { if (!have) return; for (const it of items) { const v = have[it[1]]; if (it[2] === "yn") { if (v) d.querySelector(`[data-k="${it[1]}"]`).value = v; } else tick(it[1], v === undefined || v === "" || +v === -1, v); } }; // -1 is SAP2000's own word for its default
   return d;
 }
 function hmSapFrameWave() { return sapFrameOverwrites(true); }

@@ -10,7 +10,7 @@ public static partial class SdbSave
     static void AreaAssignSteps(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, HashSet<(string Key, string Name)> owned,
         Action<string, Action<SdbEdits>> step, Action<string, Dictionary<string, string>> handled)
     {
-        foreach (var (table, what, key) in SdbEdits.AreaAssignTables.Select(x => (x.Table, x.What, "Area")).Concat(SdbEdits.FrameAssignTables.Select(x => (x.Table, x.What, "Frame"))))
+        foreach (var (table, what, key) in SdbEdits.AreaAssignTables.Select(x => (x.Table, x.What, "Area")).Concat(SdbEdits.FrameAssignTables.Select(x => (x.Table, x.What, "Frame"))).Concat(SdbEdits.SolidAssignTables.Select(x => (x.Table, x.What, "Solid"))))
         {
             Dictionary<string, List<Dictionary<string, string>>> By(Dictionary<string, List<Dictionary<string, string>>> t)
             {
@@ -18,7 +18,7 @@ public static partial class SdbSave
                 foreach (var r in rows) handled(table, r);
                 return rows.GroupBy(r => S(r, key), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
             }
-            void Set(SdbEdits e, string name, List<Dictionary<string, string>> rows) { if (key == "Area") e.SetAreaAssign(table, name, rows); else e.SetFrameAssign(table, name, rows.FirstOrDefault()); }
+            void Set(SdbEdits e, string name, List<Dictionary<string, string>> rows) { if (key == "Area") e.SetAreaAssign(table, name, rows); else if (key == "Solid") e.SetSolidAssign(table, name, rows.FirstOrDefault()); else if (SdbEdits.FrameRowTables.Contains(table)) e.SetFrameRows(table, name, rows); else e.SetFrameAssign(table, name, rows.FirstOrDefault()); }
             var (had, has) = (By(was), By(now));
             foreach (var (area, rows) in has)
                 if (!had.TryGetValue(area, out var old) || !old.Select(Row).SequenceEqual(rows.Select(Row)))
@@ -45,6 +45,30 @@ public static partial class SdbSave
         Each(SdbEdits.AreaMassTable, r => !Zero(S(r, "MassPerArea")), _ => { });
         Each(SdbEdits.AreaTemperatureTable, _ => true, r => { Fill(r, "Temp", "0"); Fill(r, "JtPattern", "None"); });
         Each(SdbEdits.FrameTemperatureTable, _ => true, r => { Fill(r, "Temp", "0"); Fill(r, "JtPattern", "None"); r.Remove("Cable"); r.Remove("Tendon"); });
+        Each(SdbEdits.SolidTemperatureTable, _ => true, r => { Fill(r, "Temp", "0"); Fill(r, "JtPattern", "None"); });
+        Each(SdbEdits.SolidMeshTable, r => !S(r, "AutoMesh").Equals("No", StringComparison.OrdinalIgnoreCase) && S(r, "MeshType") is not ("" or "None"), r =>
+        {
+            // SAP2000 26.3 turns any other word into its own "Number of Elements" (SR05).
+            var size = S(r, "MeshType").Equals(SdbEdits.MeshTypes[1], StringComparison.OrdinalIgnoreCase);
+            (r["AutoMesh"], r["MeshType"]) = ("Yes", SdbEdits.MeshTypes[size ? 1 : 0]);
+            for (var k = 1; k <= 3; k++) { r.Remove((size ? "Number" : "Max") + k.ToString(CultureInfo.InvariantCulture)); if (!size) Fill(r, "Number" + k.ToString(CultureInfo.InvariantCulture), "2"); }
+            Fill(r, "AddSupport", "Yes");
+            Fill(r, "AddSuppSurf", "Yes");
+        });
+        // The words SAP2000 keeps: "X" is its X Proj, and every other one its Local 1 (SR08).
+        Each(SdbEdits.FramePDeltaTable, _ => true, r =>
+        {
+            Fill(r, "CoordSys", "GLOBAL");
+            Fill(r, "Force", "0");
+            r["Direction"] = Array.Find(SdbEdits.PDeltaDirections, w => w[1] == ' ' && w[0] == char.ToUpperInvariant(S(r, "Direction").PadRight(1)[0]) && (S(r, "Direction").Length == 1 || S(r, "Direction").Equals(w, StringComparison.OrdinalIgnoreCase))) ?? SdbEdits.PDeltaDirections[0];
+        });
+        foreach (var (table, _) in SdbEdits.FrameAssignTables.Where(x => x.Table is SdbEdits.FrameWaveTable or SdbEdits.FrameWindTable))
+            Each(table, _ => true, r =>
+            {
+                // A value left out is the program's own: -1, or 0 for the ice of a wind row (SR09, SR10).
+                foreach (var (field, word, value) in SdbEdits.OverwriteFields(table)) Fill(r, field, word ? field == "Flooded" ? "No" : "Yes" : value);
+                r.Remove("Cable");
+            });
         Each(SdbEdits.FrameCreepTable, r => !S(r, "IsUser").Equals("No", StringComparison.OrdinalIgnoreCase), r => Fill(r, "IsUser", "Yes"));
         Each(SdbEdits.AreaEdgeTable, r => Yes(r, "Constrained"), r => r.Remove("Edge"));
         foreach (var (table, field) in new[] { (SdbEdits.AreaThickTable, "Thick"), (SdbEdits.AreaOffsetTable, "Offset") })

@@ -218,6 +218,7 @@ public static partial class S2kReader
         ConcreteRebar(m, t);
 
         // Frames: what is level is a beam, upright a column, else a brace; on the level of the top end.
+        var overwrites = Use("FRAME SECTION ASSIGNMENTS").Where(r => S(r, "MatProp") is { Length: > 0 } mp && !mp.Equals("Default", StringComparison.OrdinalIgnoreCase)).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "MatProp"), StringComparer.OrdinalIgnoreCase);
         var sections = Use("FRAME SECTION ASSIGNMENTS").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "AnalSect", S(g.First(), "DesignSect")), StringComparer.OrdinalIgnoreCase);
         var lines = new Dictionary<string, LineObject>(StringComparer.Ordinal);
         var frameAt = new Dictionary<string, (string Label, string Story)>(StringComparer.OrdinalIgnoreCase);
@@ -244,6 +245,7 @@ public static partial class S2kReader
             if (!lines.ContainsKey(label)) { lines[label] = line; m.Lines.Add(line); }
             var assign = new LineAssign { Label = label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind)] };
             if (sections.TryGetValue(name, out var sec) && sec.Length > 0) assign.Section = sec;
+            if (overwrites.TryGetValue(name, out var material)) AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Material Overwrites"] = [new() { ["Material"] = material }] });
             m.LineAssigns.Add(assign);
             frameAt[name] = (label, story);
         }
@@ -350,6 +352,19 @@ public static partial class S2kReader
         foreach (var r in Use("JOINT COORDINATES"))
             if (S(r, "SpecialJt").Equals("Yes", StringComparison.OrdinalIgnoreCase) && joints.ContainsKey(S(r, "Joint")) && !used.Contains(S(r, "Joint"))) PointOf(S(r, "Joint"));
         Diaphragms(m, Use, joints, areaAt, areaJoints, storyNames, PointOf, notes);
+
+        // Define > Generalized Displacements, as the form has them: one table for both types, a joint as label@story.
+        foreach (var (table, pre, type) in new[] { (ProgramFiles.SdbEdits.GeneralizedTranslation, "Trans", "Translational"), (ProgramFiles.SdbEdits.GeneralizedRotation, "Rot", "Rotational") })
+            foreach (var r in Use(table))
+            {
+                if (!joints.ContainsKey(S(r, "Joint"))) { notes.Add($"The generalized displacement {S(r, "GenDispl")} names joint {S(r, "Joint")}, which is not in the file; that row was left out."); continue; }
+                var (level, point) = Where(S(r, "Joint"));
+                m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                if (!m.DefinitionTables.TryGetValue("Generalized Displacement Definitions", out var list)) m.DefinitionTables["Generalized Displacement Definitions"] = list = [];
+                var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = S(r, "GenDispl"), ["Type"] = type, ["PointName"] = point.Name + "@" + storyNames[level] };
+                foreach (var f in ProgramFiles.SdbEdits.GeneralizedFactors) row[pre + f] = S(r, f, "0");
+                list.Add(row);
+            }
 
         Releases(m, Use, frameAt, notes);
         Patterns(m, Use, notes);
@@ -943,6 +958,11 @@ public static partial class S2kReader
         foreach (var g in use("FUNCTION - TIME HISTORY - USER").GroupBy(r => S(r, "Name")))
             try { AnalysisDefs.SetFunction(m, new FunctionDef(g.Key, "history", g.Select(r => (D(r, "Time"), D(r, "Value"))).ToList())); }
             catch (ArgumentException ex) { notes.Add(ex.Message); }
+        // The functions a new model starts with (UnifRS, UnifTH...) are the file's own where it has them in other letters (UNIFRS): one function was listed twice, and the one
+        // not in the file could be changed (full test of 0.5.3, 2027-01-02).
+        var named = SapFunctions.Tables.Keys.SelectMany(t => use(t)).Select(r => S(r, "Name")).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in AnalysisDefs.ListFunctions(m).Where(f => !named.Contains(f.Name) && named.Any(n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase))))
+            AnalysisDefs.DeleteFunction(m, f.Name, sapRows: false);
     }
 
     private static void Cases(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, List<string> notes)

@@ -437,6 +437,9 @@ public static class PropertyTools
         return s;
     }
 
+    static bool HasHinge(StructuralModel m, string label, string story) => PropertyDefs.HingesOf(m, label, story).Count > 0
+        || m.LineOn(label, story)?.Tables?.Any(t => t.Value.Count > 0 && t.Key.StartsWith("Frame Hinge Assigns ", StringComparison.OrdinalIgnoreCase) && !t.Key.Contains("Overwrites", StringComparison.OrdinalIgnoreCase)) == true;
+
     private static JsonNode AssignFrames(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -483,6 +486,11 @@ public static class PropertyTools
         if (m0.Target != ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals(AssignTables.Nonprismatic, StringComparison.OrdinalIgnoreCase)) == true
             && objects.FirstOrDefault(o => m0.FrameSections.Find(s => s.Name == m0.LineOn(o.Item1, o.Item2)?.Section)?.Shape != "Nonprismatic") is { Item1: { } plain })
             throw new ToolInputException($"{plain} has no nonprismatic section: nonprismatic parameters are for frames of a nonprismatic section. Assign one first.");
+        // Hinge overwrites are about a frame's hinges: on a frame without one they were refused only at the save (form test, 2027-01-02).
+        if (m0.Target == ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals("Frame Hinge Assigns 09 - Hinge Overwrites", StringComparison.OrdinalIgnoreCase)) == true && hinges is not { Count: > 0 } && hingeLines is not { Count: > 0 }
+            && !tables.Any(t => t.Value.Count > 0 && t.Key.StartsWith("Frame Hinge Assigns 0", StringComparison.OrdinalIgnoreCase) && !t.Key.Contains("Overwrites", StringComparison.OrdinalIgnoreCase))
+            && objects.FirstOrDefault(o => !HasHinge(m0, o.Item1, o.Item2)) is { Item1: { } bare } none)
+            throw new ToolInputException($"{bare}@{none.Item2} has no hinge: hinge overwrites are for frames with hinges. Assign its hinges first (Assign > Frame > Hinges).");
         // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (Model-A's B1, 2026-12-24).
         if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
             && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })

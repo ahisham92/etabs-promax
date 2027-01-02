@@ -2003,9 +2003,25 @@ public sealed partial class SdbEdits
         }
         FoundationsAfter(kind, place);
         // An area's springs name it by place as a solid's do (sap2000-objects part 3 02: 30 springs under a footing), and so do its loads.
-        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); } // loads, offsets, steel overwrites (Model-B D07)
+        if (kind == FrameObject) { DropAndShift("Frame", place); FrameLoadsAfter(place); TemperatureGone(TemperatureFrame, place); LanesAfter(place); } // loads, offsets, steel overwrites (Model-B D07)
         else if (kind == AreaObject) AreaGone(place);
         GroupsAfter(kind, place);
+    }
+
+    /// <summary>After a frame left its place: no lane runs on it any more, and a later frame's place in a lane moves down one. Without it the lanes of a bridge
+    /// read the frame after their own, and the save was refused (one-file test, 2027-01-02).</summary>
+    void LanesAfter(int place)
+    {
+        foreach (var lane in root.Field("BridgeMisc")?.Field("Lanes")?.Items ?? [])
+        {
+            if (lane.Field("Frames") is not { Items: { } on } list) continue;
+            if (on.RemoveAll(f => f.Field("Frame")!.Number == place) > 0)
+            {
+                lane.Field("NumFrames")!.Number = on.Count;
+                if (on.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; } else Count(list);
+            }
+            foreach (var f in on) if (f.Field("Frame")!.Number > place) f.Field("Frame")!.Number--;
+        }
     }
 
     /// <summary>The object lists of every group for one kind of object (joints 19, frames, cables and tendons 20, areas 21: x004; solids 22, links 23).</summary>
@@ -3393,6 +3409,26 @@ public sealed partial class SdbEdits
         }
         systems.Add(c);
         Recount("CoordSystems");
+    }
+
+    /// <summary>Adds a system, or makes one the file has anew in its own place, so what is given in it keeps it (one-file test, 2027-01-02: a
+    /// system turned cylindrical, or given its first line along an axis). The joints of it stay where they are in GLOBAL.</summary>
+    public void SetCoordinateSystem(string name, double x, double y, double z, double aboutZ, double aboutY, double aboutX, bool cylindrical,
+        IReadOnlyList<SystemLine> gridLines, double? bubbleSize, bool allVisible)
+    {
+        var systems = List("CoordSystems");
+        var at = systems.FindIndex(c => c.Field("Name")?.Text.Equals(name, StringComparison.OrdinalIgnoreCase) == true);
+        if (at < 0) { AddCoordinateSystem(name, x, y, z, aboutZ, aboutY, aboutX, cylindrical, gridLines, bubbleSize, allVisible); return; }
+        if (at == 0) throw Refused("making the global system anew");
+        AddCoordinateSystem("\u0001" + name, x, y, z, aboutZ, aboutY, aboutX, cylindrical, gridLines, bubbleSize, allVisible);
+        var made = systems[^1];
+        systems.RemoveAt(systems.Count - 1);
+        SetText(made.Field("Name")!, name);
+        if (gridLines.Count == 0) made.Items![33].Number = at + 1;
+        systems[at] = made;
+        Recount("CoordSystems");
+        foreach (var j in List("Points").Where(p => Is(p, "S_POINTOBJECTS", 3) && p.Items![JSystem].Number == at + 1).Select(p => p.Items!))
+            SetPlace(j, j[JX].Double, j[JY].Double, j[JZ].Double);
     }
 
     /// <summary>A line of a general grid: its two points in the system's plan, an arc's centre (F8 GC), and its looks (F8 GA: a
@@ -5546,6 +5582,37 @@ public sealed partial class SdbEdits
         Count(list);
         // The last one gone, the list is gone too, as in a model that never had one (P15g).
         if (list.Items.Count == 0) SectionPlace(1).Items = null;
+    }
+
+    /// <summary>Deletes a cable section, as <see cref="DeleteTendonSection"/> a tendon's: cables name theirs by place too. One a cable uses is refused.</summary>
+    public void DeleteCableSection(string name)
+    {
+        Unlocked();
+        var list = SectionPlace(0).Items?.FirstOrDefault(x => x.Name == "CableSections");
+        var c = list?.Items?.FirstOrDefault(x => x.Field("Name")?.Text == name) ?? throw new InvalidDataException($"The model has no cable section {name}.");
+        var place = list!.Items!.IndexOf(c) + 1;
+        var cables = (root.Field("Frames")?.Items ?? []).Where(x => x.Items![FCurved].Number == 2).ToList();
+        if (cables.Find(x => x.Items![FSection].Number == place) is { } user) throw Refused($"deleting cable section {name}, which cable {user.Items![FName].Text} uses");
+        foreach (var x in cables) if (x.Items![FSection].Number > place) x.Items[FSection].Number--;
+        list.Items.Remove(c);
+        Count(list);
+        if (list.Items.Count == 0) SectionPlace(0).Items = null;
+        NotProven($"cable section {name} deleted");
+    }
+
+    /// <summary>Deletes a solid property no solid has; solids name theirs by place, so a later one's moves down one.</summary>
+    public void DeleteSolidProperty(string name)
+    {
+        Unlocked();
+        var list = List("SolidProperties");
+        var at = list.FindIndex(x => x.Field("Name")?.Text == name);
+        if (at < 0) throw new InvalidDataException($"The model has no solid property {name}.");
+        var solids = (root.Field("Solids")?.Items ?? []).Where(s => s.Field("Property") is not null).ToList();
+        if (solids.Find(s => s.Field("Property")!.Number == at + 1) is { } user) throw Refused($"deleting solid property {name}, which solid {user.Field("Name")?.Text} has");
+        foreach (var s in solids) if (s.Field("Property")!.Number > at + 1) s.Field("Property")!.Number--;
+        list.RemoveAt(at);
+        Recount("SolidProperties");
+        NotProven($"solid property {name} deleted");
     }
 
     /// <summary>Adds a tendon section, as PropTendon.SetProp(name, material, 1, area) does (sdb-buttons-2 Q12 on the pile

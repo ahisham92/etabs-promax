@@ -174,13 +174,13 @@ public static partial class SdbSave
         a.GetValueOrDefault("Property") == b.GetValueOrDefault("Property") && Value(a.GetValueOrDefault("Rotation") ?? "0") == Value(b.GetValueOrDefault("Rotation") ?? "0") && a.GetValueOrDefault("Areas") == b.GetValueOrDefault("Areas") && a.GetValueOrDefault("Links") == b.GetValueOrDefault("Links");
 
     /// <summary>A case whose monitored joint is deleted watches none: the delete itself takes it out of the case (13-new, 2026-12-31), so it is no edit of its own.</summary>
-    static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, Dictionary<string, List<Dictionary<string, string>>>? also = null)
     {
         static HashSet<string> Joints(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("JOINT COORDINATES") ?? []).Select(r => S(r, "Joint")).ToHashSet(StringComparer.Ordinal);
         var gone = Joints(was);
         gone.ExceptWith(Joints(now));
         if (gone.Count == 0) return;
-        foreach (var r in was.Concat(now).Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
+        foreach (var r in was.Concat(now).Concat(also ?? []).Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
             if (r.TryGetValue("MonitorJt", out var joint) && gone.Contains(joint)) r["MonitorJt"] = "";
     }
 
@@ -613,13 +613,17 @@ public static partial class SdbSave
         (_, recordsBefore) = SapRecords.Split(keptBefore, was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
+        // A joint nothing uses any more is left out here (a level moved onto another took a solid), so a case that watched it watches none.
+        NoGoneMonitors(was, planned, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
         // combinations and stages stay on it (single changes test, 2026-12-23).
         var retyped = Retyped(was, planned);
         if (retyped.Count > 0)
         {
             var names = retyped.Select(x => x.Name).ToHashSet(StringComparer.Ordinal);
-            was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList() : t.Value, was.Comparer);
+            was = was.ToDictionary(t => t.Key, t => t.Key.Equals("LOAD CASE DEFINITIONS", StringComparison.OrdinalIgnoreCase) || t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "Case"))).ToList()
+                // The new one is in no design's automatic combinations until it is put there (one-file test, 2027-01-02).
+                : t.Key.StartsWith("AUTO COMBINATION OPTION DATA 02", StringComparison.OrdinalIgnoreCase) ? t.Value.Where(r => !names.Contains(S(r, "LCName"))).ToList() : t.Value, was.Comparer);
         }
         var plan = Plan(was, planned, refused, edits, out var addedPatterns);
         // SAP2000's analysis options say which way the geometry is changed; it follows what Modify Undeformed Geometry did (UG1 to UG3).
@@ -774,10 +778,13 @@ public static partial class SdbSave
     {
         // A material given at several temperatures has a row for each here and in its strengths, in the same order: each row
         // follows its own temperature's strength, not the first one's (DB-TD-ST: 33000 at 300 degrees became 38668.8, 2026-12-23).
+        // Only the strengths of the material's own type: one that was a tendon before still had its row (one-file test, 2027-01-02).
+        var types = (tables.GetValueOrDefault("MATERIAL PROPERTIES 01 - GENERAL") ?? []).GroupBy(r => S(r, "Material")).ToDictionary(g => g.Key, g => S(g.First(), "Type").ToUpperInvariant(), StringComparer.Ordinal);
         foreach (var rows in (tables.GetValueOrDefault("MATERIAL PROPERTIES 03J - COUPLED NONLINEAR VON MISES DATA") ?? []).GroupBy(r => S(r, "Material")))
             foreach (var (table, key) in new[] { ("MATERIAL PROPERTIES 03A - STEEL DATA", "EffFy"), ("MATERIAL PROPERTIES 03E - REBAR DATA", "EffFy"), ("MATERIAL PROPERTIES 03F - TENDON DATA", "Fy"),
                 ("MATERIAL PROPERTIES 03C - ALUMINUM DATA", "Fcy"), ("MATERIAL PROPERTIES 03D - COLD FORMED DATA", "Fy") })
             {
+                if (types.GetValueOrDefault(rows.Key) is { Length: > 0 } type && !table.Replace(" ", "").EndsWith("-" + type.Replace(" ", "") + "DATA", StringComparison.Ordinal)) continue;
                 var own = (tables.GetValueOrDefault(table) ?? []).Where(x => S(x, "Material") == rows.Key).ToList();
                 if (own.Count != rows.Count()) continue;
                 foreach (var (r, strength) in rows.Zip(own))
@@ -1094,6 +1101,7 @@ public static partial class SdbSave
         if (kind == "frame") return key.Equals("Frame", StringComparison.OrdinalIgnoreCase);
         if (kind == "area") return key.Equals("Area", StringComparison.OrdinalIgnoreCase) && !table.Contains("PROPERT", StringComparison.OrdinalIgnoreCase) && !table.StartsWith("REBAR", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase);
         if (kind == "area section") return key.Equals("Section", StringComparison.OrdinalIgnoreCase) && table.StartsWith("AREA ", StringComparison.OrdinalIgnoreCase);
+        if (kind is "tendon section" or "cable section" or "solid property") return key.Equals(kind == "solid property" ? "SolidProp" : kind == "cable section" ? "CableSect" : "TendonSect", StringComparison.OrdinalIgnoreCase);
         if (kind == "frame section") return key is "SectionName" or "AnalSect" or "DesignSect" or "StartSect" or "EndSect";
         if (table.Equals("LOAD PATTERN DEFINITIONS", StringComparison.OrdinalIgnoreCase) || key.Equals("LoadPat", StringComparison.OrdinalIgnoreCase)) return false;
         if (key.Equals("LoadName", StringComparison.OrdinalIgnoreCase)) return S(r, "LoadType").Equals("Load case", StringComparison.OrdinalIgnoreCase);
@@ -1112,6 +1120,7 @@ public static partial class SdbSave
         ("joint", "JOINT COORDINATES", "Joint", "Points"), ("frame section", "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName", "FrameSections"), ("area section", "AREA SECTION PROPERTIES", "Section", "ShellSections"),
         ("frame", "CONNECTIVITY - FRAME", "Frame", "Frames"), ("area", "CONNECTIVITY - AREA", "Area", "Areas"),
         ("group", "GROUPS 1 - DEFINITIONS", "GroupName", "Groups"), ("solid", "CONNECTIVITY - SOLID", "Solid", "Solids"),
+        ("tendon section", "TENDON SECTION DEFINITIONS", "TendonSect", "TendonSections"), ("cable section", "CABLE SECTION DEFINITIONS", "CableSect", "CableSections"), ("solid property", "SOLID PROPERTY DEFINITIONS", "SolidProp", "SolidProperties"),
     ];
 
     /// <summary>The joints, sections, frames and areas the Engine gave another name: one the file has and the Engine has not, whose row in its
@@ -1128,6 +1137,15 @@ public static partial class SdbSave
         var by = added.GroupBy(kv => But(kv.Value)).ToDictionary(g => g.Key, g => new Queue<string>(g.Select(kv => kv.Key)));
         foreach (var (old, row) in a.Where(kv => !b.ContainsKey(kv.Key) && !pairs.ContainsKey(kv.Key)))
             if (by.TryGetValue(But(row), out var names) && names.Count > 0) pairs[old] = names.Dequeue();
+        // A cable or tendon section or a solid property typed again under its name says only what was typed (its material), and the file all of it: given
+        // another name it is the one new row that says nothing else, and the rest stays the file's (one-file test, 2027-01-02).
+        if (key is "TendonSect" or "CableSect" or "SolidProp")
+            foreach (var (old, row) in a.Where(kv => !b.ContainsKey(kv.Key) && !pairs.ContainsKey(kv.Key)))
+                if (added.Where(kv => !pairs.ContainsValue(kv.Key) && kv.Value.All(f => f.Key == key || f.Key is "GUID" or "Notes" || Value(f.Value) == Value(S(row, f.Key)))).Take(2).ToList() is [var one])
+                {
+                    pairs[old] = one.Key;
+                    foreach (var (k, v) in row) if (k is not ("GUID" or "Notes")) one.Value.TryAdd(k, v);
+                }
         return pairs;
     }
 
@@ -1236,7 +1254,8 @@ public static partial class SdbSave
                             rows.Where(r => r.Any(kv => kv.Value == n && NamesIt(table, r, kv.Key, kind))).Select(Row).Order(StringComparer.Ordinal).ToList();
                         return Mine(renamed.GetValueOrDefault(table) ?? [], table, name, kind).SequenceEqual(Mine(now.GetValueOrDefault(table) ?? [], table, name, kind));
                     }
-                    if (!renamed.Keys.Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).All(Same)) continue;
+                    // One name in other letters is the same function (a new model's UnifPSD, the blank file's UNIFPSD), whatever else of it changed.
+                    if (!(kind == "function" && old.Equals(name, StringComparison.OrdinalIgnoreCase)) && !renamed.Keys.Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).All(Same)) continue;
                     found.Add((kind, old, name)); added.Remove(name); was = renamed;
                     break;
                 }
@@ -1274,6 +1293,9 @@ public static partial class SdbSave
             if (t.TryGetValue(t1, out var angles)) t[t1] = [.. angles.Where(r => D(r, "Angle") != 0).Select(r => new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [kind] = S(r, kind), ["Angle"] = S(r, "Angle") })];
             if (t.TryGetValue(t2, out var advanced)) t[t2] = [.. advanced.Select(r => SdbEdits.PlainAxesRow(kind, r))];
         }
+        if (t.TryGetValue(SdbEdits.SolidAxesTable, out var solidAngles)) t[SdbEdits.SolidAxesTable] = [.. solidAngles.Where(r => SolidAngles.Any(k => D(r, k) != 0))
+            .Select(r => new Dictionary<string, string>(SolidAngles.Select(k => KeyValuePair.Create(k, S(r, k) is { Length: > 0 } v ? v : "0")), StringComparer.OrdinalIgnoreCase) { ["Solid"] = S(r, "Solid") })];
+        if (t.TryGetValue(SdbEdits.SolidAxes2Table, out var solidAxes)) t[SdbEdits.SolidAxes2Table] = [.. solidAxes.Select(r => SdbEdits.PlainAxesRow("Solid", r))];
         // SAP2000 says SemiRigid=No for every diaphragm once one is semi-rigid, and nothing before (Q4a, Q4b): No and nothing are the same.
         if (t.TryGetValue("CONSTRAINT DEFINITIONS - DIAPHRAGM", out var diaphragms) && diaphragms.Exists(r => r.ContainsKey("SemiRigid") && !Yes(r, "SemiRigid")))
             t["CONSTRAINT DEFINITIONS - DIAPHRAGM"] = [.. diaphragms.Select(r => Yes(r, "SemiRigid") ? r : new Dictionary<string, string>(r.Where(kv => !kv.Key.Equals("SemiRigid", StringComparison.OrdinalIgnoreCase)), StringComparer.OrdinalIgnoreCase))];
@@ -1284,6 +1306,11 @@ public static partial class SdbSave
         // An area's loads and springs say every choice, the form's own where a row leaves it out.
         foreach (var (table, _, _) in AreaRecords)
             if (t.TryGetValue(table, out var areaRows)) t[table] = [.. areaRows.Select(r => WholeAreaRow(table, r))];
+        if (t.TryGetValue("SOLID SPRING ASSIGNMENTS", out var solidSprings)) t["SOLID SPRING ASSIGNMENTS"] = [.. solidSprings.Select(r => WholeAreaRow("SOLID SPRING ASSIGNMENTS", r))];
+        // A solid's loads too: the form leaves the joint pattern out where there is none (full test of 0.5.3, 2027-01-02).
+        foreach (var kind in SdbEdits.SolidLoadLists)
+            if (kind.List != "SolidGravityLoads" && t.TryGetValue(kind.Table, out var solidRows) && solidRows.Exists(r => S(r, "JtPattern").Length == 0))
+                t[kind.Table] = [.. solidRows.Select(r => S(r, "JtPattern").Length > 0 ? r : new Dictionary<string, string>(r, StringComparer.OrdinalIgnoreCase) { ["JtPattern"] = "None" })];
         // A frame's springs in SAP2000's own words, with what their type and direction use; the Engine's form said others until 2026-12-31.
         if (t.TryGetValue("FRAME SPRING ASSIGNMENTS", out var along))
             t["FRAME SPRING ASSIGNMENTS"] = [.. along.Select(WholeFrameSpring)];
@@ -1332,6 +1359,12 @@ public static partial class SdbSave
         return c;
     }
 
+    /// <summary>SAP2000's own fields of each table of values a joint, frame or area has (SapObjectTables), by the table's name.</summary>
+    static readonly string[] SolidAngles = ["AngleA", "AngleB", "AngleC"];
+
+    static readonly Dictionary<string, HashSet<string>> ObjectFields = Model.SapObjectTables.Tables.GroupBy(t => Model.SapObjectTables.SapName(t.Key), StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.SelectMany(t => t.Value.Item3).ToHashSet(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The tables whose rows are records of an area in a list of their own, with the list.</summary>
     static readonly (string Table, string List, string What)[] AreaRecords = [("AREA LOADS - GRAVITY", "AreaGravityLoads", "gravity load"), ("AREA LOADS - TEMPERATURE", "AreaTemperatureLoads", "temperature load"),
         ("AREA LOADS - UNIFORM TO FRAME", "AreaUniformToFrameLoads", "uniform to frame load"), ("AREA LOADS - PORE PRESSURE", "AreaPorePressureLoads", "pore pressure"), ("AREA LOADS - SURFACE PRESSURE", "AreaPressureLoads", "surface pressure"), ("AREA LOADS - STRAIN", "AreaStrainLoads", "strain load"),
@@ -1362,7 +1395,7 @@ public static partial class SdbSave
                 break;
             default:
                 // SAP2000 keeps only what the spring's type and direction use.
-                Default(("Type", "Simple"), ("Face", "Bottom"), ("Dir1Type", "Normal To Face"));
+                Default(("Type", "Simple"), ("Face", table.StartsWith("SOLID", StringComparison.Ordinal) ? "1" : "Bottom"), ("Dir1Type", "Normal To Face"));
                 if (S(c, "Type") == "Link Property") Default(("Axis2Angle", "0")); else Default(("Stiffness", "0"), ("SimpleType", "Tension and Compression"));
                 foreach (var k in S(c, "Type") == "Link Property" ? ["Stiffness", "SimpleType"] : new[] { "LinkProp", "Axis2Angle" }) c.Remove(k);
                 switch (S(c, "Dir1Type"))
@@ -1564,6 +1597,8 @@ public static partial class SdbSave
                     classRows.Add(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["VehClass"] = v, ["VehName"] = v, ["ScaleFactor"] = "1" });
             engine["VEHICLES 4 - VEHICLE CLASSES"] = classRows;
         }
+        // A moving case's assignment with no lane left has a row without one, which the file reads back as none.
+        foreach (var side in new[] { file, engine }) side.GetValueOrDefault("CASE - MOVING LOAD 2 - LANES LOADED")?.RemoveAll(r => S(r, "Lane").Length == 0);
         // SAP2000 keeps a MultiLane factor for each lane of the model on every moving load case, 1 for a new case (P17c, P17e,
         // P17f, 2026-12-16); the Engine keeps none, so its side gets the file's for a case the file has and 1s for a new one.
         if (!readBack && engine.TryGetValue("LOAD CASE DEFINITIONS", out var defRows) && defRows.Any(r => S(r, "Type").Equals("LinMoving", StringComparison.OrdinalIgnoreCase))
@@ -1580,8 +1615,8 @@ public static partial class SdbSave
                 // A case the file has keeps its factors; a lane added after it gives it a factor of 1 for one more lane
                 // loaded (P17e, 2026-12-16: CPM-MOVE got 3 -> 1 with CPM-LANE3).
                 var had = fileFactors.Where(r => S(r, "Case") == c).ToList();
-                // Every lane gone (a new model from a file) leaves no factor (13-new, 2026-12-31).
-                for (var k = 1; k <= (laneCount == 0 && had.Count == fileLanes ? 0 : Math.Max(laneCount, had.Count)); k++)
+                // Every lane gone (a new model from a file) leaves no factor (13-new, 2026-12-31), and a lane deleted takes one with it (P17b; 2027-01-02).
+                for (var k = 1; k <= Math.Max(laneCount, had.Count - Math.Max(0, fileLanes - laneCount)); k++)
                     rows.Add(new(said.Where(r => S(r, "Case") == c).Concat(had).FirstOrDefault(r => D(r, "NumberLanes") == k)
                         ?? new() { ["Case"] = c, ["NumberLanes"] = k.ToString(CultureInfo.InvariantCulture), ["ScaleFactor"] = "1" }, StringComparer.OrdinalIgnoreCase));
             }
@@ -1723,12 +1758,12 @@ public static partial class SdbSave
         // What SAP2000 gives a cable section and a cable of itself (sap-kinds-am C01-C04, 2026-12-06): the section's colour
         // and modifiers; the cable's tensions, sags and undeformed length, which it works out again on opening the file
         // (cable-check X1, X2); its output stations when none were set.
-        foreach (var (table, key) in new[] { ("CABLE SECTION DEFINITIONS", "CableSect"), ("TENDON SECTION DEFINITIONS", "TendonSect"), ("CABLE SHAPE DATA", "Cable"), ("CABLE OUTPUT STATION ASSIGNMENTS", "Cable") })
+        foreach (var (table, key) in new[] { ("CABLE SECTION DEFINITIONS", "CableSect"), ("TENDON SECTION DEFINITIONS", "TendonSect"), ("CABLE SHAPE DATA", "Cable"), ("CABLE OUTPUT STATION ASSIGNMENTS", "Cable"), ("SOLID PROPERTY DEFINITIONS", "SolidProp") })
             if (engine.TryGetValue(table, out var mine) && file.TryGetValue(table, out var theirs))
                 foreach (var r in mine)
                     if (theirs.Find(x => S(x, key) == S(r, key)) is { } had)
                         foreach (var (k, v) in had)
-                            if (!r.ContainsKey(k) && k is not ("CableType" or "NumSegs" or "SagMax" or "Material" or "Area" or "StationType" or "MinNumSta")) r[k] = v;
+                            if (!r.ContainsKey(k) && (k != "Notes" || !table.StartsWith("SOLID", StringComparison.Ordinal)) && k is not ("CableType" or "NumSegs" or "SagMax" or "Material" or "Area" or "StationType" or "MinNumSta")) r[k] = v;
                             // The values SAP2000 works out from the one a cable's type is given by: the file's, once the type matches.
                             else if (table == "CABLE SHAPE DATA" && S(had, "CableType").Equals(S(r, "CableType"), StringComparison.OrdinalIgnoreCase)
                                 && k is "TensionI" or "TensionJ" or "TensionHorz" or "SagMax" or "SagLow" or "UnDefLength" or "UnDefRelLen" && (S(r, "CableType").StartsWith("Minimum", StringComparison.OrdinalIgnoreCase) || !k.Equals(CableField(S(r, "CableType")), StringComparison.OrdinalIgnoreCase))) r[k] = v;
@@ -1799,12 +1834,16 @@ public static partial class SdbSave
             if (fields is not null && table.StartsWith("HINGES DEF ", StringComparison.OrdinalIgnoreCase)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => kv.Value.Length > 0).Select(kv => kv.Key)));
             // An advanced axes row has only the fields its choices use: the first vector of the user's own, or the first two joints, in the
             // file's table lost their numbers here and were written as 0, 0, 0 (link form check 2026-12-23).
-            if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED") fields = null;
+            if (fields is not null && table.ToUpperInvariant() is "FRAME LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "AREA LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or "LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED" or SdbEdits.SolidAxes2Table) fields = null;
             // So are a frame's insertion point and end offsets, by the rules above.
             if (table.ToUpperInvariant() is "FRAME INSERTION POINT ASSIGNMENTS" or "FRAME OFFSET ALONG LENGTH ASSIGNMENTS") fields = null;
             // A temperature load's value is in a column of its type: on a model whose every one is a plain temperature, a gradient lost its value
             // here and the save was refused (the 0.5.2 test on s5.sdb, 2027-01-01).
             if (table.ToUpperInvariant() is "FRAME LOADS - TEMPERATURE" or "AREA LOADS - TEMPERATURE") fields = null;
+            // The same for a spring of another type or direction than the file's have (its Dir, LinkProp or vector was dropped and the save refused), and
+            // for any other value of an object's own table the file's rows leave out (one-file test, 2027-01-02).
+            if (table.EndsWith(" SPRING ASSIGNMENTS", StringComparison.OrdinalIgnoreCase) || table.ToUpperInvariant() is "AREA EDGE RELEASE ASSIGNMENTS" or CurveTable) fields = null;
+            if (fields is not null && ObjectFields.TryGetValue(table, out var known)) fields.UnionWith(rows.SelectMany(r => r.Where(kv => known.Contains(kv.Key) && Value(kv.Value) is not ("" or "0" or "No" or "NO")).Select(kv => kv.Key)));
             // Force limits, the loads of cables and tendons and a frame's hinges are already as SAP2000 exports them, with the fields their choices use:
             // a file with no tension limit on any tendon has no Tension column (TQ2D).
             // An automatic hinge too: one with a typed ratio on a model whose other hinge has none was refused, its ratio dropped here (NPQ8 A1, 2026-12-31).
@@ -1983,6 +2022,11 @@ public static partial class SdbSave
         foreach (var r in o.GetValueOrDefault(generalTable) ?? [])
             if (S(r, "Shape") is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" && oldShapes.GetValueOrDefault(S(r, "SectionName")) == S(r, "Shape")
                 && (was[generalTable].Find(x => S(x, "SectionName") == S(r, "SectionName")) is { } plain) && Value(S(plain, "FilletRadius")) != Value(S(r, "FilletRadius")) && S(r, "FilletRadius").Length > 0)
+            { oldShapes.Remove(S(r, "SectionName")); known.Remove("SectionName=" + S(r, "SectionName")); }
+        // A cold formed shape of other sizes is made anew in its own place, so what the Engine leaves out is the new one's (one-file test, 2027-01-02).
+        foreach (var r in o.GetValueOrDefault(generalTable) ?? [])
+            if ((ColdFormedCodes.ContainsKey(S(r, "Shape")) || TypedAgain(was[generalTable].Find(x => S(x, "SectionName") == S(r, "SectionName")) ?? [], r)) && oldShapes.GetValueOrDefault(S(r, "SectionName")) == S(r, "Shape") && was[generalTable].Find(x => S(x, "SectionName") == S(r, "SectionName")) is { } thin
+                && (TypedAgain(thin, r) || ColdFormedSizes(S(r, "Shape")).Any(x => Num(thin, x.Key) != Num(r, x.Key))))
             { oldShapes.Remove(S(r, "SectionName")); known.Remove("SectionName=" + S(r, "SectionName")); }
         // A material or an area section given another type is SAP2000's new one of that type in the old one's place: its other rows and
         // fields are the file's, as a new one's are (single changes test, 2026-12-23).
@@ -2312,6 +2356,11 @@ public static partial class SdbSave
     static bool Curved(Dictionary<string, string> r) => S(r, "Component").StartsWith("Curvature", StringComparison.OrdinalIgnoreCase);
     static double D(Dictionary<string, string> r, string key) =>
         double.TryParse(S(r, key), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : throw new InvalidDataException($"{key} is not a number ({S(r, key)}) in {Row(r)}");
+    /// <summary>A section whose row was typed again whole under its name, so the values SAP2000 works out are not in it any more: it is
+    /// written as a new one in its own place (one-file test, 2027-01-02).</summary>
+    static bool TypedAgain(Dictionary<string, string> had, Dictionary<string, string> r) => S(had, "Shape") == S(r, "Shape") && S(had, "FromFile") is not ("Yes" or "YES")
+        && (S(had, "Color").Length > 0 && S(had, "AMod").Length > 0 && S(r, "Color").Length == 0 && S(r, "AMod").Length == 0 || S(had, "S33Top").Length > 0 && S(had, "R33").Length > 0 && S(r, "S33Top").Length == 0 && S(r, "R33").Length == 0) && (ShapeCode(S(r, "Shape")) is not null || S(r, "Shape") is "Rectangular" or "Circle" or "Trapezoidal");
+
     static bool TwoFlanges(Dictionary<string, string> r) => Num(r, "t2b") > 0 && Num(r, "t2b") != Num(r, "t2") || Num(r, "tfb") > 0 && Num(r, "tfb") != Num(r, "tf");
 
     /// <summary>The sizes of a section whose shape the file has none of, which SAP2000's export of it has no column for: Model-B's
@@ -2523,7 +2572,7 @@ public static partial class SdbSave
             // Live or Other one with its own type (sap-cmd C02 to C05, Ahmed 2026-12-06); an auto lateral load is not.
             var noAuto = !r.ContainsKey("AutoLoad") || type is "Quake" or "Wind" && S(r, "AutoLoad") == "None";
             // A Quake or Wind pattern with an auto lateral code: the pattern as above, then its code's row (SeismicRows and WindRows, below).
-            if (type == "Quake" && SdbSeismic.Find(S(r, "AutoLoad")) is not null || type == "Wind" && SdbWind.Find(S(r, "AutoLoad")) is not null) noAuto = true;
+            if (type == "Quake" && (SdbSeismic.Find(S(r, "AutoLoad")) is not null || S(r, "AutoLoad").Equals(SdbSeismic.UserWord, StringComparison.OrdinalIgnoreCase)) || type == "Wind" && SdbWind.Find(S(r, "AutoLoad")) is not null) noAuto = true;
             if (like is null || !noAuto) { No($"load pattern {name} ({type})"); continue; }
             long? designType = S(like, "DesignType").Equals(type, StringComparison.OrdinalIgnoreCase) ? null : type switch { "Super Dead" => 2, "Live" => 3, "Quake" => 5, "Wind" => 6, "Other" => 8, "Prestress" => 34, "Reducible Live" or "Reduce Live" => 4, "Snow" => 7, "Temperature" => 10, "Roof Live" => 11, "Notional" => 12, _ => -1 };
             if (designType == -1) { No($"load pattern {name} ({type})"); continue; }
@@ -2571,8 +2620,16 @@ public static partial class SdbSave
             }
             static bool IsGeneral(Dictionary<string, string> r) => S(r, "Type").Equals("General", StringComparison.OrdinalIgnoreCase);
             static double Origin(Dictionary<string, string> x, string k) => S(x, k).Length == 0 ? 0 : D(x, k);
+            // A system of the file (not GLOBAL) turned Cartesian or cylindrical, or given its first line along an axis or left without one, is made
+            // anew in its own place, as a new one is: there is no line to copy (one-file test, 2027-01-02: CPM-CS of one X line given Y and Z ones).
+            bool Anew(string name, Dictionary<string, string> r)
+            {
+                if (name.Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) || IsGeneral(r) || !had.TryGetValue(name, out var old)) return false;
+                string Axes(Dictionary<string, List<Dictionary<string, string>>> t) => string.Concat(T(t, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).Select(g => S(g, "AxisDir").ToUpperInvariant()).Distinct().Order(StringComparer.Ordinal));
+                return S(old, "Type") != S(r, "Type") || Axes(was) != Axes(now);
+            }
             // A Cartesian or cylindrical system the file has, moved or turned (DD7: cylindrical CSYS2 to 2, 3, 0 and 30 degrees about Z).
-            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !IsGeneral(kv.Value) && had.TryGetValue(kv.Key, out var old) && S(old, "Type") == S(kv.Value, "Type") && Row(old) != Row(kv.Value)))
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !IsGeneral(kv.Value) && had.TryGetValue(kv.Key, out var old) && S(old, "Type") == S(kv.Value, "Type") && Row(old) != Row(kv.Value) && !Anew(kv.Key, kv.Value)))
             {
                 Handled("COORDINATE SYSTEMS", had[name]); Handled("COORDINATE SYSTEMS", r);
                 Do($"move or turn system {name}", e => e.PlaceCoordinateSystem(name, Origin(r, "X"), Origin(r, "Y"), Origin(r, "Z"), Origin(r, "AboutZ"), Origin(r, "AboutY"), Origin(r, "AboutX")));
@@ -2590,9 +2647,15 @@ public static partial class SdbSave
                 var same = IsGeneral(before) && Lines(was) == Lines(now);
                 if (General(name) is { } drawn && !same) Do($"{(IsGeneral(before) ? "general grid" : "convert to general grid")} {name} with {drawn.Count} lines", e => e.SetGeneralSystem(name, drawn));
             }
-            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !had.ContainsKey(kv.Key)))
+            foreach (var (name, r) in ByKey(now, "COORDINATE SYSTEMS", "Name").Where(kv => !had.ContainsKey(kv.Key) || Anew(kv.Key, kv.Value)))
             {
                 newSystems.Add(name);
+                var again = had.TryGetValue(name, out var before);
+                if (again)
+                {
+                    Handled("COORDINATE SYSTEMS", before!);
+                    foreach (var t in new[] { "GRID LINES", "GENERAL GRIDS" }) foreach (var g in T(was, t).Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase))) Handled(t, g);
+                }
                 Handled("COORDINATE SYSTEMS", r);
                 var rows = T(now, "GRID LINES").Where(g => S(g, "CoordSys").Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
                 foreach (var g in rows) Handled("GRID LINES", g);
@@ -2611,7 +2674,7 @@ public static partial class SdbSave
                     S(g, "LineType") is "" or "Primary", Color(S(g, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(g, "Visible") != "No", S(g, "BubbleLoc") == "Start")).ToList();
                 double? bubble = rows.Select(g => S(g, "BubbleSize")).FirstOrDefault(v => v.Length > 0) is { } b ? double.Parse(b, CultureInfo.InvariantCulture) : null;
                 var shown = !rows.Exists(g => S(g, "AllVisible") == "No");
-                Do($"add {(cylindrical ? "cylindrical" : "Cartesian")} system {name} with {lines.Count} grid lines", e => e.AddCoordinateSystem(name, Of("X"), Of("Y"), Of("Z"), Of("AboutZ"), Of("AboutY"), Of("AboutX"), cylindrical, lines, bubble, shown));
+                Do($"{(again ? "make anew the" : "add")} {(cylindrical ? "cylindrical" : "Cartesian")} system {name} with {lines.Count} grid lines", e => e.SetCoordinateSystem(name, Of("X"), Of("Y"), Of("Z"), Of("AboutZ"), Of("AboutY"), Of("AboutX"), cylindrical, lines, bubble, shown));
             }
         }
 
@@ -2766,6 +2829,12 @@ public static partial class SdbSave
         }
         // Solids, their properties and edge constraints (sap-kinds-am S01 to S06, SAP2000 26.3, 2026-12-06: SdbEdits.Solids).
         var wasSolidProps = ByKey(was, "SOLID PROPERTY DEFINITIONS", "SolidProp");
+        // One the Engine deleted: no save of it is known, so it is named not proven (one-file test, 2027-01-02).
+        foreach (var (name, r) in wasSolidProps.Where(kv => !ByKey(now, "SOLID PROPERTY DEFINITIONS", "SolidProp").Keys.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)))
+        {
+            Handled("SOLID PROPERTY DEFINITIONS", r);
+            Delete($"delete solid property {name}", e => e.DeleteSolidProperty(name));
+        }
         foreach (var (name, r) in ByKey(now, "SOLID PROPERTY DEFINITIONS", "SolidProp"))
         {
             Handled("SOLID PROPERTY DEFINITIONS", r);
@@ -2826,8 +2895,7 @@ public static partial class SdbSave
                 Do($"solid {name}: property {prop}", e => e.SetSolidPropertyOf(name, prop));
             if (wasEdge != edge) Do($"solid {name}: edge constraint {(edge ? "on" : "off")}", e => e.SetSolidEdgeConstraint(name, edge));
         }
-        // Surface springs (P22b, SAP2000 26.3, 2026-12-17): only the kind P22b showed is written; a solid's springs are set
-        // together, after the solid is there.
+        // Surface springs (P22b, SAP2000 26.3, 2026-12-17; every other kind as an area's, 2027-01-02): a solid's are set together, after the solid is there.
         var wasSprings = T(was, "SOLID SPRING ASSIGNMENTS").GroupBy(x => S(x, "Solid")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         var nowSprings = T(now, "SOLID SPRING ASSIGNMENTS").GroupBy(x => S(x, "Solid")).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
         foreach (var name in nowSprings.Keys.Union(wasSprings.Keys).Order(StringComparer.Ordinal))
@@ -2835,17 +2903,9 @@ public static partial class SdbSave
             var rows = nowSprings.GetValueOrDefault(name) ?? [];
             var had = wasSprings.GetValueOrDefault(name) ?? [];
             foreach (var x in rows.Concat(had)) Handled("SOLID SPRING ASSIGNMENTS", x);
-            string Key(Dictionary<string, string> x) => string.Join("|", new[] { "Type", "Stiffness", "SimpleType", "Face", "Dir1Type", "NormalDir" }.Select(k => S(x, k)));
-            if (rows.Select(Key).SequenceEqual(had.Select(Key))) continue;
+            if (rows.Select(Row).SequenceEqual(had.Select(Row))) continue;
             if (!nowSolids.ContainsKey(name)) continue;
-            var springs = new List<(double, int)>();
-            var bad = rows.FirstOrDefault(x => !(S(x, "Type") is "Simple" or "" && S(x, "SimpleType") is "Tension and Compression" or ""
-                && S(x, "Dir1Type") is "Normal To Face" or "" && S(x, "NormalDir") is "Outward" or ""
-                && S(x, "LinkProp").Length == 0 && double.TryParse(S(x, "Stiffness"), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
-                && int.TryParse(S(x, "Face"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var f) && f is >= 1 and <= 6));
-            if (bad is not null) { No($"solid {name}'s surface spring ({Row(bad)}): only a simple tension and compression spring normal to its face, outward, was in the saves (P22b)"); continue; }
-            foreach (var x in rows) springs.Add((double.Parse(S(x, "Stiffness"), CultureInfo.InvariantCulture), int.Parse(S(x, "Face"), CultureInfo.InvariantCulture)));
-            Do($"solid {name}: {springs.Count} surface spring{(springs.Count == 1 ? "" : "s")}{string.Concat(springs.Select(q => $" face {q.Item2} {q.Item1.ToString("R", CultureInfo.InvariantCulture)}"))}", e => e.SetSolidSprings(name, springs));
+            Do($"solid {name}: {(rows.Count == 0 ? "take off its surface springs" : string.Join(", ", rows.Select(x => $"spring {string.Join(" ", x.Where(kv => kv.Key != "Solid" && kv.Value.Length > 0).Select(kv => kv.Value))}")))}", e => e.SetSolidSprings(name, rows));
         }
         foreach (var name in wasSolids.Keys.Where(n => !nowSolids.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
@@ -2883,6 +2943,19 @@ public static partial class SdbSave
             foreach (var (t, rows) in was) foreach (var x in rows) if (S(x, "Tendon") == name) Handled(t, x);
             owned.Add(("Tendon", name)); owned.Add(("Frame", name));
             Delete($"delete tendon {name}", e => e.DeleteTendon(name));
+        }
+        // Generalized displacements: those of a joint that goes lose it first; what is new or changed goes in when every joint is there (below).
+        static bool SameTerms(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b) => a.Count == b.Count && a.Zip(b).All(x => Row(x.First) == Row(x.Second));
+        var (genWas, genNow) = (new[] { SdbEdits.GeneralizedTranslation, SdbEdits.GeneralizedRotation }.Select(t => T(was, t).ToList()).ToArray(), new[] { SdbEdits.GeneralizedTranslation, SdbEdits.GeneralizedRotation }.Select(t => T(now, t).ToList()).ToArray());
+        var genChanged = !SameTerms(genWas[0], genNow[0]) || !SameTerms(genWas[1], genNow[1]);
+        if (genChanged)
+        {
+            for (var k = 0; k < 2; k++) foreach (var x in genWas[k].Concat(genNow[k])) Handled(k == 0 ? SdbEdits.GeneralizedTranslation : SdbEdits.GeneralizedRotation, x);
+            if (genWas.Any(g => g.Exists(x => !nowJoints.ContainsKey(S(x, "Joint")))))
+            {
+                var left = genWas.Select(g => g.Where(x => nowJoints.ContainsKey(S(x, "Joint"))).ToList()).ToArray();
+                Delete("generalized displacements without the deleted joints", e => e.SetGeneralizedDisplacements(left[0], left[1]));
+            }
         }
         foreach (var name in wasJoints.Keys.Where(n => !nowJoints.ContainsKey(n)).OrderByDescending(n => n, Numeric))
         {
@@ -3260,6 +3333,20 @@ public static partial class SdbSave
                 if (a is not null && b is not null && Row(a) == Row(b) || b is null && owned.Contains((kind, name))) continue;
                 var angle = angles.TryGetValue(name, out var turned) ? D(turned, "Angle") : 0;
                 Do($"{kind.ToLowerInvariant()} {name}: {(b is null ? "local axes no longer advanced" : "advanced local axes")}", e => e.SetLocalAxes(kind, name, angle, b));
+            }
+        }
+        {
+            // A solid's three angles and its advanced axes are one record (SR01, SR02, 2027-01-02).
+            const string t1 = SdbEdits.SolidAxesTable, t2 = SdbEdits.SolidAxes2Table;
+            var (a1, a2, b1, b2) = (ByKey(was, t1, "Solid"), ByKey(was, t2, "Solid"), ByKey(now, t1, "Solid"), ByKey(now, t2, "Solid"));
+            foreach (var name in a1.Keys.Concat(a2.Keys).Concat(b1.Keys).Concat(b2.Keys).Distinct(StringComparer.Ordinal).ToList())
+            {
+                var (had1, had2, has1, has2) = (a1.GetValueOrDefault(name), a2.GetValueOrDefault(name), b1.GetValueOrDefault(name), b2.GetValueOrDefault(name));
+                foreach (var (table, r) in new[] { (t1, had1), (t2, had2), (t1, has1), (t2, has2) }) if (r is not null) Handled(table, r);
+                static string Said(Dictionary<string, string>? r) => r is null ? "" : Row(r);
+                if (Said(had1) == Said(has1) && Said(had2) == Said(has2) || has1 is null && has2 is null && owned.Contains(("Solid", name))) continue;
+                double[] angles = has1 is null ? [0, 0, 0] : [.. SolidAngles.Select(k => D(has1, k))];
+                Do($"solid {name}: local axes {string.Join(" ", angles.Select(N))}{(has2 is null ? "" : ", advanced")}", e => e.SetSolidAxes(name, angles, has2));
             }
         }
         JointAssignSteps(was, now, Do, No, Handled);
@@ -3680,6 +3767,9 @@ public static partial class SdbSave
             var shape = S(r, "Shape");
             // A section drawn anew in Section Designer.
             if (shape == "SD Section" && S(r, DrawnColumn).Length > 0) return S(r, DrawnColumn) != S(o, DrawnColumn) || S(r, "Material") != S(o, "Material");
+            // A cold formed shape of other sizes: written as a new one of them, in its place (one-file test, 2027-01-02).
+            if (shape == S(o, "Shape") && ColdFormedCodes.ContainsKey(shape)) return ColdFormedSizes(shape).Any(x => Num(o, x.Key) != Num(r, x.Key));
+            if (TypedAgain(o, r)) return true;
             if (shape == S(o, "Shape")) return shape is "I/Wide Flange" or "Channel" or "Tee" or "Angle" or "Box/Tube" && Num(r, "FilletRadius") > 0 && Num(o, "FilletRadius") != Num(r, "FilletRadius");
             if (shape is "Joist" or "Auto Select" or "Nonprismatic" or "Built Up I" || S(o, "Shape") is "Auto Select" or "Nonprismatic" or "Joist" or "Built Up I") return false;
             return !(ShapeCode(shape) is 1 or 6 or 7 && ShapedFields(ShapeCode(shape)!.Value, r) is not null && wasFrameSections.Values.Any(x => S(x, "Shape") == shape && S(x, "FromFile") != "Yes"));
@@ -4006,6 +4096,12 @@ public static partial class SdbSave
         }
         // New cable sections by area, as PropCable.SetProp saves them (sap-kinds-am C01, 2026-12-06).
         var wasCables = ByKey(was, "CABLE SECTION DEFINITIONS", "CableSect");
+        // One the Engine deleted, as a tendon section is above; no save of it is known, so it is named not proven (one-file test, 2027-01-02).
+        foreach (var (name, r) in wasCables.Where(kv => !ByKey(now, "CABLE SECTION DEFINITIONS", "CableSect").ContainsKey(kv.Key)))
+        {
+            Handled("CABLE SECTION DEFINITIONS", r);
+            Delete($"delete cable section {name}", e => e.DeleteCableSection(name));
+        }
         foreach (var (name, r) in ByKey(now, "CABLE SECTION DEFINITIONS", "CableSect").Where(kv => !wasCables.ContainsKey(kv.Key)))
         {
             Handled("CABLE SECTION DEFINITIONS", r);
@@ -4436,7 +4532,7 @@ public static partial class SdbSave
                 // A lane added gives the case its last factor, 1, by itself, unless the case has factors of its own to number again (C1n).
                 static bool Ones(List<Dictionary<string, string>> rows) => rows.All(x => D(x, "ScaleFactor") == 1);
                 // Every lane deleted: its factor goes with it (DeleteLane), so none are left, as in SAP2000's own new model from a file (13-new, 2026-12-31).
-                if (factors.Count == 0 && Ones(wasFactors) && T(now, "LANE DEFINITION DATA").Count == 0) wasFactors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
+                if (factors.Count == 0 && T(now, "LANE DEFINITION DATA").Count == 0) wasFactors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
                 if (factors.Count > wasFactors.Count && Ones(factors) && Ones(wasFactors)) factors.ForEach(x => Handled("CASE - MOVING LOAD 3 - MULTILANE FACTORS", x));
                 else if (factors.Count > 0 && !SameRows(wasFactors, factors))
                 {
@@ -4503,6 +4599,11 @@ public static partial class SdbSave
                 var at = e.FindRow("LOAD CASE DEFINITIONS", "Case", name);
                 foreach (var (field, value) in chosen) e.SetField("LOAD CASE DEFINITIONS", at, field, value);
             });
+        }
+        if (genChanged)
+        {
+            var names = genNow.SelectMany(g => g).Select(x => S(x, "GenDispl")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            Do(names.Count == 0 ? "no generalized displacements" : $"generalized displacements: {string.Join(", ", names)}", e => e.SetGeneralizedDisplacements(genNow[0], genNow[1]));
         }
         // The cases in the automatic design combinations, of any design: put in, or taken out (a deleted case goes with its case).
         const string limitStates = "AUTO COMBINATION OPTION DATA 02 - USER DATA";
@@ -5382,6 +5483,9 @@ public static partial class SdbSave
                 DefineTables.Set(target, overview, hinge, []);
                 added = true;
             }
+            // A hinge made another type lets go of the tables that type has not got.
+            foreach (var (table, _) in after)
+                if (!whole.Any(w => w.Table.Equals(table, StringComparison.OrdinalIgnoreCase))) { DefineTables.Set(target, table, hinge, []); added = true; }
             foreach (var (table, rows) in whole)
             {
                 // Every table SAP2000 has for the hinge, and each row with the fields the file gives back (AssignHinge, DOFType).
@@ -5472,8 +5576,17 @@ public static partial class SdbSave
     }
 
     /// <summary>A hinge's rows, in SAP2000's words, for the kinds <see cref="SdbEdits.PutHingeRows"/> writes.</summary>
-    static SdbEdits.HingeRows HingeRowsFor(Dictionary<string, List<Dictionary<string, string>>> t, string hinge) =>
-        new([.. HingeRowsOf(t, hinge).Where(x => !x.Table.StartsWith("HINGES DEF 01", StringComparison.Ordinal)).Select(x => (x.Table, x.Rows.Select(r => r.Where(kv => kv.Key is not ("HingeName" or "AssignHinge") && kv.Value.Length > 0).Select(kv => (kv.Key, kv.Value)).ToList()).ToList()))]);
+    static SdbEdits.HingeRows HingeRowsFor(Dictionary<string, List<Dictionary<string, string>>> t, string hinge)
+    {
+        var own = new SdbEdits.HingeRows([.. HingeRowsOf(t, hinge).Where(x => !x.Table.StartsWith("HINGES DEF 01", StringComparison.Ordinal)).Select(x => (x.Table, x.Rows.Select(r => r.Where(kv => kv.Key is not ("HingeName" or "AssignHinge") && kv.Value.Length > 0).Select(kv => (kv.Key, kv.Value)).ToList()).ToList()))]);
+        // A hinge made force controlled whose own table the form left empty: its overview names the type, and SAP2000's values for it are taken (full test of 0.5.3, 2027-01-02).
+        if (!own.Tables.Exists(x => x.Table is SdbEdits.ForceAlone or SdbEdits.ForceInteracting) && HingeRowsOf(t, hinge).SelectMany(x => x.Rows).FirstOrDefault(r => S(r, "Behavior").StartsWith("Force", StringComparison.OrdinalIgnoreCase)) is { } overview)
+        {
+            own.Tables.Clear();
+            own.Tables.Add((S(overview, "DOFType").StartsWith("Interacting", StringComparison.OrdinalIgnoreCase) ? SdbEdits.ForceInteracting : SdbEdits.ForceAlone, [[("DOFType", S(overview, "DOFType"))]]));
+        }
+        return own;
+    }
 
     /// <summary>The one of S10's hinge types (<see cref="SdbEdits.HingeKinds"/>) whose rows a hinge's are, in all of its tables or,
     /// when not whole, in those it has; null when a value is another or more than one type fits.</summary>
