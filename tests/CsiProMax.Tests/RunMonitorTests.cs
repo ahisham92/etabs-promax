@@ -145,6 +145,14 @@ static class RunMonitorTests
             Check(RunLog.Trouble(negative).Any(x => x!["kind"]!.GetValue<string>() == "mechanism"), "negative eigenvalues found are still a mechanism");
         });
 
+        yield return ("run report: a Run our own check stopped is told as that, not as a licence message (the PC's test, 2027-01-02)", () =>
+        {
+            var told = RunLog.Plain("The instability check found 1 error(s) that would stop the analysis or make it unstable, so SAP2000 was not started (no licence was used). Fix them (Show on model), or press Run anyway.")!;
+            Check(told["kind"]!.GetValue<string>() == "check" && !told["meaning"]!.GetValue<string>().Contains("licence", StringComparison.Ordinal), told.ToJsonString());
+            Check(!RunLog.OfLicence("The instability check found 1 error(s), so SAP2000 was not started (no licence was used)."), "the headline blames a licence");
+            Check(RunLog.Plain("There is no licence free.")!["kind"]!.GetValue<string>() == "licence", "a real licence message is no longer told as one");
+        });
+
         yield return ("run monitor: the case the solver is on, one count per case, and the steps with their times", () =>
         {
             Check(RunLog.CaseOf("     CASE: DEAD") == "DEAD" && RunLog.CaseOf("  ITERATING FOR CASE PDELTA") == "PDELTA" && RunLog.CaseOf(" LINEAR STATIC CASES") is null, "case lines are not read");
@@ -1329,6 +1337,37 @@ static class RunMonitorTests
             var link = new Listing(new MemoryEtabs(), [new TableName("Base Reactions", "Base Reactions", true, 0), new TableName("Joint Displacements", "Joint Displacements", true, 0)]);
             var r = ResultsCheck.Run(link, new JsonObject { ["tables"] = new JsonObject(), ["manifest"] = new JsonObject() }, [], [], new HashSet<string>());
             Check(!r.Whole && r.Gaps == 1 && r.Lines[1].Contains("does not answer its tables any more"), "not whole: " + string.Join(" / ", r.Lines));
+        });
+
+        yield return ("run: ETABS's wall design is done at its first answer with the design's tables, never half of it, and the wait ends when it never answers (gap 78, 2027-01-02)", () =>
+        {
+            static TimeSpan Ms(int n) => TimeSpan.FromMilliseconds(n);
+            string[] whole = ["Pier", "Spandrel"];
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            // Still: one that uses no processor time. Busy: one that uses all the time there is, until it is over.
+            bool Shown(Func<IReadOnlyList<string>> tables, Func<TimeSpan?> used, int most = 20000, int silent = 5000) => CsiProMax.Assistant.Etabs.MenuCommand.Shown(tables, used, Ms(40), Ms(most), Ms(silent));
+            var asks = 0;
+            Check(Shown(() => { asks++; if (asks == 2) Thread.Sleep(200); return asks < 2 ? [] : whole; }, () => Ms(0)) && asks == 3, "the answer that came back with the tables, and the same once more: " + asks);
+            // an answer in the middle of the design: the piers alone, and ETABS at work again
+            var began = clock.Elapsed; asks = 0;
+            Check(Shown(() => { asks++; return clock.Elapsed - began < Ms(600) ? ["Pier"] : whole; }, () => clock.Elapsed - began < Ms(600) ? clock.Elapsed - began : Ms(600)) && clock.Elapsed - began >= Ms(600), "not half a design");
+            // the same when it was quiet just then: the second answer has more
+            asks = 0;
+            Check(Shown(() => ++asks < 2 ? ["Pier"] : whole, () => Ms(0)) && asks == 4, "asked again until two answers are the same: " + asks);
+            asks = 0;
+            Check(!Shown(() => { asks++; return []; }, () => Ms(0)) && asks == 8, "a design that gives no tables is not waited for: " + asks);
+            using var never = new ManualResetEventSlim();
+            began = clock.Elapsed;
+            Check(!Shown(() => { never.Wait(); return whole; }, () => Ms(0), silent: 300) && clock.Elapsed - began < Ms(5000), "it does nothing and never answers");
+            began = clock.Elapsed;
+            Check(!Shown(() => { never.Wait(); return whole; }, () => clock.Elapsed, most: 500) && clock.Elapsed - began < Ms(5000), "the time is over");
+            never.Set();
+            Check(!Shown(() => whole, () => null), "a program that ended");
+            Check(!Shown(() => throw new EtabsException("gone"), () => Ms(0)), "a call that failed");
+            // Tables that are there before the start are an earlier design's: then it is waited for as before.
+            var design = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/DesignResults.cs"));
+            Check(design.Contains("walls = WallDesign(e).Count == 0;", StringComparison.Ordinal) && design.IndexOf("walls = WallDesign(e).Count == 0;", StringComparison.Ordinal) < design.IndexOf("var why = PickMenu(pid, path);", StringComparison.Ordinal), "looked for before the menu is picked");
+            Check(CsiProMax.Assistant.Etabs.ComEtabs.IsLong("start of the wall design: wait for its tables"), "a large design's answer may take longer than three minutes");
         });
 
         yield return ("run: a design started from the menu is waited for until the program is quiet, and a slow call is not called a licence message (2026-12-31)", () =>

@@ -417,13 +417,17 @@ public static class RunLog
     /// message there was none of (large timed run, 2026-12-31).
     /// </summary>
     internal static bool OfLicence(string message) =>
-        message.Replace("(such as \"Analysis Complete\" or a licence notice)", "", StringComparison.Ordinal).Contains("licen", StringComparison.OrdinalIgnoreCase)
+        message.Replace("(such as \"Analysis Complete\" or a licence notice)", "", StringComparison.Ordinal).Replace("(no licence was used)", "", StringComparison.Ordinal).Contains("licen", StringComparison.OrdinalIgnoreCase)
         || message.Contains("did not start within", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What a failure message of CSI ProMax itself (not the log) means, in the same shape as <see cref="Trouble"/>.</summary>
     public static JsonObject? Plain(string message)
     {
         if (message.Length == 0) return null;
+        // CSI ProMax's own check stopped the Run before the program was started. Its words end "(no licence was used)", so the report called
+        // it a licence message until 0.5.3 (the PC's test, 2027-01-02).
+        if (message.StartsWith("The instability check found", StringComparison.Ordinal))
+            return Entry("check", "error", "The model was not run: the check before the run found errors in it.", "See Instabilities for each one and its place. Fix them and run again, or press Run anyway.", message);
         if (OfLicence(message))
             return Entry("licence", "error", "The program did not start, or it is waiting on a licence message in its window.", "Press Show program window to see it. Answer a licence message there yourself, then run again.", message);
         if (message.Contains("not installed", StringComparison.OrdinalIgnoreCase))

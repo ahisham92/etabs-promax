@@ -39,6 +39,10 @@ public static class FromStructural
         // Joints: every plan point on every story an object or an assignment puts it on.
         var points = m.Points.GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First());
         var joints = new Dictionary<string, Joint>(StringComparer.Ordinal);
+        // SAP2000 has no stories: the ones the Engine keeps its joints on are its own, and are never named to the engineer ("on Story0" was,
+        // in the report of a Run; the PC's test of 0.5.2, 2027-01-02).
+        var sap = program == "sap2000" || m.Target == "sap2000";
+        string? Told(string story) => sap ? null : story;
         string? Joint(string label, int story)
         {
             if (story < 0 || story >= m.Stories.Count || !points.TryGetValue(label, out var p)) return null;
@@ -46,7 +50,7 @@ public static class FromStructural
             if (!joints.ContainsKey(name))
             {
                 var at = Physical.At(m, p, story);
-                joints[name] = new Joint(name, label, m.Stories[story].Name, at.X, at.Y, at.Z, new bool[6]);
+                joints[name] = new Joint(name, label, Told(m.Stories[story].Name), at.X, at.Y, at.Z, new bool[6]);
             }
             return name;
         }
@@ -56,7 +60,7 @@ public static class FromStructural
             var name = Joint(pa.Point, m.StoryIndex(pa.Story));
             if (name is null) continue;
             var restraint = Dofs.Select(d => (pa.Restraint ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(d, StringComparer.OrdinalIgnoreCase)).ToArray();
-            var spring = Has(pa.Extra, "SPRINGPROP");
+            var spring = Has(pa.Extra, "SPRINGPROP") || Sprung(pa, "Joint Spring Assignments");
             var diaphragm = pa.Diaphragm is { Length: > 0 } dn && a.RigidDiaphragms.Contains(dn) ? dn : null;
             joints[name] = joints[name] with { Restraint = restraint, Spring = spring, Diaphragm = diaphragm };
         }
@@ -72,8 +76,8 @@ public static class FromStructural
             var releases = new bool[12];
             var words = (Find(la.Extra, "RELEASE") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
             for (var k = 0; k < 12; k++) releases[k] = words.Contains(ReleaseWords[k], StringComparer.OrdinalIgnoreCase);
-            a.Frames.Add(new Frame(Name(la.Label, la.Story), la.Label, la.Story, line.Kind.ToString().ToLowerInvariant(), i, j,
-                la.Section, releases, Meshed: program != "sap2000", Spring: Has(la.Extra, "SPRINGPROP")));
+            a.Frames.Add(new Frame(Name(la.Label, la.Story), la.Label, Told(la.Story), line.Kind.ToString().ToLowerInvariant(), i, j,
+                la.Section, releases, Meshed: program != "sap2000" || MeshedAtJoints(la), Spring: Has(la.Extra, "SPRINGPROP") || Sprung(la, "Frame Spring Assignments")));
         }
 
         // Links: ETABS writes them among the lines (LINE "K1" LINK "1" "2" 0), which the model keeps word for word; each
@@ -115,12 +119,16 @@ public static class FromStructural
             }
             var diaphragm = aa.Diaphragm is { Length: > 0 } dn && a.RigidDiaphragms.Contains(dn) ? dn : null;
             var meshNone = string.Equals(Find(aa.Extra, "OBJMESHTYPE"), "NONE", StringComparison.OrdinalIgnoreCase);
-            a.Shells.Add(new Shell(Name(aa.Label, aa.Story), aa.Label, aa.Story, area.Kind == AreaKind.Wall ? "wall" : "floor", corners, aa.Section,
-                Spring: Has(aa.Extra, "SPRINGPROP"), Diaphragm: diaphragm, MeshNone: meshNone));
+            a.Shells.Add(new Shell(Name(aa.Label, aa.Story), aa.Label, Told(aa.Story), area.Kind == AreaKind.Wall ? "wall" : "floor", corners, aa.Section,
+                Spring: Has(aa.Extra, "SPRINGPROP") || Sprung(aa, AreaSprings), Diaphragm: diaphragm, MeshNone: meshNone,
+                SpringAllWays: Rows(aa, AreaSprings).Any(r => Holds(r) && r.GetValueOrDefault("Dir1Type") is { Length: > 0 } way && !way.Equals("Normal To Face", StringComparison.OrdinalIgnoreCase)),
+                EdgesJoined: Rows(aa, "Area Edge Constraint Assignments").Any(r => Yes(r.GetValueOrDefault("Constrained"))) || Rows(aa, "Area Auto Mesh Assignments").Any(r => Yes(r.GetValueOrDefault("PtsFromPt")))));
             // A rigid diaphragm on a floor holds every corner of it.
             if (diaphragm is not null)
                 foreach (var c in corners.Where(c => joints[c].Diaphragm is null)) joints[c] = joints[c] with { Diaphragm = diaphragm };
         }
+
+        if (sap) SapJoins(m, a, joints);
 
         // Which joints carry loads (a load on a joint that nothing holds is lost).
         foreach (var pl in m.PointLoads)
@@ -149,6 +157,61 @@ public static class FromStructural
             a.Functions = functions.Lines.Select(E2kText.Tokenize).Where(t => t.Count > 1 && t[0].Equals("FUNCTION", StringComparison.OrdinalIgnoreCase))
                 .Select(t => E2kText.Unquote(t[1])).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return a;
+    }
+
+    private const string AreaSprings = "Area Spring Assignments";
+
+    /// <summary>The rows of SAP2000's own assignment tables of this name on an object (every table whose name begins so: a joint's springs have two).</summary>
+    private static IEnumerable<Dictionary<string, string>> Rows(Assign x, string table) =>
+        x.Tables is null ? [] : x.Tables.Where(t => t.Key.StartsWith(table, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value);
+
+    /// <summary>
+    /// SAP2000 keeps springs on the object itself, a row each, not as a named property as ETABS does. Only the named ones were looked for until 0.5.3, // ETABS itself
+    /// so a mat on area springs or a beam on line springs "touched nothing that is supported" and the Run stopped (RS2U, 2027-01-02).
+    /// </summary>
+    private static bool Sprung(Assign x, string table) => Rows(x, table).Any(Holds);
+
+    /// <summary>Whether a spring row holds anything: a link property, or a stiffness that is not 0 (a joint's are U1, U1U2, R3 and so on).</summary>
+    private static bool Holds(Dictionary<string, string> r) =>
+        r.GetValueOrDefault("LinkProp") is { Length: > 0 }
+        || r.Any(v => (v.Key == "Stiffness" || v.Key.Length is 2 or 4 && v.Key[0] is 'U' or 'R' && char.IsDigit(v.Key[1])) && E2kText.TryNumber(v.Value, out var k) && k != 0);
+
+    /// <summary>A SAP2000 frame meshed at the joints on it (Assign > Frame > Automatic Frame Mesh, SAP2000's own choice for a new frame) is joined there.</summary>
+    private static bool MeshedAtJoints(Assign x) => Rows(x, "Frame Auto Mesh Assignments").Any(r => Yes(r.GetValueOrDefault("AutoMesh")) && Yes(r.GetValueOrDefault("AtJoints")));
+
+    /// <summary>
+    /// What else holds and joins a SAP2000 model: links (one joint: to the ground), cables, solids with the springs on their faces, and joint
+    /// constraints. None was looked at until 0.5.3, so a part held only by them was called loose.
+    /// </summary>
+    private static void SapJoins(StructuralModel m, AnalysisModel a, Dictionary<string, Joint> joints)
+    {
+        var others = SapOtherObjects.List(m).Where(o => o.Kind is not "tendon").ToList();
+        if (others.Count > 0)
+        {
+            static (long, long, long) Key(double x, double y, double z) => ((long)Math.Round(x * 1e4), (long)Math.Round(y * 1e4), (long)Math.Round(z * 1e4));
+            var at = new Dictionary<(long, long, long), string>();
+            foreach (var j in joints.Values) at.TryAdd(Key(j.X, j.Y, j.Z), j.Name);
+            var sprung = SapOtherObjects.Kept(m, "SOLID SPRING ASSIGNMENTS").Where(Holds).Select(r => r.GetValueOrDefault("Solid") ?? "").ToHashSet(StringComparer.Ordinal);
+            foreach (var o in others)
+            {
+                var ends = o.Points.Select((p, k) =>
+                {
+                    if (!at.TryGetValue(Key(p[0], p[1], p[2]), out var name))
+                    {
+                        at[Key(p[0], p[1], p[2])] = name = o.Joints[k];
+                        joints[name] = new Joint(name, name, null, p[0], p[1], p[2], new bool[6]);
+                    }
+                    return name;
+                }).Distinct(StringComparer.Ordinal).ToList();
+                if (o.Kind == "link" && ends.Count == 1) a.Links.Add(new Link(o.Name, ends[0], null));
+                foreach (var j in ends.Skip(1)) a.Links.Add(new Link(o.Name, ends[0], j, o.Kind));
+                if (o.Kind == "solid" && sprung.Contains(o.Name)) foreach (var j in ends) joints[j] = joints[j] with { Spring = true };
+            }
+        }
+        foreach (var c in m.Extras?.Constraints ?? [])
+            // A diaphragm of several levels ties each level by itself.
+            foreach (var level in c.Joints.Where(joints.ContainsKey).GroupBy(j => c.MultiLevel ? Math.Round(joints[j].Z, 4) : 0))
+                foreach (var j in level.Skip(1)) a.Links.Add(new Link(c.Name, level.First(), j, "constraint"));
     }
 
     /// <summary>The stiffness numbers a section's size gives: rectangles, circles, I and tee shapes, pipes and tubes.</summary>
