@@ -258,6 +258,12 @@ public sealed partial class RecordLayouts
                 fields.Add(new Field(Kind.RawPastRecord, t[2..plus], Size: int.Parse(t[(plus + 1)..], CultureInfo.InvariantCulture)));
                 continue;
             }
+            // x~S_HingeCurveData+55: bytes up to that many past the eight lists of the curve that record starts with. A hinge of an older version has them empty.
+            if (t.StartsWith("x~", StringComparison.Ordinal) && t.LastIndexOf('+') is > 2 and var after)
+            {
+                fields.Add(new Field(Kind.RawPastRecord, t[2..after], Size: int.Parse(t[(after + 1)..], CultureInfo.InvariantCulture), Pad: 1));
+                continue;
+            }
             var colon = t.IndexOf(':');
             var type = colon < 0 ? t : t[..colon];
             var name = colon < 0 ? null : t[(colon + 1)..];

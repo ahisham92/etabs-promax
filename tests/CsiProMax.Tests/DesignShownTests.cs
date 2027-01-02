@@ -145,6 +145,111 @@ static class DesignShownTests
             finally { File.Delete(file); }
         });
 
+        // ETABS 23.2's own row of a joint whose punching was not calculated has no ratio at all: the joints' X was drawn as the result of the check (F54, 2027-01-02). ETABS writes N/C there (Design/Slab-punching-view).
+        yield return ("design shown: punching that was not calculated says N/C at the joint and never draws where the joint stands (F54, 2027-01-02)", () =>
+        {
+            const string name = "Concrete Slab Design - Punching Shear Data";
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, new JsonObject { [name] = Table(name, "Story|Point|GlobalX|GlobalY|ReinfType|Status|Ratio|Combo|Depth|Perimeter|Location", "Story1|1|0|0|None|Not Calculated|||||", "Story1|2|6|0|None|Not Calculated|||||") }.ToJsonString());
+            try
+            {
+                var js = Viewer(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"))) + """
+                    readRatios();
+                    const fam = design[0], shows = designShows(fam); res.mode = "design"; res.dfam = fam.key; res.dshow = shows[0].id; buildDesignView();
+                    console.log(`${fam.key} ${shows.map(s => s.id)} ${fam.fields.map(f => f.name)}: ` + dview.labels.map(l => `${l.text}@${l.at}`).join(" "));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("punching dc : N/C@0,0,3 N/C@6,0,3", said.Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
+        // ETABS 23.2's Display Concrete Frame Design Results (c2 pictures, 2027-01-01): a beam's zones are a quarter of its clear length at each end, and a display ETABS
+        // keeps out of its tables shows N/A, never a number of ours.
+        yield return ("design shown: ETABS's own list of frame results, a beam in its three zones and the numbers as its window writes them (F52, F53, 2027-01-02)", () =>
+        {
+            var tables = new JsonObject();
+            foreach (var t in new[]
+            {
+                Table("Concrete Beam Design Summary - ACI 318-19", "Story|Label|UniqueName|DesignSect|Station|Status|AsTop|AsMinTop|AsBot|AsMinBot|VRebar|TLngRebar|TTrnRebar|totTopRebar|totBotRebar|WarnMsg|ErrMsg",
+                    "Story1|B1|1|B300|0|No Message|0.0005|0|0.0006|0|0.0004|0|0.0001|0.0005|0.0006|No Message|No Message", "Story1|B1|1|B300|1.5|No Message|0.0002|0|0.0003|0|0.0003|0|0|0.0002|0.0003|No Message|No Message",
+                    "Story1|B1|1|B300|3|No Message|0.0001|0|0.0007|0|0.0001|0|0|0.0001|0.0007|No Message|No Message", "Story1|B1|1|B300|4.5|No Message|0.0003|0|0.0002|0|0.0003|0|0|0.0003|0.0002|No Message|No Message",
+                    "Story1|B1|1|B300|6|No Message|0.0009|0|0.0004|0|0.0006|0|0.0002|0.0009|0.0004|No Message|No Message"),
+                Table("Concrete Column Design Summary - ACI 318-19", "Story|Label|UniqueName|DesignSect|Station|DesignOpt|Status|PMMRatio|As|VMajRebar|VMinRebar|WarnMsg|ErrMsg", "Story1|C1|2|C500|0|Check|No Message|0.62|0.0041|0.0004|0.0006|No Message|No Message"),
+            }) tables[t["name"]!.GetValue<string>()] = t;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, tables.ToJsonString());
+            try
+            {
+                var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+                int a = html.IndexOf("const etgFrameOut = {", StringComparison.Ordinal), b = html.IndexOf("const etgNone = t =>", StringComparison.Ordinal);
+                Check(a > 0 && b > a, "the viewer's frame displays");
+                var js = Viewer(html) + "\nconst hmSay = t => console.log(\"said: \" + t), etgAreaU = () => [1e6, \"mm²/m\", 1e6, \"mm²\"], etgPeaks = v => [v.indexOf(Math.max(...v))];\n" + html[a..b] + """
+                    readRatios(); const fam = design.find(f => f.key === "concrete"); res.dfam = "concrete";
+                    const show = name => { etgFrameView(fam, "fo" + etgFrameOut.concrete.findIndex(x => x[0] === name)); console.log(name + ": " + dview.labels.map(l => l.text + "@" + l.at.map(x => +x.toFixed(2)) + (l.dy < 0 ? "^" : "")).join(" ")); };
+                    ["Total Longitudinal Reinforcing", "Shear Plus Torsion Reinforcing", "Joint Shear Capacity Ratios", "Column P-M-M Interaction Ratios"].forEach(show);
+                    res.etgB = {type: "l", bars: "tot", vals: true}; etgBeamView(fam); console.log("beam: " + dview.labels.map(l => l.text).join(" ") + " " + dview.title);
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("""
+                    Total Longitudinal Reinforcing: 500@1,0,3^ 600@1,0,3 300@3,0,3^ 700@3,0,3 900@5,0,3^ 400@5,0,3 4100@0,0,1.5^
+                    Shear Plus Torsion Reinforcing: 600@1,0,3^ 300@3,0,3^ 1000@5,0,3^ 400@0,0,1.5^ 600@0,0,1.5
+                    Joint Shear Capacity Ratios: N/A@0,0,2.4^ N/A@0,0,2.4
+                    Column P-M-M Interaction Ratios: 0.620@0,0,1.5
+                    beam: 900 700 Beam Total Longitudinal Rebar  [mm²]
+                    """.ReplaceLineEndings("\n").Trim(), said.ReplaceLineEndings("\n").Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
+        // Numbers of ETABS 23.2's own tables of the model design-engine; the form of the beam B9 was pictured with them (c7-steel-beam, F89 to F91, 2027-01-02).
+        yield return ("design shown: ETABS's interactive steel and composite forms and the composite design data have its tables' values, and a dash where no table has one (F89 to F92)", () =>
+        {
+            var tables = new JsonObject();
+            foreach (var t in new[]
+            {
+                Table("Steel Frame Design Summary - AISC 360-16", "Story|Label|UniqueName|DesignType|DesignSect|Status|PMMCombo|PMMRatio|PRatio|MMajRatio|MMinRatio|VMajCombo|VMajRatio|VMinCombo|VMinRatio",
+                    "Story1|B1|1|Beam|W18X50|No Message|DStlS2(C)|0.562|0|0.562|0|DStlS2|0.387||0"),
+                Table("Steel Beam Envelope - AISC 360-16", "Story|Label|UniqueName|DesignSect|PMMRatio|PMMCombo|VMajRatio|VMinRatio|SectClass|VIEnd|VJEnd", "Story1|B1|1|W18X50|0.562 = 0 + 0.562 + 0|DStlS2|0.387|0|Slender|310426.98|329757.55"),
+                Table("Steel Beam Deflection Envelope - AISC 360-16", "Story|Label|UniqueName|ElemType|DesignSect|LLRF|Length|DeflType|Combo|Station|DefValue|DefLimit|DefRatio|Status", "Story1|B1|1|Special Moment Frame|W18X50|0.689941|6000|Dead Load|DStlD1|3000|3.9|50|0.078355|OK"),
+                Table("Composite Beam Design Envelope - AISC 360-16", "Story|Label|UniqueName|DesignSect|StudLayout|BeamCamber|OverallRatio|PCC|StrShr|StrShrCapacity|StrShrRat|ConstrPM|ConstrPMCapacity|ConstPMRat|StrPM|StrPMCapacity|StrPMRat|PCDLDf|PCDLDfLimit|PCDLDfRat|TotCamDf|TotCamDfLimit|TotCamDfRat|WalkAcclRat",
+                    "Story1|B1|1|W16X31|10|44.45|0.112|0|2752.35|583495.52|0.005|5967225.85|53304325.58|0.112|5967225.85|274553158.28|0.022|1.067|0|-1|1.067|37.5|0.028|"),
+            }) tables[t["name"]!.GetValue<string>()] = t;
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, tables.ToJsonString());
+            try
+            {
+                var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+                string Part(string from, string to) { int a = html.IndexOf(from, StringComparison.Ordinal), b = a < 0 ? -1 : html.IndexOf(to, a, StringComparison.Ordinal); Check(a > 0 && b > a, "the viewer has " + from); return html[a..b]; }
+                var js = Viewer(html) + "\nconst esc = String, forces = new Map(), lu = () => \"mm\"; P.manifest = {units: {force: \"N\", length: \"mm\"}}; P.details = {a: {name: \"Concrete Column Design Summary - ACI 318-19\", fields: [\"UniqueName\", \"Station\", \"PMMCombo\"], rows: [[\"2\", \"0\", \"DConS1\"], [\"3\", \"0\", \"DConS1\"], [\"2\", \"0\", \"DConS2\"]]}};\n"
+                    + Part("const lenM = ", "\n") + "\n" + Part("const uForce = ", "\n") + "\n" + Part("const etgCompData = ", "// \"Display Steel Frame Design Results\"") + """
+
+                    function csiReview(it, o, w) { console.log(w.now.join(" ")); for (const r of [...w.strength, ...w.second]) console.log((r.bold ? "* " : "") + r.cells.join(" | ")); return true; }
+                    readRatios(); const of = k => design.find(f => f.key === k).list[0];
+                    csiSteelReview(of("steel"), frames[0]); csiCompositeReview(of("composite"), frames[0]);
+                    etgCompDataView(design.find(f => f.key === "composite")); console.log(dview.title + ": " + dview.labels.map(l => l.text).join(", "));
+                    console.log(csiEachCombo({fam: "concrete"}, frames[1]).map(r => csiField(r)("pmmcombo")).join(" "));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("""
+                    W18X50 0.562
+                    Major Shear (kN) | DStlS2 | - | 329.7575 | - | 0.387
+                    Major Axis Bending (kN-m) | DStlS2 | - | - | - | 0.562
+                    * Eqn. (Interaction) | DStlS2 | - | - | - | 0.562
+                    * Dead Load | DStlD1 | 3 m | 3.9 | 50 | 0.078
+                    W16X31 10 44.5 0.112
+                    Shear at Ends (kN) | 2.7523 | 583.4955 | 0.005
+                    * Construction Bending (kN-m) | 5.9672 | 53.3043 | 0.112
+                    Positive Bending (kN-m) | 5.9672 | 274.5532 | 0.022
+                    Constr. Dead Defl. (mm) | 1.067 | No Limit | N/A
+                    * Total Defl. - Camber (mm) | 1.067 | 37.5 | 0.028
+                    Composite Design - Design Data (Sections, Stud, Camber): W16X31 (10), C=44.5
+                    DConS1 DConS2
+                    """.ReplaceLineEndings("\n").Trim(), said.ReplaceLineEndings("\n").Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
         // SAP2000 26.3's own tables of the model DM designed for each combination alone, and the numbers of its form's Tabular Data of columns 2 and 12 (error 39, 2027-01-02).
         yield return ("design shown: every combination of a concrete column, designed one at a time, is the list SAP2000's own form has (error 39, 2027-01-02)", () =>
         {
@@ -174,6 +279,13 @@ static class DesignShownTests
             Check(sap.Api.Auto && sap.Api.Made.Count == 0 && sap.Api.On.Count == 6 && sap.Api.Designed == 7, $"SAP2000 is left with its own combinations: {sap.Api.Auto} {sap.Api.Made.Count} {sap.Api.On.Count} {sap.Api.Designed}");
             // A column whose largest rows are not the governing ones is not listed, and it is said.
             sap = new ColumnSap([.. lines.Select(l => l[0] == "DCON4" && l[1] == "2" && l[6] == "3" ? [.. l[..8], "0.0027", .. l[9..]] : l)]); got = Read();
+
+            // ETABS's table of the same has its own field names and keeps its own name (F92); the numbers here are the ones above.
+            List<string[]> etabs = [[.. lines[0].Select(f => f switch { "Frame" => "UniqueName", "Location" => "Station", "PMMArea" => "As", _ => f })], .. lines.Skip(1)];
+            sap = new ColumnSap(etabs); key = new TableName("k", "Concrete Column Design Summary - ACI 318-19", false);
+            var each = Read();
+            Check(each is not null && each["Concrete Column Design Summary - ACI 318-19"]!["rows"]!.AsArray().Count == rows.Count, "ETABS's columns: " + string.Join(" ", said));
+            sap = new ColumnSap([.. lines.Select(l => l[0] == "DCON4" && l[1] == "2" && l[6] == "3" ? [.. l[..8], "0.0027", .. l[9..]] : l)]); key = new TableName("k", "Concrete Design 1 - Column Summary Data - ACI 318-19", false); got = Read();
             Check(got!.First().Value!["rows"]!.AsArray().All(r => r![0]!.ToString() == "12") && said is [var left] && left.Contains("1 concrete column (2)"), string.Join(" ", said));
         });
 

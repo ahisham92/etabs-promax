@@ -655,7 +655,7 @@ static partial class SolvedResultsTests
             Release(Path.Combine(folder, "s5.Y_"), "9-1");
             fake.Changed = (call, e) => call.StartsWith("Frame") && e == "9-1" ? 1.5 : 1;
             var link = new Picking(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel))), fake);
-            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA"];
+            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA", "MODAL"]; // a second modal case: F8 of the test of 0.5.3, its elements were never read (2027-01-02);
             string[] calls = ["JointDispl", "FrameForce", "FrameJointForce"];
             var results = Path.Combine(folder, "results");
             var w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = Path.Combine(folder, "s5.sdb") };
@@ -667,9 +667,10 @@ static partial class SolvedResultsTests
                 Check(before.Rows == fake.Rows(call, ["MODAL"]).Rows.Count - fake.Rows(call, ["MODAL"], "9-1").Rows.Count && w.Solved!.Unproven(call, "MODAL")!.Contains("1 elements are not in it"), $"{call}: left out and said: {before.Rows}");
             }
             var said = w.ProveModes(link);
-            Check(said.Count(l => l.Contains("1 elements") && l.EndsWith("every mode.")) == 2, string.Join("; ", said));
+            Check(said.Count(l => l.Contains("1 elements") && l.EndsWith("every mode.")) == 4, string.Join("; ", said));
             foreach (var call in calls[1..])
             {
+                Check(w.Solved!.HasOdd(call, cases.Length - 1), $"{call}: the second modal case's are not read");
                 var all = NumericResults.Load(results, call, at);
                 var (fields, rows) = fake.Rows(call, ["MODAL"]);
                 Check(all.Rows == rows.Count && w.Solved!.Unproven(call, "MODAL") is null, $"{call}: {all.Rows} rows, {rows.Count} of the program's; {w.Solved!.Unproven(call, "MODAL")}");

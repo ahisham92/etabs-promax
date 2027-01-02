@@ -45,7 +45,8 @@ public sealed partial class EdbEdits
         if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal) // ETABS itself
             && !(SafeProven && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)))
             throw new InvalidDataException($"Record-level edits are proven only on {nameof(EdbEdits)}' own program's files, not {model.File.Program}.");
-        if (shapes is not null && shapes.Version != model.Version)
+        // SAFE's versions of one kind give each other records, and ETABS 23.2 gives SAFE 22 and 23 theirs (BlankFiles.Firsts).
+        if (shapes is not null && shapes.Version != model.Version && !(SafeVersions.Is20(shapes.File) && SafeVersions.Is20(model.File)) && !(shapes.Version == 2305 && Safe227Records.Is(model.File.Program, model.Version)))
             throw new InvalidDataException($"The file given for record shapes is version {shapes.Version}, the model {model.Version}.");
         Model = model;
         this.shapes = shapes;
@@ -85,6 +86,9 @@ public sealed partial class EdbEdits
         var joints = List(ObjectsSection, JointList, "joints");
         var stories = Stories();
         var story = StoryAt(stories, z);
+        // At the story's own level to the last digit, as a column's joints are (AddColumn): the model's sum of heights is another last
+        // digit for stories of 12 ft, and a floor over old and new joints was then taken as a sloping one (Ahmed's test of 0.5.3, 2027-01-02).
+        z = stories[story - 1].Field("Elevation")!.Double;
         // A floor ETABS exported to SAFE lies on the base level with no support there at all: a joint drawn on it is as free as its own.
         var atBase = story == stories.Count && !(IsSafe20 && joints.Any(j => Is(j, "Joint", 8) && j.Items![JStory].Number == story && j.Items[JForces].Items is null)
             && joints.All(j => j.Items![JRestraint].Class is null));
@@ -207,7 +211,7 @@ public sealed partial class EdbEdits
         var j = Find(joints, JName, jointJ, "joint", "Joint", 8);
         if (i == j) throw Refused("a frame from a joint to itself");
         var (fi, fj) = (i.Items!, j.Items!);
-        if (fi[JStory].Number != fj[JStory].Number || fi[JZ].Double != fj[JZ].Double)
+        if (fi[JStory].Number != fj[JStory].Number || !SamePlace(fi[JZ].Double, fj[JZ].Double))
             throw Refused("a frame between two levels (a column or a brace); the series added only a beam on one level");
         // A joint with nothing connected yet (just added for this frame) gets its lists of connected objects, of the
         // kinds another joint's lists hold, and is no longer a joint on its own (field 15 at 0, as a new column's joints).
@@ -369,7 +373,8 @@ public sealed partial class EdbEdits
         var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story) ?? JointOfColumnAlone(joints, story == baseLevel)
             ?? From(Firsts(ObjectsSection, JointList), FirstsStories, story == baseLevel ? FirstsStories : FirstsStories - 1)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
-        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
+        // Not one without a section in SAFE: it stands in the null lines' list (SAFE 23.1, whose only columns were such, 2027-01-02).
+        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && !(IsSafeFile && f.Field("Kind2")?.Number == NullLineKind2) && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAutoMesh].Class == "S_FrameAutoMesh";
         // A real model's columns all carry an insertion offset, a creep ratio record or loads (Ahmed's run copy, 2026-12-05:
@@ -574,7 +579,7 @@ public sealed partial class EdbEdits
     {
         var ends = new[] { jointI, jointJ }.Select(n => Find(List(ObjectsSection, JointList, "joints"), JName, n, "joint", "Joint", 8).Items!).ToList();
         // One whose ends are at two heights (F12 and F17 of refused-5, ETABS 23.2's own, 2027-01-01).
-        if ((IsEtabsFile || IsSafeFile) && (ends[0][JStory].Number != ends[1][JStory].Number || ends[0][JZ].Double != ends[1][JZ].Double)) return AddBrace(jointI, jointJ, section, beam: true);
+        if ((IsEtabsFile || IsSafeFile) && (ends[0][JStory].Number != ends[1][JStory].Number || !SamePlace(ends[0][JZ].Double, ends[1][JZ].Double))) return AddBrace(jointI, jointJ, section, beam: true);
         var sections = Model.Section(PropertiesSection).Field("FrameSections")?.Items ?? [];
         if (!IsNoSection(section) || sections.Exists(s => s.Field("Name")?.Text == section)) return AddFrame(jointI, jointJ, section);
         var beam = List(ObjectsSection, FrameList, "frames").Where(f => f.Items![FKind].Number == BeamKind && f.Items[FSection].Number > 0).Select(f => (int)f.Items![FSection].Number).FirstOrDefault(1);
@@ -847,7 +852,8 @@ public sealed partial class EdbEdits
         // story counted down from it on its bay, and measured in its own plane.
         var story = corners.Min(c => c.Items![JStory].Number);
         (double Cx, double Cy, double[] Up)? slope = null;
-        if (corners.Any(c => c.Items![JStory].Number != story || c.Items[JZ].Double != corners[0].Items![JZ].Double))
+        // One level to the last digit (a story's own sum against a joint's, as AddWall allows).
+        if (corners.Any(c => c.Items![JStory].Number != story || !SamePlace(c.Items[JZ].Double, corners[0].Items![JZ].Double)))
             slope = (IsEtabsFile || IsSafeFile ? FreeArea(corners.Select(c => (c.Items![JNumber].Number, c.Items[JStory].Number, c.Items[JX].Double, c.Items[JY].Double, c.Items[JZ].Double)).ToArray()) : null)
                 ?? throw Refused("an area whose joints are not in one plane");
         // A corner with nothing connected yet (just added for this floor: replace floors, a slab on new corners) gets
@@ -1110,7 +1116,7 @@ public sealed partial class EdbEdits
         // keeps a wall, R41 2026-12-06): bottom, bottom on one level, top, top on the level above, each corner on a plan
         // point of its own, the bottom edge level and the top edge parallel to it.
         var sloped = !opening && odd is null && c.Select(x => x.Point).Distinct().Count() == 4 && c[0].Story == c[1].Story && c[2].Story == c[3].Story
-            && c[2].Story == c[0].Story - 1 && c[0].Z == c[1].Z && c[2].Z == c[3].Z && c[2].Z > c[0].Z
+            && c[2].Story == c[0].Story - 1 && SamePlace(c[0].Z, c[1].Z) && SamePlace(c[2].Z, c[3].Z) && c[2].Z > c[0].Z
             && Math.Abs((c[1].X - c[0].X) * (c[2].Y - c[3].Y) - (c[1].Y - c[0].Y) * (c[2].X - c[3].X)) <= 1e-9 * Math.Max(1, Math.Abs(c[1].X - c[0].X) + Math.Abs(c[1].Y - c[0].Y))
             && (c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0
             // A piece of a divided wall whose top corners are on plan points of their own (with DZ) right above its bottom
@@ -1122,13 +1128,13 @@ public sealed partial class EdbEdits
         {
             // One plan place: the Engine works a piece's corners out from the wall's, so they can differ in the last digit.
             bool Same(int a, int b) => Math.Abs(c[a].X - c[b].X) <= 1e-9 * Math.Max(1, Math.Abs(c[a].X)) && Math.Abs(c[a].Y - c[b].Y) <= 1e-9 * Math.Max(1, Math.Abs(c[a].Y));
-            if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || c[0].Z != c[1].Z || c[2].Z != c[3].Z || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
+            if (c.Select(x => x.Point).Distinct().Count() != 4 || c.Any(x => x.Story != c[0].Story) || !SamePlace(c[0].Z, c[1].Z) || !SamePlace(c[2].Z, c[3].Z) || c[2].Z <= c[0].Z || !Same(1, 2) || !Same(0, 3) || Same(0, 1))
                 throw Refused("a wall opening whose joints are not bottom, bottom, top, top on one story, each on its own plan point");
         }
         else if (sloped || odd is not null) { }
         else if (c.Length != 4) free = FreeArea(c) ?? throw Refused("an area whose joints are not in one plane");
         else if (c[0].Point != c[3].Point || c[1].Point != c[2].Point || c[0].Point == c[1].Point || c[0].Story != c[1].Story || c[2].Story != c[3].Story
-            || c[2].Story >= c[0].Story || c[0].Z != c[1].Z || c[2].Z != c[3].Z)
+            || c[2].Story >= c[0].Story || !SamePlace(c[0].Z, c[1].Z) || !SamePlace(c[2].Z, c[3].Z))
         {
             // A piece of a wall (Divide Walls for Openings), as ETABS 23.2 saved R37: bottom, bottom, top, top, a corner
             // between levels on a plan point of its own below its story's level, the bottom on that story or the one under.
@@ -1285,7 +1291,7 @@ public sealed partial class EdbEdits
         else
         {
             var design = shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items;
-            if (IsSafe227 || shell.Field("SlabDesign")?.Absent == true) design = null; // SAFE 22.7's Shell@29, as ETABS 20.0 to 22.7's, ends before it
+            if (Safe227Records.Turned(Model.File.Program, Model.Version) || shell.Field("SlabDesign")?.Absent == true) design = null; // SAFE 22.7's Shell@29, as ETABS 20.0 to 22.7's, ends before it
             else if (design is not { Count: > 8 }) throw NoTemplate("an area's slab design record");
             else
             {
@@ -1566,7 +1572,7 @@ public sealed partial class EdbEdits
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at)
                 // A floor ETABS exported to SAFE has the loads from above in the same case (SDL holds SDL and SDL_ABOVE), so no case has one
                 // load alone: such a case is copied with its first load only (SAFE 20.3's real model, 2026-12-30).
-                ?? (SafeVersions.Is203(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
+                ?? (IsSafe20 && SafeVersions.Unchecked(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
                     && c.Field("NLoads")!.Number == c.Items[18].Items!.Count && first.Field("LoadType")!.Number == 1 && first.Field("LoadName")!.Number == at) : null);
         }
         // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
@@ -3253,7 +3259,7 @@ public sealed partial class EdbEdits
         var safe20 = SafeVersions.Is20(Model.File.Program, Model.Version);
         // SAFE 22.7 (format 23.01) keeps format 9: every combination of Ahmed's SAFE 22.7 models and of ETABS 22.7's own saves.
         // Until 2026-12-23 a new one went in as ETABS 23.2's format 10, which SAFE 22.7 does not know.
-        var combo = Blank("Combo", safe20 ? 8 : IsSafe227 ? 9 : 10);
+        var combo = Blank("Combo", safe20 ? 8 : Safe227Records.Turned(Model.File.Program, Model.Version) ? 9 : 10);
         var f = combo.Items!;
         SetText(f[0], name);
         SetText(f[1], Guid.NewGuid().ToString("D"));
@@ -3997,25 +4003,14 @@ public sealed partial class EdbEdits
 
     /// <summary>Gives a joint a panel zone with its properties from the column, no link, beams to the other object, axes
     /// from the column (161 of series 3: joint 22): the program added a panel zone property after the last (PZone2 beside
-    /// the template's PZone1), a copy of one with those options with new GUIDs, and the joint's field 39 names it. Only
-    /// those options are proven, so a model whose last panel zone property has other options is refused.</summary>
+    /// the template's PZone1), a copy of one with those options with new GUIDs, and the joint's field 39 names it.</summary>
     public string AddPanelZone(string joint)
     {
         var record = Find(List(ObjectsSection, JointList, "joints"), JName, joint, "joint", "Joint", 8);
         if (record.Items![JPanelZone].Number != 0) throw Refused($"joint {joint}, which has a panel zone already");
         var zones = Model.Section(PropertiesSection).Field("PanelZones")?.Items ?? throw NoTemplate("a panel zone property");
-        var template = zones.LastOrDefault(z => Is(z, "PanelZoneProperty", 7)) ?? throw NoTemplate("a panel zone property of format 7");
-        double[] fromColumn = [0, 1, 1, 0, 3, 0, 0, 2, 0, 0, 0, 0, 0];
-        for (var k = 0; k < fromColumn.Length; k++)
-        {
-            var v = template.Items![2 + k];
-            if ((v.Kind == Kind.Double ? v.Double : v.Number) != fromColumn[k])
-                throw Refused($"panel zone property {template.Field("Name")!.Text}, whose options are not the ones from the column the series used");
-        }
-        var zone = Fresh(template);
         var name = NextLabel(zones, "PZone");
-        SetText(zone.Field("Name")!, name);
-        zones.Add(zone);
+        SetPanelZone(name, new Dictionary<string, string> { ["Source"] = "Column" });
         record.Items[JPanelZone].Number = zones.Count;
         Changed();
         return name;
@@ -4530,9 +4525,9 @@ public sealed partial class EdbEdits
         // A new model's file, its objects just taken out, has lists with nothing left in them: started again (SAFE 20.1 keeps
         // an emptied list as none at all; a new SAFE model, 2026-12-23).
         if (shapes is not null) items[index].Items ??= [];
-        // An ETABS file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
+        // An ETABS or SAFE file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
         // unless something came in (a beam deleted, or a first floor drawn, in a model of beams alone: Ahmed 2026-12-31).
-        else if (!IsSafeFile && (section == ObjectsSection && index is ShellList or FrameList or JointList || section == BaysSection && TakesSeeds)) Model.Started(items[index]);
+        else if (section == ObjectsSection && index is ShellList or FrameList or JointList || !IsSafeFile && section == BaysSection && TakesSeeds) Model.Started(items[index]);
         return items[index].Items ?? throw NoTemplate(what);
     }
 

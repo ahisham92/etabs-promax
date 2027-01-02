@@ -71,7 +71,14 @@ public sealed partial class EdbEdits
         if (list.Items?.Any(x => x.Field("Name")?.Text == name) == true) throw Refused($"a second hinge property named {name}");
         var hinge = Fresh(SeedRecord("HingeProperty@3", h.Dof.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         SetText(hinge.Field("Name")!, name);
-        var n = hinge.Field("Nonlinear")!;
+        FillHingeCurve(hinge.Field("Nonlinear")!, name, h);
+        (list.Items ??= []).Add(hinge);
+        Changed();
+    }
+
+    /// <summary>Gives a HingeNonlinearProperty these values: a hinge's, and one direction of a panel zone's user data (EdbEdits.PanelZones).</summary>
+    void FillHingeCurve(Value n, string name, UserHinge h)
+    {
         var f = n.Items!;
         var curve = n.Field("Curves")?.Items?.FirstOrDefault() ?? throw NoTemplate("a hinge's curve");
         f[4].Number = h.UseYieldForce ? 1 : 0;
@@ -112,8 +119,6 @@ public sealed partial class EdbEdits
         hyst[21].Number = h.DegradingSymmetric ? 1 : 0;
         SetDouble(hyst[22], h.DegradingStiffness);
         SetDouble(hyst[23], h.DegradingLargerSmaller);
-        (list.Items ??= []).Add(hinge);
-        Changed();
     }
 
     /// <summary>A record ETABS saved, from Seeds/records-etabs.txt, read with the model's layouts.</summary>

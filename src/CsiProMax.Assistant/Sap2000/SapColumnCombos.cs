@@ -10,6 +10,8 @@ namespace CsiProMax.Assistant.Sap2000;
 /// governing ones (error 39 of the 0.5.2 test; Ahmed 2027-01-02: all of them are to be shown). SAP2000 is told to design for one combination at a time, in the run copy and
 /// after all else is read, so each row is its own, for every design code: equal to its form in all 18 rows of a column of the model DM (SAP2000 26.3, 2027-01-02).
 /// The rows of a column are kept only when the largest of them are the values the design for all combinations gave.
+/// ETABS 23.2's form lists them the same way (c7-concrete-column of 2027-01-01, F92), so its columns are designed one combination at a time too; its table is the one of its own
+/// summary, and a column whose rows do not give back the design for all combinations keeps the governing ones. // ETABS itself
 /// The automatic combinations go when they are turned off, so copies of all of them are designed, and the rows carry the combinations' own names.
 /// </summary>
 internal static class SapColumnCombos
@@ -17,12 +19,12 @@ internal static class SapColumnCombos
     /// <summary>SAP2000's own name for the table behind the form's Tabular Data.</summary>
     internal const string Name = "Concrete Details 1 - Column Summary Data";
     const string Mark = "CPM~";
-    static readonly string[] Values = ["PMMArea", "PMMRatio", "VMajRebar", "VMinRebar"];
+    static readonly string[] Values = ["As", "PMMArea", "PMMRatio", "VMajRebar", "VMinRebar"];
 
     static int Code(object? answer) => Convert.ToInt32(answer, CultureInfo.InvariantCulture);
     static void Must(ICsiLink link, string what, Func<dynamic, object?> call)
     {
-        if (Code(link.Raw(what, call)) is not 0 and var no) throw new EtabsException($"SAP2000 answered {no} when asked to {what}");
+        if (Code(link.Raw(what, call)) is not 0 and var no) throw new EtabsException($"{link.Program.Name} answered {no} when asked to {what}");
     }
 
     /// <summary>Reads them; null, with the reason in <paramref name="said"/>, when they can't be had or would take longer than <paramref name="most"/>.
@@ -39,8 +41,14 @@ internal static class SapColumnCombos
         if (names.Length < 2) return null; // the one there is stands in every row already
         var governing = link.ReadTable(table.Key, null, null);
         if (governing.Rows.Count == 0) return null;
+        // ETABS designs a large building for a minute or more each time: known from its table, so nothing is started there. // ETABS itself
+        if (link.Program.Key != CsiProgram.Sap2000.Key && (long)governing.Rows.Count * names.Length > 20_000)
+        {
+            said.Add($"The concrete columns' design information lists the governing combination of each station only: {governing.Rows.Count:N0} places and {names.Length} combinations are too many to design one at a time.");
+            return null;
+        }
         var defs = Combos.AsRan(link, new Dictionary<string, Combos.Def>(), names, designed: true);
-        if (names.FirstOrDefault(n => !defs.ContainsKey(n)) is { } unknown) { said.Add($"The concrete columns' rows of each combination were not read: SAP2000 did not tell what {unknown} is made of."); return null; }
+        if (names.FirstOrDefault(n => !defs.ContainsKey(n)) is { } unknown) { said.Add($"The concrete columns' rows of each combination were not read: {link.Program.Name} did not tell what {unknown} is made of."); return null; }
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var tables = new List<(string Combo, TableData Rows)>();
         try
@@ -65,11 +73,11 @@ internal static class SapColumnCombos
                 // A table read before in the Run is answered from what was kept: the design for all combinations came back six times (the PC's Run of DM, 2027-01-02).
                 PackSession.Forget(link);
                 var one = link.ReadTable(table.Key, null, null);
-                if (Another(one, names, Mark + names[i]) is { } other) throw new EtabsException($"SAP2000's table names {other} after a design for {names[i]} alone");
+                if (Another(one, names, Mark + names[i]) is { } other) throw new EtabsException($"{link.Program.Name}'s table names {other} after a design for {names[i]} alone");
                 tables.Add((names[i], one));
                 if (clock.Elapsed * ((double)names.Length / (i + 1)) > most && i + 1 < names.Length)
                 {
-                    said.Add($"The concrete columns' design information lists the governing combination of each station only: designing this model for each of its {names.Length} combinations would take SAP2000 about {clock.Elapsed.TotalSeconds * names.Length / (i + 1):0} s.");
+                    said.Add($"The concrete columns' design information lists the governing combination of each station only: designing this model for each of its {names.Length} combinations would take {link.Program.Name} about {clock.Elapsed.TotalSeconds * names.Length / (i + 1):0} s.");
                     return null;
                 }
             }
@@ -87,7 +95,7 @@ internal static class SapColumnCombos
                     link.Raw("delete the concrete design's results", m => m.DesignConcrete.DeleteResults());
                     Must(link, "design for all combinations again", m => m.DesignConcrete.StartDesign());
                 }
-                catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { said.Add("SAP2000 was left open without its design for all combinations; start the concrete design there again to see it: " + ex.Message); }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { said.Add(link.Program.Name + " was left open without its design for all combinations; start the concrete design there again to see it: " + ex.Message); }
         }
     }
 
@@ -96,7 +104,7 @@ internal static class SapColumnCombos
     internal static JsonObject? Together(TableData governing, IReadOnlyList<(string Combo, TableData Rows)> tables, string name, List<string> said)
     {
         var fields = governing.Fields;
-        int frame = At(fields, "Frame"), place = At(fields, "Location");
+        int frame = Math.Max(At(fields, "Frame"), At(fields, "UniqueName")), place = Math.Max(At(fields, "Location"), At(fields, "Station"));
         if (frame < 0 || place < 0 || tables.Count == 0) return null;
         var rows = new JsonArray();
         var left = new List<string>();
@@ -109,9 +117,9 @@ internal static class SapColumnCombos
             for (var c = 0; c < each.Count; c++)
                 foreach (var r in each[c]) rows.Add(new JsonArray([.. r.Select(v => (JsonNode?)(v == Mark + tables[c].Combo || v.StartsWith(Mark + tables[c].Combo + " (", StringComparison.Ordinal) ? v[Mark.Length..] : v))]));
         }
-        if (left.Count > 0) said.Add($"The design information of {left.Count} concrete column{(left.Count == 1 ? "" : "s")} ({string.Join(", ", left.Take(6))}{(left.Count > 6 ? ", ..." : "")}) lists the governing combination of each station only: designed for one combination at a time, SAP2000 did not give the same largest values.");
+        if (left.Count > 0) said.Add($"The design information of {left.Count} concrete column{(left.Count == 1 ? "" : "s")} ({string.Join(", ", left.Take(6))}{(left.Count > 6 ? ", ..." : "")}) lists the governing combination of each station only: designed for one combination at a time, the program did not give the same largest values.");
         var dash = name.LastIndexOf("Summary Data", StringComparison.OrdinalIgnoreCase);
-        var own = Name + (dash < 0 ? "" : name[(dash + "Summary Data".Length)..]);
+        var own = dash < 0 ? name : Name + name[(dash + "Summary Data".Length)..];
         return rows.Count == 0 ? null : new JsonObject { [own] = new JsonObject { ["name"] = own, ["fields"] = new JsonArray([.. fields.Select(f => (JsonNode)f)]), ["rows"] = rows } };
     }
 

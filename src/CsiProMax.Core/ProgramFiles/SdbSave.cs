@@ -573,6 +573,7 @@ public static partial class SdbSave
         var edits = new List<string>();
         using var filletUnits = new FilletUnits(SapPushover.Metre(S(now.GetValueOrDefault("PROGRAM CONTROL")?.FirstOrDefault() ?? [], "CurrUnits")));
         RodSizes(now);
+        NumbersOfFile(was, now);
         CrossedAreas(was, now, edits);
         // SAP2000's file has the preferences of the one code each design uses. Those set for a code the engineer then changed again stopped the save (2026-12-31).
         var inUse = SapKept.CodesOf(now).ToDictionary(c => c.Kind, c => SapDesign.TableCode(c.Kind, c.Code), StringComparer.OrdinalIgnoreCase);
@@ -694,7 +695,7 @@ public static partial class SdbSave
         var (keptBack, placedBack) = SapPlaces.Split(SapKept.TakeOut(read), read);
         var recordsBack = SapRecords.Split(keptBack, read).Content;
         if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
-        var differ = Differences(Plain(WithoutAuto(Copy(read), coded)), NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true)), addedPatterns);
+        var differ = Differences(Once(Plain(WithoutAuto(Copy(read), coded))), Once(NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true))), addedPatterns);
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
         // were refused as different where an area of five corners brings a save here (Model-B, 2026-12-23).
@@ -1379,6 +1380,10 @@ public static partial class SdbSave
         return c;
     }
 
+    /// <summary>Whether a table's Area is an area object. A rebar size, a cable or a frame section has an Area too, which is a size: two bar
+    /// sizes of 1 and 4 square inches went with the deleted areas 1 and 4 (2027-01-02).</summary>
+    public static bool OfAreas(string table) => table.Contains("AREA", StringComparison.OrdinalIgnoreCase) || table.Contains("SHELL", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The Engine's tables as SAP2000 would export them, beside the file's: a field SAP2000's export of a table
     /// never has (CaseType in a combination, SectionType in a section assignment) is the Engine's own, and the rows of an
     /// object the Engine deleted (its design procedure, its overwrites) go with it.</summary>
@@ -1391,6 +1396,14 @@ public static partial class SdbSave
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
         Plain(file);
         Plain(engine);
+        // SAP2000 before 23 keeps no acceptance criteria with a material: the ones a new material starts with say nothing there (22.1, 2027-01-02).
+        const string acceptance = "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA";
+        if (!file.ContainsKey(acceptance) && file.ContainsKey("MATERIAL PROPERTIES 01 - GENERAL") && engine.TryGetValue(acceptance, out var limits))
+        {
+            bool Start(Dictionary<string, string> r, params double[] of) => new[] { "IOTens", "LSTens", "CPTens", "IOComp", "LSComp", "CPComp" }.Zip(of).All(x => Math.Abs(Math.Abs(D(r, x.First)) - x.Second) < 1e-12);
+            limits = [.. limits.Where(r => !Start(r, 0.01, 0.02, 0.05, 0.005, 0.01, 0.02) && !Start(r, 0.01, 0.02, 0.05, 0.003, 0.006, 0.015))];
+            if (limits.Count > 0) engine[acceptance] = limits; else engine.Remove(acceptance);
+        }
         // A link's or a frame's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
         foreach (var (table, on6, names) in new[] { ("LINK LOADS - DEFORMATION", "Link", SdbEdits.DeformationNames), ("LINK LOADS - TARGET FORCE", "Link", SdbEdits.TargetForceNames),
             ("FRAME LOADS - DEFORMATION", "Frame", SdbEdits.DeformationNames), ("FRAME LOADS - TARGET FORCE", "Frame", SdbEdits.TargetForceNames) })
@@ -1653,7 +1666,8 @@ public static partial class SdbSave
             if (key == "Frame")
                 foreach (var (other, otherKey) in new[] { ("CONNECTIVITY - CABLE", "Cable"), ("CONNECTIVITY - TENDON", "Tendon") })
                     alive.UnionWith((engine.GetValueOrDefault(other) ?? []).Select(r => S(r, otherKey)));
-            foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)).ToList())
+            foreach (var table in engine.Keys.Where(t => !t.Equals(connectivity, StringComparison.OrdinalIgnoreCase)
+                && (key == "Frame" || OfAreas(t))).ToList())
                 if (engine[table].Any(r => r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first])))
                     engine[table] = engine[table].Where(r => !(r.Keys.FirstOrDefault() is { } first && first.Equals(key, StringComparison.OrdinalIgnoreCase) && !alive.Contains(r[first]))).ToList();
         }
@@ -1800,7 +1814,7 @@ public static partial class SdbSave
             // A cable's added weight, projected load and geometry switches are not in an export whose cables have none: kept
             // when set, so a cable given one is refused by name rather than written without it (every-option test 2026-12-15).
             var used = table.Equals("CABLE SHAPE DATA", StringComparison.OrdinalIgnoreCase) ? new[] { "AddedWt", "ProjLoad", "UseDefGeom", "UseFrames" } : [];
-            o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value))))
+            o[table] = rows.Where(r => !r.Any(kv => gone.Contains((kv.Key, kv.Value)) && (kv.Key != "Area" || OfAreas(table))))
                 .Select(r => fields is null ? r : r.Where(kv => (fields.Contains(kv.Key) && !(used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is "" or "0" or "No" or "NO")) || SectionSize(table, r, kv.Key) || ColdFormedSize(table, r, kv.Key) || used.Contains(kv.Key, StringComparer.OrdinalIgnoreCase) && Value(kv.Value) is not ("" or "0" or "No" or "NO"))
                     .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase)).ToList();
         }
@@ -1930,7 +1944,7 @@ public static partial class SdbSave
         // add_beams, add_walls on the pile model): keyed by the object where no definition key comes first.
         // A solid property is keyed by its own name before its material: a new one of a material the file has gets
         // SAP2000's colour Green (define_table_rows CPM-SOLID on P01 and Model-B, 0.4.113 SAP2000 report bug 2, Ehab 2026-12-07).
-        string[] keys = ["SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
+        string[] keys = ["RebarID", "SectionName", "Section", "Case", "Name", "SolidProp", "CableSect", "TendonSect", "Material", "MassSource", "Link", "Frame", "Area"];
         string? KeyOf(Dictionary<string, string> r) => keys.FirstOrDefault(r.ContainsKey);
         var known = was.Values.SelectMany(rows => rows).SelectMany(r => keys.Where(r.ContainsKey).Select(k => k + "=" + r[k])).ToHashSet(StringComparer.Ordinal);
         var o = engine.ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase);
@@ -2208,6 +2222,17 @@ public static partial class SdbSave
         _ => null,
     };
 
+    /// <summary>A joint at X, Y and Z of GLOBAL says its place a second time in some rows only, as in a model with joints by radius and angle (2027-01-02).</summary>
+    static Dictionary<string, List<Dictionary<string, string>>> Once(Dictionary<string, List<Dictionary<string, string>>> t)
+    {
+        if (!t.TryGetValue("JOINT COORDINATES", out var rows) || !rows.Exists(r => r.ContainsKey("GlobalX"))) return t;
+        return new(t, StringComparer.OrdinalIgnoreCase)
+        {
+            ["JOINT COORDINATES"] = [.. rows.Select(r => !r.ContainsKey("GlobalX") || !S2k.SapJointSystem.IsGlobal(r) || S(r, "XorR").Length == 0 ? r
+                : r.Where(kv => kv.Key is not ("GlobalX" or "GlobalY" or "GlobalZ")).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase))]
+        };
+    }
+
     public static List<string> Differences(Dictionary<string, List<Dictionary<string, string>>> file, Dictionary<string, List<Dictionary<string, string>>> engine, IReadOnlyCollection<string>? addedPatterns = null)
     {
         const string combos = "COMBINATION DEFINITIONS";
@@ -2227,10 +2252,36 @@ public static partial class SdbSave
             // saves D01-D03 show: pile model, 2026-12-06).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
+            // ALL holds every object by itself: a file of 20.1 lists some of them in it, which says nothing (2027-01-02).
+            if (table.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)) { gone = [.. gone.Where(r => S(r, "GroupName") != "ALL")]; added = [.. added.Where(r => S(r, "GroupName") != "ALL")]; }
             foreach (var r in gone) if (!Own(r) && !Plain(table, r) && !Untouched(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
             foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
         }
         return list;
+    }
+
+    /// <summary>A row of the Engine's that is a row of the file but for the last digits of its numbers is the file's row: a model shown in other
+    /// units and back again has 2.713E-09 for 2.714E-09, and the save was refused for it (CSI's own example files, 2027-01-02).</summary>
+    static void NumbersOfFile(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        static double? Number(string v) => v.Length > 0 && (char.IsDigit(v[0]) || v[0] is '-' or '.') && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
+        static string Texts(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Key is not ("GUID" or "Notes")).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key.ToUpperInvariant() + (Number(kv.Value) is null ? "=" + kv.Value.ToUpperInvariant() : "#")));
+        // A material's mass follows its weight in the Engine, and the file's own is rounded by itself: the same weight is the same mass.
+        static bool Same(Dictionary<string, string> a, Dictionary<string, string> b) => a.All(kv => kv.Key is "GUID" or "Notes" || kv.Key == "UnitMass" && Number(kv.Value) is { } m && Number(S(b, "UnitMass")) is { } n && Math.Abs(m - n) <= 0.002 * Math.Abs(n) || Number(kv.Value) is not { } x || Number(S(b, kv.Key)) is { } y && Math.Abs(x - y) <= 1e-7 * Math.Max(Math.Abs(x), Math.Abs(y)));
+        foreach (var (table, rows) in now)
+        {
+            if (!was.TryGetValue(table, out var old)) continue;
+            var (gone, added) = Diff(old, rows);
+            if (gone.Count == 0 || added.Count == 0) continue;
+            var by = gone.ToLookup(Texts, StringComparer.Ordinal);
+            var used = new HashSet<Dictionary<string, string>>(ReferenceEqualityComparer.Instance);
+            foreach (var r in added)
+                if (by[Texts(r)].FirstOrDefault(o => !used.Contains(o) && Same(r, o)) is { } own)
+                {
+                    used.Add(own);
+                    foreach (var k in r.Keys.ToList()) if (Number(r[k]) is not null) r[k] = S(own, k);
+                }
+        }
     }
 
     static (List<Dictionary<string, string>> Gone, List<Dictionary<string, string>> Added) Diff(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
@@ -3511,7 +3562,8 @@ public static partial class SdbSave
             foreach (var r in gone)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
-                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel")))) continue;
+                // By its own kind: joint 14 stayed in its group because a frame 14 was new (2027-01-02).
+                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel"))) || S(r, "ObjectType") is "Cable" or "Tendon" && owned.Contains(("Frame", S(r, "ObjectLabel")))) continue;
                 // An object taken out of a group that stays (P15g: frame 214 out of CPM-SCG; SdbEdits.RemoveFromGroup).
                 var (group, type, label) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
                 if (type is "Joint" or "Frame" or "Area" or "Cable" or "Tendon" or "Solid" or "Link" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
@@ -3723,8 +3775,8 @@ public static partial class SdbSave
             }
             // A file with no concrete rectangle (SAP2000's own new model has FSEC1 alone): SAP2000's record of one from the shipped file (2027-01-01).
             string? spareBars = null;
-            if (like is null && shape is "Rectangular" or "Circle" or "Trapezoidal" && SapPushover.Metre(S(T(now, "PROGRAM CONTROL").FirstOrDefault() ?? [], "CurrUnits")) == 1 && T(now, "MATERIAL PROPERTIES 01 - GENERAL").Find(x => S(x, "Type") == "Rebar") is { } bar)
-                (like, material, spareBars) = (new() { ["SectionName"] = SdbEdits.SpareRectangle }, S(r, "Material"), S(bar, "Material"));
+            if (like is null && shape is "Rectangular" or "Circle" or "Trapezoidal")
+                (like, material, spareBars) = (new() { ["SectionName"] = SdbEdits.SpareRectangle }, S(r, "Material"), T(now, "MATERIAL PROPERTIES 01 - GENERAL").Find(x => S(x, "Type") == "Rebar") is { } bar ? S(bar, "Material") : "");
             void AddRectangular(SdbEdits e, Action add) { if (spareBars is null) add(); else e.WithSpareRectangle(spareBars, add); }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
@@ -3847,6 +3899,9 @@ public static partial class SdbSave
                 });
                 continue;
             }
+            // A file with no area section at all: SAP2000's own thin shell from the shipped file, given this type.
+            var spare = like is null && learnt && wasShells.Count == 0;
+            if (spare) like = new() { ["Section"] = SdbEdits.SpareShell, ["Type"] = "Shell-Thin" };
             if (like is null) { No($"shell section {name} ({S(r, "AreaType")}, {S(r, "Type")}; Define > Section Properties > Area Sections: the file has no {S(r, "Type")} section to copy and no SAP2000 26.3 save shows one made)"); continue; }
             if (learnt && S(r, "DrillDOF") == "Yes" && kind.Drill == 0) { No($"shell section {name} ({S(r, "Type")} with DrillDOF Yes, which SAP2000 does not keep)"); continue; }
             bool? drill = S(r, "DrillDOF") is { Length: > 0 } dof ? dof == "Yes" : null;
@@ -3856,11 +3911,15 @@ public static partial class SdbSave
             var type = learnt && S(r, "Type") != S(like, "Type") ? S(r, "Type") : null;
             DoSection($"add shell section {name}{(type is null ? "" : " " + type)} {N(t)}{(bend == t ? "" : "/" + N(bend))} like {from}{(material is null ? "" : " in " + material)}", e =>
             {
-                e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
+                void Add() => e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
+                if (spare) e.WithSpareShell(t, Add); else Add();
                 // Its reinforcement for concrete shell design and its time-dependent size (2026-12-30).
                 // Twice: a cover and a user's own size have a place in the row only once the choice before them is in.
+                // One the Engine gives none has None and Default, whatever the section it is a copy of has (2513, a wall in CSI's own example, 2027-01-02).
+                const string design = "AREA SECTION PROPERTY DESIGN PARAMETERS";
+                var wanted = now.GetValueOrDefault(design)?.Exists(x => S(x, "Section") == name) == true ? now : new(now, now.Comparer) { [design] = [new(StringComparer.OrdinalIgnoreCase) { ["Section"] = name, ["RebarMat"] = "None", ["RebarOpt"] = "Default" }] };
                 for (var pass = 0; pass < 2; pass++)
-                    FillNew(e, now, name, "Section", t => t.ToUpperInvariant() is "AREA SECTION PROPERTY DESIGN PARAMETERS" or "AREA SECTION PROPERTY - TIME DEPENDENT", k => k is not ("Section" or "GUID"));
+                    FillNew(e, wanted, name, "Section", t => t.ToUpperInvariant() is "AREA SECTION PROPERTY DESIGN PARAMETERS" or "AREA SECTION PROPERTY - TIME DEPENDENT", k => k is not ("Section" or "GUID"));
                 AreaMods(e, name, r);
             });
         }
@@ -4487,6 +4546,24 @@ public static partial class SdbSave
             var b = T(now, "GRID LINES").Where(r => !newSystems.Contains(S(r, "CoordSys"))).GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            // A cylindrical GLOBAL (SAP2000's Solid Models arches, 2027-01-02): its lines, plan lines and elevations are made again when
+            // any of them, or its kind, is another.
+            if (new[] { a, b }.Any(t => t.Values.Any(DefineTables.IsGlobalRound)))
+            {
+                var (had, has) = (a.Where(kv => S(kv.Value, "CoordSys") == "GLOBAL").ToList(), b.Where(kv => S(kv.Value, "CoordSys") == "GLOBAL").ToList());
+                var alike = had.Count == has.Count && has.All(kv => a.TryGetValue(kv.Key, out var o) && Line(o) == Line(kv.Value));
+                foreach (var t in new[] { was, now }) foreach (var r in T(t, "COORDINATE SYSTEMS").Where(r => S(r, "Name") == "GLOBAL")) Handled("COORDINATE SYSTEMS", r);
+                if (!alike)
+                {
+                    foreach (var (k, r) in had) { a.Remove(k); Handled("GRID LINES", r); }
+                    foreach (var (k, r) in has) { b.Remove(k); Handled("GRID LINES", r); }
+                    var round = has.Exists(kv => DefineTables.IsGlobalRound(kv.Value));
+                    var lines = has.Select(kv => kv.Value).Select(r => new SdbEdits.SystemLine(S(r, "AxisDir") switch { "X" or "R" => 0, "Y" or "T" => 1, _ => 2 }, S(r, "GridID"), D(r, S(r, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"), S(r, "LineType") is "" or "Primary",
+                        Color(S(r, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(r, "Visible") != "No", S(r, "BubbleLoc") == "Start")).ToList();
+                    var size = has.Select(kv => S(kv.Value, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                    Do($"the {lines.Count} grid lines of GLOBAL, {(round ? "cylindrical" : "Cartesian")}", e => { if (size is not null) e.SetGridBubbleSize("GLOBAL", double.Parse(size, CultureInfo.InvariantCulture)); e.GlobalGridLines(lines, round); });
+                }
+            }
             // A Z line at a new level, the rest of it the same (Define Stories in the Engine moves a story's level; SAP2000's
             // Grids form with Glue to Grid Lines off, sap-kind-fg F03): moved, not deleted and added.
             static string Moved(Dictionary<string, string> r) => Line(r.Where(kv => kv.Key != "XRYZCoord").ToDictionary(kv => kv.Key, kv => kv.Value));

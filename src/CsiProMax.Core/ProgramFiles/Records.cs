@@ -342,6 +342,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var found = data.AsSpan(at, end - at).IndexOf(mark);
                 if (found < 0) throw new InvalidDataException($"No {f.Name} where one was expected.");
                 var size = found + mark.Length + f.Size;
+                if (f.Pad == 1)
+                {
+                    size += 25; // the record's format and count, and the curve's name and format
+                    foreach (var one in (ReadOnlySpan<int>)[8, 8, 8, 4, 8, 8, 8, 8])
+                    {
+                        Need(at, size - f.Size + 5, end);
+                        var list = at + size - f.Size;
+                        var count = data[list] == 0 ? 0 : BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(list + 1));
+                        if (data[list] > 1 || count is < 0 or > 10000) throw new InvalidDataException($"The {f.Name} at byte {at + found:N0} has no list where one was expected.");
+                        size += data[list] == 0 ? 1 : 5 + count * one;
+                    }
+                }
                 Need(at, size, end);
                 output.Add(new Value { Kind = Kind.Raw, Bytes = data[at..(at + size)] });
                 return at + size;
@@ -759,7 +771,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 for (var i = 0; i < value.Items!.Count; i++) Write(value.Items[i], output, value.Items[i].Absent ? $"{value.Class} {value.Items[0].Text}, place {i}" : null);
                 return;
             case Kind.List or Kind.ListNoFlag or Kind.Table:
-                if (value.Items is null) { output.WriteByte(0); return; }
+                // A list without a flag has its count alone, 0 for none: one byte was written once its last item was deleted (2514's only steel frame, 2027-01-02).
+                if (value.Items is null) { if (value.Kind == Kind.ListNoFlag) output.Write(stackalloc byte[4]); else output.WriteByte(0); return; }
                 if (value.Kind != Kind.ListNoFlag) output.WriteByte(1);
                 if (value.Kind == Kind.Table)
                 {
@@ -775,7 +788,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items) Write(v, output);
                 return;
             case Kind.Present:
-                if (value.Items is null) { output.WriteByte(0); return; }
+                // Its list emptied by the change (the last frame with a steel design deleted): SAP2000 keeps none at all then, not an empty one.
+                if (value.Items is null or [{ Kind: Kind.ListNoFlag, Items: null }]) { output.WriteByte(0); return; }
                 output.WriteByte(1);
                 foreach (var v in value.Items) Write(v, output);
                 return;

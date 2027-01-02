@@ -931,7 +931,7 @@ public static class Combos
                 if (defs.Values.FirstOrDefault(d => d.Type == kind && !Has(d.Name, defs, whole)) is not { } def) continue;
                 var held = tables[t.Name]!;
                 var fields = (held["fields"] as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToList();
-                var mine = (held["rows"] as System.Text.Json.Nodes.JsonArray ?? []).Select(r => (r as System.Text.Json.Nodes.JsonArray ?? []).Select(x => x?.ToString() ?? "").ToArray()).ToList();
+                var mine = PackRows.Texts(held["rows"] as System.Text.Json.Nodes.JsonArray);
                 TableData theirs;
                 try { theirs = Pack.ReadTableFor(link, t, [], [def.Name]); }
                 catch (EtabsException ex) { lines.Add($"Combinations in '{t.Name}' ({kind}): {link.Program.Name} did not give {def.Name} ({ex.Message})."); continue; }

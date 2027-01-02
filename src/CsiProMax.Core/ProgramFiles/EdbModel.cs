@@ -1142,9 +1142,8 @@ public static partial class EdbModel
             Heading("PANEL ZONE PROPERTIES");
             foreach (var p in Records(s2, 13))
             {
-                var name = Q(p.Field("Name")!.Text);
-                Line("PANELZONE", name, "PZENDOFFSETSRIGID", Q(I(p, 25) != 0 ? "Yes" : "No"), "PZACTIVEDIRECTIONS", Q(I(p, 26) switch { 1 => "Major", 2 => "Minor", _ => "Both" }), "PZTYPE", Q(I(p, 3) == 1 ? "From Column" : "Other"));
-                Line("PANELZONE", name, "PZDOUBLER", N(D(p, 5)));
+                if (EdbEdits.PanelZoneRow(p, k => k > 0 ? Name(Records(s2, 9).Select(l => l.Field("Name")!.Text).ToList(), k) : "", N) is { } row)
+                    foreach (var line in PanelZoneDefs.Lines(p.Field("Name")!.Text, row, EdbEdits.PanelZoneNonlinear(p, N))) Line([.. E2kText.Tokenize(line)]);
             }
         }
 

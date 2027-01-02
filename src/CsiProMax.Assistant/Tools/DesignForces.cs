@@ -90,8 +90,10 @@ internal static class DesignForces
             // Without a pick of the engineer's the program makes its own when the design starts.
             picked.AddRange(defs.Keys.Where(c => c.StartsWith(d.Auto, StringComparison.Ordinal) && c[d.Auto.Length..].All(char.IsAsciiDigit) && !model.Combos.Any(m => m.Name == c)).ToList());
             if (picked.Count == 0) { said.Add($"Not read: the design forces of {d.Word} design, as the combinations it took are not known."); continue; }
-            var pattern = d.Preferences is null ? 1 : // a composite beam's has no such part (RX2, 2027-01-01)
-                tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
+            // A composite beam's is that of its own preferences: a code whose factor can be changed has it in the model's text, and of the others ETABS's form
+            // shows 0.75, greyed (AISC 360-16; a beam with live load and fixed ends is equal with it, ETABS 23.2, 2027-01-02). It was 1 here, after a beam without live load.
+            var pattern = (d.Preferences is null ? CsiProMax.CsiTables.EtabsDesignRows.CompositePattern(model)
+                : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null)) ?? 0.75;
             var method = d.Preferences is null ? null : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => RowsOf(t.Value as JsonObject, "MultiMethod").FirstOrDefault()?[0]).FirstOrDefault(v => v is not null);
             foreach (var name in names)
             {
@@ -119,7 +121,7 @@ internal static class DesignForces
     {
         var fields = (table?["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
         var at = names.Select(n => fields.IndexOf(n)).ToArray();
-        return at.Any(a => a < 0) ? [] : (table!["rows"] as JsonArray ?? []).OfType<JsonArray>().Select(r => at.Select(a => r[a]?.ToString() ?? "").ToArray());
+        return at.Any(a => a < 0) ? [] : PackRows.Each(table!["rows"] as JsonArray).Select(r => at.Select(a => r[a]).ToArray());
     }
 
     private static IEnumerable<Member> Members(JsonObject? table) => RowsOf(table, "Story", "Label", "UniqueName").Select(r => new Member(r[0], r[1], r[2]));

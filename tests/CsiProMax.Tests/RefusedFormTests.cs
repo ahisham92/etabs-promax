@@ -1,0 +1,203 @@
+using System.Text.Json;
+using CsiProMax.Assistant.Etabs;
+using CsiProMax.Assistant.Tools;
+using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
+
+/// <summary>
+/// The ETABS and SAFE forms whose change the full test of 0.5.3 still found refused at the save (fault F28, 2027-01-02, Ahmed: no save
+/// may be refused): each given as the form gives it, saved into the program's own file and read back; or answered by the form itself
+/// where the program has no such thing.
+/// </summary>
+static class RefusedFormTests
+{
+    static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+
+    static void On(string sample, Action<Func<OfflineEtabs>, Action<string, string>, Func<string, string, string>, Action<string>> body)
+    {
+        var folder = Directory.CreateTempSubdirectory("cpm-f28-").FullName;
+        try
+        {
+            var work = Path.Combine(folder, "M" + Path.GetExtension(sample).ToUpperInvariant());
+            if (Path.IsPathRooted(sample)) File.Copy(sample, work);
+            else { using var from = typeof(EdbSave).Assembly.GetManifestResourceStream(sample)!; using var to = File.Create(work); from.CopyTo(to); }
+            OfflineEtabs Open() => new((ProgramModelOpen.ReadItself(work) ?? throw new Exception("the file is not read by CSI ProMax itself")).Model);
+            var link = Open();
+            void Do(string tool, string json) { try { HandModel.Tools[tool].Invoke(JsonDocument.Parse(json).RootElement, link); } catch (Exception ex) { throw new Exception($"{tool}: {ex.Message}"); } }
+            string Fails(string tool, string json) { try { HandModel.Tools[tool].Invoke(JsonDocument.Parse(json).RootElement, link); return ""; } catch (Exception ex) { return ex.Message; } }
+            body(() => link, Do, Fails, what =>
+            {
+                string said; try { said = link.SaveIntoOpenedFile() ?? ""; } catch (Exception ex) { said = ex.Message; }
+                Check(said.StartsWith("Saved", StringComparison.Ordinal), $"{what}: {said}");
+                var again = Open();
+                var differ = EdbSave.Differences(again.Model, link.Model);
+                Check(differ.Count == 0, $"{what}, opened again: {string.Join(" | ", differ.Take(4))}");
+                link = again;
+            });
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    public static IEnumerable<(string, Action)> All()
+    {
+        // The PANELZONE lines ETABS 23.2 wrote for the properties of forms-054 (P1, P4 to P6, P8, Q1, Q2, 2027-01-02): as the form's rows and back.
+        yield return ("refused forms: ETABS's own panel zone lines come back from the form's rows", () =>
+        {
+            const string etabs = """
+            PANELZONE "PZA" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "From Column" NOTES "my note"
+            PANELZONE "PZA" PZDOUBLER 12.5
+            PANELZONE "PZD" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Minor" PZTYPE "Auto ASCE 41-13"
+            PANELZONE "PZD" ACCEPTANCETYPE "Auto"
+            PANELZONE "PZD" PZDOUBLER 7.5 PZAXIALLOADRATIO 0.35
+            PANELZONE "PZE" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "Link Property" PZLINKPROP "CPM-LINK" PZCONNECT "Beam-Brace" PZANG 15 PZAXIALDIR "+X"
+            PANELZONE "PZF" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Both" PZTYPE "Spring Constants" PZKMAJOR 1.1E+09 PZKMINOR 2.2E+09
+            PANELZONE "PZF" ACCEPTANCETYPE "User" USERACCEPTANCETYPE "Moment" IOMOMENTMAJOR 1100000 LSMOMENTMAJOR 1200000 CPMOMENTMAJOR 1300000 IOMOMENTMINOR 2100000 LSMOMENTMINOR 2200000 CPMOMENTMINOR 2300000
+            PANELZONE "PZH" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Both" PZTYPE "User Auto"
+            PANELZONE "PZH" PZUSERMAJORNLTYPE "Nonlinear"
+            PANELZONE "PZH" "MajorB" 0 1
+            PANELZONE "PZH" "MajorC" 0.02 1.25
+            PANELZONE "PZH" "MajorD" 0.03 0.3
+            PANELZONE "PZH" "MajorE" 0.05 0.3
+            PANELZONE "PZH" PZUSERMAJORMOMENTSF 1500000 PZUSERMAJORROTATIONSF 1.5 PZUSERMAJORBEYONDPOINTE "Extrapolate" PZUSERMAJORHYSTYPE "Kinematic"
+            PANELZONE "PZH" PZUSERMINORNLTYPE "Linear" PZUSERMINORNLLINEARSTIFFNESS 3.3E+09
+            PANELZONE "Z1" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "User Auto"
+            PANELZONE "Z1" PZUSERMAJORNLTYPE "Nonlinear" PZUSERMAJORBCPOINTSEXPOSED "Yes" PZUSERMAJORCDPOINTSEXPOSED "Yes"
+            PANELZONE "Z1" "MajorB" 0 1
+            PANELZONE "Z1" "MajorBC" 0.01 1.1
+            PANELZONE "Z1" "MajorC" 0.02 1.25
+            PANELZONE "Z1" "MajorCD" 0.025 0.7
+            PANELZONE "Z1" "MajorD" 0.03 0.3
+            PANELZONE "Z1" "MajorE" 0.05 0.3
+            PANELZONE "Z1" PZUSERMAJORBEYONDPOINTE "Drop" PZUSERMAJORHYSTYPE "Isotropic"
+            PANELZONE "Z1" PZDOUBLER 0 PZAXIALLOADRATIO 0.2
+            PANELZONE "Z3" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "User Auto"
+            PANELZONE "Z3" PZUSERMAJORNLTYPE "Nonlinear"
+            PANELZONE "Z3" "MajorB" 0 1
+            PANELZONE "Z3" "MajorC" 0.02 1.25
+            PANELZONE "Z3" "MajorD" 0.03 0.3
+            PANELZONE "Z3" "MajorE" 0.05 0.3
+            PANELZONE "Z3" PZUSERMAJORMOMENTSF 1500000 PZUSERMAJORROTATIONSF 1.5 PZUSERMAJORBEYONDPOINTE "Extrapolate" PZUSERMAJORHYSTYPE "Pivot" PZUSERMAJORALPHA1 11 PZUSERMAJORALPHA2 12 PZUSERMAJORBETA1 0.6 PZUSERMAJORBETA2 0.5 PZUSERMAJORETA 0.1
+            PANELZONE "Z5" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "User Auto"
+            PANELZONE "Z5" PZUSERMAJORNLTYPE "Nonlinear"
+            PANELZONE "Z5" "MajorB" 0 1
+            PANELZONE "Z5" "MajorC" 0.02 1.25
+            PANELZONE "Z5" "MajorD" 0.03 0.3
+            PANELZONE "Z5" "MajorE" 0.05 0.3
+            PANELZONE "Z5" PZUSERMAJORMOMENTSF 1500000 PZUSERMAJORROTATIONSF 1.5 PZUSERMAJORBEYONDPOINTE "Extrapolate" PZUSERMAJORHYSTYPE "BRB Hardening" PZUSERMAJORBRBHARDFACT 1.2 PZUSERMAJORBRBMAXSTRAIN 20 PZUSERMAJORBRBACCUMSTRAIN 40 PZUSERMAJORBRBPROPORTION 0.3
+            PANELZONE "Z6" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "User Auto"
+            PANELZONE "Z6" PZUSERMAJORNLTYPE "Nonlinear"
+            PANELZONE "Z6" "MajorB" 0 1
+            PANELZONE "Z6" "MajorC" 0.02 1.25
+            PANELZONE "Z6" "MajorD" 0.03 0.3
+            PANELZONE "Z6" "MajorE" 0.05 0.3
+            PANELZONE "Z6" PZUSERMAJORMOMENTSF 1500000 PZUSERMAJORROTATIONSF 1.5 PZUSERMAJORBEYONDPOINTE "Extrapolate" PZUSERMAJORHYSTYPE "Degrading" PZUSERMAJORDEGRADINGENERFACTYIELD 0.9 PZUSERMAJORDEGRADINGENERFACTMODDEF 0.8 PZUSERMAJORDEGRADINGENERFACTMAXDEF 0.7 PZUSERMAJORDEGRADINGMODDEFLEVEL 4 PZUSERMAJORDEGRADINGMAXDEFLEVEL 9 PZUSERMAJORDEGRADINGACCDEFWTFACT 0.1 PZUSERMAJORDEGRADINGSTIFFWTFACT 0.2 PZUSERMAJORDEGRADINGLARGESMALLWTFACT 0.3
+            PANELZONE "W2" PZENDOFFSETSRIGID "Yes" PZACTIVEDIRECTIONS "Major" PZTYPE "Link Property" PZLINKPROP "CPM-LINK"
+            PANELZONE "W2" ACCEPTANCETYPE "From Link"
+            """;
+            static string Plain(string line) => string.Join(" ", CsiProMax.E2k.E2kText.Tokenize(line).Select(t => CsiProMax.E2k.E2kText.TryNumber(t, out var x) ? CsiProMax.E2k.E2kText.Number(x) : t));
+            var model = new StructuralModel { Passthrough = { new RawSection { Heading = PanelZoneDefs.Heading, Lines = [.. etabs.Split('\n').Select(l => "  " + l.Trim())] } } };
+            var ours = PanelZoneDefs.Of(model).SelectMany(z => PanelZoneDefs.Lines(z.Name, PanelZoneDefs.Row(z.Name, z.Words)!, PanelZoneDefs.NonlinearRows(z.Name, z.Words))).Select(Plain).ToList();
+            var theirs = etabs.Split('\n').Select(Plain).ToList();
+            Check(ours.SequenceEqual(theirs), "not ETABS's lines: " + string.Join(" / ", ours.Except(theirs)) + " in place of " + string.Join(" / ", theirs.Except(ours)));
+        });
+        yield return ("refused forms: ETABS's forms of fault F28 save or answer", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            var story = link().Model.Stories[^1].Name;
+            string beamSection = link().Model.FrameSections.First(s => s.Shape.Contains("Rectangular")).Name, slab = link().Model.ShellSections.First(s => s.Get("PROPTYPE") == "Slab").Name;
+            Do("add_beams", $$"""{"lines":[[0,0,6000,0]],"section":"{{beamSection}}","stories":["{{story}}"]}""");
+            Do("add_slabs", $$"""{"outlines":[[[0,0],[6000,0],[6000,5000],[0,5000]]],"section":"{{slab}}","stories":["{{story}}"]}""");
+            var (beam, floor) = (link().Model.Lines[^1].Label + "@" + story, link().Model.AreaAssigns[^1].Label + "@" + story);
+            Save("a beam and a floor");
+            Check(Fails("add_slabs", $$"""{"outlines":[[[0,0],[6000,0],[6000,0],[0,0]]],"section":"{{slab}}","stories":["{{story}}"]}""").Contains("same point twice"), "a slab extruded by nothing");
+
+            // Every source and acceptance of the panel zone form, one with the file's first zone made from our own record, then changed and taken out.
+            const string zones = "Panel Zone Property Definitions";
+            foreach (var (name, row) in new[]
+            {
+                ("PZA", """{"Source":"Column","ActiveDir":"Major","OffsetRigid":"Yes","DblPlThick":"12.5","Notes":"my note"}"""),
+                ("PZD", """{"Source":"ASCE 41-17","ActiveDir":"Minor","OffsetRigid":"No","DblPlThick":"7.5","AxLoadRatio":"0.35","AcceptType":"Auto"}"""),
+                ("PZF", """{"Source":"Spring","ActiveDir":"Both","OffsetRigid":"Yes","SpringMajor":"1100","SpringMinor":"2200","AcceptType":"User","UserAccType":"Rotation","UserIORotMa":"0.011","UserLSRotMa":"0.012","UserCPRotMa":"0.013","UserIORotMi":"0.021","UserLSRotMi":"0.022","UserCPRotMi":"0.023"}"""),
+                ("PZA", """{"Source":"Spring","ActiveDir":"Major","OffsetRigid":"Yes","SpringMajor":"500"}"""),
+            })
+            {
+                Do("define_table_rows", $$"""{"table":"{{zones}}","name":"{{name}}","rows":[{{row}}]}""");
+                Save($"panel zone property {name} as {row}");
+            }
+            // The user's own nonlinear data, as the form sends it: the property first, then its rows.
+            Do("define_table_rows", $$"""{"table":"{{zones}}","name":"PZH","rows":[{"Source":"User","ActiveDir":"Both","OffsetRigid":"Yes"}]}""");
+            Save("a panel zone of the user's own data, at ETABS's default stiffness");
+            Do("define_table_rows", $$"""{"table":"{{zones}} - User Nonlinear Data","name":"PZH","rows":[{"Direction":"Major","Type":"Nonlinear","AddBC":"No","AddCD":"No","UseYldForce":"No","UseYldDispl":"No","FDPosForSF":"1500000","FDPosDispSF":"1.5","BeyondE":"Drops To Zero","HysType":"Takeda","Point":"A","Force":"0","Displ":"0"},{"Direction":"Major","Point":"B","Force":"1","Displ":"0"},{"Direction":"Major","Point":"C","Force":"1.25","Displ":"0.02"},{"Direction":"Major","Point":"D","Force":"0.3","Displ":"0.03"},{"Direction":"Major","Point":"E","Force":"0.3","Displ":"0.05"},{"Direction":"Minor","Type":"Linear","LinearStiff":"3300000"}]}""");
+            Save("its major direction nonlinear");
+            Check(PanelZoneDefs.Rows(link().Model, zones + " - User Nonlinear Data").Count(r => r["Name"] == "PZH") == 5, "the rows of the user's data read back");
+            Check(Fails("define_table_rows", $$"""{"table":"{{zones}} - User Nonlinear Data","name":"PZH","rows":[{"Direction":"Major","Type":"Nonlinear","FDPosForSF":"1","FDPosDispSF":"1","Point":"B","Force":"1","Displ":"0"}]}""").Contains("points B to E"), "a curve without its points");
+            Do("define_table_rows", $$"""{"table":"{{zones}}","name":"PZH","rows":[]}""");
+            Save("the user's own panel zone taken out");
+            Do("define_table_rows", $$"""{"table":"{{zones}}","name":"PZA","rows":[]}""");
+            Save("a panel zone property taken out");
+            Check(PanelZoneDefs.Of(link().Model).Select(z => z.Name).Where(n => n.StartsWith("PZ", StringComparison.Ordinal) && !n.StartsWith("PZone", StringComparison.Ordinal)).SequenceEqual(["PZD", "PZF"]), "the panel zones left");
+
+            // Nonprismatic parameters are a frame's with a nonprismatic section only.
+            const string tapered = "Frame Assignments - Advanced Nonprismatic Section Parameters";
+            string Own(string row) => $$$"""{"objects":["{{{beam}}}"],"tables":{"{{{tapered}}}":[{{{row}}}]}}""";
+            Check(Fails("assign_frame_data", Own("""{"ClearLength":"4500","RelDist":"0.25"}""")).Contains("no nonprismatic section"), "nonprismatic parameters on a plain beam");
+            Do("define_frame_shape", $$$"""{"name":"CPM-NP","shape":"Nonprismatic","material":"","rows":[{"StartSect":"{{{beamSection}}}","EndSect":"{{{beamSection}}}","LengthType":"Absolute","Length":"1000","EI33Var":"Linear","EI22Var":"Linear"}]}""");
+            Do("set_section", $$"""{"frames":["{{beam}}"],"section":"CPM-NP"}""");
+            Save("a nonprismatic section on the beam");
+            Do("assign_frame_data", Own("""{"ClearLength":"4500","RelDist":"0.3"}"""));
+            Save("its own nonprismatic parameters");
+            Check(AssignTables.NonprismaticRow(link().Model.LineAssigns[^1]) is { } kept && kept["ClearLength"] == "4500" && kept["RelDist"] == "0.3", "nonprismatic parameters read back");
+            Do("assign_frame_data", Own(""));
+            Save("the default ones again");
+            Check(AssignTables.NonprismaticRow(link().Model.LineAssigns[^1]) is null, "nonprismatic parameters taken off");
+
+            const string rubber = "Link Property Definitions - Isolator - Rubber";
+            string Row(string dof, string more = "") => $$"""{"Direction":"{{dof}}","Fixed":"No","TransKE":"1000","TransCE":"20"{{more}}}""";
+            const string yields = ""","NonLinear":"Yes","TransK":"1500","TransYield":"80","TransRatio":"0.1" """;
+            Do("define_table_rows", $$"""{"table":"{{rubber}}","name":"RUB0","rows":[{{Row("U1")}},{{Row("U2")}},{{Row("U3")}}]}""");
+            Save("a rubber isolator with every direction linear");
+            Do("define_table_rows", $$"""{"table":"{{rubber}}","name":"RUB0","rows":[{{Row("U1")}},{{Row("U2", yields.Replace("\"NonLinear\":\"Yes\",", ""))}},{{Row("U3", yields.Replace("\"NonLinear\":\"Yes\",", ""))}}]}""");
+            Save("a rubber isolator with U2 and U3 nonlinear");
+
+            Do("define_e2k_item", """{"section":"PERFORMANCE CHECKS NEW","lines":["PERFORMANCECHECKNEW  \"PC1\"  GROUP \"All\"  DEMANDCOMBOMETHOD \"Maximum\"  INCLUDEFRAMEHINGES \"No\""]}""");
+            Save("a performance check with no demand set");
+            Do("define_e2k_item", $$"""{"section":"WALKING VIBRATIONS","name":"Walk1","lines":["WALKINGVIBRATION \"Walk1\"  STORY \"{{story}}\"  RITZMODESPERSTEP 3  MODALDAMPING 0.03  PERSONWEIGHT 734  PEAKLOADFACTOR 1.4  WALKINGFREQUENCY 2  FORWARDSPEED 1524  DURATIONOFIMPACT 0.45  PEAKACCELTHRESHHOLDOPTION \"Office\"","WALKINGVIBRATIONPOINT \"Walk1\"  0  0","WALKINGVIBRATIONPOINT \"Walk1\"  6000  0"]}""");
+            Save("a walking vibration of three Ritz modes a step");
+
+            Do("assign_frame_data", $$$"""{"objects":["{{{beam}}}"],"tables":{"Area Assignments - Slab Line Releases":[{"ShearL":"Yes","MomentL":"No","ShearR":"No","MomentR":"Yes"}]}}""");
+            Save("a slab line release on a beam");
+            foreach (var (table, row) in new[] { ("Wall Hinge Reinforcement", """{"ReinfOption":"Uniform Rebar Ratio"}"""), ("Wall Auto Mesh Options", """{"MeshOption":"Default","Restraints":"No"}"""), ("Wall Rebar Ratio for Creep Analysis", """{"RebarOption":"User","UserRatio":"0.0025"}""") })
+                Check(Fails("assign_shell_data", $$$"""{"objects":["{{{floor}}}"],"tables":{"Area Assignments - {{{table}}}":[{{{row}}}]}}""").Contains("is not a wall"), $"{table} on a floor");
+
+            var sizes = link().Model.FrameSections.Where(s => s.Shape.Contains("Steel I")).Select(s => s.Name).Take(3).ToList();
+            if (link().Model.FrameSections.Find(s => s.Shape == "Auto Select") is { } list) sizes = [.. list.Lines.Select(l => CsiProMax.E2k.E2kText.Tokenize(string.Join(" ", l))).Where(t => t.Count > 3).Select(t => t[^1].Trim('"')).Where(n => link().Model.FrameSections.Exists(s => s.Name == n && s.Shape.Contains("Steel I"))).Take(3)];
+            Check(sizes.Count > 1, "the blank model has no steel I sections");
+            Do("define_frame_shape", $$$"""{"name":"CPM-AUTO","shape":"Auto Select","material":"","extras":{"Color":"Blue","DesignType":"Steel","StartSect":"{{{sizes[0]}}}"},"rows":[{{{string.Join(",", sizes.Select(s => $$"""{"IncludedSec":"{{s}}"}"""))}}}]}""");
+            Save("an auto select list with the form's colour");
+            // Opened again and OK with nothing but its colour and start size changed: the save stopped on a list, which has no material of its own.
+            string List(string type) => $$$"""{"name":"CPM-AUTO","was":"CPM-AUTO","shape":"Auto Select","material":"","extras":{"Color":"Red","DesignType":"{{{type}}}","StartSect":"{{{sizes[1]}}}"},"rows":[{{{string.Join(",", sizes.Select(s => $$"""{"IncludedSec":"{{s}}"}"""))}}}]}""";
+            Do("define_frame_shape", List("Steel"));
+            Save("the list with another start size");
+            Check(Fails("define_frame_shape", List("Concrete")).Contains("is not a concrete section"), "a concrete list of steel sections");
+        }));
+        yield return ("refused forms: SAFE's forms of fault F28 save", () => On(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), (link, Do, Fails, Save) =>
+        {
+            var model = link().Model;
+            var area = model.AreaAssigns.First(a => model.AreaLoads.Any(l => l.Object == a.Label && l.Tokens.Contains("\"UNIFF\"")));
+            var load = model.AreaLoads.First(l => l.Object == area.Label && l.Tokens.Contains("\"UNIFF\""));
+            Do("set_loads", $$"""{"areas":["{{area.Label}}@{{area.Story}}"],"pattern":"{{load.Pattern}}","value":7.5}""");
+            Save("an area load of the file changed");
+            var joint = link().Model.PointAssigns.First(p => p.Story == area.Story);
+            Do("assign_joint_data", $$$"""{"objects":["{{{joint.Point}}}@{{{joint.Story}}}"],"tables":{"Joint Assignments - Floor Meshing Option":[{"IncludeInMesh":"Yes"}]}}""");
+            Save("a joint in the analysis mesh");
+            HashSet<string> had = [.. link().Model.AreaAssigns.Select(x => x.Label)];
+            Do("assign_shell_data", $$"""{"objects":["{{area.Label}}@{{area.Story}}"],"opening":true}""");
+            var hole = link().Model.AreaAssigns.Find(x => !had.Contains(x.Label))?.Label ?? area.Label;
+            Save("a floor made an opening");
+            hole = link().Model.AreaAssigns.Exists(x => x.Label == hole) ? hole : link().Model.AreaAssigns.Find(x => !had.Contains(x.Label))!.Label;
+            Do("assign_shell_data", $$"""{"objects":["{{hole}}@{{area.Story}}"],"opening":false}""");
+            Save("the opening made a floor again");
+            Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns[^1].Label}}@{{area.Story}}"],"opening":true}""");
+            Save("and an opening once more");
+        }));
+    }
+}

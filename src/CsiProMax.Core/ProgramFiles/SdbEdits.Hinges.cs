@@ -177,7 +177,7 @@ public sealed partial class SdbEdits
         s.WriteByte(1); s.WriteByte((byte)cls.Length); s.Write(cls); s.Write(BitConverter.GetBytes(3));
         s.WriteByte(0); // the name, set below
         s.Write(HingeM3Bytes());
-        var h = Model.Layouts.ReadRecord(s.ToArray(), Model.Version);
+        var h = Model.Layouts.ReadRecord(s.ToArray(), ProvenVersion);
         SetText(h.Field("Name")!, name);
         if (InKn) HingeUnits(h.Items![^1].Bytes, false);
         var place = list.FindLastIndex(x => !IsGenerated(x)) + 1;
@@ -440,7 +440,7 @@ public sealed partial class SdbEdits
 
         // The frame's record: user defined (5), generated (1), one S_Hinge (P12's, with the generated hinge's place and the
         // distance) and one S_FrameHingeResult of 0s.
-        var item = Model.Layouts.ReadRecord(UserHingeBytes(), Model.Version);
+        var item = Model.Layouts.ReadRecord(UserHingeBytes(), ProvenVersion);
         var x = item.Items![0].Bytes;
         if (!Is(item, "S_Hinge", 8) || x.Length != 56) throw NoTemplate("the user hinge record's 56 bytes");
         BinaryPrimitives.WriteInt32LittleEndian(x.AsSpan(0), property);

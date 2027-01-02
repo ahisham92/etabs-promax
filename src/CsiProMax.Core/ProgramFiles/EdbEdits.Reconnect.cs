@@ -82,7 +82,7 @@ public sealed partial class EdbEdits
         var other = joints[(int)ends[1 - end].Number - 1];
         if (to == other || to == from) throw Refused($"a beam end moved onto its own joint {joint}");
         var (o, t) = (other.Items!, to.Items!);
-        if (o[JZ].Double != t[JZ].Double) throw Refused($"a beam end moved off its level (joint {joint})");
+        if (!SamePlace(o[JZ].Double, t[JZ].Double)) throw Refused($"a beam end moved off its level (joint {joint})");
         // The old joint's list may not name the frame by its place any more: a delete leaves the lists as they were, as ETABS
         // left them (R10), so the entry goes only where it is listed.
         var number = frames.IndexOf(record) + 1;

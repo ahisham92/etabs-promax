@@ -9,7 +9,8 @@ using CsiProMax.ProgramFiles;
 /// Every drawing and edit an engineer makes on objects, each alone on a fresh copy of one small model, saved into the
 /// SAP2000 and the SAFE file and read back (Ahmed 2027-01-01: no refusal left in SAP2000 and SAFE either). The model is
 /// built here from the file each program starts with, so the test needs no outside file. CPM_SWEEP_REPORT=a file
-/// writes what each edit answered; CPM_SWEEP_KEEP=a folder keeps each saved file for the program to open.
+/// writes what each edit answered; CPM_SWEEP_KEEP=a folder keeps each saved file for the program to open. CPM_SWEEP_START=a real
+/// SAFE file: the model is drawn into a copy of it instead, so each edit is tried in the version that file has (2027-01-02).
 /// </summary>
 static class SapSafeEditSweepTests
 {
@@ -39,13 +40,25 @@ static class SapSafeEditSweepTests
     static double[][] Rect(double x, double y, double w, double d, double z) => [A(x, y, z), A(x + w, y, z), A(x + w, y + d, z), A(x, y + d, z)];
     static double[][] Wall(double x, double y, double w, double z0, double z1) => [A(x, y, z0), A(x + w, y, z0), A(x + w, y, z1), A(x, y, z1)];
 
-    static OfflineEtabs Build(string program, string file)
+    static OfflineEtabs Build(string program, string file, bool into = false)
     {
-        var link = new OfflineEtabs();
+        var link = into ? new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read by CSI ProMax itself")).Model) : new OfflineEtabs();
         var safe = program == "safe";
-        ModelerTools.All.Single(x => x.Name == "new_model").Run(JsonDocument.Parse($$"""{"title":"S","program":"{{program}}","template":"empty"}""").RootElement, link);
-        while (link.Model.Stories.Count < 4) link.Edit(m => { m.AddStory("Story" + m.Stories.Count, 3); return 0; });
-        var mat = link.Model.Materials.First(x => x.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
+        var real = safe && Environment.GetEnvironmentVariable("CPM_SWEEP_START") is { Length: > 0 } given ? given : null;
+        if (real is not null)
+        {
+            File.Copy(real, file, true);
+            File.SetAttributes(file, FileAttributes.Normal);
+            link = new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read by CSI ProMax itself")).Model);
+            link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+            link.Edit(m => { m.Stories[0].Elevation = 0; foreach (var st in m.Stories.Skip(1)) st.Height = 3; return 0; });
+        }
+        else if (into) link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+        else ModelerTools.All.Single(x => x.Name == "new_model").Run(JsonDocument.Parse($$"""{"title":"S","program":"{{program}}","template":"empty"}""").RootElement, link);
+        if (into) Do(link, "define_stories", new { base_elevation = 0, stories = Enumerable.Range(1, 3).Select(k => new { name = "SW" + k, height = 3 }) });
+        else while (link.Model.Stories.Count < 4) link.Edit(m => { m.AddStory("Story" + m.Stories.Count, 3); return 0; });
+        if (into) Do(link, "define_material", new { name = "SWMAT", fc = 30000, elastic_modulus = 25000000, unit_weight = 25, poisson = 0.2 });
+        var mat = into ? "SWMAT" : link.Model.Materials.First(x => x.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
         Do(link, "add_section", $$"""{"name":"SWB","kind":"beam","depth":0.6,"width":0.3,"material":"{{mat}}"}""");
         Do(link, "add_section", $$"""{"name":"SWC","kind":"column","depth":0.5,"width":0.5,"material":"{{mat}}"}""");
         Do(link, "define_shell_section", $$"""{"name":"SWS","kind":"slab","thickness":0.2,"material":"{{mat}}"}""");
@@ -91,7 +104,12 @@ static class SapSafeEditSweepTests
             string c(double x, double y, double z) => $"[{N(20 + x)},{N(Y0 + 30 + y)},{N(z)}]";
             Do(link, "draw_sap_object", $$"""{"kind":"solid","name":"SO1","points":[{{c(0, 0, 0)}},{{c(1, 0, 0)}},{{c(0, 1, 0)}},{{c(1, 1, 0)}},{{c(0, 0, 1)}},{{c(1, 0, 1)}},{{c(0, 1, 1)}},{{c(1, 1, 1)}}]}""");
         }
-        try { link.SaveAsProgramFile(file); } catch (Exception ex) { throw new Exception("the start model: " + ex.Message.Replace("; ", "\n")); }
+        if (real is not null)
+        {
+            if (link.SaveIntoOpenedFile() is var was && was?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception("the start model: " + was?.Replace("; ", "\n"));
+            return link;
+        }
+        try { if (!into) link.SaveAsProgramFile(file); else if (link.SaveIntoOpenedFile() is var said && said?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception(said); } catch (Exception ex) { throw new Exception("the start model: " + ex.Message.Replace("; ", "\n"), ex); }
         return link;
     }
 
@@ -355,6 +373,31 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // CPM_OLD_SDB=files of older SAP2000 versions, "|" between them: the sweep's objects drawn into a copy of each, saved in its own
+        // version, then every edit on that one (Ahmed 2027-01-02). CPM_OLD_KEEP=a folder keeps the files for SAP2000 to open.
+        if (Environment.GetEnvironmentVariable("CPM_OLD_SDB") is { Length: > 0 } olds)
+            foreach (var old in olds.Split('|'))
+                yield return ($"older sdb: every drawing and edit saves into {Path.GetFileName(old)} in its own version", () =>
+                {
+                    var folder = Directory.CreateTempSubdirectory("cpm-old-").FullName;
+                    try
+                    {
+                        var start = Path.Combine(folder, "start.sdb");
+                        File.Copy(old, start); File.SetAttributes(start, FileAttributes.Normal);
+                        Build("sap2000", start, into: true);
+                        if (Environment.GetEnvironmentVariable("CPM_OLD_KEEP") is { Length: > 0 } keep) File.Copy(start, Path.Combine(Directory.CreateDirectory(keep).FullName, "built-" + Path.GetFileName(old)), true);
+                        var (a, b) = (ProgramFile.Read(old), ProgramFile.Read(start));
+                        if (a.Version != b.Version || a.Version2 != b.Version2) throw new Exception($"the version went from {SafeVersions.Name(a)} to {SafeVersions.Name(b)}");
+                        var edits = Edits("sap2000").ToList();
+                        if (Environment.GetEnvironmentVariable("CPM_SWEEP_ONLY") is { Length: > 0 } only) edits = edits.Where(e => only.Split('|').Any(w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+                        var answers = new string?[edits.Count];
+                        Parallel.For(0, edits.Count, k => answers[k] = Try(start, edits[k].Name, edits[k].Edit));
+                        var refused = edits.Select((e, k) => (e.Name, Answer: answers[k])).Where(x => x.Answer is not null).ToList();
+                        Console.WriteLine($"      {SafeVersions.Name(b)}: {edits.Count - refused.Count} of {edits.Count} saved");
+                        if (refused.Count > 0) throw new Exception($"{refused.Count} of {edits.Count} refused:\n" + string.Join("\n", refused.GroupBy(x => x.Answer).OrderByDescending(g => g.Count()).Select(g => $"      {g.Count()}x {g.First().Name}: {g.Key}")));
+                    }
+                    finally { Directory.Delete(folder, true); }
+                });
         // In parts, so that several machines share them: one of the two alone took over ten minutes of a part of the checks (2027-01-01).
         foreach (var (program, part) in new[] { "sap2000", "safe" }.SelectMany(p => Enumerable.Range(1, Parts).Select(k => (p, k))))
             yield return ($"edit sweep: every drawing and edit of an object saves into the {(program == "safe" ? ".FDB" : ".sdb")}, part {part} of {Parts}", () =>

@@ -651,6 +651,12 @@ static class PanelObjectTests
                         finally { File.Delete(output); }
                     }
                     var table = AssignTables.ShellOverwrites + "Eurocode 2-2004";
+                    // Where the user set nothing the form shows what the program took: 2 layers and covers of 20 mm in ETABS 23.2's own (Shell-Overwrites picture of S2; F58, 2027-01-02).
+                    {
+                        var m = EdbSave.Open(File_("S2-multi-last-step")); var f = m.AreaAssigns.First(x => x.Label == "F1" && x.Story == "L1");
+                        var its = EdbModel.DesignedValues(EdbObjectIds.OfFile(File_("S2-multi-last-step"))[new(EdbObjectIds.Kind.Shell, "F1", "L1")].Guid, f.Section, table);
+                        Check(string.Join(" ", its.Select(x => x.Key + " " + x.Value)) == "CoverTop1 20 CoverTop2 20 CoverBot1 20 CoverBot2 20 LongBarLayer 2", "the program's own: " + string.Join(" ", its.Select(x => x.Key + " " + x.Value)));
+                    }
                     var own = EdbSave.Open(File_("S3-shell-overwrites"));
                     var row = own.AreaAssigns.Where(a => a.Tables?.ContainsKey(table) == true).Select(a => a.Label + "@" + a.Story + " " + string.Join(" ", a.Tables![table][0].Select(v => v.Key + " " + v.Value))).ToList();
                     Check(row.SequenceEqual(["F1@L1 CoverTop1 41 CoverTop2 42 CoverBot1 43 CoverBot2 44 CShrDes No", "W1@L1 CoverTop1 41 CoverTop2 42 CoverBot1 43 CoverBot2 44 CShrDes No"]), string.Join("; ", row));

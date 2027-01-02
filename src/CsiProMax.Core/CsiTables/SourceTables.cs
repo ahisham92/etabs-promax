@@ -28,6 +28,9 @@ public static class SourceTables
     private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
 
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
+    /// <summary>The program's file as it was read.</summary>
+    internal static string OriginalOf(ModelSource source) => Unpack(source.Original);
+
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
 
@@ -489,12 +492,19 @@ public static class SourceTables
     private static (long, long, long) Cell((double X, double Y, double Z) p) =>
         ((long)Math.Floor(p.X / NearTol), (long)Math.Floor(p.Y / NearTol), (long)Math.Floor(p.Z / NearTol));
 
+    /// <summary>A joint given by radius and angle, in X and Y: each was taken for another joint than the Engine's (CSI's tank in 25.13, 2027-01-02).</summary>
+    private static (string, string, string)? Turned(Row r) =>
+        "Cylindrical".Equals(r.Get("CoordType"), StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)
+        && double.TryParse(r.Get("XorR"), NumberStyles.Float, CultureInfo.InvariantCulture, out var radius) && double.TryParse(r.Get("T"), NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) && r.Get("Z") is { } z
+            ? ((radius * Math.Cos(angle * Math.PI / 180)).ToString("R", CultureInfo.InvariantCulture), (radius * Math.Sin(angle * Math.PI / 180)).ToString("R", CultureInfo.InvariantCulture), z) : null;
+
     /// <summary>A joint row's global place as numbers (as <see cref="At"/> reads it), or null.</summary>
     private static (double X, double Y, double Z)? Xyz(Row r)
     {
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
         if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
             (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        else if (x is null && Turned(r) is { } turned) (x, y, z) = turned;
         static double? D(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
         return D(x) is { } a && D(y) is { } b && D(z) is { } c ? (a, b, c) : null;
     }
@@ -504,6 +514,7 @@ public static class SourceTables
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
         if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
             (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        else if (x is null && Turned(r) is { } turned) (x, y, z) = turned;
         if (x is null || y is null || z is null) return null;
         static string R(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Math.Round(d, 5).ToString("R", CultureInfo.InvariantCulture) : v;
         return R(x) + "|" + R(y) + "|" + R(z);

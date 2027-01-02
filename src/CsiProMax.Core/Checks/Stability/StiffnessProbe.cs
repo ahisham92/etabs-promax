@@ -37,8 +37,10 @@ public static class StiffnessProbe
     /// floor up and down, a joint only a pinned truss reaches across it) is held, not reported: ETABS and SAFE carry a
     /// membrane floor's load to its beams and leave such directions out of the analysis, as every CSI program does with
     /// the rotations of a pinned joint. SAP2000 analyses every joint it is given, so there it is reported.</param>
+    /// <param name="plane">The joints only SAP2000's Plane elements meet: across their plane they have no stiffness, and SAP2000 leaves that direction out as
+    /// every program does a pinned joint's rotation (RS27 in SAP2000 26.3, six such joints, analysed without a word; F114 of the full test of 0.5.3, 2027-01-02).</param>
     public static Result Run(IReadOnlyList<(double X, double Y, double Z)> xyz, bool[][] fixedDof, bool[][] springDof, IReadOnlyList<Bar> bars,
-        IReadOnlyList<Floor> floors, bool[] active, int mostEquations = 60000, long mostProfile = 25_000_000, bool holdUnstiffened = false)
+        IReadOnlyList<Floor> floors, bool[] active, int mostEquations = 60000, long mostProfile = 25_000_000, bool holdUnstiffened = false, bool[]? plane = null)
     {
         var n = xyz.Count;
         // Equations: a joint's free directions, except those a rigid floor carries, then each floor's UX, UY, RZ.
@@ -208,7 +210,7 @@ public static class StiffnessProbe
                 // No member gives this rotation any stiffness (every member is pinned there): the program holds it.
                 diag[pj] = 1;
             }
-            else if (own <= 0 && floor < 0 && holdUnstiffened)
+            else if (own <= 0 && floor < 0 && (holdUnstiffened || plane?[joint] == true))
             {
                 heldCount++;
                 diag[pj] = 1;

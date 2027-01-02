@@ -41,7 +41,16 @@ public static class EngineRun
     /// True while an Analyze > Run is going: the updater waits for it before this window switches to a newer version,
     /// so an update never cuts a run short (Ahmed 2026-11-28, update button in the Engine during his real-model run).
     /// </summary>
-    public static bool IsRunning { get { lock (Gate) return _running; } }
+    public static bool IsRunning { get { lock (Gate) return _running || _waiting is not null; } }
+
+    // ---- One Run at a time for each program, over all Engine windows (RunTurns, Ahmed 2027-01-02) ----
+    /// <summary>The Run of this window that waits for its turn: how it was asked, and the model it is of.</summary>
+    private sealed record Waiting(OfflineEtabs Model, int Opens, CsiProgram Program, Func<JsonObject> Go) { public Timer? Look { get; set; } public bool Starting { get; set; } }
+    private static Waiting? _waiting;
+    /// <summary>This window's place in the line, from the moment Run is pressed until the program has closed.</summary>
+    private static RunTurns? _turn;
+    /// <summary>Runs something on the window's thread, where the model is read (App sets it; without a window it runs at once).</summary>
+    internal static Action<Action> OnWindow { get; set; } = work => work();
     private static int _startRevision;
     /// <summary>The stamp of the model as the run started (ModelFile.Stamp), kept in its pack: the model opened again as it was shows the results again.</summary>
     private static string? _startStamp;
@@ -154,6 +163,96 @@ public static class EngineRun
         var unknown = kinds.Where(k => !Kinds[program.Key].Any(x => x.Kind == k)).ToList();
         if (unknown.Count > 0) return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} has no {string.Join(", ", unknown)} design." };
         if (!analyse && kinds.Count == 0) return new JsonObject { ["ok"] = false, ["error"] = "Nothing was asked: tick the analysis or a design." };
+        if (!InstalledHere(program, apiFile)) return NotInstalled(program);
+        lock (Gate)
+        {
+            if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
+            if (_waiting is not null) return new JsonObject { ["ok"] = false, ["error"] = $"A Run of this model is waiting for its turn already ({_phase})." };
+            _turn?.Dispose();
+            _turn = RunTurns.Take(program.Key, model.FilePath);
+            var before = _turn.Before();
+            if (before.Count > 0)
+            {
+                Cleared();
+                _mon = new RunMonitor(program) { SourceFile = model.FilePath };
+                _program = program.Name; _model = null; // what is shown now stays of the model as it is, until the Run really starts
+                var wait = new Waiting(model, model.Opens, program, () => StartNow(model, program, analyse, kinds, apiFile, selected, keepOpen, stopOnErrors, install));
+                _waiting = wait;
+                SayWaiting(program, before);
+                wait.Look = new Timer(_ => LookForTurn(wait), null, 1000, 1000);
+                return new JsonObject { ["ok"] = true, ["program"] = program.Name, ["file"] = "", ["waiting"] = _phase, ["analyses"] = analyse, ["keep_open"] = keepOpen ?? KeepOpenSetting() };
+            }
+        }
+        var started = StartNow(model, program, analyse, kinds, apiFile, selected, keepOpen, stopOnErrors, install);
+        if (started["ok"]?.GetValue<bool>() != true) GiveTurn();
+        return started;
+    }
+
+    private static bool InstalledHere(CsiProgram program, Func<CsiProgram, string>? apiFile) =>
+        apiFile is null && InstallsOf(program).Count > 0 || File.Exists((apiFile ?? (p => EtabsApi.FindApiFile(p)))(program));
+
+    private static JsonObject NotInstalled(CsiProgram program) => new() { ["ok"] = false, ["error"] = $"{program.Name} is not installed on this PC, so the model cannot be run here. Save it (File > Save) and open the {(program.Key == "etabs" ? ".e2k" : program.Key == "sap2000" ? ".s2k" : ".f2k")} on a PC with {program.Name}, or run it there and open its review pack with File > Import > Results." };
+
+    /// <summary>The next Run in the line may start, in this window or another.</summary>
+    private static void GiveTurn() { lock (Gate) { _turn?.Dispose(); _turn = null; } }
+
+    private static void Cleared()
+    {
+        Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _more = null; _made = new(); _early = null; _lost = null; _probe = null; _done = false; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+    }
+
+    private static void SayWaiting(CsiProgram program, IReadOnlyList<RunTurns.Ticket> before)
+    {
+        var said = RunTurns.Says(program.Name, before);
+        if (said == _phase) return;
+        _phase = said; Lines.Add(said); _mon?.Wait(said);
+    }
+
+    /// <summary>Every second while a Run waits: when nobody is before it any more, it starts, with the model as it is then.</summary>
+    private static void LookForTurn(Waiting wait)
+    {
+        lock (Gate)
+        {
+            if (!ReferenceEquals(_waiting, wait) || wait.Starting || _turn is not { } turn) return;
+            if (wait.Model.Opens != wait.Opens) { StopWaiting(wait, "Another file was opened in this window while the Run waited, so it was taken out of the line."); return; }
+            var before = turn.Before();
+            if (before.Count > 0) { SayWaiting(wait.Program, before); return; }
+            wait.Starting = true;
+        }
+        try
+        {
+            OnWindow(() =>
+            {
+                lock (Gate)
+                {
+                    if (!ReferenceEquals(_waiting, wait)) return; // cancelled just now
+                    if (wait.Model.Opens != wait.Opens) { StopWaiting(wait, "Another file was opened in this window while the Run waited, so it was taken out of the line."); return; }
+                }
+                JsonObject answer;
+                try { answer = wait.Go(); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { answer = new JsonObject { ["ok"] = false, ["error"] = "The Run could not start: " + ex.Message }; }
+                lock (Gate)
+                {
+                    if (!ReferenceEquals(_waiting, wait)) return;
+                    if (answer["ok"]?.GetValue<bool>() == true) { wait.Look?.Dispose(); _waiting = null; }
+                    else StopWaiting(wait, answer["error"]?.ToString() ?? "The Run could not start.");
+                }
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) if (ReferenceEquals(_waiting, wait)) StopWaiting(wait, "The Run could not start: " + ex.Message); }
+    }
+
+    /// <summary>A waiting Run leaves the line without starting. Called inside the gate.</summary>
+    private static void StopWaiting(Waiting wait, string why, bool cancelled = false)
+    {
+        wait.Look?.Dispose(); _waiting = null;
+        _turn?.Dispose(); _turn = null;
+        _error = why; Lines.Add(why); _closed = true; _done = true; _phase = cancelled ? "Cancelled" : "Stopped"; _cancel = cancelled;
+        _mon?.Stop(why, cancelled); _mon?.Finish();
+    }
+
+    private static JsonObject StartNow(OfflineEtabs model, CsiProgram program, bool analyse, IReadOnlyList<string> kinds, Func<CsiProgram, string>? apiFile, IReadOnlyList<string>? selected, bool? keepOpen, bool stopOnErrors, string? install)
+    {
         // Taken here, on the window's thread and before the lock (a large model takes a moment).
         string? startStamp;
         try { startStamp = ModelFile.Stamp(model.Model); } catch (Exception ex) when (ex is not OutOfMemoryException) { startStamp = null; }
@@ -169,8 +268,7 @@ public static class EngineRun
             var chosen = installs.Count > 1 ? CsiInstalls.Pick(installs, install, LastInstall(program)) : null;
             CsiInstalls.Choose(program, chosen);
             var api = chosen?.ApiFile ?? (apiFile ?? (p => EtabsApi.FindApiFile(p)))(program);
-            if (!File.Exists(api))
-                return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} is not installed on this PC, so the model cannot be run here. Save it (File > Save) and open the {(program.Key == "etabs" ? ".e2k" : program.Key == "sap2000" ? ".s2k" : ".f2k")} on a PC with {program.Name}, or run it there and open its review pack with File > Import > Results." };
+            if (!File.Exists(api)) return NotInstalled(program);
             var keep = keepOpen ?? KeepOpenSetting();
             var current = AnalysedNow(model, program);
             string file = "";
@@ -178,7 +276,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _more = null; _made = new(); _early = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Cleared(); _running = true;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.FilePath };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -200,7 +298,8 @@ public static class EngineRun
             var only = kinds.Count > 0 && selected is { Count: > 0 } ? Places(model, selected) : null;
             if (only is not null) Lines.Add($"The design is for the {selected!.Count} selected objects only.");
             if (file.Length > 0) _mon.ModelFile = file;
-            Post(() => Work(program, folder, mustAnalyse ? file : analysed, mustAnalyse, analyse, kinds, only, keep, check, stopOnErrors));
+            var turn = _turn;
+            Post(() => { try { Work(program, folder, mustAnalyse ? file : analysed, mustAnalyse, analyse, kinds, only, keep, check, stopOnErrors); } finally { turn?.Dispose(); GiveBack(folder); } }); // the next in the line may start, however this one ended
             return new JsonObject { ["ok"] = true, ["program"] = program.Name, ["file"] = file, ["analyses"] = mustAnalyse, ["keep_open"] = keep };
         }
     }
@@ -227,7 +326,7 @@ public static class EngineRun
             return Writable.GetOrAdd(at, CanWrite) ? Path.Combine(at, stem + " run")
                 : Path.Combine(OfflineEtabs.DefaultFolder, $"{stem} run {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(own.ToUpperInvariant())))[..6]}");
         }
-        var name = Safe(model.Model.Title);
+        var name = model.Path.Length > 0 ? Safe(model.Model.Title) : RunTurns.NameFor(Safe(model.Model.Title));
         var root = model.Path.Length > 0 ? Path.GetDirectoryName(model.Path)! : OfflineEtabs.DefaultFolder;
         return Path.Combine(root, name + " run");
     }
@@ -238,7 +337,7 @@ public static class EngineRun
     /// so its run was written under that name (0.4.70 full test, 2026-11-27).
     /// </summary>
     internal static string RunName(OfflineEtabs model) =>
-        model.FilePath.Length > 0 && Path.GetFileNameWithoutExtension(model.FilePath.Replace('\\', '/')) is { Length: > 0 } own ? Safe(own) : Safe(model.Model.Title);
+        model.FilePath.Length > 0 && Path.GetFileNameWithoutExtension(model.FilePath.Replace('\\', '/')) is { Length: > 0 } own ? Safe(own) : RunTurns.NameFor(Safe(model.Model.Title));
 
     /// <summary>The program's own file (.EDB, .SDB, .FDB) the model was opened from or saved to; null when it has none, or an .e2k of its own.</summary>
     private static string? OpenedFile(OfflineEtabs model) =>
@@ -284,6 +383,35 @@ public static class EngineRun
         ? JsonSerializer.Serialize(new { steel = kinds.Contains("steel"), concrete = kinds.Contains("concrete"), aluminum = kinds.Contains("aluminum"), cold_formed = kinds.Contains("cold_formed") })
         : JsonSerializer.Serialize(new { kinds });
 
+    /// <summary>
+    /// The kinds of design that are started from ETABS's own menu and that the model has nothing for: not picked, as each pick brings ETABS to the front for
+    /// some seconds only to find its Start grey (a flat slab without a wall, joist or steel stood behind it for about 20 s; the test of 0.5.3, F11, 2027-01-02).
+    /// Only what is sure: a wall or a label of a pier or spandrel, a joist, a steel or a design request in the model, used or not, and it is picked as before.
+    /// </summary>
+    internal static List<string> NothingFor(CsiProgram program, StructuralModel m, IReadOnlyList<string> kinds)
+    {
+        if (program.Key != CsiProgram.Etabs.Key) return [];
+        bool Labelled(Assign a) => a.Extra.Any(x => x.Any(w => w is "PIER" or "SPANDREL"));
+        return kinds.Where(k => k switch
+        {
+            "shear_wall" => !m.Areas.Exists(a => a.Kind is AreaKind.Wall or AreaKind.Null) && !m.LineAssigns.Exists(Labelled) && !m.AreaAssigns.Exists(Labelled),
+            "joist" => !m.FrameSections.Exists(f => f.Shape.Length == 0 || f.Shape.Contains("Joist", StringComparison.OrdinalIgnoreCase)),
+            // A steel in the list of materials is in every new model: a connection is between steel frames (ETABS came to the front for it, the PC on 0.5.4, 2027-01-02).
+            "connection" => !SteelFrames(m),
+            "shell" => DesignChoices.Requests(DesignChoices.Held(m, "shell", DesignChoices.RequestsItem)).Count == 0,
+            _ => false,
+        }).ToList();
+    }
+
+    /// <summary>Whether a frame is, or may be, of steel: by its section's material, a list of sections to choose from, or a section not known here.</summary>
+    private static bool SteelFrames(StructuralModel m)
+    {
+        var materials = m.Materials.ToDictionary(x => x.Name, x => x.Type, StringComparer.OrdinalIgnoreCase);
+        var sections = m.FrameSections.ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+        return m.LineAssigns.Select(a => a.Section).Distinct(StringComparer.OrdinalIgnoreCase).Any(s => s is { Length: > 0 } && !s.Equals("None", StringComparison.OrdinalIgnoreCase)
+            && !(sections.TryGetValue(s, out var f) && materials.TryGetValue(f.Material, out var type) && type.Length > 0 && !type.Equals("Steel", StringComparison.OrdinalIgnoreCase)));
+    }
+
     /// <summary>Where the selected objects are (frames by their ends, areas by their centre), to find them in the program, whose names may differ.</summary>
     internal static Shapes Places(OfflineEtabs model, IReadOnlyList<string> names)
     {
@@ -323,6 +451,10 @@ public static class EngineRun
         // program busy in a long call is still watched.
         var tail = new LogTail();
         using var watch = new Timer(_ => Watch(mon, tail), null, 1000, 1000);
+        // What is held while the results come, every half minute once it is over 1.5 GB: the large building's 17 GB came after its last table was read,
+        // with nothing in the trace to say from what (2027-01-02).
+        Pack.Doing = "";
+        using var memoryLines = new Timer(_ => { if (GC.GetTotalMemory(false) > 3L << 29) Trace(folder, $"{DateTime.Now:HH:mm:ss} memory: {Memory()}. {_phase} {Pack.Doing}"); }, null, 30000, 30000);
         // The PC and its screen stay awake while the run works (a run of Ahmed's real model takes over half an hour).
         using var awake = CsiProMax.Assistant.Field.FullSpeed.Awake();
         try
@@ -594,7 +726,7 @@ public static class EngineRun
             {
                 // The edits go into the meshed file of the earlier state, checked table by table and line by line; any
                 // difference leaves the full import in place, so nothing is lost either way.
-                var delta = MeshedDelta.Apply(window.Link, meshBase, target.ModelPath, Path.Combine(Path.GetTempPath(), "CSI ProMax mesh check"), Say);
+                var delta = MeshedDelta.Apply(window.Link, meshBase, target.ModelPath, Path.Combine(Path.GetTempPath(), "CSI ProMax mesh check", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)), Say);
                 lock (Gate) Lines.Add(delta.Applied
                     ? $"Only the edits went into the copy that already had its mesh: {delta.Said}. {program.Name} re-meshes only what changed."
                     : $"The edits went in as a full import, and the mesh is built again, because {delta.Said}.");
@@ -686,7 +818,8 @@ public static class EngineRun
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
-            var (connections, surfaces) = (false, false);
+            var (connections, surfaces, columnsToo, lists) = (false, false, false, false);
+            var savedCopy = ""; // the run copy as it was saved for the connections, with every result in it
             if (kinds.Count > 0)
             {
                 mon.Begin("design", string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)));
@@ -708,7 +841,8 @@ public static class EngineRun
                 Say("Running the design: " + string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)) + (only is not null ? " (selected objects)" : ""));
                 using var boxes = ScratchDialogs.DuringDesign(ctx.Link is { } live ? DesignResults.ProcessOf(live) : null, program,
                     _model?.Model is { } asked && DesignChoices.Held(asked, "slab", DesignChoices.StoriesItem).Length > 0);
-                if (ctx.Tool("run_design", DesignArgs(program, kinds)) is not { } designed)
+                var none = _model?.Model is { } drawn ? NothingFor(program, drawn, kinds) : [];
+                if ((none.Count == kinds.Count ? new JsonObject() : ctx.Tool("run_design", DesignArgs(program, kinds.Except(none).ToList()))) is not { } designed)
                 {
                     var why = Failed(ctx);
                     // Also in the Run Report's headline: a run whose wall design stopped said "no warnings" (design check, 2026-12-24).
@@ -719,8 +853,10 @@ public static class EngineRun
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
                     connections = Designed(designed, "connection");
-                    surfaces = program.Key == CsiProgram.Sap2000.Key && Designed(designed, "concrete");
+                    surfaces = columnsToo = program.Key != CsiProgram.Safe.Key && Designed(designed, "concrete");
+                    lists = program.Key == CsiProgram.Etabs.Key && (Designed(designed, "steel") || Designed(designed, "composite"));
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
+                    nothing.AddRange(none.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name));
                     lock (Gate)
                     {
                         // SAP2000 names a kind the model has no frames of in "notes".
@@ -976,6 +1112,17 @@ public static class EngineRun
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The joint tables could not be made from the joint results: " + ex.Message); }
+                // The combinations of the two where the program gave them for its load cases only, as it does on a small model (2027-01-02).
+                var without = new List<string>();
+                if (copyName is not null && ranCombos is { Count: > 0 } && !_cancel)
+                    try
+                    {
+                        using var steps = PackTables.MultistepEnvelopes(window.Link, null);
+                        var said = JointTables.Combine(window.Link, built.Content, NumericResults.Folder(folder, copyName), ranCombos, Say);
+                        without.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal)).Select(s => s["Not read: ".Length..]));
+                        lock (Gate) Lines.AddRange(said.Where(s => !s.StartsWith("Not read: ", StringComparison.Ordinal)));
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { without.Add("the combinations of the joint tables: " + ex.Message); }
                 // The forces the beams, columns and braces are designed for, from the frame forces: the program itself takes many minutes for them (Ahmed 2027-01-01).
                 if (numeric is not null && copyName is not null && !_cancel)
                     try
@@ -985,7 +1132,7 @@ public static class EngineRun
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The forces of the designs could not be made from the frame forces: " + ex.Message); }
                 if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
-                var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls, known);
+                var whole = ResultsCheck.Run(window.Link, built.Content, [.. numeric?.Missing ?? [], .. without], numeric?.Failures ?? [], numericCalls, known);
                 whole.Lines.AddRange(comboLines);
                 if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
                 lock (Gate) Lines.AddRange(comboLines);
@@ -1030,46 +1177,78 @@ public static class EngineRun
                     window.Link.Save();
                     // The program answers before the file is whole: waited for, or the run said "no connection" of a file that had them all (2026-12-31).
                     var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), ConnectionWait(copy), () => _cancel).Count;
+                    if (held > 0) savedCopy = copy;
                     if (_cancel) { }
                     else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); Trace(folder, Lines[^1]); _short.Add("Not read: Steel Connection Design"); } }
-            // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
-            if (surfaces && !_cancel)
+            // The interaction surfaces of the concrete columns are in the model SAP2000 and ETABS save and nowhere else, as the connections are (ETABS's: F104, 2027-01-02).
+            if (surfaces && !_cancel && (program.Key == CsiProgram.Sap2000.Key || built.Tables.Any(t => t.StartsWith("Concrete Column", StringComparison.OrdinalIgnoreCase))))
                 try
                 {
                     Say("Saving the run copy to read the columns' interaction surfaces");
                     var copy = CsiTools.ModelFileOf(window.Link.Info().File, program);
-                    var before = File.GetLastWriteTimeUtc(copy);
-                    StartNote(copy);
-                    window.Link.Save();
-                    Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
+                    // Saved a moment ago for the connections, and whole: not saved again.
+                    var before = savedCopy == copy ? DateTime.MinValue : File.GetLastWriteTimeUtc(copy);
+                    if (savedCopy != copy) { StartNote(copy); window.Link.Save(); }
+                    // An ETABS file is unpacked whole to be read, about ten times its size: a very large one is left (low memory, Ahmed 2027-01-02). // ETABS itself
+                    if (program.Key == CsiProgram.Etabs.Key && new FileInfo(copy).Length > 40_000_000)
+                        lock (Gate) Lines.Add($"The columns' interaction surfaces were not read: the saved model is {new FileInfo(copy).Length / 1e6:0} MB, too large to unpack beside the results.");
+                    else Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); Trace(folder, Lines[^1]); } }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
             // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
+            back = null; // the first results, kept in case the rest could not be read: no longer needed (error 48)
+            if (GC.GetGCMemoryInfo().TotalCommittedBytes >= 2L << 30)
+            {
+                Trace(folder, $"memory once the results are read: {Memory()}");
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false); // beside the work, so the window goes on answering
+            }
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
-            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02): designed one at a time in the run copy, so
+            var shownMeanwhile = false;
+            void ShowMeanwhile()
+            {
+                shownMeanwhile = true;
+                if (built.Content["tables"] is not JsonObject all || all.Sum(t => (long)((t.Value?["rows"] as JsonArray)?.Count ?? 0)) >= 200_000) return;
+                var now = (JsonObject)built.Content.DeepClone();
+                lock (Gate) { _first = now; _more = null; }
+            }
+            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02) and ETABS's (F92): designed one at a time in the run copy, so
             // after all else is read and saved. The results are shown meanwhile; a large model's were shown before.
-            if (surfaces && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)) is { } columns)
+            if (columnsToo && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && (t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)
+                || t.Name.StartsWith("Concrete Column Design Summary", StringComparison.OrdinalIgnoreCase))) is { } columns)
                 try
                 {
-                    if (built.Content["tables"] is JsonObject whole2 && whole2.Sum(t => (long)((t.Value?["rows"] as JsonArray)?.Count ?? 0)) < 200_000)
-                    {
-                        var now = (JsonObject)built.Content.DeepClone();
-                        lock (Gate) { _first = now; _more = null; }
-                    }
+                    ShowMeanwhile();
                     Say("Reading the concrete columns' design for each combination; the results are shown");
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     var said = new List<string>();
-                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(60), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
+                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(program.Key == CsiProgram.Sap2000.Key ? 60 : 30), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
                     lock (Gate) Lines.AddRange(said);
                     Trace(folder, $"the concrete columns' design for each combination: {clock.Elapsed.TotalSeconds:0.0} s. {string.Join(" ", said)}");
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The concrete columns' design for each combination could not be read, so their design information lists the governing ones: " + ex.Message); Trace(folder, Lines[^1]); }
+            // The other sections of the steel members' auto select lists, designed by ETABS one after another: last, as it changes the run copy's design sections.
+            if (lists && !_cancel && !keepOpen && !CheckLoss)
+                try
+                {
+                    if (!shownMeanwhile) ShowMeanwhile();
+                    Say("Reading the designs of the auto select lists' sections; the results are shown");
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var said = new List<string>();
+                    if (Etabs.AutoListDesigns.Read(window.Link, TimeSpan.FromSeconds(30), () => _cancel, said) is { } more)
+                    {
+                        if (built.Content["details"] is not JsonObject with) built.Content["details"] = with = new JsonObject();
+                        foreach (var (key, table) in more.ToList()) { more.Remove(key); with[key] = table; }
+                    }
+                    lock (Gate) Lines.AddRange(said);
+                    Trace(folder, $"the designs of the auto select lists' sections: {clock.Elapsed.TotalSeconds:0.0} s. {string.Join(" ", said)}");
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The designs of the auto select lists' sections could not be read, so Acceptable Designs lists the chosen one: " + ex.Message); Trace(folder, Lines[^1]); }
             // Packed once, when everything is in it: packed before the checks too, S1's was made twice, about 12 s each (2027-01-02).
             built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
@@ -1174,7 +1353,6 @@ public static class EngineRun
             mon.Report = Report(mon, program);
             mon.Finish();
             lock (Gate) { _running = false; _done = true; _phase = _error.Length > 0 ? (_cancel ? "Cancelled" : "Stopped") : "Done"; }
-            GiveBack(folder);
         }
     }
 
@@ -1182,12 +1360,35 @@ public static class EngineRun
     /// The memory a large Run read its tables in, given back to Windows once it is over: the Engine still had 11.3 GB after a Run of S1
     /// (7,292 joints, a shell design of 144,648 rows; the PC's test, 2027-01-01). The trace says what was held before and what is really in use.
     /// </summary>
+    /// <remarks>
+    /// Called once <see cref="Work"/> has returned, never from inside it: .NET holds every table a method still running has read, so from its end nothing
+    /// went back (23 GB after the large Run, error 48, 2027-01-02). The tables made from the files are let go here too, and the results are waited for
+    /// until the window has taken them, as they are the largest part.
+    /// </remarks>
     private static void GiveBack(string folder)
     {
-        var held = GC.GetGCMemoryInfo().TotalCommittedBytes;
-        if (held < 2L << 30) return;
-        CsiProMax.Assistant.OutOfMemory.Free();
-        Trace(folder, $"memory after the Run: {held / 1048576.0:N0} MB held, {GC.GetTotalMemory(false) / 1048576.0:N0} MB in use, {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:N0} MB held now");
+        lock (Gate) if (!_running) _made = new();
+        new Thread(() =>
+        {
+            try
+            {
+                for (var i = 0; i < 60; i++) { lock (Gate) if (_running || (_pack is null && _first is null)) break; Thread.Sleep(500); }
+                if (GC.GetGCMemoryInfo().TotalCommittedBytes < 300L << 20) return;
+                lock (Gate) if (_running) return; // another run has begun: its own end does this
+                var before = Memory();
+                CsiProMax.Assistant.OutOfMemory.Free();
+                Trace(folder, $"memory after the Run: {before}; given back: {Memory()}");
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        }) { IsBackground = true, Name = "CSI ProMax memory after the run" }.Start();
+    }
+
+    /// <summary>What this program holds of the PC's memory, for the trace: its tables and the like after the last clearing, what .NET keeps for them, and all of it.</summary>
+    private static string Memory()
+    {
+        var gc = GC.GetGCMemoryInfo();
+        using var own = System.Diagnostics.Process.GetCurrentProcess();
+        return $"{gc.HeapSizeBytes / 1048576.0:N0} MB in use, {gc.TotalCommittedBytes / 1048576.0:N0} MB held, {own.PrivateMemorySize64 / 1048576.0:N0} MB in all";
     }
 
     /// <summary>
@@ -1306,7 +1507,7 @@ public static class EngineRun
         if (t?["fields"] is not JsonArray fields || t["rows"] is not JsonArray rows) return [];
         var f = fields.Select(x => x?.ToString() ?? "").ToList();
         int type = f.IndexOf("StepType"), of = f.IndexOf("OutputCase");
-        return type < 0 || of < 0 ? [] : rows.OfType<JsonArray>().Where(r => r.Count > Math.Max(type, of) && r[type]?.ToString() is { } s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]?.ToString() ?? "").Distinct();
+        return type < 0 || of < 0 ? [] : PackRows.Each(rows).Where(r => r.Length > Math.Max(type, of) && r[type] is var s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]).Distinct();
     }
 
     /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>
@@ -1548,6 +1749,11 @@ public static class EngineRun
         RunMonitor? mon;
         lock (Gate)
         {
+            if (_waiting is { } wait && !_running)
+            {
+                StopWaiting(wait, "Cancelled while it waited for its turn. Nothing was started.", cancelled: true);
+                return new JsonObject { ["ok"] = true, ["said"] = "the Run left the line, nothing was started" };
+            }
             if (!_running) return new JsonObject { ["ok"] = false, ["error"] = "No run is going." };
             _cancel = true; window = _window; mon = _mon;
         }
@@ -2350,8 +2556,8 @@ public static class EngineRun
         : (Path.Combine(RunFolder(model), RunName(model) + ".cpmx"), Path.Combine(RunFolder(model), RunName(model) + " viewer.html"));
 
     /// <summary>
-    /// The model changed after its run (a hand edit, the chat, Undo): it has no results any more, so its pack is removed at
-    /// once, as the program deletes its results when its model is unlocked. Nothing happens when the pack is of this
+    /// The model changed after its run (a hand edit, the chat, Undo): its results are put aside (<see cref="PutAside"/>), as the
+    /// program has none once its model is unlocked. Nothing happens when the pack is of this
     /// model as it is. Said in the run's lines; what could not be removed (held open elsewhere) is said too.
     /// </summary>
     public static JsonObject Changed(OfflineEtabs model)
@@ -2397,7 +2603,7 @@ public static class EngineRun
             if (!Still()) return Moved();
             if (!SameFile(model)) return LetGo(model);
         }
-        return Unlock(model, "the model changed", turn);
+        return ran is null ? Unlock(model, "the model changed", turn) : PutAside(model, turn);
     }
 
     /// <summary>The window holds no results any more; nothing on the disk is touched. Called inside the gate.</summary>
@@ -2408,20 +2614,68 @@ public static class EngineRun
         return new JsonObject { ["removed"] = "", ["kept"] = false, ["opened"] = true };
     }
 
-    private static void NoneHeld() { _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null; _packOf = ""; _packTurn++; }
+    /// <summary>
+    /// The results of the model as it was before a change: not shown, and their files stay as they are until the changed model is saved or run, so Undo and
+    /// closing without saving both have them again (they were deleted at the first change; the PC's test, F21, 2027-01-02).
+    /// </summary>
+    private sealed record Aside(OfflineEtabs Model, int Opens, string File, string Page, DateTime Written, string? Stamp, StructuralModel Input, string Of);
+    private static Aside? _aside;
+
+    private static JsonObject PutAside(OfflineEtabs model, int turn)
+    {
+        lock (Gate)
+        {
+            if (_running || turn != _packTurn || !ReferenceEquals(_packModel, model) || _packOpens != model.Opens || _packInput is null) return new JsonObject { ["removed"] = "", ["kept"] = false, ["opened"] = true };
+            Aside now = new(model, _packOpens, _packFile, _packPage, File.Exists(_packFile) ? File.GetLastWriteTimeUtc(_packFile) : default, _packStamp, _packInput, _packOf);
+            NoneHeld(); _aside = now;
+            if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
+            // The program opened to read results later is closed, and its licence freed.
+            if (_later is not null) Post(CloseLater);
+            var said = $"The model changed, so its results are not shown ({Path.GetFileName(now.File)} stays until the model is saved or run again; Undo shows them again).";
+            Lines.Add(said);
+            return new JsonObject { ["removed"] = "", ["kept"] = false, ["aside"] = true, ["said"] = said };
+        }
+    }
+
+    /// <summary>The model was saved over its file: results of it from before a change are of nothing any more, and go, as the program's own do.</summary>
+    internal static void SavedOver(OfflineEtabs model)
+    {
+        StructuralModel? input; string of;
+        lock (Gate)
+        {
+            if (_running) return;
+            var held = _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == model.Opens;
+            var aside = _aside is { } a && ReferenceEquals(a.Model, model) && a.Opens == model.Opens ? a : null;
+            (input, of) = held ? (_packInput, _packOf) : aside is not null ? (aside.Input, aside.Of) : (null, "");
+        }
+        if (input is null) return;
+        // Saved under another name: the first file's results stay with it.
+        if (of.Length > 0 && !string.Equals(of, model.FilePath, StringComparison.OrdinalIgnoreCase)) { lock (Gate) _aside = null; return; }
+        if (!AnalysisInput.Same(input, model.History.AsItStands(), out _)) Unlock(model, "the changed model was saved");
+    }
+
+    private static void NoneHeld() { _aside = null; _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null; _packOf = ""; _packTurn++; }
 
     /// <summary>Whether the window still has the file whose results it holds (a model never saved has none: it is the same one).</summary>
     private static bool SameFile(OfflineEtabs model) => _packOf.Length == 0 || string.Equals(_packOf, model.FilePath, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Analyze > Unlock Model: the results are removed (the pack and page beside the model, comments kept), and the next design analyses again.</summary>
     /// <param name="turn">The results a change was found for: when others are held by now, or another file is open, nothing is removed.</param>
-    public static JsonObject Unlock(OfflineEtabs model, string why = "the model was unlocked", int? turn = null)
+    public static JsonObject Unlock(OfflineEtabs model, string why = "the model was unlocked", int? turn = null, bool always = false)
     {
         string pack, page;
         var opens = model.Opens;
         var (folder, copyName) = (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
+        // The same file is open in another Engine window (2027-01-02): the results on the disk are still of that file, and maybe shown there. This window lets them go and leaves them.
+        var shared = !always && CsiProMax.Host.EngineWindows.HeldBy(model.FilePath) is not null;
         lock (Gate)
         {
+            if (shared && !_running && model.Opens == opens && (turn is null || turn == _packTurn && _packOpens == opens))
+            {
+                NoneHeld();
+                if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
+                return new JsonObject { ["ok"] = true, ["removed"] = "", ["kept"] = false, ["said"] = $"The results are no longer shown here ({why}). Their files stay, as another Engine window has this model open too." };
+            }
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
             if (model.Opens != opens || turn is { } t && (t != _packTurn || _packOpens != opens)) return new JsonObject { ["ok"] = true, ["removed"] = "", ["kept"] = false, ["opened"] = true };
             (pack, page) = _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == opens ? (_packFile, _packPage) : PackFiles(model);
@@ -2448,12 +2702,36 @@ public static class EngineRun
     /// ModelFile.Stamp), so the model opens locked with them. Nothing when there is no such pack, it is of another
     /// state of the model, or a run is going. <paramref name="stamp"/> is taken on the window's thread, only when a pack is there.
     /// </summary>
-    public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp)
+    public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp, bool whole = false)
     {
         var none = new JsonObject { ["ok"] = true };
-        if (model.FilePath.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
-        lock (Gate) if (_running) return none;
+        Aside? was;
+        lock (Gate)
+        {
+            if (_running) return none;
+            was = _aside is { } a && ReferenceEquals(a.Model, model) && a.Opens == model.Opens ? a
+                : _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == model.Opens && _packInput is not null && File.Exists(_packFile)
+                    ? new(model, _packOpens, _packFile, _packPage, File.GetLastWriteTimeUtc(_packFile), _packStamp, _packInput, _packOf) : null;
+        }
         var (opens, revision) = (model.Opens, model.Revision);
+        // The results from before a change, when Undo has brought the model back to them.
+        if (was is not null && AnalysisInput.Same(was.Input, model.History.AsItStands(), out var design))
+        {
+            if (!File.Exists(was.File) || File.GetLastWriteTimeUtc(was.File) != was.Written) return none;
+            JsonObject back;
+            try { back = Pack.Read(File.ReadAllBytes(was.File)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return none; }
+            lock (Gate)
+            {
+                if (_running || model.Opens != opens || model.Revision != revision) return none;
+                if (_packFile.Length == 0 && !ReferenceEquals(_aside, was)) return none;
+                _aside = null; _packFile = was.File; _packPage = was.Page; _packModel = model; _packRevision = revision; _packStamp = was.Stamp; _packInput = was.Input; _packOpens = opens; _packTurn++; _packOf = was.Of;
+            }
+            return new JsonObject { ["ok"] = true, ["pack"] = whole ? back : Pack.ForWindow(back), ["pack_file"] = was.File, ["design_changed"] = !design };
+        }
+        // Still changed: nothing to look for (the stamp of a large model takes time, and this is asked after every change).
+        if (was is not null && ReferenceEquals(_aside, was)) return none;
+        if (model.FilePath.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
         var (pack, page) = PackFiles(model);
         if (!File.Exists(pack)) return none;
         string? made;
@@ -2471,7 +2749,7 @@ public static class EngineRun
             if (_running || model.Opens != opens || model.Revision != revision) return none;
             _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = revision; _packStamp = now; _packInput = model.History.AsItStands(); _packOpens = opens; _packTurn++; _packOf = model.FilePath;
         }
-        return new JsonObject { ["ok"] = true, ["pack"] = Pack.ForWindow(content), ["pack_file"] = pack };
+        return new JsonObject { ["ok"] = true, ["pack"] = whole ? content : Pack.ForWindow(content), ["pack_file"] = pack };
     }
 
     /// <summary>
@@ -2483,7 +2761,7 @@ public static class EngineRun
         bool own;
         lock (Gate) own = ReferenceEquals(_packModel, model) && _packOpens == model.Opens || _running && ReferenceEquals(_model, model);
         if (own) return;
-        Unlock(model, "they were of the file with its design sections on the wrong place");
+        Unlock(model, "they were of the file with its design sections on the wrong place", always: true);
         try { File.Delete(MeshStampFile(RunFolder(model), ScratchProgram.RunCopyName(RunName(model)))); }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { }
     }
@@ -2519,13 +2797,14 @@ public static class EngineRun
     }
 
     /// <summary>What the page shows while it waits, and the results once the run is done (taken once).</summary>
-    public static JsonObject Status(bool take)
+    /// <param name="whole">The results as they are, for whoever hands them on in its own way (ModelView, by <see cref="LaterRows"/>).</param>
+    public static JsonObject Status(bool take, bool whole = false)
     {
         lock (Gate)
         {
             var o = new JsonObject
             {
-                ["running"] = _running, ["done"] = _done, ["program"] = _program, ["phase"] = _phase, ["error"] = _error,
+                ["running"] = _running || _waiting is not null, ["waiting"] = _waiting is not null && !_running, ["done"] = _done, ["program"] = _program, ["phase"] = _phase, ["error"] = _error,
                 ["lines"] = new JsonArray(Lines.Select(l => (JsonNode)l).ToArray()), ["pack_file"] = _packFile,
                 ["probe"] = _probe?.DeepClone(),
                 ["lost"] = _lost is null ? null : new JsonArray(_lost.Select(l => (JsonNode)l).ToArray()),
@@ -2541,7 +2820,8 @@ public static class EngineRun
                 ["notice"] = _notice?.DeepClone(),
                 ["kinds"] = new JsonObject(Kinds.Select(p => KeyValuePair.Create(p.Key, (JsonNode?)new JsonArray(p.Value.Select(k => (JsonNode)new JsonObject { ["kind"] = k.Kind, ["name"] = k.Name }).ToArray())))),
             };
-            if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
+            if (take && whole && (_done ? _pack : _first) is { } results) { o[_done ? "pack" : "first_pack"] = results; if (_done) _pack = null; _first = null; }
+            else if (take && _done && _pack is not null) { o["pack"] = Pack.ForWindow(_pack); _pack = null; _first = null; }
             else if (take && !_done && _first is not null) { o["first_pack"] = Pack.ForWindow(_first); _first = null; }
             else if (take && !_done && _more is not null) { o["more_tables"] = _more; _more = null; }
             return o;

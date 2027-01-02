@@ -308,10 +308,10 @@ public static partial class EdbModel
         Designed[guid] = section + "\n" + table + "\n" + string.Join('\n', values);
     }
 
-    /// <summary>The program's own design values of a frame from the file, by the field of its overwrite table; none when the frame has
+    /// <summary>The program's own design values of a frame or shell from the file, by the field of its overwrite table; none when it has
     /// another section or its design another code since.</summary>
-    public static Dictionary<string, string> DesignedValues(string guid, LineAssign a, string table) =>
-        Designed.TryGetValue(guid, out var kept) && kept.Split('\n') is [var section, var of, .. var values] && section == (a.Section ?? "") && of.Equals(table, StringComparison.OrdinalIgnoreCase)
+    public static Dictionary<string, string> DesignedValues(string guid, string? its, string table) =>
+        Designed.TryGetValue(guid, out var kept) && kept.Split('\n') is [var section, var of, .. var values] && section == (its ?? "") && of.Equals(table, StringComparison.OrdinalIgnoreCase)
             ? values.Where(v => v.Contains('=')).ToDictionary(v => v[..v.IndexOf('=')], v => v[(v.IndexOf('=') + 1)..]) : [];
 
     // What ETABS worked out for an object itself, for its Information form: a frame's automatic end offsets as shares of its length (the file
@@ -429,6 +429,10 @@ public static partial class EdbModel
             if (d.Field("CShrDes")!.Number is (-1 or -2) and var shear) row["CShrDes"] = shear == -2 ? "Yes" : "No";
             if (d.Field("DesignSect")!.Number is < 0 and var at && -at <= shells.Count) row["DesignSect"] = shells[(int)-at - 1];
             if (d.Field("LongBarLayer")!.Number is < 0 and var layers) row["LongBarLayer"] = N(-layers);
+            // The covers, layers and section the program took itself are kept for the form, as a frame's are (20 mm and 2 layers on S2, F58, 2027-01-02).
+            var own = AssignTables.ShellPlaced[..4].Where(k => d.Field(k)!.Double > 0).Select(k => k + "=" + N(d.Field(k)!.Double)).ToList();
+            if (d.Field("LongBarLayer")!.Number is > 0 and var its) own.Add("LongBarLayer=" + N(its));
+            DesignedKeep(shell.Field("Guid")?.Text, a.Section, AssignTables.ShellOverwrites + ProgramForms.Code(model, "shell"), own);
             if (row.Count > 0) AssignTables.Set(a, new Dictionary<string, List<Dictionary<string, string>>> { [AssignTables.ShellOverwrites + ProgramForms.Code(model, "shell")] = [row] });
         }
 

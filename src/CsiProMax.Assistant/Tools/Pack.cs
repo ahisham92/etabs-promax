@@ -200,6 +200,9 @@ public static class Pack
     public static Action<string>? Reading { get; set; }
 
     /// <summary>Where a pack's time goes: each step and each table read, in milliseconds, for the manifest and the trace.</summary>
+    /// <summary>The step of the pack last finished, for the lines that say how much memory is held when (EngineRun).</summary>
+    internal static volatile string Doing = "";
+
     private sealed class Timing
     {
         private readonly System.Diagnostics.Stopwatch _all = System.Diagnostics.Stopwatch.StartNew();
@@ -221,7 +224,7 @@ public static class Pack
             return o;
         }
 
-        public void Step(string name) { _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
+        public void Step(string name) { Doing = "after " + name; _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
 
         public TableData Read(ICsiLink e, TableName t, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
@@ -924,7 +927,7 @@ public static class Pack
         var table = new JsonObject
         {
             ["name"] = name, ["fields"] = Texts(data.Fields),
-            ["rows"] = new JsonArray(data.Rows.Take(most).Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+            ["rows"] = PackRows.Of(data.Rows, most),
         };
         if (from is not null) table["from"] = from;
         if (data.Rows.Count > most)
@@ -1035,7 +1038,8 @@ public static class Pack
         return [.. tables.Select(t => t.Key).Where(t => !before.Contains(t))];
     }
 
-    /// <summary>SAP2000's interaction surfaces of its designed concrete columns, for the Interaction window of a column's design details: kN and m, eight figures.</summary>
+    /// <summary>The interaction surfaces of the designed concrete columns, for the Interaction window of a column's design details: kN and m, nine figures.
+    /// Each list is kept as the text it is written as, not a node a number: a section has 19,008 (low memory, Ahmed 2027-01-02).</summary>
     internal static void AddSurfaces(IReadOnlyList<ProgramFiles.SapInteractionSurface> found, JsonObject content)
     {
         if (found.Count == 0) return;
@@ -1048,7 +1052,7 @@ public static class Pack
             };
         content["surfaces"] = all;
 
-        static JsonArray List(double[] values) => new([.. values.Select(v => (JsonNode)(Math.Abs(v) < 1e-9 ? 0 : double.Parse(v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)))]);
+        static JsonNode List(double[] values) => JsonNode.Parse("[" + string.Join(",", values.Select(v => Math.Abs(v) < 1e-9 ? "0" : v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture))) + "]")!;
     }
 
     /// <summary>What to do in the program to have a family's results in the next pack.</summary>
@@ -1165,7 +1169,8 @@ public static class Pack
         foreach (var part in parts.OrderBy(p => p["part"]!.GetValue<int>()))
             if (tables[part["name"]!.GetValue<string>()] is JsonObject whole && whole["rows"] is JsonArray into && part["rows"] is JsonArray more)
             {
-                foreach (var row in more.ToList()) { more.Remove(row); into.Add(row); }
+                var moved = more.ToList(); more.Clear();
+                foreach (var row in moved) into.Add(row);
                 whole.Remove("parts");
             }
         content["tables"] = tables;
@@ -1288,16 +1293,22 @@ public static class Pack
         foreach (var (name, node) in all)
         {
             if (node is not JsonObject t || t["rows"] is not JsonArray rows || rows.Count <= PartRows) { tables[name] = node?.DeepClone(); continue; }
-            var head = new JsonObject();
-            foreach (var (k, v) in t) if (k != "rows") head[k] = v?.DeepClone();
-            head["rows"] = new JsonArray(Enumerable.Range(0, PartRows).Select(i => rows[i]?.DeepClone()).ToArray());
-            head["rows_total"] = rows.Count;
-            head["parts"] = (rows.Count + PartRows - 1) / PartRows;
-            head["whole_in_pack"] = true;
-            tables[name] = head;
+            tables[name] = FirstPart(t, rows);
         }
         shown["tables"] = tables;
         return shown;
+    }
+
+    /// <summary>A long table's first rows, with how many there are and that the whole of it is in the .cpmx.</summary>
+    internal static JsonObject FirstPart(JsonObject t, JsonArray rows)
+    {
+        var head = new JsonObject();
+        foreach (var (k, v) in t) if (k != "rows") head[k] = v?.DeepClone();
+        head["rows"] = new JsonArray(Enumerable.Range(0, Math.Min(PartRows, rows.Count)).Select(i => rows[i]?.DeepClone()).ToArray());
+        head["rows_total"] = rows.Count;
+        head["parts"] = (rows.Count + PartRows - 1) / PartRows;
+        head["whole_in_pack"] = true;
+        return head;
     }
 
     /// <summary>Writes the Viewer page of <paramref name="content"/> to <paramref name="file"/>, streamed.</summary>
@@ -1305,6 +1316,35 @@ public static class Pack
     {
         using var f = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
         WriteViewerHtml(f, content);
+    }
+
+    /// <summary>
+    /// The page with its script asked for apart (<see cref="PageScript"/>): inside the page, its 7 MB stood in the browser twice, in two bytes a letter for
+    /// the few letters past Latin in it; apart it is one text of one byte a letter, 22 MB less in every Engine window (memory of 0.5.4, 2027-01-02).
+    /// </summary>
+    public static string ScriptApart(string html)
+    {
+        var (start, end) = MainScript(html);
+        return start < 0 ? html : string.Concat(html.AsSpan(0, start), "<script src=\"page.js\">", html.AsSpan(end));
+    }
+
+    /// <summary>The page's own script, in Latin letters only (a letter past them is written as its number).</summary>
+    public static byte[] PageScript()
+    {
+        var html = Page();
+        var (start, end) = MainScript(html);
+        if (start < 0) return [];
+        var script = html.AsSpan(start + "<script>".Length, end - start - "<script>".Length);
+        var to = new MemoryStream(script.Length + 4096);
+        foreach (var c in script) if (c < 256) to.WriteByte((byte)c); else to.Write(Encoding.ASCII.GetBytes("\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture)));
+        return to.ToArray();
+    }
+
+    // The first script element without a word of its own; the pack before it has no "<" in it.
+    private static (int Start, int End) MainScript(string html)
+    {
+        var start = html.IndexOf("<script>", StringComparison.Ordinal);
+        return start < 0 ? (-1, -1) : (start, html.IndexOf("</script>", start, StringComparison.Ordinal));
     }
 
     /// <summary>

@@ -282,7 +282,8 @@ public static class DefineTools
             tables[name] = new JsonObject
             {
                 ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
-                ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
+                // ETABS's panel zones are the model's own lines, so the form lists the ones of the file as well as those it made.
+                ["rows"] = new JsonArray((m.Target == ProgramOptions.Etabs && name is PanelZoneDefs.Table or PanelZoneDefs.NonlinearTable ? PanelZoneDefs.Rows(m, name) : m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
         // The hinges ETABS made for walls, as its file has them (Show Generated Props), and the walls it has made none for yet.
         if (GeneratedHinges.Current(m) is { Count: > 0 } made)

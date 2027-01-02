@@ -52,6 +52,7 @@ public static partial class EdbModel
         new("LINE ASSIGNS", "LINEASSIGN", "AUTOMESH MESHATINTERSECTIONS", "S_FrameAutoMesh", "field 0", "1 YES (both: no file has them apart)"),
         new("LINE ASSIGNS", "LINEASSIGN", "FLOORMESH", "Frame", "field 123, field 124; formats to 16: 115, 116", "the first 1 when the option is given (OW00 to OW47's .e2k), the second 1 Yes, 0 No"),
         new("LINE ASSIGNS", "LINEASSIGN", "COLSPLICEOVERWRITE", "Frame", "ColumnSplice, ColumnSpliceHeight", "1 from the preferences (not written), 2 None, 3 At Height with the height"),
+        new("LINE ASSIGNS", "LINEASSIGN", "NPCLEARLENGTH NPSTARTRD", "Frame", "the 16 bytes after the first four of field 22", "the relative distance, then the clear length; 0 by default (forms-054, N3)"),
         new("LINE ASSIGNS", "LINEASSIGN", "OFFSETSYS", "FrameOffset", "the record", "LOCAL when there, on a line of its own"),
         new("AREA ASSIGNS", "AREAASSIGN", "area story", "Shell", "AreaBay, Story, BayList", "BayList 1 panel, 2 floor, 4 null area"),
         new("AREA ASSIGNS", "AREAASSIGN", "OPENING", "Shell", "Opening", "1 Yes, and nothing else is written"),
@@ -527,6 +528,7 @@ public static partial class EdbModel
                         if (I(mesh, 3) == 1) words.AddRange(["MESHMINSEGMENTS", Q("YES"), "MINMESHSEGMENTS", Whole(I(mesh, 5))]);
                     }
                     if (EdbEdits.InFloorMesh(f) is { } inMesh) words.AddRange([AssignTables.FloorMeshWord, Q(inMesh ? "Yes" : "No")]);
+                    if (EdbEdits.NonprismaticParameters(f) is var (clear, start) && clear != 0) words.AddRange(["NPCLEARLENGTH", N(clear), "NPSTARTRD", N(start)]);
                     switch (f.Field("ColumnSplice")!.Number)
                     {
                         case 2: words.AddRange(["COLSPLICEOVERWRITE", Q("None")]); break;
