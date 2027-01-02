@@ -158,6 +158,7 @@ public static class SapOlderRecords
                 }
             }
             owner = cls;
+            if (cls == "SECTIONARRAY") Moduli(v, items);
             if (cls == "S_Hinge" && (file ?? format) == 3 && items is [{ Pad: 32, Bytes: { Length: 56 } place } spot, ..] && place.AsSpan(24).ContainsAnyExcept((byte)0))
             {
                 if (!RelativeHinge(place.AsSpan(24))) Missing("this file's version of SAP2000 has no place for a hinge's distance given as a length, nor for a hinge length of its own"); // SAP2000 itself
@@ -243,6 +244,19 @@ public static class SapOlderRecords
         foreach (var at in new[] { 11, 17 }) end[at].Number = 2;
         foreach (var at in new[] { 12, 13, 14, 15, 23, 24, 25 }) end[at].Bytes = BitConverter.GetBytes(1.0);
         end[16].Number = -5;
+    }
+
+    /// <summary>A frame section of SAP2000 20 to 23 keeps one elastic modulus each way beside the two of today: the smaller of top and bottom, left and right. A section
+    /// the Engine adds or changes had none there, or those of the section it was made from (2027-01-02).</summary>
+    static void Moduli(Value section, List<Value> items)
+    {
+        if (items.Find(i => i.After is [{ Name: "S33" }, { Name: "S22" }]) is not { After: { } own }) return;
+        foreach (var (at, one, two) in new[] { (0, "S33Top", "S33Bot"), (1, "S22Left", "S22Right") })
+        {
+            if (section.Field(one) is not { Bytes.Length: 8 } a || section.Field(two) is not { Bytes.Length: 8 } b || !(a.Double > 0 && b.Double > 0)) continue;
+            var had = own[at].Bytes.Length == 8 ? own[at].Double : 0;
+            if (Math.Abs(had - a.Double) > 1e-9 * a.Double && Math.Abs(had - b.Double) > 1e-9 * b.Double) own[at].Bytes = BitConverter.GetBytes(Math.Min(a.Double, b.Double));
+        }
     }
 
     /// <summary>A hinge's results end with three numbers in 20.1, 0 before a run. SAP2000 26.3 stops at a list that isn't there ("Unknown version encountered", 2027-01-02).</summary>

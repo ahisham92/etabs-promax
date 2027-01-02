@@ -72,6 +72,10 @@ static class OlderVersionTests
                     Check(up.Items![1].Bytes.SequenceEqual(made[20..]), "the newest's bytes");
                     Check(Written(SapOlderRecords.Down(up, layouts, 2001)).SequenceEqual(old), "back as it was");
                 }
+            // SAP2000 26.3 stops at a hinge's results without their last three numbers.
+            Value Nothing() => new() { Kind = RecordLayouts.Kind.List };
+            var results = new Value { Kind = RecordLayouts.Kind.Record, Class = "S_FrameHingeResult", Format = 3, Items = [Nothing(), Nothing(), Nothing(), Nothing(), new() { Kind = RecordLayouts.Kind.Raw, Bytes = new byte[28] }] };
+            Check(Written(SapOlderRecords.Down(results, layouts, 2001)).SequenceEqual((byte[])[.. Mark("S_FrameHingeResult", 2), .. new byte[32], 1, .. I(3), .. new byte[24]]), "a new hinge's results");
         });
         // Areas 1 and 4 deleted took the bar sizes of 1 and 4 square inches with them, as both have a column "Area" (a CSI example with joints by radius and angle, 2027-01-02).
         yield return ("a bar size's or a section's Area is a size, not SAP2000's area of that number (2027-01-02)", () =>
