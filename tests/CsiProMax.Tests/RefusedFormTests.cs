@@ -101,6 +101,16 @@ static class RefusedFormTests
             var theirs = etabs.Split('\n').Select(Plain).ToList();
             Check(ours.SequenceEqual(theirs), "not ETABS's lines: " + string.Join(" / ", ours.Except(theirs)) + " in place of " + string.Join(" / ", theirs.Except(ours)));
         });
+        yield return ("refused forms: a link whose .e2k lines hold more than the form reads says so", () =>
+        {
+            var m = CsiProMax.E2k.E2kReader.Read(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", "etabs23-forms-scratch.e2k")));
+            var more = string.Join(" ", PropertyDefs.Links(m).Where(l => PropertyDefs.LinkSaysMore(m, l.Name)).Select(l => l.Name));
+            foreach (var name in new[] { "LGap", "LWen", "LRubber", "LMLE" }) if (!more.Split(' ').Contains(name)) throw new Exception($"{name} is not in {more}");
+            PropertyDefs.SetLink(m, "CPM-L", "GAP", new Dictionary<string, (double, double)> { ["U1"] = (5, 1), ["R2"] = (3, 0) });
+            if (PropertyDefs.LinkSaysMore(m, "CPM-L")) throw new Exception("a link the Engine wrote is said to hold more");
+            PropertyDefs.SetLink(m, "CPM-M", "LINEAR", new Dictionary<string, (double, double)> { ["U1"] = (5, 1) });
+            if (PropertyDefs.LinkSaysMore(m, "CPM-M")) throw new Exception("a linear link the Engine wrote is said to hold more");
+        });
         foreach (var word in new[] { "TYPE13", "TRIPLE PENDULUM ISOLATOR" })
         yield return ($"refused forms: a link of a type the Engine does not read stays as the file has it ({word})", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
         {

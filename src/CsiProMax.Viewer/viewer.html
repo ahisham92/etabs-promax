@@ -36966,6 +36966,8 @@ async function etaLinks() {
     return st;
   };
   const one = (n, copy) => {
+    // Nor is a link of an .e2k shown without the values only its text lines hold (a gap's stiffness and opening): OK would take them out.
+    if (n && (pd.links.find(x => x.name === n) || {}).says_more && !etaLinkTypes.some(t => T(etaLinkTable(t)).some(r => r.Name === n))) { const t = `Link property ${n} has values in the text file that this form does not read yet. They are kept as they are; change them in Edit > Model Text or in the program itself.`, on = [...document.querySelectorAll(".dlg")].pop(); if (on) formError(on, t); return hmSay(t, true); }
     // A type the Engine does not read from the file yet is not shown as Linear with default values (2027-01-02).
     if (n && ((pd.links.find(x => x.name === n) || {}).type || "LINEAR").toUpperCase() in etaLinkFromEngine === false) { const t = `Link property ${n} is of a type the Engine does not read from the file yet. Its values are kept in the file as they are; change them in the program itself.`, on = [...document.querySelectorAll(".dlg")].pop(); if (on) formError(on, t); return hmSay(t, true); }
     const st = n ? load(n) : {type: "Linear", gen: {}, dofs: {}, lin: {}, acc: null}, was = n && !copy ? st.type : null, u = hmU(), G = st.gen;

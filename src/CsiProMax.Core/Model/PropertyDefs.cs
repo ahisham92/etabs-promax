@@ -839,6 +839,13 @@ public static class PropertyDefs
     public static string? UnreadLink(StructuralModel m, string name) => Links(m).Find(l => l.Name == name) is { } l && !LinkTypes.Contains(l.Type, StringComparer.OrdinalIgnoreCase)
         ? $"Link property {name} is of a type the Engine does not read from the file yet, so its values are kept in the file as they are and nothing of it is changed here. Change it in the program itself." : null;
 
+    /// <summary>Whether a link's text lines say more than the Engine reads from them (a gap's stiffness and opening, points, mass, a fixed direction,
+    /// a coupled term): OK in the form would write the link again without it (2027-01-02), so the form leaves such a link alone.</summary>
+    public static bool LinkSaysMore(StructuralModel m, string name) => m.Passthrough.Where(r => r.Heading == LinkHeading).SelectMany(r => r.Lines).Select(Tokenize)
+        .Any(t => t.Count >= 2 && t[0].StartsWith("LINKPROP", StringComparison.Ordinal) && Unquote(t[1]) == name && (t[0] != "LINKPROP"
+            || Enumerable.Range(1, Math.Max(0, (t.Count - 1) / 2)).Select(i => t[2 * i].ToUpperInvariant()).Any(k => k is not ("TYPE" or "DOF" or "KE" or "CE")
+                && !(k.Length > 2 && LinkDofs.Contains(k[..2]) && k[2..] is ("STIFF" or "DAMP")))));
+
     public static List<LinkDef> Links(StructuralModel m)
     {
         var list = new List<LinkDef>();
