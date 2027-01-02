@@ -77,6 +77,8 @@ public sealed class Value
 
     /// <summary>The number the file itself gives the record, when it is newer than any known and was read as <see cref="Format"/>.</summary>
     public int? FileFormat { get => Rare?.FileFormat; init { if (value is not null) Own().FileFormat = value; } }
+    /// <summary>Gives a record made here the number its file writes it with.</summary>
+    internal void WriteAs(int format) => Own().FileFormat = format;
 
     /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
     /// list, table or record is not there (the program wrote 0).</summary>
@@ -180,6 +182,9 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
     bool designed;
 
+    /// <summary>Takes every class and the format number the file has it in, when it is given.</summary>
+    internal HashSet<(string Class, int Format)>? Seen { get; init; }
+
     /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
     public Value ReadSection(int section, int start, int end)
@@ -272,7 +277,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
 
     RecordReader Copy()
     {
-        var copy = new RecordReader(data, layouts, version) { lastIf = lastIf, lastResults = lastResults, designed = designed };
+        var copy = new RecordReader(data, layouts, version) { Seen = Seen, lastIf = lastIf, lastResults = lastResults, designed = designed };
         if (owners.TryPeek(out var owner)) copy.owners.Push(owner);
         return copy;
     }
@@ -390,6 +395,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
+                Seen?.Add((guid, own ?? format));
                 if (layouts.Stands(GuidLayout(guid), format, version) is { } newest) (own, format) = (own ?? format, newest);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, FileFormat = own, Items = fields });
                 return at;
@@ -485,6 +491,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
+                Seen?.Add((cls, own ?? format));
                 // An older ETABS file's record, its fields now at ETABS 23.2's places (RecordLayouts.Stands).
                 if (layouts.Stands(cls, format, version) is { } newest && ReferenceEquals(layout, layouts.Of(cls, format, version))) (own, format) = (own ?? format, newest);
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
@@ -528,7 +535,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // The byte named Results two before that one says the same when the Run designed them and no overwrite is the user's
                 // (DE8-16, CW1-10 and CW2-17 of 2026-12-31: 13, 12 and 12 beams; such a file could not be opened).
                 // After a record named by a GUID, only when there is none (a SAP2000 area with no concrete shell design, DM of 2027-01-01).
-                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 } or { Kind: Kind.GuidRecord, Class: NothingObject })
+                // After a text, only when it names something: a SAP2000 26.0 area whose concrete shell design is a GUID, not ~NothingObject~ (2027-01-02).
+                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 } or { Kind: Kind.GuidRecord, Class: NothingObject } or { Kind: Kind.Text, Text: not NothingObject })
                     && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }])
                     && !(output is [.., { Kind: Kind.Byte, Name: "Results", Number: 1 }, { Kind: Kind.Byte }, { Kind: Kind.Byte }, { Kind: Kind.List }]))
                 {
@@ -578,9 +586,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.Since or Kind.Before:
             {
-                if ((version >= f.Size) != (f.Kind == Kind.Since)) return at;
+                var there = !layouts.Standing || version >= RecordLayouts.NewestEtabs || RecordLayouts.NewestEtabs >= f.Size == (f.Kind == Kind.Since);
+                if ((version >= f.Size) != (f.Kind == Kind.Since))
+                {
+                    // An older file seen at 23.2's places: the place of a field it has not is held, so the ones after it are where 23.2's are.
+                    if (layouts.Standing && version < RecordLayouts.NewestEtabs && there) output.Add(new Value { Kind = Kind.Group, Name = f.Name, Absent = true });
+                    return at;
+                }
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                if (!there && output.Count > 0) { (output[^1].After ??= []).Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields }); return at; }
                 output.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields });
                 return at;
             }
@@ -679,7 +694,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         {
             // Nothing is dropped silently: a value put where this version has no place for one is refused.
             if (value.Number != 0 || value.Class is not null || value.Items is { Count: > 0 } || value.Bytes.Any(b => b != 0))
-                throw new InvalidDataException($"This version's file has no place for {value.Name ?? "a value"}; it was not written.");
+                throw new InvalidDataException($"This version's file has no place for {value.Name ?? value.Class ?? $"a value ({value.Kind}, {value.Number})"}; it was not written.");
         }
         else WriteHere(value, output);
         foreach (var v in value.After ?? []) Write(v, output);
@@ -828,13 +843,15 @@ public static class RecordCoverage
         catch (InvalidDataException) { return (false, reader.Reached); }
     }
 
-    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
+    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts) => Check(file, layouts, null);
+
+    internal static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts, HashSet<(string, int)>? seen)
     {
         // A file with no section table (SAP2000 up to at least 24, ETABS 16) is one section: all the data after the
         // three header texts (51 bytes), read by the layouts' Section@1 line.
         var starts = file.Sections ?? [51];
         var results = new List<SectionResult>();
-        var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
+        var reader = new RecordReader(file.Data, layouts, FormatVersion(file)) { Seen = seen };
         for (var i = 0; i < starts.Length; i++)
         {
             var start = (int)starts[i];

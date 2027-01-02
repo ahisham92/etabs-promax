@@ -48,7 +48,8 @@ public static class SafeVersions
     static readonly Dictionary<string, int[]> WrittenOf = new(StringComparer.OrdinalIgnoreCase)
     {
         ["SAFE"] = [1916, 2001, 2301, 2305],
-        ["ETABS"] = [1914, 2001, 2120, 2301, 2305], // ETABS itself
+        // Every version, each in its own records (Ahmed 2027-01-02: "save to the version it is"): RecordLayouts.Stands.
+        ["ETABS"] = [1914, 1916, 1918, 2001, 2004, 2103, 2105, 2120, 2121, 2205, 2206, 2240, 2250, 2300, 2301, 2302, 2305], // ETABS itself
         ["SAP2000"] = [2001, 2100, 2105, 2211, 2300, 2301, 2303, 2400, 2401, 2403, 2404, 2405, 2510, 2511, 2513, 2514, 2621, 2622], // each in its own records (SapOlderRecords)
     };
 
@@ -71,7 +72,7 @@ public static class SafeVersions
 
     /// <summary>Why the Engine does not change this file, or null when it does.</summary>
     public static string? NotWritten(ProgramFile file) =>
-        Program(file) is not { } program || Own(file) is not { } own || file.ReadAs is null && WrittenOf[program].Contains(own) ? null
+        Program(file) is not { } program || Own(file) is not { } own || (file.ReadAs is null || program == "ETABS" && file.Layouts is null) && WrittenOf[program].Contains(own) ? null
             : $"the Engine reads {program} {Name(file)}'s own file but does not write it yet: no file {program} {Name(file)} itself saved after a change proves how it keeps one. Save As writes its text file instead";
 
     /// <summary>The version a file is read by when it is not its own, as its header would say it ("20.01"); null for its own.</summary>
