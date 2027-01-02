@@ -20,16 +20,34 @@ public static partial class ModelOps
     /// <param name="areasFirst">A label both a frame and an area have on the story is the area's: SAP2000 numbers frames
     /// and areas apart, so frame 62 and area 62 are both on P01 (replace_floors picked the frame, 0.4.113 SAP2000 report
     /// bug 14, Ehab 2026-12-07). A command that works on areas only says so.</param>
+    /// <remarks>A name may say its kind, area:1@Story1 or frame:1@Story1: a frame 1 and an area 1 on one story are two objects,
+    /// and every command that took both kinds by label@story took the frame (found with the numbers new objects get, 2027-01-02).</remarks>
     public static Obj Find(StructuralModel m, string name, bool areasFirst = false)
     {
         var at = name.LastIndexOf('@');
         if (at <= 0) throw new ArgumentException($"'{name}' is not label@story.");
-        var (label, story) = (name[..at], name[(at + 1)..]);
+        var (kind, plain) = KindOf(m, name);
+        if (kind.Length > 0) at = plain.LastIndexOf('@');
+        var (label, story) = (plain[..at], plain[(at + 1)..]);
+        if (kind.Length > 0) return (kind == "frame" ? m.LineOn(label, story) is not null : m.AreaOn(label, story) is not null) ? new Obj(kind == "frame", label, story) : throw new ArgumentException($"There is no {(kind == "frame" ? "frame" : "slab or wall")} {plain}.");
         if (areasFirst && m.AreaOn(label, story) is not null) return new Obj(false, label, story);
         if (m.LineOn(label, story) is not null) return new Obj(true, label, story);
         if (m.AreaOn(label, story) is not null) return new Obj(false, label, story);
         throw new ArgumentException($"There is no frame, slab or wall {name}.");
     }
+
+    /// <summary>The kind a name says before its label ("frame", "area"; none is ""), and the name without it. A label the model has
+    /// as it is written stays whole.</summary>
+    public static (string Kind, string Name) KindOf(StructuralModel m, string name)
+    {
+        foreach (var kind in new[] { "area", "frame" })
+            if (name.StartsWith(kind + ":", StringComparison.OrdinalIgnoreCase) && name.LastIndexOf('@') is var at && at > kind.Length + 1
+                && m.LineOn(name[..at], name[(at + 1)..]) is null && m.AreaOn(name[..at], name[(at + 1)..]) is null) return (kind, name[(kind.Length + 1)..]);
+        return ("", name);
+    }
+
+    /// <summary>An object's name as an answer gives it: with its kind where a frame has the same one on that story.</summary>
+    public static string NameOf(StructuralModel m, Obj o) => !o.Line && m.LineOn(o.Label, o.Story) is not null ? "area:" + o : o.ToString();
 
     private static T Clone<T>(T x) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(x))!;
 
@@ -152,6 +170,11 @@ public static partial class ModelOps
         return CopyMapped(m, o, m.Stories[to].Name, false, (p, below) => m.PointAt(p.X + dx, p.Y + dy, m.Elevation(to - below) - (m.Elevation(from - below) - p.Below + dz)));
     }
 
+    /// <summary>Whether an end or corner of the object stands at (x, y) in plan.</summary>
+    public static bool HasCorner(StructuralModel m, Obj o, double x, double y) =>
+        (o.Line ? [m.Line(o.Label)!.PointI, m.Line(o.Label)!.PointJ] : (IEnumerable<string>)m.Area(o.Label)!.PointNames)
+        .Any(n => m.Point(n) is { } p && Math.Abs(p.X - x) <= ModelEdit.Tolerance * 10 && Math.Abs(p.Y - y) <= ModelEdit.Tolerance * 10);
+
     /// <summary>
     /// Draw > Reshape Object: moves the corners or ends of one object that stand at (fromX, fromY) in plan to
     /// (toX, toY), on its own story only, keeping its section, assignments, loads and hinges. A column moves whole
@@ -162,7 +185,7 @@ public static partial class ModelOps
         if (Math.Abs(fromX - toX) < ModelEdit.Tolerance && Math.Abs(fromY - toY) < ModelEdit.Tolerance) throw new ArgumentException("Give a new place for the point: it is where it was.");
         var names = o.Line ? new List<string> { m.Line(o.Label)!.PointI, m.Line(o.Label)!.PointJ } : m.Area(o.Label)!.PointNames;
         bool At(PlanPoint p) => Math.Abs(p.X - fromX) <= ModelEdit.Tolerance * 10 && Math.Abs(p.Y - fromY) <= ModelEdit.Tolerance * 10;
-        if (!names.Select(n => m.Point(n)).Any(p => p is not null && At(p))) throw new ArgumentException($"{o} has no end or corner at ({fromX}, {fromY}).");
+        if (!HasCorner(m, o, fromX, fromY)) throw new ArgumentException($"{o} has no end or corner at ({fromX}, {fromY}).");
         // An object on its own story only (every SAP2000 frame and area is) keeps its label: its end or corner goes to the
         // new place, as SAP2000's Align Points and Move keep the object's name (S00 align_joints, button test qc-1715,
         // 2026-12-06: the beams were drawn again as B3_Story1 ... and their one-end releases could not go into the .SDB).

@@ -24125,7 +24125,7 @@ async function eteTrim(d, mode, close) {
     if (names.length < 2) { formError(d, `Select what to ${mode} (a frame and the joint at the end to ${mode}${program === "sap2000" ? "" : ", a design strip or a tendon"}) and the frames or shells to ${mode} it to.`); return; }
     return eteApply(d, "align_joints", {mode, objects: names.slice(0, -1), boundary: names[names.length - 1]}, close, () => { sel.clear(); selChanged(); });
   }
-  return eteApply(d, "align_joints", {mode, objects: [...names, ...shells], ends: ends.map(e => e.slice(0, 3)), strips, tendons: tends}, close, j => {
+  return eteApply(d, "align_joints", {mode, objects: [...names, ...shells.map(n => hmEditName({type: "a", name: n}))], ends: ends.map(e => e.slice(0, 3)), strips, tendons: tends}, close, j => {
     sel.clear(); selJ.clear(); selChanged(); const off = (j.result || {}).off_level || []; if (off.length) hmSay(`Not changed, because the new end would be between two levels: ${off.join(", ")}.`, true); });
 }
 function eteExtrude(what) {
@@ -24232,7 +24232,7 @@ function eteDivShells() {
   async function go(d, close) {
     // Walls and ramps drawn over several stories stay one object; this breaks each at the story levels between.
     if (q(d, "[name=dsO]:checked").value === "lv") {
-      const objects = [...sel].map(objOf).filter(o => o && o.type === "a").map(fullName);
+      const objects = [...sel].map(objOf).filter(o => o && o.type === "a").map(o => hmEditName({...o, name: fullName(o)}));
       if (!objects.length) { formError(d, "Select the walls or ramps to divide."); return; }
       return eteApply(d, "divide_frames", {objects, levels: true}, close, () => { sel.clear(); selChanged(); });
     }
@@ -24430,7 +24430,7 @@ async function eteShellEdit(a) {
   }
   if (a === "wallOpenings") {
     if (!walls.length) return hmSay("Select the walls to divide.", true);
-    return eteApply(null, "divide_walls_for_openings", {objects: walls}, false, () => { sel.clear(); selChanged(); });
+    return eteApply(null, "divide_walls_for_openings", {objects: walls.map(n => hmEditName({type: "a", name: n}))}, false, () => { sel.clear(); selChanged(); });
   }
 }
 // Add to Model from Template, Interactive Database and the curve types: first versions here; the thread that builds
@@ -25053,6 +25053,14 @@ async function modelAct(a) {
   }
 }
 const hmSelected = t => (pdKind.last = t === "a" ? "area" : "frame", [...sel].map(objOf).filter(o => o && o.type === t && !o.other).map(o => o.name));
+// An object's name for the tools that take frames and areas together: SAP2000 numbers each kind apart, so an area whose
+// name a frame has too says its kind (area:1@Story1); without it the tool took the frame (2027-01-02).
+const hmEditName = o => {
+  if (o.type !== "a" || o.other) return o.name;
+  if (hmEditName.of !== frames || hmEditName.n !== frames.length) { hmEditName.of = frames; hmEditName.n = frames.length; hmEditName.set = new Set(frames.filter(f => !f.other).map(f => f.name)); }
+  return hmEditName.set.has(o.name) ? "area:" + o.name : o.name;
+};
+const hmSelectedAreas = () => hmSelected("a").map(n => hmEditName({type: "a", name: n}));
 // The selected SAP2000 cables, tendons, solids or links (each once, a solid picked by any face).
 const sapOtherSelected = kind => [...new Set([...sel].map(objOf).filter(o => o && o.other === kind).map(o => o.name))];
 async function hmDelete() {
@@ -25072,7 +25080,7 @@ async function hmDelete() {
 }
 
 // ---- Edit: Replicate, Move and Divide Frames, as ETABS's Edit menu has them, on the selected objects ----
-const hmEditObjects = () => [...hmSelected("f"), ...hmSelected("a")];
+const hmEditObjects = () => [...hmSelected("f"), ...hmSelectedAreas()];
 async function hmReplicate() {
   const objects = hmEditObjects(); if (!objects.length) return hmSay("Select the objects to replicate first.", true);
   const all = stories.slice(1).map(s => s.name);
@@ -26727,7 +26735,7 @@ async function hmSapAssignGroups() {
       if (!picked.length) { formError(d, "Pick a group."); return false; }
       for (const g of picked) {
         let first = true;
-        for (const [objects, joints, kind] of [[[...fr, ...ar], false], [jt, true], ...others]) {
+        for (const [objects, joints, kind] of [[hmEditObjects(), false], [jt, true], ...others]) {
           if (!objects.length) continue;
           const j = await hmRun("assign_group_data", {group: g, objects, joints, ...(kind ? {kind} : {}), remove: o === "delete", replace: o === "replace" && first}, true);
           if (!j.ok) { hmSay(j.error, true); return false; }
@@ -26832,7 +26840,7 @@ async function sapDoPasteFrame(c, d, picked, gpick) {
   let j = {ok: true};
   if (has("section") && o.section) { j = await hmRun("set_section", {frames: to, section: o.section}, true); if (!j.ok) return hmSay(j.error, true); }
   if (Object.keys(args).length > 2 || Object.keys(tables).length) { j = await hmRun("assign_frame_data", args, true); if (!j.ok) return sapDone(j); }
-  if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
+  if (types.length) { j = await hmRun("paste_object_loads", {from: c.kind === "a" ? hmEditName({type: "a", name: c.from}) : c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
   if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
@@ -26906,8 +26914,8 @@ async function sapDoPasteOther(kind, c, d, picked, gpick) {
     const cs = (xd.constraints || []).filter(x => (x.joints || []).some(n => etsLabel(n) === from)).map(x => x.name);
     for (const name of cs.length ? cs : [""]) { j = await hmRun("assign_joint_constraint", {objects: to, constraint: name}, true); if (!j.ok) return sapDone(j); }
   }
-  if (types.length) { j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
-  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: to, joints: kind === "j", ...(cfg.own ? {kind: cfg.own} : {})}, true); if (!j.ok) return sapDone(j); }
+  if (types.length) { j = await hmRun("paste_object_loads", {from: c.kind === "a" ? hmEditName({type: "a", name: c.from}) : c.from, objects: to, types}, true); if (!j.ok) return sapDone(j); }
+  if (q(d, "#pG").checked) for (const g of gpick) { j = await hmRun("assign_group_data", {group: g, objects: kind === "a" ? hmSelectedAreas() : to, joints: kind === "j", ...(cfg.own ? {kind: cfg.own} : {})}, true); if (!j.ok) return sapDone(j); }
   sapDone(j);
 }
 Object.assign(hmSapAssignForms, {fPath: () => sapAssignPath(), updateHinges: () => hmSay("The generated hinge properties follow their hinge properties and sections: SAP2000 makes them again as it takes the model in."), jPatterns: () => hmSapAssignJointPatterns(), group: () => hmSapAssignGroups(), clearDisplay: () => hmSapClearAssignDisplay(), copy: () => hmSapCopyAssigns(), paste: () => hmSapPasteAssigns(),
@@ -27281,7 +27289,7 @@ async function etaAssignGroup() {
       if (!picked.length) { formError(d, "Pick a group."); return false; }
       for (const g of picked) {
         let first = true;
-        for (const [objects, joints] of [[[...fr, ...ar], false], [jt, true]]) {
+        for (const [objects, joints] of [[hmEditObjects(), false], [jt, true]]) {
           if (!objects.length) continue;
           const j = await hmRun("assign_group_data", {group: g, objects, joints, remove: o === "delete", replace: o === "replace" && first}, true);
           if (!j.ok) { hmSay(j.error, true); return false; }
@@ -27396,7 +27404,7 @@ async function etaDoPaste(kind, c, keys) {
   if (j && j.ok && Object.keys(ps).length && kind !== "j") j = await hmRun("assign_pier_spandrel_data", {objects: to, ...ps}, true);
   // The loads ticked, each kept exactly as the copied object has it (paste_object_loads), in every load pattern.
   const types = keys.filter(k => k.startsWith("load:")).flatMap(k => etaLoadTypes[k.slice(5)] || []);
-  if (j && j.ok && types.length) j = await hmRun("paste_object_loads", {from: c.from, objects: to, types}, true);
+  if (j && j.ok && types.length) j = await hmRun("paste_object_loads", {from: c.kind === "a" ? hmEditName({type: "a", name: c.from}) : c.from, objects: to, types}, true);
   etaDone(j || {ok: true});
 }
 const etaLoadTypes = {joint_force: ["FORCE"], joint_displacement: ["GROUNDDISP"], joint_temperature: ["TEMP"], frame_point: ["POINTF", "POINTM"], frame_uniform: ["UNIFF", "UNIFM"], frame_trapezoid: ["TRAPF", "TRAPM"],
@@ -38777,7 +38785,7 @@ function hmSapSectionCut(sd, c, again) {
 }
 async function hmAssignStructure(what) {
   const sd = (await hmRun("structure_definitions", {}, true)).result; if (!sd) return;
-  const joints = what === "jdiaph", names = joints ? hmJoints() : what === "diaph" ? hmSelected("a") : hmSelected("f").concat(hmSelected("a"));
+  const joints = what === "jdiaph", names = joints ? hmJoints() : what === "diaph" ? hmSelected("a") : hmSelected("f").concat(what === "group" ? hmSelectedAreas() : hmSelected("a"));
   if (!names.length) return hmSay("Select the objects first.", true);
   const pick = (list, v) => `<select id="zS">${opts([["", "None"]].concat(list.map(n => [n, n])), v)}</select>`;
   let title, body, args;
@@ -38888,7 +38896,7 @@ async function hmEtabsStories(tower, done) {
       if (!j.ok) { formError(d, j.error); return false; }
       for (const [from0, to0] of reps) {
         const from = pre + from0, to = pre + to0;
-        const objects = frames.concat(areas).filter(o => (o.story === from || String(o.name).endsWith("@" + from)) && !o.other).map(o => o.name);
+        const objects = frames.concat(areas).filter(o => (o.story === from || String(o.name).endsWith("@" + from)) && !o.other).map(hmEditName);
         if (objects.length) { const r = await hmRun("replicate_objects", {objects, mode: "story", stories: [to]}, true); if (!r.ok) { formError(d, r.error); return false; } }
       }
       d.close(); hmSay("Story data set. Edit > Undo steps back."); if (done) done();
@@ -42492,7 +42500,7 @@ async function sapCutForces(p, a, b, n) {
   d.querySelectorAll("[data-side]").forEach(x => { x.onclick = async () => {
     const w = bad(); if (w) return formError(d, w); const [u, v] = line(), H = 3 * Math.max(size, 1), on = kinds(), areaKind = o => /asolid/i.test(o.kind || "") ? "asolid" : /plane/i.test(o.kind || "") ? "plane" : o.kind === "solid" ? "solid" : "shell", cut = etsCutObjects(u, v, H, etsCutKinds.map(k => k[0]), n).filter(o => on.includes(o.type === "a" ? areaKind(o) : o.kind === "link" ? "link" : "frame")); if (!cut.length) return formError(d, "The line crosses no object of the kinds ticked.");
     formError(d, ""); const sd = (await hmRun("structure_definitions", {}, true)).result || {}, name = etdNext([...(sd.section_cuts || []), ...(sd.groups || [])].map(c => c.name), "SCUT");
-    let j = await hmRun("define_group", {name}, true); if (!j.ok) return formError(d, j.error); j = await hmRun("assign_group_data", {group: name, objects: cut.map(o => o.name)}, true);
+    let j = await hmRun("define_group", {name}, true); if (!j.ok) return formError(d, j.error); j = await hmRun("assign_group_data", {group: name, objects: cut.map(hmEditName)}, true);
     if (j.ok) j = await hmRun("define_section_cut", {name, group: name, defined_by: "Quadrilateral", quads: [[[u, -H], [v, -H], [v, H], [u, H]].map(([c, k]) => c.map((z, i) => +(z + n[i] * k).toPrecision(10)))], user_location: true, x: num("qr0"), y: num("qr1"), z: num("qr2"), rot_z: num("qr3") || 0, elem_side: x.dataset.side === "Left" ? "Negative" : "Positive"}, true);
     if (!j.ok) { formError(d, j.error); return hmRun("define_group", {name, delete: true}, true); } hmSay(`Section cut ${name} saved (${cut.length} object${cut.length === 1 ? "" : "s"}). Its forces come with the next run.`); }; });
   forces(); return d;
@@ -42565,7 +42573,7 @@ async function etsCutForces(a, b, n = [0, 0, 1]) {
     const w = bad(); if (w) return formError(d, w); const [p, e] = line(), cut = etsCutObjects(p, e, h, kinds(), n); if (!cut.length) return formError(d, "The line cuts no object of the kinds ticked.");
     formError(d, ""); const sd = (await hmRun("structure_definitions", {}, true)).result || {}, taken = [...(sd.section_cuts || []), ...(sd.groups || [])].map(x => x.name), name = etdNext(taken, "SCut");
     let j = await hmRun("define_group", {name}, true); if (!j.ok) return formError(d, j.error);
-    j = await hmRun("assign_group_data", {group: name, objects: cut.map(o => o.name)}, true);
+    j = await hmRun("assign_group_data", {group: name, objects: cut.map(hmEditName)}, true);
     if (j.ok) j = await hmRun("define_section_cut", {name, group: name, defined_by: "Quadrilateral", quads: [[[p, -h], [e, -h], [e, h], [p, h]].map(([v, k]) => v.map((x, i) => N(x + n[i] * k)))], user_location: true, x: +q(d, "#scR0").value, y: +q(d, "#scR1").value, z: +q(d, "#scR2").value, rot_z: turn(), elem_side: b.dataset.side === "Left" ? "Negative" : "Positive"}, true);
     if (!j.ok) { formError(d, j.error); return hmRun("define_group", {name, delete: true}, true); }
     hmSay(`Section cut ${name} saved (${cut.length} object${cut.length === 1 ? "" : "s"}). Its forces come with the next run.`);
@@ -56227,7 +56235,7 @@ function nudge(k) {
   // The moved objects come back under labels of their own: they stay selected by those.
   eteApply(null, "move_objects", {objects: eteObjects(), dx, dy, dz: 0}, false, j => {
     const moved = new Set(((j && j.result) || {}).moved || []); if (!moved.size) return;
-    sel.clear(); for (const o of frames.concat(areas)) if (moved.has(o.name)) sel.add(o.id); selChanged();
+    sel.clear(); for (const o of frames.concat(areas)) if (moved.has(hmEditName(o))) sel.add(o.id); selChanged();
   });
 }
 function applySnap(d) {
@@ -56837,7 +56845,7 @@ function reshapeAt(p, x, y) {
   const put = (q, make) => { const s = to(q), d = Math.hypot(s[0] - x, s[1] - y); if (s[3] && d < bd) { bd = d; best = {...make(), from: [rnd(q[0]), rnd(q[1])], at: q}; } };
   for (const o of frames.concat(areas)) {
     if (!p.vis || !p.vis[o.id]) continue;
-    for (const q of o.type === "f" ? [o.a, o.b] : o.pts) put(q, () => o.other ? {name: o.name, kind: o.other, high: true} : {name: o.name.includes("@") ? o.name : o.name + "@" + (o.story || p.story)});
+    for (const q of o.type === "f" ? [o.a, o.b] : o.pts) put(q, () => o.other ? {name: o.name, kind: o.other, high: true} : {name: hmEditName({...o, name: o.name.includes("@") ? o.name : o.name + "@" + (o.story || p.story)})});
   }
   for (const o of reshapeOthers(p)) o.pts.forEach(q => put(q, () => ({name: o.name, kind: o.kind, high: o.kind.endsWith("_gauge")})));
   return best;
@@ -58260,7 +58268,7 @@ async function edxStackForm() {
 function edxCladding() {
   return dialog("Cladding Options", `<fieldset style="padding:8px 16px"><label style="display:block;margin:4px 0"><input type="radio" name="clU" value="floors" checked> Use Floors</label><label style="display:block;margin:4px 0"><input type="radio" name="clU" value="beams"> Use Beams</label><label style="display:block;margin:4px 0"><input type="radio" name="clU" value="columns"> Use Columns</label>
     <label style="display:block;margin:10px 0 4px"><input type="checkbox" id="clS"> Use Selected Objects only</label></fieldset>`,
-    [["OK", d => { const use = q(d, "[name=clU]:checked").value, only = q(d, "#clS").checked, picked = hmEditObjects();
+    [["OK", d => { const use = q(d, "[name=clU]:checked").value, only = q(d, "#clS").checked, picked = [...hmSelected("f"), ...hmSelected("a")];
       if (only && !picked.length) { formError(d, "Select the objects first, or clear Use Selected Objects only."); return false; }
       hmRun("auto_draw_cladding", only ? {use, selected: picked} : {use}).then(j => { if (j.ok) hmSay(`${(j.result || {}).panels || 0} cladding panels drawn. Edit > Undo steps back.`); }); }], ["Cancel"]], {width: 300});
 }

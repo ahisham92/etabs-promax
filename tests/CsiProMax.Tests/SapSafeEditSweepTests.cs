@@ -357,6 +357,51 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // SAP2000 numbers frames and areas apart, so a beam 1 and a floor 1 stand on one level. Each tool that takes both kinds by name took the beam for the floor (2027-01-02).
+        yield return ("edit sweep: a floor with a beam's number is the one moved, copied, reshaped, put in a group and given loads when its name says area:", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-kind-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "k.sdb");
+                Build("sap2000", file);
+                OfflineEtabs Open() { var l = new OfflineEtabs(ProgramModelOpen.ReadItself(file)!.Model); l.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" }); return l; }
+                JsonElement Run(OfflineEtabs l, string tool, object args) => JsonDocument.Parse(HandModel.Tools[tool].Invoke(JsonDocument.Parse(J(args)).RootElement, l).ToString()!).RootElement;
+                static string All(StructuralModel m) => string.Join(" ", Physical.Frames(m).Select(f => $"{f.Label}:{f.I.X:0.##},{f.I.Y:0.##},{f.I.Z:0.##}-{f.J.X:0.##},{f.J.Y:0.##},{f.J.Z:0.##}").Order());
+                static bool There(StructuralModel m, double[][] corners) { try { S(m, corners); return true; } catch (Exception) { return false; } }
+                var slab = Rect(0, Y0 + 15, 6, 6, 3);
+                var start = Open(); var name = S(start.Model, slab);
+                if (start.Model.LineOn(name.Split('@')[0], name.Split('@')[1]) is null) throw new Exception("no frame has the floor's name " + name);
+                var frames = All(start.Model);
+                void Same(OfflineEtabs l, string what) { if (All(l.Model) != frames) throw new Exception(what + " changed a frame"); }
+
+                var link = Open();
+                var moved = Run(link, "move_objects", new { objects = new[] { "area:" + name }, dx = 0, dy = 300 }).GetProperty("moved")[0].GetString()!;
+                if (There(link.Model, slab) || !There(link.Model, Rect(0, Y0 + 315, 6, 6, 3))) throw new Exception("the floor did not move");
+                if (ModelOps.Find(link.Model, moved).Line) throw new Exception("the answer names a frame: " + moved);
+                Same(link, "Move");
+                link = Open(); Run(link, "replicate_objects", new { objects = new[] { "area:" + name }, mode = "linear", dx = 0, dy = 300, number = 1 });
+                if (!There(link.Model, slab) || !There(link.Model, Rect(0, Y0 + 315, 6, 6, 3))) throw new Exception("the floor was not copied");
+                Same(link, "Replicate");
+                // Reshape knows the object by its corner, with the kind or without it.
+                foreach (var n in new[] { name, "area:" + name })
+                {
+                    link = Open(); Run(link, "reshape_object", new { @object = n, from = A(6, Y0 + 21), to = A(7, Y0 + 22) });
+                    if (!There(link.Model, [A(0, Y0 + 15, 3), A(6, Y0 + 15, 3), A(7, Y0 + 22, 3), A(0, Y0 + 21, 3)])) throw new Exception("the floor was not reshaped by " + n);
+                    Same(link, "Reshape");
+                }
+                link = Open(); Run(link, "assign_group_data", new { group = "G1", objects = new[] { "area:" + name, name } });
+                var group = link.Model.Passthrough.First(r => r.Heading == StructureTools.GroupHeading).Lines.Where(l => l.Contains("\"G1\"")).ToList();
+                if (group.Count(l => l.Contains(" AREA ")) != 1 || group.Count(l => l.Contains(" LINE ")) != 1) throw new Exception("the group: " + string.Join("; ", group));
+                link = Open(); var pattern = link.Model.LoadPatterns[0].Name; var other = S(link.Model, Rect(30, Y0 + 15, 6, 6, 3));
+                Run(link, "set_loads", new { areas = new[] { name }, pattern, value = 2.5 });
+                Run(link, "paste_object_loads", new { from = "area:" + name, objects = new[] { other }, types = new[] { "UNIFF" } });
+                if (!link.Model.AreaLoads.Exists(x => x.Object + "@" + x.Story == other)) throw new Exception("the floor's load was not pasted");
+                // Without the kind it is the frame, as before.
+                if (!ModelOps.Find(start.Model, name).Line || ModelOps.Find(start.Model, "area:" + name).Line || !ModelOps.Find(start.Model, "frame:" + name).Line) throw new Exception("the kind is not read");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         // A beam drawn in the Engine was B1_Story1 in the file, its label and level; SAP2000 gives the lowest free number, frames and areas each by themselves (Ahmed 2027-01-02).
         yield return ("edit sweep: a beam and a floor drawn in a .sdb get the lowest free number of their kind, keep it over the next saves, and the file's own names stay", () =>
         {

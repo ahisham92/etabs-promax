@@ -23,7 +23,7 @@ public static class EditTools
         catch (EtabsException ex) { throw new ToolInputException(ex.Message); }
     }
 
-    private const string Objects = "\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Frames, slabs and walls as label@story.\"}";
+    private const string Objects = "\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Frames, slabs and walls as label@story; area:label@story for a slab or wall where a frame has the same label.\"}";
 
     public static IReadOnlyList<Tool> All { get; } =
     [
@@ -293,7 +293,7 @@ public static class EditTools
         double dx = a.Number("dx", 0), dy = a.Number("dy", 0), dz = a.Number("dz", 0);
         return Core(() => link.Edit(m =>
         {
-            var answer = new JsonObject { ["moved"] = Names(objects.Count == 0 ? [] : ModelOps.Move(m, objects, dx, dy, dz)) };
+            var answer = new JsonObject { ["moved"] = new JsonArray([.. (objects.Count == 0 ? [] : ModelOps.Move(m, objects, dx, dy, dz)).Select(x => (JsonNode)ModelOps.NameOf(m, x))]) };
             if (links.Count == 0) return (JsonNode)answer;
             // A moved link keeps its label: only its joints change.
             foreach (var k in links)
@@ -591,6 +591,8 @@ public static class EditTools
         }
         var o = Core(() => ModelOps.Find(link.Model, a.Need("object")));
         var f = Pair(a, "from"); var t = Pair(a, "to");
+        // A frame and an area of one number and no kind said: the one that has an end or corner there.
+        if (o.Line && link.Model.AreaOn(o.Label, o.Story) is not null && ModelOps.KindOf(link.Model, a.Need("object")).Kind.Length == 0 && !ModelOps.HasCorner(link.Model, o, f[0], f[1])) o = o with { Line = false };
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reshaped"] = ModelOps.Reshape(m, o, f[0], f[1], t[0], t[1]).ToString() }));
     }
 

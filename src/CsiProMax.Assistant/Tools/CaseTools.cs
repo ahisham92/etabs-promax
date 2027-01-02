@@ -647,9 +647,12 @@ public static class CaseTools
         var objects = a.Texts("objects");
         if (objects.Count == 0) throw new ToolInputException("Name the objects, as label@story.");
         static (string, string) Split(string o) { var at = o.LastIndexOf('@'); if (at <= 0) throw new ToolInputException($"'{o}' is not label@story."); return (o[..at], o[(at + 1)..]); }
-        var (fl, fs) = Split(from);
         var m0 = link.Model;
-        string kind = m0.LineOn(fl, fs) is not null ? "frame" : m0.AreaOn(fl, fs) is not null ? "shell" : m0.Point(fl) is not null ? "joint" : throw new ToolInputException($"There is no object {from}.");
+        // area:1@Story1 where a frame is 1 too: without the kind the frame's loads were looked for (2027-01-02).
+        var (said, plain) = ModelOps.KindOf(m0, from);
+        from = plain; objects = [.. objects.Select(o => ModelOps.KindOf(m0, o).Name)];
+        var (fl, fs) = Split(from);
+        string kind = said == "area" && m0.AreaOn(fl, fs) is not null ? "shell" : m0.LineOn(fl, fs) is not null ? "frame" : m0.AreaOn(fl, fs) is not null ? "shell" : m0.Point(fl) is not null ? "joint" : throw new ToolInputException($"There is no object {from}.");
         foreach (var o in objects)
         {
             var (l, s) = Split(o);
