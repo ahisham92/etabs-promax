@@ -1339,7 +1339,7 @@ public static partial class EdbModel
             var lines = new List<string[]>();
             foreach (var x in all)
             {
-                if (x.Class != "FloorVibrationExcitationData" || I(x, 4) != 1 || I(x, 7) != 1 || I(x, 9) != 1) continue;
+                if (x.Class != "FloorVibrationExcitationData" || I(x, 4) != 1 || I(x, 7) != 1 || x.Items!.Count > 9 && I(x, 9) != 1) continue; // ETABS 22.0 keeps no tenth
                 var (e, r) = (JointAt(x.Field("ExcitationJoint")!.Text), JointAt(x.Field("ResponseJoint")!.Text));
                 if (e is null || r is null || e.Value.Story != r.Value.Story) continue;
                 lines.Add(["FLOORVIBRATIONEXCITATIONSET", Q(x.Field("Name")!.Text), "STORY", Q(e.Value.Story), "TYPE", Q("Walking"), "EXCITATIONPOINT", Q(e.Value.Point),

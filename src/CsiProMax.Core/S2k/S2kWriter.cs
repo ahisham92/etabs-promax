@@ -79,12 +79,38 @@ public static class S2kWriter
         return text[..at] + System.Text.RegularExpressions.Regex.Replace(text[at..next], "   Notes=(\"[^\"]*\"|[^ \r\n]+)", "") + text[next..];
     }
 
+    static (int Key, string Units, WeakReference<ModelSource> Source)? shown;
+
+    /// <summary>The file a model was opened from, in the units the model is shown in now. Until 0.5.3 the file's rows stayed in the file's own units, so a
+    /// SAP2000 model shown in kN and m that was opened in kip and in had levels at 120 m for 120 in after a level was moved, or a template or a
+    /// foundation added (found 2027-01-02 with CSI's own example files).</summary>
+    static ModelSource InUnits(ModelSource source, StructuralModel m)
+    {
+        const string control = "PROGRAM CONTROL";
+        var original = SourceTables.OriginalOf(source);
+        // Only the units line is looked for first: most models are written in their file's own.
+        if (System.Text.RegularExpressions.Regex.Match(original, "CurrUnits=\"([^\"]*)\"") is not { Success: true } found || found.Groups[1].Value.Split(',') is not [var force, var length, var degree]) return source;
+        var file = new Units { Force = force.Trim(), Length = length.Trim(), Temperature = degree.Trim() };
+        if (!ModelUnits.Known(file) || !ModelUnits.Known(m.Units) || ModelUnits.Same(file, m.Units)) return source;
+        var (key, to) = (HashCode.Combine(source.Original.Length, source.Original.GetHashCode(StringComparison.Ordinal)), $"{m.Units.Force}, {m.Units.Length}, {m.Units.Temperature}");
+        if (shown is { } last && last.Key == key && last.Units == to && last.Source.TryGetTarget(out var kept)) return kept;
+        var tables = CsiTableText.Parse(original);
+        ModelUnits.Tables(tables, file, m.Units);
+        // The same way the model itself came here: read in the file's units, then shown in these.
+        var written = WriteOwn(ModelUnits.Convert(S2kReader.Read(original, m.Title).Model, m.Units)).Text;
+        if (tables.GetValueOrDefault(control) is [var row, ..] && CsiTableText.Parse(written).GetValueOrDefault(control) is [var mine, ..]) row["CurrUnits"] = mine["CurrUnits"];
+        var made = SourceTables.Capture("sap2000", CsiTableText.Document("File", tables.Select(t => CsiTableText.Table(t.Key, t.Value.Select(r => (IReadOnlyList<(string Key, string Value)>)r.Select(f => (f.Key, f.Value)).ToList())))), written);
+        shown = (key, to, new(made));
+        return made;
+    }
+
     /// <summary>The model as SAP2000's tables. A model opened from a SAP2000 file is written as that file, with only
     /// what was changed since put in (<see cref="SourceTables"/>), so nothing of the file is lost.</summary>
     public static Result Write(StructuralModel m, string fileName = "model.s2k")
     {
         var own = WriteOwn(m, fileName);
         if (m.Source is not { Program: "sap2000" } source) return own;
+        source = InUnits(source, m);
         try { return own with { Text = SourceTables.Merge(source, own.Text, own.AsFiled, m.Diaphragms.Select(d => d.Name).ToHashSet(StringComparer.Ordinal)) }; }
         catch (Exception ex) when (ex is FormatException or InvalidDataException or IOException)
         {
@@ -109,17 +135,22 @@ public static class S2kWriter
         var otherSystems = (m.DefinitionTables?.GetValueOrDefault("Coordinate Systems") ?? []).Where(r => !(r.GetValueOrDefault("Name") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)).ToList();
         // GLOBAL converted to a general grid (S5a, 2026-12-22): its lines are General Grids rows, and it has no Grid Lines rows.
         var generalGlobal = (m.DefinitionTables?.GetValueOrDefault("General Grids") ?? []).Any(r => (r.GetValueOrDefault("CoordSys") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase));
-        Add(tables, "COORDINATE SYSTEMS", new[] { Row(("Name", "GLOBAL"), ("Type", generalGlobal ? "General" : "Cartesian"), ("X", "0"), ("Y", "0"), ("Z", "0"), ("AboutZ", "0"), ("AboutY", "0"), ("AboutX", "0")) }
+        // GLOBAL itself cylindrical, as SAP2000's Solid Models arches make it: its R and T lines are kept as Grid Lines rows
+        // and its Z lines are the levels (TA, 2027-01-02).
+        var roundGlobal = generalGlobal ? [] : (m.DefinitionTables?.GetValueOrDefault("Grid Lines") ?? []).Where(DefineTables.IsGlobalRound).ToList();
+        Add(tables, "COORDINATE SYSTEMS", new[] { Row(("Name", "GLOBAL"), ("Type", generalGlobal ? "General" : roundGlobal.Count > 0 ? "Cylindrical" : "Cartesian"), ("X", "0"), ("Y", "0"), ("Z", "0"), ("AboutZ", "0"), ("AboutY", "0"), ("AboutX", "0")) }
             .Concat(otherSystems.Select(r => (IReadOnlyList<(string, string)>)DefineTables.SapHinges["Coordinate Systems"].Where(r.ContainsKey).Select(f => (f, r[f])).ToList())));
 
         // Grids: the plan grids, and a Z grid line at each story level so the levels can still be found in SAP2000.
         var grids = new List<IReadOnlyList<(string, string)>>();
-        foreach (var g in m.Grids.Where(_ => !generalGlobal))
+        foreach (var gr in roundGlobal)
+            grids.Add(DefineTables.SapHinges["Grid Lines"].Where(f => gr.ContainsKey(f) && f is not ("AllVisible" or "BubbleSize")).Select(f => (f, gr[f])).ToList());
+        foreach (var g in m.Grids.Where(_ => !generalGlobal && roundGlobal.Count == 0))
             grids.Add(Row([("CoordSys", "GLOBAL"), ("AxisDir", g.Direction == "Y" ? "Y" : "X"), .. g.Label.Length > 0 ? new[] { ("GridID", g.Label) } : [], ("XRYZCoord", N(g.Coordinate)),
                 ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", GridWord(g, "VISIBLE", "Yes")), ("BubbleLoc", GridWord(g, "BUBBLELOC", g.Direction == "Y" ? "Start" : "End"))])); // a line with no label has no GridID in SAP2000's own text
         for (var i = 0; i < m.Stories.Count && !generalGlobal; i++)
-            grids.Add(Row(("CoordSys", "GLOBAL"), ("AxisDir", "Z"), ("GridID", m.Stories[i].Name), ("XRYZCoord", N(m.Elevation(i))),
-                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")));
+            grids.Add(Row([("CoordSys", "GLOBAL"), ("AxisDir", "Z"), .. m.Stories[i].Name.Length > 0 ? new[] { ("GridID", m.Stories[i].Name) } : [], ("XRYZCoord", N(m.Elevation(i))),
+                ("LineType", "Primary"), ("LineColor", "Gray8Dark"), ("Visible", "Yes"), ("BubbleLoc", "End")]));
         // The other systems' grid lines, as their Define Grid System Data form keeps them.
         foreach (var gr in (m.DefinitionTables?.GetValueOrDefault("Grid Lines") ?? []).Where(gl => otherSystems.Any(o => o.GetValueOrDefault("Name") == gl.GetValueOrDefault("CoordSys"))))
             grids.Add(DefineTables.SapHinges["Grid Lines"].Where(gr.ContainsKey).Select(f => (f, gr[f])).ToList());
@@ -747,10 +778,11 @@ public static class S2kWriter
         // Tendon sections (Define > Section Properties > Tendon Sections), as SAP2000 26.3 saves one made by
         // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05). The Engine's own only:
         // the ones the file had are SAP2000's own table rows (SlabDefs.SapTendonTable), written as they were below.
+        // One of no material is the blank ETABS model's Tendon1, which SAP2000's forms do not show either: it stopped the save of a new model (2027-01-02).
         // A section the form also keeps as SAP2000's own row is written once, by that row: it holds Model Tendon as Elements, the
         // colour and the modifiers (the form check of 2026-12-23: OK on S4a's TEN1 wrote it twice, and the save refused it).
         var sapTendons = (m.DefinitionTables?.GetValueOrDefault(SlabDefs.SapTendonTable) ?? []).Select(r => r.GetValueOrDefault("TendonSect")).ToHashSet();
-        var tendonRows = SlabDefs.OwnTendonSections(m).Where(t => !sapTendons.Contains(t.Name)).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
+        var tendonRows = SlabDefs.OwnTendonSections(m).Where(t => t.Material.Trim().Length > 0 && !sapTendons.Contains(t.Name)).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
             ("Specify", "Area"), ("Diameter", N(Math.Sqrt(4 * t.StrandArea / Math.PI))), ("Area", N(t.StrandArea)), ("Color", "Gray8Dark"),
             ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"))).ToList();
         if (tendonRows.Count > 0) Add(tables, "TENDON SECTION DEFINITIONS", tendonRows);

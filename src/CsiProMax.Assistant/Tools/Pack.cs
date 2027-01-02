@@ -200,6 +200,9 @@ public static class Pack
     public static Action<string>? Reading { get; set; }
 
     /// <summary>Where a pack's time goes: each step and each table read, in milliseconds, for the manifest and the trace.</summary>
+    /// <summary>The step of the pack last finished, for the lines that say how much memory is held when (EngineRun).</summary>
+    internal static volatile string Doing = "";
+
     private sealed class Timing
     {
         private readonly System.Diagnostics.Stopwatch _all = System.Diagnostics.Stopwatch.StartNew();
@@ -221,7 +224,7 @@ public static class Pack
             return o;
         }
 
-        public void Step(string name) { _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
+        public void Step(string name) { Doing = "after " + name; _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
 
         public TableData Read(ICsiLink e, TableName t, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
@@ -1312,6 +1315,35 @@ public static class Pack
     {
         using var f = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
         WriteViewerHtml(f, content);
+    }
+
+    /// <summary>
+    /// The page with its script asked for apart (<see cref="PageScript"/>): inside the page, its 7 MB stood in the browser twice, in two bytes a letter for
+    /// the few letters past Latin in it; apart it is one text of one byte a letter, 22 MB less in every Engine window (memory of 0.5.4, 2027-01-02).
+    /// </summary>
+    public static string ScriptApart(string html)
+    {
+        var (start, end) = MainScript(html);
+        return start < 0 ? html : string.Concat(html.AsSpan(0, start), "<script src=\"page.js\">", html.AsSpan(end));
+    }
+
+    /// <summary>The page's own script, in Latin letters only (a letter past them is written as its number).</summary>
+    public static byte[] PageScript()
+    {
+        var html = Page();
+        var (start, end) = MainScript(html);
+        if (start < 0) return [];
+        var script = html.AsSpan(start + "<script>".Length, end - start - "<script>".Length);
+        var to = new MemoryStream(script.Length + 4096);
+        foreach (var c in script) if (c < 256) to.WriteByte((byte)c); else to.Write(Encoding.ASCII.GetBytes("\\u" + ((int)c).ToString("x4", CultureInfo.InvariantCulture)));
+        return to.ToArray();
+    }
+
+    // The first script element without a word of its own; the pack before it has no "<" in it.
+    private static (int Start, int End) MainScript(string html)
+    {
+        var start = html.IndexOf("<script>", StringComparison.Ordinal);
+        return start < 0 ? (-1, -1) : (start, html.IndexOf("</script>", start, StringComparison.Ordinal));
     }
 
     /// <summary>

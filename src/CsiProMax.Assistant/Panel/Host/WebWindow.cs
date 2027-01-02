@@ -188,6 +188,21 @@ internal sealed class WebPane : Border, IDisposable
         await StartAsync();
     }
 
+    /// <summary>The page says its window may close (MainWindow asks it first when the model has changes not saved).</summary>
+    public event Action? CloseAsked;
+
+    /// <summary>Asks the page to put "Save current changes?" to the engineer. False when it does not answer within three seconds.</summary>
+    public async Task<bool> AskToCloseAsync()
+    {
+        try
+        {
+            if (_web.CoreWebView2 is not { } core) return false;
+            var asked = core.ExecuteScriptAsync("!!(window.cpmAskClose && window.cpmAskClose())");
+            return await Task.WhenAny(asked, Task.Delay(3000)) == asked && await asked == "true";
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { return false; }
+    }
+
     public void Dispose()
     {
         CsiProMax.UI.Brand.ThemeChanged -= ShowTheme;
@@ -274,6 +289,8 @@ internal sealed class WebPane : Border, IDisposable
                     if (m.AdditionalObjects?.OfType<CoreWebView2File>().FirstOrDefault() is { Path.Length: > 0 } dropped) ModelView.PendingOpens.Enqueue(dropped.Path);
                     return;
                 }
+                // File > Exit, or the answer to "Save current changes?" when the window is closing: it may close now.
+                if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.String && json.RootElement.GetString() == "cpm-close") { CloseAsked?.Invoke(); return; }
                 if (json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && json.RootElement.TryGetProperty("theme", out var theme))
                     CsiProMax.UI.Brand.SetTheme(theme.GetString() == "dark");
             }

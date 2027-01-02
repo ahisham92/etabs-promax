@@ -396,10 +396,20 @@ public static class EngineRun
         {
             "shear_wall" => !m.Areas.Exists(a => a.Kind is AreaKind.Wall or AreaKind.Null) && !m.LineAssigns.Exists(Labelled) && !m.AreaAssigns.Exists(Labelled),
             "joist" => !m.FrameSections.Exists(f => f.Shape.Length == 0 || f.Shape.Contains("Joist", StringComparison.OrdinalIgnoreCase)),
-            "connection" => !m.Materials.Exists(x => x.Type.Length == 0 || x.Type.Equals("Steel", StringComparison.OrdinalIgnoreCase)),
+            // A steel in the list of materials is in every new model: a connection is between steel frames (ETABS came to the front for it, the PC on 0.5.4, 2027-01-02).
+            "connection" => !SteelFrames(m),
             "shell" => DesignChoices.Requests(DesignChoices.Held(m, "shell", DesignChoices.RequestsItem)).Count == 0,
             _ => false,
         }).ToList();
+    }
+
+    /// <summary>Whether a frame is, or may be, of steel: by its section's material, a list of sections to choose from, or a section not known here.</summary>
+    private static bool SteelFrames(StructuralModel m)
+    {
+        var materials = m.Materials.ToDictionary(x => x.Name, x => x.Type, StringComparer.OrdinalIgnoreCase);
+        var sections = m.FrameSections.ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
+        return m.LineAssigns.Select(a => a.Section).Distinct(StringComparer.OrdinalIgnoreCase).Any(s => s is { Length: > 0 } && !s.Equals("None", StringComparison.OrdinalIgnoreCase)
+            && !(sections.TryGetValue(s, out var f) && materials.TryGetValue(f.Material, out var type) && type.Length > 0 && !type.Equals("Steel", StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>Where the selected objects are (frames by their ends, areas by their centre), to find them in the program, whose names may differ.</summary>
@@ -441,6 +451,10 @@ public static class EngineRun
         // program busy in a long call is still watched.
         var tail = new LogTail();
         using var watch = new Timer(_ => Watch(mon, tail), null, 1000, 1000);
+        // What is held while the results come, every half minute once it is over 1.5 GB: the large building's 17 GB came after its last table was read,
+        // with nothing in the trace to say from what (2027-01-02).
+        Pack.Doing = "";
+        using var memoryLines = new Timer(_ => { if (GC.GetTotalMemory(false) > 3L << 29) Trace(folder, $"{DateTime.Now:HH:mm:ss} memory: {Memory()}. {_phase} {Pack.Doing}"); }, null, 30000, 30000);
         // The PC and its screen stay awake while the run works (a run of Ahmed's real model takes over half an hour).
         using var awake = CsiProMax.Assistant.Field.FullSpeed.Awake();
         try

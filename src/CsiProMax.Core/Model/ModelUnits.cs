@@ -257,6 +257,10 @@ public static partial class ModelUnits
         m.Controls = m.Controls.Select(l => RawLine(l, "CONTROLS", K)).ToList();
         Tables(m.DefinitionTables, K);
         Tables(m.Kept, K);
+        // A drawn cable's, tendon's, link's or solid's new joints are their places (SapOtherObjects.Placeholder).
+        foreach (var r in SapOtherObjects.Kinds.SelectMany(k => SapOtherObjects.Kept(m, SapOtherObjects.Connectivity(k))))
+            foreach (var (k, v) in r.ToList())
+                if (SapOtherObjects.PlaceholderAt(v) is { } p) r[k] = SapOtherObjects.Placeholder([.. p.Select(c => c * K(Dim.Len))]);
         if (m.Carried is { } carried) Tables(carried.Rows, K);
         if (m.Extras is { } x)
         {
@@ -421,6 +425,9 @@ public static partial class ModelUnits
         Add(force, d.F); Add(length, d.L); Add("°" + (TempC(u.Temperature) == 1 ? "C" : "F"), d.T);
         return (over.Count == 0 ? "1" : string.Join("-", over)) + (under.Count == 0 ? "" : "/" + string.Join("/", under));
     }
+
+    /// <summary>A program's own tables in other units.</summary>
+    internal static void Tables(Dictionary<string, List<Dictionary<string, string>>> tables, Units from, Units to) => Tables(tables, d => Factor(d, from, to));
 
     private static void Tables(Dictionary<string, List<Dictionary<string, string>>>? tables, Func<Dim, double> k)
     {

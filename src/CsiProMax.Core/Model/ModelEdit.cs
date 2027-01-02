@@ -101,6 +101,9 @@ public static class ModelEdit
     public static void AddRebarLine(this StructuralModel m, string name, bool beam)
     {
         var rebar = m.Materials.Find(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase))?.Name ?? DefaultRebar;
+        // A SAP2000 model may have no bar material at all, and a bar material no model has is refused at the save: the Engine's own comes with the section.
+        if (m.Target == "sap2000" && !m.Materials.Exists(x => x.Name.Equals(rebar, StringComparison.OrdinalIgnoreCase))
+            && ModelUnits.Known(m.Units) && ModelUnits.Convert(New("seed"), m.Units).Materials.Find(x => x.Name == DefaultRebar) is { } bar) m.Materials.Add(bar);
         string[] bars = ["CONCRETESECTION", E2kText.Quote(name), "LONGBARMATERIAL", E2kText.Quote(rebar), "CONFINEBARMATERIAL", E2kText.Quote(rebar)];
         // ETABS's defaults in SI (covers 60 and 40 mm, a 20 mm bar, 10 mm ties at 150 mm), in the model's own units: ETABS
         // reads these numbers in the model's units, so a model in mm or kip-in would otherwise get 0.06 mm covers.

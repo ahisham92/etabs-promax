@@ -1,0 +1,209 @@
+# The format number each SAP2000 version writes a record in, from the version on where it was first seen: read from CSI's own
+# example files of SAP2000 20.1 to 26.3 (2027-01-02, older versions saved in their own version, Ahmed). Class, then version=format.
+ADDITIONALFREQUENCIESARRAY	2001=1
+ANALYSISCASEARRAY	2001=6 2100=8 2211=9
+AUTOARRAY	2001=1
+AUTODBARRAY	2001=1 2211=2
+AutoSeismic_ASCE716	2001=1
+AutoSeismic_IBC2003	2001=1
+AutoSeismic_IBC2006	2001=1
+AutoSeismic_IBC2009	2001=1
+AutoSeismic_IBC2012	2001=1
+AutoSeismic_NBCC2005	2001=1
+AutoSeismic_NBCC2010	2001=1
+AutoSeismic_NBCC2015	2001=1
+AutoSeismic_NBCC95	2001=1
+BRBHardeningHysteresisParameters	2001=1
+CABLEPROPERTYARRAY	2001=1
+CLARRAY	2001=1
+COMBOARRAY	2001=1 2211=3 2513=4
+COORDSYSTEMARRAY	2001=1
+ConcreteShellDesignRequest	2513=1
+ConcreteShellDesignRequestData	2513=1
+DBINOUTSELECTIONSARRAY	2001=1
+DBTABLENAMEDSETARRAY	2001=1
+DDARRAY	2001=1 2404=2
+DEVELEVARRAY	2001=1
+DISPLAYARRAY	2001=2
+DegradingHysteresisParameters	2001=1
+ENERGYARRAY	2001=2
+FDPROPARRAY	2001=1
+FUNCSHUNARRAY	2001=5 2100=6 2211=7 2405=8
+FloorVibrationExcitationData	2511=1
+GLWINDOWSTATEARRAY	2001=1
+GROUPARRAY	2001=1 2211=2 2513=3
+HEATTRANSFERARRAY	2001=1
+HYSTERETICDAMPINGARRAY	2001=1
+HingeASCE4113	2510=1
+HingeASCE4117	2510=1
+INFLINEARRAY	2001=2
+INTEGRATIONARRAY	2001=1
+LAARRAY	2001=1 2211=2
+LIMITSARRAY	2001=1
+LOADPATTERNARRAY	2001=3
+MAXMINARRAY	2001=1
+MEMBERFORCEARRAY	2001=3 2514=4
+MEMBERRATINGARRAY	2211=1
+MODESHAPEARRAY	2001=1
+MaterialAcceptanceCriteria	2300=1
+MaterialPropertyHysteresisParameters	2001=1
+NLLINKFDPROPARRAY	2001=1
+NLLINKPROPARRAY	2001=3 2622=5
+NONLINEARITYARRAY	2001=2
+PATTERNARRAY	2001=1 2513=2
+REBARARRAY	2001=1 2405=2
+RUNARRAY	2001=2 2211=6 2301=7
+SECTIONARRAY	2001=2 2301=3 2400=6 2510=7
+SHELLSECTIONARRAY	2001=1
+SHOWARRAY	2001=2 2100=3 2211=4 2621=6
+SOLIDPROPERTYARRAY	2001=1
+SOLUTIONCONTROLARRAY	2001=3 2100=4 2211=5
+STATICSHAPEARRAY	2001=2 2211=4 2301=5
+S_AREAOBJECTS	2001=3 2511=5 2513=6 2622=8
+S_AluminumData	2211=3 2301=4 2303=5
+S_AluminumPreferences	2001=2 2211=3 2303=4 2622=5
+S_AreaHingeAssign	2622=1
+S_AutoDBItem	2300=1
+S_BR	2001=1 2211=2
+S_BridgeDesignPreferences	2001=3 2100=4 2211=5 2404=6
+S_BridgeMiscParameters	2001=2 2301=3 2510=4
+S_BridgeNamedSetTable	2300=2 2514=3
+S_BridgeObjectLoad	2001=1
+S_CP	2001=1
+S_CableData	2001=1
+S_CalculatorTendon	2001=1
+S_CaseAndCombos	2513=1
+S_ColdFormedData	2211=4 2301=5
+S_ColdFormedPreferences	2001=1 2211=2 2301=3 2400=4
+S_Colors	2001=1 2400=2 2621=3
+S_ComboLoadCaseSelectionState	2001=1
+S_ComboOptions	2001=1 2301=2
+S_ComboOptionsParamsAASHTO07	2001=1 2211=2
+S_ComboOptionsParamsAASHTOSTD02	2001=1
+S_ComboOptionsParamsCANCSAS606	2001=1
+S_ComboOptionsParamsEUROCODE	2001=1
+S_ComboOptionsParamsJTG	2001=1
+S_ComboOptionsParamsNZTA_BM	2301=1
+S_ConcreteData	2001=4 2300=6 2400=8 2405=10 2621=12
+S_ConcreteEnvelopes	2001=1
+S_ConcretePreferences	2001=7 2211=11 2301=13 2400=15 2405=16 2621=17
+S_ConcreteShellPreferences	2401=1 2513=2
+S_ConcreteShellPreferencesACI	2513=1
+S_ConcreteShellPreferencesEurocode2	2401=1 2404=2 2511=3
+S_ContourColors	2001=1 2404=3
+S_CreepTimeIntegrationControl	2001=1
+S_CurveData	2001=1
+S_CurveM	2001=1
+S_DXSettings	2001=1
+S_DateTimeStamp	2001=1
+S_DecimalPoint	2001=1
+S_DevelopedLines	2211=1
+S_Dimensions	2001=1
+S_FrameHingeAssign	2001=1 2510=2
+S_GUIDE	2001=1 2400=2
+S_GeomCntrlDataSet	2621=1
+S_Hinge	2510=8
+S_HingeCaltrans	2510=2
+S_HingeFEMA356	2510=1
+S_HingeOverwrites	2001=2 2510=3
+S_InDBFormat	2001=1 2404=2
+S_InDBZeroFormat	2001=1 2404=2
+S_JobDataSet	2300=1 2514=2 2621=3
+S_LINEOBJECTS	2001=2 2211=4
+S_LimitStates	2001=1
+S_LoadPatternObjectAssignData	2001=2
+S_MT	2001=3 2211=5
+S_MassSource	2001=1
+S_Material	2001=1 2100=2
+S_MaterialCoupledVonMises	2211=1
+S_MaterialDamping	2001=1
+S_MaterialHeatTransfer	2001=1
+S_MaterialPropertiesAluminum	2001=2 2300=3
+S_MaterialPropertiesColdFormed	2001=2 2300=3
+S_MaterialPropertiesConcrete	2001=6 2300=7 2400=8
+S_MaterialPropertiesOther	2001=2 2300=3
+S_MaterialPropertiesRebar	2001=2 2300=3
+S_MaterialPropertiesSoil	2001=1 2300=2
+S_MaterialPropertiesSoilSSIUserShearProperties	2001=1
+S_MaterialPropertiesSteel	2001=2 2300=3
+S_MaterialPropertiesTendon	2001=3 2300=4
+S_MeshingOptions	2621=1
+S_MiscOptions	2001=1 2400=2 2404=3 2511=4 2513=5 2621=6
+S_NLLINKOBJECTS	2001=2 2622=3
+S_OBJECTLIST	2001=1
+S_POINTOBJECTS	2001=2 2211=3
+S_PTTendonData	2001=1
+S_PrinterInfo	2001=1
+S_ProjectEnvironment	2001=1
+S_ProjectInfo	2001=1
+S_ProjectInfoByUser	2001=1
+S_ProjectStartUp	2001=1
+S_QuickReport	2001=1 2211=2
+S_SASSIControl	2001=1
+S_SASSISoilLayer	2001=1
+S_SOLIDOBJECTS	2001=1 2622=3
+S_SSCurve	2001=1 2300=2 2621=3
+S_SSIControlParameters	2001=1
+S_SSIFrequencyResponseInterpolation	2001=1
+S_SectTimeDependentParam	2001=1
+S_SectionBridge	2001=1
+S_StandardsData	2001=1
+S_SteelColors	2001=1
+S_SteelData	2001=3 2400=8 2404=10
+S_SteelEnvelopes	2400=3
+S_SteelPreferences	2001=4 2100=5 2211=7 2400=8 2514=9 2621=10
+S_TendonLayoutData	2211=3 2301=4
+S_TendonParabolaPoint	2001=1
+S_TendonPickData	2211=1 2301=2
+S_TendonPoint	2001=1 2400=2
+S_TendonSegmentData	2001=1
+S_TimeDependentConcreteACI209R92	2001=1
+S_TimeDependentConcreteAS36002009	2001=2
+S_TimeDependentConcreteCEBFIP2010	2001=1
+S_TimeDependentConcreteCEBFIP90	2001=1
+S_TimeDependentConcreteEurocode22004	2001=1
+S_TimeDependentConcreteGL2000	2001=1
+S_TimeDependentConcreteJTGD622004	2001=2
+S_TimeDependentConcreteNZS31012006	2001=2
+S_TimeDependentConcreteUser	2001=3
+S_TimeDependentConcreteUserCreep	2001=2
+S_TimeDependentConcreteUserCurvePoint	2001=1
+S_TimeDependentConcreteUserShrinkage	2001=1
+S_TimeDependentConcreteUserStiffness	2001=1
+S_UndeformedGeometryData	2001=4
+S_WaveCharacteristics	2001=1
+S_WaveCharacteristicsHorizUserValue	2001=1
+S_WaveCharacteristicsVertUserValue	2001=1
+S_WaveCompositionRatio	2001=1
+S_WaveFieldParameters	2001=1
+ShellEdgeRelease	2001=1
+TARGETFORCEARRAY	2001=1
+TENDONPROPERTYARRAY	2001=1
+THSCALING	2100=3
+TIMEFUNCTIONARRAY	2001=2 2211=3
+TVARRAY	2001=1
+TYArea	2001=1
+TYChineseSpecialItems	2001=1
+TYFCLoad	2001=1 2211=2
+TYFDLoad	2001=1
+TYFLateralBrace	2001=1
+TYFMass	2511=1
+TYFModifier	2511=1
+TYJFLoad	2001=1
+TYJGDLoad	2001=1
+TYLine2	2001=1 2400=2
+TYMass	2001=1
+TYNLCDisp	2001=1
+TYNLStage	2001=2
+TYPJoint	2001=1
+TYPPLoad	2001=1
+TYPTLoad	2001=1
+TYPoint	2001=1
+TYPoint2	2001=1
+TYRestraint	2001=1
+TYSMass	2511=1
+TYShMesh	2511=1
+TYShULoad	2513=1
+TYStandards	2001=1
+TYVectorSpecification	2001=1
+WINDOWSTATEARRAY	2001=4 2211=5 2621=6

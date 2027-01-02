@@ -35,8 +35,14 @@ public sealed class ProgramModel
 
     internal static ProgramModel Open(ProgramFile file, RecordLayouts? layouts, bool towersAsFiled)
     {
-        var model = new ProgramModel(file, layouts ?? RecordLayouts.For(file)) { TowersAsFiled = towersAsFiled };
+        var model = new ProgramModel(file, layouts ?? For(file)) { TowersAsFiled = towersAsFiled };
         var failed = RecordCoverage.Check(file, model.Layouts).Where(r => !r.Same).ToList();
+        if (failed.Count > 0 && model.Layouts == RecordLayouts.OlderEtabs)
+        {
+            // A section holding something the newest places have no room for is changed as it is, by the file's own lines.
+            foreach (var r in failed) model.ownPlaces.Add(r.Section);
+            failed = RecordCoverage.Check(file, RecordLayouts.For(file)).Where(r => !r.Same && model.ownPlaces.Contains(r.Section)).ToList();
+        }
         if (failed.Count > 0)
             throw new InvalidDataException("This file cannot be changed without the program yet: " + string.Join("; ", failed.Select(r =>
                 $"section {r.Section} {(r.Read ? "did not write back the same" : r.Stopped)}")));
@@ -48,7 +54,20 @@ public sealed class ProgramModel
     /// <summary>Opens a file only to read the sections the layouts know, without first proving the whole file: for
     /// learning from files (a pair saved by two versions) while some section of one is not known yet. Writing it still
     /// re-checks every section and refuses.</summary>
-    public static ProgramModel ReadOnly(ProgramFile file, RecordLayouts? layouts = null) => new(file, layouts ?? RecordLayouts.For(file));
+    public static ProgramModel ReadOnly(ProgramFile file, RecordLayouts? layouts = null) => new(file, layouts ?? For(file));
+
+    /// <summary>An older ETABS file is read for change in ETABS 23.2's places, and written in its own (Ahmed 2027-01-02).</summary>
+    static RecordLayouts For(ProgramFile file) => file.Layouts is null && file.Program.StartsWith("ETABS", StringComparison.Ordinal) // ETABS itself
+        && RecordCoverage.FormatVersion(file) is >= 1914 and < RecordLayouts.NewestEtabs ? RecordLayouts.OlderEtabs : RecordLayouts.For(file);
+
+    readonly HashSet<int> ownPlaces = [];
+    Value Read(int section, int start, int end)
+    {
+        if (Layouts == RecordLayouts.OlderEtabs && !ownPlaces.Contains(section))
+            try { return new RecordReader(File.Data, Layouts, Version).ReadSection(section, start, end); }
+            catch (InvalidDataException) { ownPlaces.Add(section); }
+        return new RecordReader(File.Data, Layouts == RecordLayouts.OlderEtabs ? RecordLayouts.For(File) : Layouts, Version).ReadSection(section, start, end);
+    }
 
     (int Start, int End) Bounds(int section)
     {
@@ -67,10 +86,20 @@ public sealed class ProgramModel
     {
         if (taken[section - 1] is { } done) return done;
         var (start, end) = Bounds(section);
-        var values = new RecordReader(File.Data, Layouts, Version).ReadSection(section, start, end);
+        var values = Read(section, start, end);
         if (Safe227Records.Is(File.Program, Version)) values = Safe227Records.Up(section, values);
         // Several towers: one list of stories for every step (TowerRecords); turned back as it is written.
         return taken[section - 1] = HasTowers && !TowersAsFiled ? TowerRecords.Of(() => Section(1), section, values) : values;
+    }
+
+    bool raised;
+
+    /// <summary>An older SAP2000 file's one section with the newest version's records, to change; written in its own again.</summary>
+    internal Value Raised()
+    {
+        if (raised) return Section(1);
+        raised = true;
+        return taken[0] = SapOlderRecords.UpSection(Section(1), Layouts, Version);
     }
 
     /// <summary>The model data with every taken section written from its values, and the section table moved to match.
@@ -91,7 +120,7 @@ public sealed class ProgramModel
             if (taken[i - 1] is { } values)
             {
                 Turn(i, TowerRecords.Down);
-                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
+                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : raised ? SapOlderRecords.DownSection(values, Layouts, Version) : values, data);
                 Turn(i, TowerRecords.Up);
             }
             else { var (start, end) = Bounds(i); data.Write(File.Data, start, end - start); }
@@ -123,7 +152,7 @@ public sealed class ProgramModel
         };
         var bytes = copy.Write();
         // What is written must read back whole by the same layouts, or it is not written at all.
-        var check = RecordCoverage.Check(ProgramFile.Read(bytes), Layouts).FirstOrDefault(r => !r.Same);
+        var check = RecordCoverage.Check(ProgramFile.Read(bytes), Layouts == RecordLayouts.OlderEtabs ? RecordLayouts.For(File) : Layouts).FirstOrDefault(r => !r.Same);
         if (check is not null) throw new InvalidDataException($"The changed file does not read back whole (section {check.Section}: {check.Stopped ?? "not the same"}); it was not written.");
         return bytes;
     }

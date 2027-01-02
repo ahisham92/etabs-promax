@@ -536,7 +536,7 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
-                if (f.Format is var fof && (fof == 17 || SafeFile && fof is (14 or 15)) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
+                if (f.Format is var fof && fof is >= 14 and <= 17 && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local with offsets of 0 (system -1, as SetInsertionPoint leaves it); joint offsets that are not 0, Global (A02 of request 18) or
                 // Local (AS1a), are the Insertion Point row.
@@ -614,7 +614,7 @@ public static partial class EdbModel
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
                         if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
                 // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
-                if ((SafeFile && s.Format == 28 || s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
+                if (s.Format is >= 26 and <= 30 && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 // A wall's spandrel label: the number after the pier's (EdbEdits.SetAreaSpandrel).
                 if (I(s, s.Items!.IndexOf(s.Field("Pier")!) + 1) is var band && band > 0 && band <= spandrels.Count) words.AddRange(["SPANDREL", Q(spandrels[(int)band - 1])]);
