@@ -248,6 +248,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var ownJson = SavedUnits is null ? ModelFile.ToJson(Model) : _own is { } k2 && k2.Revision == Revision ? k2.Json : null;
         Model = exact is not null ? ModelFile.FromJson(exact) : ModelUnits.Convert(Model, to);
         SavedUnits = ModelUnits.Same(to, own) ? null : new CsiProMax.Model.Units { Force = own.Force, Length = own.Length, Temperature = own.Temperature };
+        Model.OwnLength = SavedUnits?.Length;
         Revision++; Unsaved = unsaved; _shown = true;
         _own = SavedUnits is not null && ownJson is not null ? (ownJson, Revision) : null;
     }
@@ -259,7 +260,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// <summary>Puts back a model from before a change (the Modeler's undo and redo): it counts as a change, so it is saved again.</summary>
     public void Restore(StructuralModel model, string path)
     {
-        Model = Shown(model); Path = path; _selected.Clear();
+        Model = Shown(model); Model.OwnLength = SavedUnits?.Length; Path = path; _selected.Clear();
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
         Changed();
     }
@@ -286,7 +287,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         if (known is { Path.Length: > 0 } && model.OpenedFrom is { } was && string.Equals(was.Path, known.Path, StringComparison.OrdinalIgnoreCase)
             && was.WrittenUtc != known.WrittenUtc)
         { model.OpenedFrom = known; unsaved = true; }
-        Model = Shown(model); Unsaved = unsaved; Revision++;
+        Model = Shown(model); Model.OwnLength = SavedUnits?.Length; Unsaved = unsaved; Revision++;
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
     }
 

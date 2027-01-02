@@ -417,7 +417,7 @@ S_InDBZeroFormat@2: d*98 x4 L(o):ResponseSets b L(o):PushoverSets L(o):TraceSets
 S_InDBZeroFormat@1: d*97 x9 V2100(b) V2105(b) L(o):NamedTableSets x3 V2300(x7)
 DBTABLENAMEDSETARRAY@1: b s:Name i:NumTables L(s):Tables i i L(o):Selections i:Sort L(d):BaseReac x59   # a set of tables to print or export, with its load cases and combinations
 PONAMEDSETARRAY@1: b s:Name i:Case i:Kind i:Param b   # a pushover curve: its nonlinear static case, the kind of parameter set and its place in that kind's list (NPQ15, 2026-12-31)
-RUNANALYSISNAMEDSETARRAY@1: b s:Name i:NumCases L(i):Cases L(i):Actions x8   # which load cases a Run runs: their places, 1 Run and 0 Do Not Run (form save of 2026-12-31, "06-named")
+RUNANALYSISNAMEDSETARRAY@1: b s:Name i:NumCases L(i):Cases L(i):Actions i:Monitor i:Messages   # which load cases a Run runs: their places, 1 Run and 0 Do Not Run (form save of 2026-12-31, "06-named")
 DBINOUTSELECTIONSARRAY@1: i i i
 S_BridgeNamedSetTable@3: x8 L(b):DataTable   # SAP2000 26: the same fields
 S_BridgeNamedSetTable@2: x8 L(b):DataTable
@@ -471,7 +471,7 @@ S_Hinge@8: x56 o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
 HingeASCE4117@1: x242
 HingeASCE4113@1: x162
 S_HingeFEMA356@1: x125
-S_FrameHingeResult@3: x32   # P12 (2026-12-14): all 0 in a model not run
+S_FrameHingeResult@3: L(i) L(i) L(d) L(d) x28   # P12 (2026-12-14): all 0 in a model not run; once a case has run, a whole number and a place for each of its steps or degrees of freedom (six in NSET1, RS2U run by SAP2000 26.3, 2027-01-02), and the last number 1. Until then such a model did not open
 S_HingeCaltrans@2: x88   # P12: 88 bytes in a frame's user hinge; the 38 after it in the frame's own S_Hinge are S_FrameHingeAssign's
 ConcreteShellDesignRequest@1: b s:Name s:Notes x15 o:Data
 ConcreteShellDesignRequestData@1: s:Guid b L(i):Groups L(o):CasesAndCombos

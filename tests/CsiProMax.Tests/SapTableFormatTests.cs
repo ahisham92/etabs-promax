@@ -75,6 +75,17 @@ static class SapTableFormatTests
             }
         }));
 
+        yield return ("sap table formats: three files of a result's filters by length go back byte for byte and are read as SAP2000's form has them (CPM_SAP_FMT98)", () =>
+        {
+            if (Environment.GetEnvironmentVariable("CPM_SAP_FMT98") is not { Length: > 0 } from) return; // pc-captures/gaps-053/results/98
+            var said = new[] { "RS2U-left.fmt", "RS2U-over50mm.fmt", "RS2U-LT0-50-200mm.fmt" }.Select(n =>
+            {
+                var path = Path.Combine(from, n); var was = File.ReadAllBytes(path); Check(SapTableFormats.Read(was).Write().AsSpan().SequenceEqual(was), n + " does not go back as it was");
+                var t = Run("read_table_formats", new { path })["tables"]!["Joint Displacements"]!; return $"{t["align"]!["U1"]} {t["mode"]} {t["basic"]?["Joint"]?["value"]} {t["basic"]?["U1"]?["value"]}";
+            });
+            Check(string.Join("|", said) == "0 None  |1 Basic  50|1 Basic LT0 50 And 200", string.Join("|", said));
+        });
+
         yield return ("sap table formats: a file saved by the Engine is read back with every setting, and one more save changes only what is asked", () => InFolder(folder =>
         {
             var path = Path.Combine(folder, "a.fmt");
@@ -126,10 +137,10 @@ static class SapTableFormatTests
                 // The filters by field, the sorts and the order, on lengths in metres: the file keeps them in mm.
                 const j = {name: "J", fields: ["Joint", "Z", "Note"], units: ["", "m", ""], rows: [["1", "0", ""], ["10", "1", "a"], ["2", "0", "b"], ["13", "0.0005", ""], ["3", "2.5", "a"]]}, see = f => sapWriterRows(j, f).rows.map(x => x[sapWriterRows(j, f).fields.indexOf("Joint")]).join(" ");
                 console.log([see({sort: [{field: "Joint"}]}), see({sort: [{field: "Z", down: true}, {field: "Joint"}]}), see({mode: "Basic", basic: {Z: {op: "<=", value: "1"}, Joint: {op: ">", value: ""}}}), see({mode: "Quick", quick: {field: "Z", op: "Between", value: "500 And 2500"}}),
-                  see({mode: "Quick", quick: {field: "Note", op: "IsNull"}}), see({mode: "None", where: "Joint = 1", basic: {Joint: {op: "=", value: "2"}}}), sapWriterRows(j, {order: ["Z", "Joint", "Note"], hide: ["Note"]}).fields.join(), sapWriterSaid({mode: "Basic", basic: {Z: {op: "<=", value: "1"}}}, j), sapFmtHeld("1 And 2", "m"), sapFmtShown("3", "KN/m2"), JSON.stringify(sapFmtCols(j)[0])].join("|"));
+                  see({mode: "Quick", quick: {field: "Note", op: "IsNull"}}), see({mode: "None", where: "Joint = 1", basic: {Joint: {op: "=", value: "2"}}}), sapWriterRows(j, {order: ["Z", "Joint", "Note"], hide: ["Note"]}).fields.join(), sapWriterSaid({mode: "Basic", basic: {Z: {op: "<=", value: "1"}}}, j), sapFmtHeld("1 And 2", "m"), sapFmtShown("3", "KN/m2"), JSON.stringify(sapFmtCols(j)[0]), sapWriterSaid({mode: "Basic", basic: {Joint: {op: "=", value: "LT0"}, Z: {op: "Between", value: "50 And 200"}}}, j), ["50", "50.1", "200"].map(x => +sapFmtTest("Between", "50 And 200", x)).join("")].join("|"));
                 """;
             var o = Node(js); if (o.Length == 0) return;
-            Check(o == "Joint,East,U2|0.123 1.200E-03|2. -3.5|[[{\"i\":0,\"x\":1152},{\"i\":1,\"x\":3168}],[{\"i\":0,\"x\":1152},{\"i\":2,\"x\":2304}]]|left|right|109|1" + "29|109|2|refused|Joint Like '%O''N%'" + "\n1 10 13 2 3|3 10 13 1 2|1 2 13|10 3|1 13|1 10 2 13 3|Z,Joint|Filter: Z <= 0.001|1000 And 2000|3000|{\"name\":\"Joint\",\"unit\":\"\",\"number\":false}", o);
+            Check(o == "Joint,East,U2|0.123 1.200E-03|2. -3.5|[[{\"i\":0,\"x\":1152},{\"i\":1,\"x\":3168}],[{\"i\":0,\"x\":1152},{\"i\":2,\"x\":2304}]]|left|right|109|1" + "29|109|2|refused|Joint Like '%O''N%'" + "\n1 10 13 2 3|3 10 13 1 2|1 2 13|10|1 13|1 10 2 13 3|Z,Joint|Filter: Z <= 0.001|1000 And 2000|3000|{\"name\":\"Joint\",\"unit\":\"\",\"number\":false}|Filter: Joint = 'LT0' AND Z > 0.05 And Z < 0.2|010", o);
         });
     }
 }
