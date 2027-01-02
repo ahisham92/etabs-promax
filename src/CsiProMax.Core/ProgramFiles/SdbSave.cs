@@ -5582,7 +5582,7 @@ public static partial class SdbSave
                     var curved = S(r, "FDType") == "Moment-Curve";
                     if (!Num(r, h.ByForce ? "FDPosForSF" : curved ? "MCPosMoSF" : "MRPosMoSF", ref mp) || !Num(r, h.ByForce ? "FDNegForSF" : curved ? "MCNegMoSF" : "MRNegMoSF", ref mn) || !Num(r, curved ? "MCPosCuSF" : h.ByForce ? "FDPosDisSF" : "MRPosRoSF", ref rp) || !Num(r, curved ? "MCNegCuSF" : h.ByForce ? "FDNegDisSF" : "MRNegRoSF", ref rn) || !Num(r, relative ? "SSRelLen" : "SSAbsLen", ref length)) return null;
                     var (yf, yd) = (Flag(r, "UseYldForce", true), Flag(r, "UseYldDispl", true));
-                    if (Flag(r, "Symmetric", true) && (!yf && mp != mn || !yd && rp != rn)) return null;
+                    if (Flag(r, "Symmetric", true)) (mn, rn) = (mp, rp); // made symmetric: its negative side is its positive one's
                     h = h with { Symmetric = Flag(r, "Symmetric", true), YieldForce = yf, YieldDispl = yd, ForceSF = yf ? 1 : mp, DisplSF = yd ? 1 : rp, Relative = relative, Length = length,
                         Extrapolated = S(r, "BeyondE") == "Extrapolated", Kinematic = S(r, "HysType") == "Kinematic", Curvature = curved,
                         NegForceSF = yf || mp == mn ? null : mn, NegDisplSF = yd || rp == rn ? null : rn };
@@ -5617,6 +5617,14 @@ public static partial class SdbSave
     static SdbEdits.HingeRows HingeRowsFor(Dictionary<string, List<Dictionary<string, string>>> t, string hinge)
     {
         var own = new SdbEdits.HingeRows([.. HingeRowsOf(t, hinge).Where(x => !x.Table.StartsWith("HINGES DEF 01", StringComparison.Ordinal)).Select(x => (x.Table, x.Rows.Select(r => r.Where(kv => kv.Key is not ("HingeName" or "AssignHinge") && kv.Value.Length > 0).Select(kv => (kv.Key, kv.Value)).ToList()).ToList()))]);
+        // One made force controlled, or deformation controlled again, with rows of what it was still beside the new ones (line 951 of the full test of 0.5.3, 2027-01-02): the
+        // overview says which it is now.
+        if (HingeRowsOf(t, hinge).SelectMany(x => x.Rows).Select(r => S(r, "Behavior")).FirstOrDefault(b => b.Length > 0) is { } says)
+        {
+            var byForce = says.StartsWith("Force", StringComparison.OrdinalIgnoreCase);
+            bool Force(string table) => table is SdbEdits.ForceAlone or SdbEdits.ForceInteracting;
+            if (own.Tables.Exists(x => Force(x.Table) == byForce)) own.Tables.RemoveAll(x => Force(x.Table) != byForce && !x.Table.StartsWith("HINGES DEF 11", StringComparison.Ordinal) && !x.Table.StartsWith("HINGES DEF 12", StringComparison.Ordinal));
+        }
         // A hinge made force controlled whose own table the form left empty: its overview names the type, and SAP2000's values for it are taken (full test of 0.5.3, 2027-01-02).
         if (!own.Tables.Exists(x => x.Table is SdbEdits.ForceAlone or SdbEdits.ForceInteracting) && HingeRowsOf(t, hinge).SelectMany(x => x.Rows).FirstOrDefault(r => S(r, "Behavior").StartsWith("Force", StringComparison.OrdinalIgnoreCase)) is { } overview)
         {

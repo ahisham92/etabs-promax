@@ -329,6 +329,71 @@ static class RefusedFormTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // Lines 752 and 951 of the full test of 0.5.3 (2027-01-02).
+        yield return ("refused saves: a floor with a curved or a split edge under another label, in ETABS's own file", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-rl").FullName;
+            try
+            {
+                var file = Path.Combine(AppContext.BaseDirectory, "samples", "undeformed-geometry", "UG0.EDB");
+                StructuralModel Saved(StructuralModel m, string to)
+                {
+                    var r = EdbSave.Save(file, m, Path.Combine(folder, to));
+                    Check(r.Written && r.Refused.Count == 0, $"{to}: {string.Join("; ", r.Refused)}");
+                    return EdbSave.Open(file = Path.Combine(folder, to));
+                }
+                var m = EdbSave.Open(file);
+                var (label, story) = m.AreaAssigns.Where(a => m.Area(a.Label)?.Kind == AreaKind.Floor).Select(a => (a.Label, a.Story)).First();
+                // Its corners split in the middle of each edge, the label kept.
+                var (floor, names) = (m.Area(label)!, new List<string>());
+                for (var i = 0; i < 4; i++)
+                {
+                    var (p, q) = (m.Point(floor.PointNames[i])!, m.Point(floor.PointNames[(i + 1) % 4])!);
+                    m.Points.Add(new PlanPoint { Name = "9" + i, X = (p.X + q.X) / 2, Y = (p.Y + q.Y) / 2 });
+                    names.AddRange([p.Name, "9" + i]);
+                }
+                var was = EdbSave.Open(file);
+                floor.PointNames = names; floor.StoriesBelow = [.. names.Select(_ => 0)];
+                Check(Saved(m, "split.EDB").Area(label)?.PointNames.Count == 8, "the floor is not split");
+                // And an edge curved, the floor then under another label.
+                file = Path.Combine(AppContext.BaseDirectory, "samples", "undeformed-geometry", "UG0.EDB");
+                var (a, b) = (was.Point(was.Area(label)!.PointNames[0])!, was.Point(was.Area(label)!.PointNames[1])!);
+                var z = was.Elevation(was.StoryIndex(story));
+                (was.Curves ??= []).Add(new CurveData { Kind = "area", Label = label, Story = story, Edge = 1, Type = "Circular Curve", Points = [[a.X, a.Y, z], [b.X, b.Y, z], [(a.X + b.X) / 2 + (a.X == b.X ? 500 : 0), (a.Y + b.Y) / 2 - (a.X == b.X ? 0 : 500), z]] });
+                var curved = Saved(was, "curved.EDB");
+                Check(curved.Curves is [{ Label: var l }] && l == label, "no curve");
+                ModelOps.RenameLabels(curved, new Dictionary<string, string>(), new Dictionary<string, string> { [label] = "F77" });
+                Check(Saved(curved, "named.EDB").Curves is [{ Label: "F77", Edge: 1 }], "the curve did not follow the label");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        yield return ("refused saves: a hinge property made force controlled with its old rows beside the new ones, and one made symmetric", () =>
+        {
+            if (BlankFiles.For("sap2000") is not { } blank) return;
+            var folder = Directory.CreateTempSubdirectory("cpm-hg").FullName;
+            try
+            {
+                string At(string n) => Path.Combine(folder, n);
+                File.WriteAllBytes(At("0.sdb"), blank);
+                const string General = "Hinges Def 02 - Noninteracting - Deform Control - General", Overview = "Hinges Def 01 - Overview", Force = "Hinges Def 05 - Noninteracting - Force Control";
+                static Dictionary<string, string> Row(string text) => text.Split('|').Select(x => x.Split('=')).ToDictionary(x => x[0], x => x[1]);
+                const string Own = "AssignHinge=No|DOFType=Moment M3|BeyondE=To Zero|FDType=Moment-Rot|UseYldForce=No|UseYldDispl=No|MRPosMoSF=13|MRNegMoSF=12|MRPosRoSF=0.01|MRNegRoSF=0.02|LengthType=Absolute|SSAbsLen=0.1|HysType=Isotropic|Symmetric=";
+                StructuralModel Saved(string from, string to, params (string Table, string Row)[] rows)
+                {
+                    var m = SdbSave.Open(At(from));
+                    foreach (var (t, r) in rows) DefineTables.Set(m, t, "HG", [Row(r)]);
+                    var s = SdbSave.Save(At(from), m, At(to));
+                    Check(s.Written && s.Refused.Count == 0, $"{to}: {string.Join("; ", s.Refused)}");
+                    return SdbSave.Open(At(to));
+                }
+                string? Of(StructuralModel m, string table, string field) => SdbSave.Tables(m).FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault(r => r["HingeName"] == "HG")?.GetValueOrDefault(field);
+                Check(Of(Saved("0.sdb", "1.sdb", (Overview, "AssignHinge=No|DOFType=Moment M3|Behavior=Deformation Controlled"), (General, Own + "No")), General, "MRNegMoSF") == "12", "the hinge is not as given");
+                Check(Of(Saved("1.sdb", "2.sdb", (General, Own + "Yes")), General, "MRNegMoSF") == "13", "the symmetric hinge's negative side");
+                var brittle = Saved("1.sdb", "3.sdb", (Overview, "AssignHinge=No|DOFType=Moment M3|Behavior=Force Controlled"), (Force, "AssignHinge=No|DOFType=Moment M3|Symmetric=Yes|DropLoad=No|MaxType=Ratio|RatioPos=0.9|IOPos=0.5|LSPos=0.8|CPPos=1"));
+                Check(Of(brittle, Force, "RatioPos") == "0.9" && Of(brittle, General, "Symmetric") is null, "the hinge is not force controlled alone");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("wall hinge reinforcement: ETABS's own saves read, the same made from the plain wall, and back to From Current Design", () =>
         {
             string At(string name) => Path.Combine(AppContext.BaseDirectory, "samples", "wall-hinge-bars", name);
