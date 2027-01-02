@@ -235,7 +235,8 @@ public static class SapUnderground
         }
 
         // Load patterns, in SAP2000's order, and the combination it makes.
-        var laden = type == "Riser" && f.Host is not null;
+        // Added to a model, or put elsewhere with Locate Origin... in a new one (F134: SAP2000 26.3's Riser at X 10 m turned 90 degrees, 2027-01-02). // SAP2000 itself
+        var laden = type == "Riser" && (f.Host is not null || SapTemplates.Placed(f.Origin));
         var patterns = type switch
         {
             "Riser" when laden => ["SELF", "WATER", "LAT_SUBM_SOIL", "TRAFFIC", "TOP", "LATSOIL", "LAT_UNI", "COVSOIL"],

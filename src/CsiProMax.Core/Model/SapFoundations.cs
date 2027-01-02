@@ -402,6 +402,9 @@ internal sealed class SapSheet
 
     private readonly Dictionary<string, HashSet<string>> taken = new(StringComparer.Ordinal);
 
+    /// <summary>The joints whose support in the text goes, as an added row gives them another.</summary>
+    public readonly HashSet<string> Freed = new(StringComparer.Ordinal);
+
     public void Add(string table, params (string, string)[] row) => Added.Add((table, [.. row]));
 
     public string? JointAt(double[] p, double tolerance) =>
@@ -419,6 +422,16 @@ internal sealed class SapSheet
     {
         var end = written.LastIndexOf("END TABLE DATA", StringComparison.OrdinalIgnoreCase);
         var head = end >= 0 ? written[..end] : written;
+        if (Freed.Count > 0)
+        {
+            var (kept, inside) = (new StringBuilder(head.Length), false);
+            foreach (var line in head.Split('\n'))
+            {
+                if (line.StartsWith("TABLE:", StringComparison.OrdinalIgnoreCase)) inside = line.Contains("\"JOINT RESTRAINT ASSIGNMENTS\"", StringComparison.OrdinalIgnoreCase);
+                if (!inside || !CsiTableText.Parse("TABLE:  \"R\"\r\n" + line).Values.Any(rows => rows.Exists(r => Freed.Contains(r.GetValueOrDefault("Joint") ?? "")))) kept.Append(line).Append('\n');
+            }
+            head = kept.ToString(0, Math.Max(0, kept.Length - 1));
+        }
         var sb = new StringBuilder(head);
         foreach (var g in Added.GroupBy(a => a.Table, StringComparer.OrdinalIgnoreCase))
             sb.Append(CsiTableText.Table(g.Key, g.Select(a => (IReadOnlyList<(string, string)>)a.Row)));
