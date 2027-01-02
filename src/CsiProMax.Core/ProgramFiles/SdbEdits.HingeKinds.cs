@@ -26,7 +26,7 @@ public sealed partial class SdbEdits
         /// <summary>Past point E the hinge keeps its last slope (Extrapolated) in place of dropping to zero (V4b's CPM-HG2).</summary>
         public bool Extrapolated { get; init; }
         /// <summary>The hysteresis type's place in <see cref="Hystereses"/>: isotropic, kinematic (V4b's CPM-HG5) and five others, by ETABS's numbers for the
-        /// same record (K01-hinges; not proven in SAP2000, 2027-01-02).</summary>
+        /// same record (K01-hinges), and as SAP2000 26.3 saved each (HH0, Ahmed's PC 2027-01-02: every byte of the types' values the same).</summary>
         public int Hysteresis { get; init; }
         /// <summary>Each type's own values: pivot's alpha 1 and 2, beta 1 and 2 and eta; the concrete energy factor; BRB hardening's four a side; the
         /// degrading type's six a side; whether both sides are the same; the degrading stiffness and larger-smaller weights.</summary>
@@ -141,7 +141,6 @@ public sealed partial class SdbEdits
     void Check(string name, HingeM3 h)
     {
         if (h.Pivot.Append(h.Concrete).Concat(h.Brb).Concat(h.Degrading).Append(h.DegradingStiffness).Append(h.DegradingLargerSmaller).Any(v => !double.IsFinite(v))) throw Refused($"hinge property {name} with a hysteresis value that is not a number");
-        if (h.Hysteresis > 1) NotProven($"the {Hystereses[h.Hysteresis]} hysteresis of hinge property {name}");
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
         if (h.Curvature && h.Direction is not (5 or 6)) throw Refused($"hinge property {name} of {h.DofType} by curvature");
         if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");

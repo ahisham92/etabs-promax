@@ -5639,8 +5639,9 @@ public static partial class SdbSave
                 case "HINGES DEF 17":
                 {
                     // The compression side of one that is the same both ways is its tension side.
+                    // SAP2000 writes TensMaxPdef in one place and TensMaxPDef in another (HH1, 2027-01-02).
                     var brb = table[12] == '6';
-                    var (r, fields, v, same) = (rows[0], brb ? BrbFields : DegradingFields, (double[])(brb ? h.Brb : h.Degrading).Clone(), Flag(rows[0], "IsSymmetric", true));
+                    var (r, fields, v, same) = (new Dictionary<string, string>(rows[0], StringComparer.OrdinalIgnoreCase), brb ? BrbFields : DegradingFields, (double[])(brb ? h.Brb : h.Degrading).Clone(), Flag(rows[0], "IsSymmetric", true));
                     double stiffness = h.DegradingStiffness, sizes = h.DegradingLargerSmaller;
                     if (rows.Count != 1 || !Only(r, [.. fields, "IsSymmetric", .. brb ? Array.Empty<string>() : ["StiffWtFac", "LrgSmlWtFac"]]) || !Num(r, "StiffWtFac", ref stiffness) || !Num(r, "LrgSmlWtFac", ref sizes)) return null;
                     var half = fields.Length / 2;
