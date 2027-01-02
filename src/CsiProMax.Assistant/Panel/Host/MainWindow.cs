@@ -111,12 +111,45 @@ internal sealed class MainWindow : Window
             // In place of a window that had changes not saved (an update): they are back before the page asks for the model.
             var offered = (CsiProMax.App.Reopened || AutoSave.ToOpen is not null) && AutoSave.TakeBack(offline, AutoSave.After);
             ContentRendered += (_, _) => { if (offered) return; offered = true; AutoSave.Offer(offline, Crashed); };
-            Closed += (_, _) => AutoSave.Stop(offline);
+            Closing += (_, e) => AskFirst(e, offline);
+            Closed += (_, _) => AutoSave.Stop(offline, keptAside: _letGo && offline.Unsaved);
+            // Windows signs out or shuts down: no question may hold it up. The changes go to the recovery file and are offered at the next start.
+            if (Application.Current is { } app) app.SessionEnding += (_, _) => { _ending = true; AutoSave.Save(offline); };
         }
         SourceInitialized += (_, _) => Handle = new WindowInteropHelper(this).Handle;
         Closing += (_, _) => Remember();
         Closed += (_, _) => { Handle = IntPtr.Zero; _open = null; };
     }
+
+    private bool _letGo, _ending, _askingToClose;
+
+    /// <summary>
+    /// The Engine's window is closing with changes not saved: the programs' own question first, "Save current changes?", Yes, No or
+    /// Cancel, put by the page as before File > New (F27 of the full test of 0.5.3, Ahmed 2027-01-02). Not when Windows
+    /// shuts down, and not when this window starts again in the same place: then the changes come back by themselves.
+    /// </summary>
+    private async void AskFirst(System.ComponentModel.CancelEventArgs e, CsiProMax.Assistant.Etabs.OfflineEtabs offline)
+    {
+        if (e.Cancel || _letGo || _ending || KeepPlace || CrashTest.On || !offline.Unsaved) return;
+        e.Cancel = true;
+        if (_askingToClose) return;
+        _askingToClose = true;
+        try
+        {
+            if (WindowState == WindowState.Minimized) Surface();
+            if (_view is { } view && await view.AskToCloseAsync() || _ending) return; // the page closes the window with the answer (CloseNow)
+        }
+        finally { _askingToClose = false; }
+        // The page does not answer, so nothing can be saved from it: the changes stay in the recovery file.
+        var name = offline.FilePath.Length > 0 ? Path.GetFileName(offline.FilePath) : offline.Model.Title;
+        if (TaskDialog.Show(CsiProMax.App.Engine, $"{name} has changes that are not saved, and the model window does not answer, so they cannot be saved now.\n\nClose anyway? A copy with the changes is kept and offered at the next start.",
+            TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, TaskDialogResult.No) != TaskDialogResult.Yes) return;
+        _ending = true;
+        Close();
+    }
+
+    // The page's answer: saved, or not to be saved.
+    private void CloseNow() { _letGo = true; Close(); }
 
     /// <summary>How the Engine windows that did not close as they should ended (CrashNotes; set at the start).</summary>
     internal static IReadOnlyList<CrashNotes.Ended> Crashed { get; set; } = [];
@@ -155,6 +188,7 @@ internal sealed class MainWindow : Window
             if (!WebWindow.Available()) throw new InvalidOperationException("this PC has no WebView2 Runtime");
             _view = new WebPane(server.ViewUrl, WebPages.Kind.ModelerView);
             _view.Failed += () => { _view = null; };
+            _view.CloseAsked += () => Dispatcher.BeginInvoke(new Action(CloseNow));
             model = _view;
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)

@@ -51520,8 +51520,8 @@ async function etfDo(a) {
 const etfModelName = () => { const f = (hm.state && hm.state.file) || ""; return f ? f.split(/[\\/]/).pop().replace(/\.[^.]*$/, "") : ((P && P.manifest && P.manifest.model) || "Untitled"); };
 // ETABS's "<model> has changed. Save current changes?" box: Yes saves, No goes on without saving, Cancel stops.
 // Resolves true to go on.
-function etfSaveFirst() {
-  if (!hm.state || hm.state.saved !== false) return Promise.resolve(true);
+function etfSaveFirst(changed) {
+  if (!changed && (!hm.state || hm.state.saved !== false)) return Promise.resolve(true);
   return new Promise(done => {
     const d = dialog(progLabel(program), `<p style="margin:4px 8px 2px">${esc(etfModelName())} has changed.</p><p style="margin:2px 8px 10px">Save current changes?</p>`,
       [["Yes", () => { hmSave(false).then(() => done(!!(hm.state && hm.state.saved))); }], ["No", () => done(true)], ["Cancel", () => done(false)]], {width: 260});
@@ -51535,8 +51535,15 @@ async function etfClose() {
   const j = await hmRun("new_model", {title: "Untitled", template: "empty", program: program === "safe" ? "safe" : "etabs"});
   if (j.ok) { hm.etfClosedAt = hm.state && hm.state.rev; hmSay("The model was closed."); if (!etoLocal.startOff) stpShow(); }
 }
-async function etfExit() {
-  if (!(await etfSaveFirst())) return;
+// The Engine's window is closing with changes not saved (its X, Alt+F4): the same question as Exit's. True: it is on the screen.
+window.cpmAskClose = () => {
+  if (!hm.state) return false;
+  if (!document.querySelector(".dlg.etfAsk")) etfExit(true); // the window knows of changes the page may not have read yet (the chat's)
+  return true;
+};
+async function etfExit(changed) {
+  if (!(await etfSaveFirst(changed))) return;
+  if (window.chrome && chrome.webview) return chrome.webview.postMessage("cpm-close"); // the Engine's own window closes (MainWindow)
   window.close();
   setTimeout(() => hmSay("Close the window with its X at the top right."), 400);
 }
