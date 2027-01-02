@@ -182,6 +182,12 @@ public sealed partial class EdbEdits
         void Curve(Value curve, Value i, Value j)
         {
             if (!Is(curve, "CurveData", 1) || curve.Items![4].Items is not { Count: >= 2 } xs) return;
+            // A reversed member's points keep the order they were drawn in, from its end to its start (BASE's frames 31 and 138).
+            if (i.Number >= 1 && j.Number >= 1 && curve.Items[5].Items is { Count: >= 1 } ys)
+            {
+                double Off(Value v) => Math.Abs(from[(int)v.Number - 1][0] - xs[0].Double) + Math.Abs(from[(int)v.Number - 1][1] - ys[0].Double) + (curve.Items[6].Items is { Count: >= 1 } zs ? Math.Abs(from[(int)v.Number - 1][2] - zs[0].Double) : 0);
+                if (Off(j) < Off(i)) (i, j) = (j, i);
+            }
             if (curve.Items[0].Number == 0) { var (a, b) = (Place(i), Place(j)); StraightCurve(curve, a[0], a[1], a[2], b[0], b[1], b[2]); }
             else UndeformedGeometry.Shift(curve.Items[0].Number == 1, xs.Count, By(i), By(j), (k, d) => { for (var x = 0; x < 3; x++) if (curve.Items[4 + x].Items!.ElementAtOrDefault(k) is { } v) SetDouble(v, v.Double + d[x]); });
             if (curve.Items.ElementAtOrDefault(8)?.Items is { Count: 3 } p8) SetDouble(p8[0], 0);
@@ -240,7 +246,8 @@ public sealed partial class EdbEdits
 
         var shells = List(ObjectsSection, ShellList, "areas");
         int AreaListOf(Value sh) => sh.Items![SBayList].Number == NullAreaBayKind ? NullAreaBayList : sh.Items[SOpening].Number != 0 ? OpeningBayList : sh.Items[SBayList].Number == WallBayKind ? WallBayList : FloorBayList;
-        var areaLabels = target.AreaAssigns.Select(a => (Area: target.Area(a.Label), a.Story)).Where(a => a.Area is not null).GroupBy(a => (string.Join("|", a.Area!.PointNames), a.Story)).ToDictionary(a => a.Key, a => a.First().Area!.Label);
+        var holes = SlabDefs.OpeningAreas(target).GroupBy(o => o.Area.Label).ToDictionary(o => o.Key, o => o.First().Area);
+        var areaLabels = target.AreaAssigns.Select(a => (Area: target.Area(a.Label) ?? holes.GetValueOrDefault(a.Label), a.Story)).Where(a => a.Area is not null).GroupBy(a => (string.Join("|", a.Area!.PointNames), a.Story)).ToDictionary(a => a.Key, a => a.First().Area!.Label);
         var goingAreas = shells.Where(s => s.Items![SJoints].Items?.Any(Leaves) == true).ToHashSet();
         var stayAreas = shells.Where(s => !goingAreas.Contains(s)).Select(s => (AreaListOf(s), (int)s.Items![SBay].Number)).ToHashSet();
         foreach (var s in shells)

@@ -21,10 +21,10 @@ Joints, columns and beams are as ETABS 23.2 saves them (forms-054 MG0 to MG3), a
 
 | What | Built from | What would prove it |
 | --- | --- | --- |
-| Modify Undeformed Geometry with floors, walls, links or curved beams: their edges, axes, lengths and areas at the new joints | Those records' own rules; the saves seen have straight frames alone | The form's OK on a model with a wall, a floor and a link, saved |
+| Modify Undeformed Geometry with floors, walls, links or curved beams: their edges, axes, lengths and areas at the new joints | Those records' own rules (a model of 139 areas and 3 links changed by a mode shape and put back has its own numbers again); the saves seen have straight frames alone | The form's OK on a model with a wall, a floor and a link, saved |
 | Where a joint gets a plan point of its own (0.1 mm) and a column counts as sloping (1 mm); ETABS did neither at 0.045 mm and 0.6 mm, both at 0.37 mm and 1.5 mm. Largest displacement along X, Y or Z alone; original geometry put back after a mode shape | The saves on either side; the form's order | The same form with those values |
-| A wall hinge's specified bars: the spacing in the end zones and the number in the middle that the form works out (within 0.3 % of ETABS's) | WH2 | Another wall of other sizes |
-| A wall hinge's bars laid out as a spandrel are not written: the save names them | | The wall with a spandrel's layout, saved |
+| A wall hinge's specified bars: with a clear cover other than the form's 40 mm the bending bars go in by it too (ETABS's WH2 left them at 40); a spandrel's middle zone and lower ties at the form's own 300 and 150 mm, and its bottom bars with the area of their own size (ETABS's WH5 has 490.9 mm2, that of a 25, beside a 26) | WH2 and WH5 | The form opened again in ETABS after another cover, and another bar size |
+| A spandrel's top and bottom bars in the .e2k: ETABS writes the spacing it worked out under the cover's word, so the same number is written and the cover found back from it | WH5's .e2k | ETABS importing its own .e2k of WH5: which cover its form shows |
 
 ## ETABS 24: nothing here has run in ETABS 24 yet
 

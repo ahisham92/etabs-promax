@@ -259,7 +259,7 @@ public static class E2kReader
                 return true;
             }
             case "AREAWALLHINGEREINF" when rest.Count >= 4 && state.AreaAssigns.TryGetValue((Name(0), Name(1)), out var hinged):
-                return WallHingeBars.Take(hinged, [.. rest.Skip(2)]);
+                return WallHingeBars.Take(hinged, [.. rest.Skip(2)], GeneratedHinges.Length(model, Name(0)));
             case "REFERENCEPLANE" when rest.Count >= 1:
             {
                 var extra = rest.Skip(1).ToList();

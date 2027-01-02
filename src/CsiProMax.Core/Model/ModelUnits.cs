@@ -283,6 +283,7 @@ public static partial class ModelUnits
             }
         }
         m.Units = new Units { Force = to.Force, Length = to.Length, Temperature = to.Temperature };
+        m.GeneratedHinges = GeneratedHinges.WithBars(m, m.GeneratedHinges, model);
         return m;
     }
 

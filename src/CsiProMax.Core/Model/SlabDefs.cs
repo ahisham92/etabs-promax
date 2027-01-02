@@ -1239,6 +1239,25 @@ public static class SlabDefs
         return list;
     }
 
+    /// <summary>The openings' own lines made areas like the others while the joints of all objects are moved (Modify Undeformed Geometry), and back.</summary>
+    internal static void OpeningsAsAreas(StructuralModel m)
+    {
+        foreach (var area in OpeningAreas(m).Select(o => o.Area).DistinctBy(a => a.Label)) m.Areas.Add(area);
+        foreach (var (line, t) in OpeningLines(m).ToList())
+            if (m.Area(Unquote(t[1])) is not null) m.UnparsedLines[AreaConnect].Remove(line);
+    }
+
+    internal static void OpeningsAsLines(StructuralModel m)
+    {
+        foreach (var area in m.Areas.Where(a => a.Kind == AreaKind.Null && m.AreaAssigns.Exists(x => x.Label == a.Label && IsOpening(x))).ToList())
+        {
+            m.Areas.Remove(area);
+            if (!m.UnparsedLines.TryGetValue(AreaConnect, out var lines)) m.UnparsedLines[AreaConnect] = lines = [];
+            lines.Add("AREA " + string.Join(" ", new[] { E2k.E2kText.Quote(area.Label), "AREA", area.PointNames.Count.ToString(CultureInfo.InvariantCulture) }
+                .Concat(area.PointNames.Select(E2k.E2kText.Quote)).Concat(area.PointNames.Select((_, k) => area.StoriesBelow.ElementAtOrDefault(k).ToString(CultureInfo.InvariantCulture)))));
+        }
+    }
+
     public static List<Opening> Openings(StructuralModel m)
     {
         var list = new List<Opening>();
