@@ -332,6 +332,15 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("run: no wait for steel connections ETABS said it has no combinations for, and a short one for a small model; the finished run's window goes with its model (the Run of W78r at the PC, 2027-01-02)", () =>
+        {
+            Check(EngineRun.NoConnectionCombos("ETABS: No design load combinations have been selected for steel connection design."), "ETABS's own words");
+            Check(!EngineRun.NoConnectionCombos("No design load combinations have been selected for steel frame design."), "another design's box");
+            Check(EngineRun.ConnectionWait("/no/such file.EDB").TotalSeconds == 30, "a small model");
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            var load = page[page.IndexOf("async function workspaceLoad() {", StringComparison.Ordinal)..];
+            Check(load.IndexOf("ran.win.close()", StringComparison.Ordinal) is > 0 and < 600, "the window of the run before stays open over the next model");
+        });
         yield return ("run copy: one that someone saved after the run is kept under another name, never written over or removed (Ahmed works in one himself, 2027-01-02)", () =>
         {
             foreach (var ext in new[] { ".EDB", ".sdb", ".fdb" })
@@ -1075,7 +1084,8 @@ static class RunMonitorTests
             var window = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Field/ScratchProgram.cs"));
             Check(window.Contains("DrawsAfterAnalysis(CsiProgram program) => program != CsiProgram.Sap2000;", StringComparison.Ordinal), "the wrong program is minimised");
             // The front given back (the PC's Runs 52v to 52z, 2027-01-01): only by the input of both windows' threads, and never to a window of the program itself.
-            var look = window[window.IndexOf("private void Look()", StringComparison.Ordinal)..window.IndexOf("private bool PointedAt(", StringComparison.Ordinal)];
+            var look = window[window.IndexOf("private void Look()", StringComparison.Ordinal)..window.IndexOf("private bool Goes(", StringComparison.Ordinal)];
+            Check(!window.Contains("_rested", StringComparison.Ordinal) && look.Contains("if (!again && (_theirs |= _went)) return;", StringComparison.Ordinal), "a pointer that only moved leaves the program in front (the Run of W78r at the PC, 2027-01-02)");
             Check(look.IndexOf("AttachThreadInput(mine, other, true)", StringComparison.Ordinal) is > 0 and var both && look.IndexOf("BringWindowToTop(_before)", StringComparison.Ordinal) > both, "the front is asked back without the input of both windows");
             Check(look.Contains("if (front == _before || front != _main && !_its((int)of)) { _before = front;", StringComparison.Ordinal), "a window of the program is taken for the engineer's");
             Check(look.Contains("else SetWindowPos(front, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, 0x4213);", StringComparison.Ordinal), "a splash goes behind, asked and not waited for");

@@ -49077,6 +49077,8 @@ function workspaceGet() {
 }
 const workspaceSend = () => hmPost({workspace: workspaceGet()}).catch(() => null);
 async function workspaceLoad() {
+  // The finished run's window ("Analysis Complete") is of the model before: it stayed open over the next one (the PC's test, 2027-01-02).
+  const ran = etn.last; if (ran && ran.win && !etn.running) { if (ran.win.isConnected) ran.win.close(); ran.win = null; }
   const j = await hmPost({workspace: true}).catch(() => null), w = j && j.workspace;
   if (!w || w.v !== 1) return;
   if (w.theme && (w.theme === "dark") !== darkTheme()) setTheme(w.theme === "dark");

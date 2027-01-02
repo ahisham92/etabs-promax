@@ -645,13 +645,13 @@ public static class ScratchDialogs
         private readonly IntPtr _main;
         private readonly int _process;
         private readonly Func<int, bool> _its;
-        private readonly int _most = 3;
+        private readonly int _most = 10;
         private readonly System.Threading.Timer _look;
         private IntPtr _before;
         private int _put, _busy;
         private long _lastPut;
-        private Spot _rested;
-        private bool _clicked;
+        private bool _theirs, _went;
+        private long _wentAt = long.MinValue;
         private long _restored = long.MinValue;
 
         public Behind(IntPtr main, int process)
@@ -663,7 +663,7 @@ public static class ScratchDialogs
         }
 
         /// <summary>While it starts there is no main window yet, and more windows come up one after the other.</summary>
-        public Behind(Func<int, bool> its) { (_its, _most) = (its, 6); _look = new(_ => Look(), null, 100, 250); }
+        public Behind(Func<int, bool> its) { _its = its; _look = new(_ => Look(), null, 100, 250); }
 
         private void Look()
         {
@@ -671,24 +671,27 @@ public static class ScratchDialogs
             try
             {
                 // asked each time, so it tells of this quarter of a second only
-                _clicked = GetAsyncKeyState(1 /* VK_LBUTTON */) != 0;
+                if (Goes()) _wentAt = Environment.TickCount64;
+                _went = Environment.TickCount64 - _wentAt is >= 0 and < 1500;
                 if (_main != IntPtr.Zero && IsIconic(_main)) { Put(); _restored = Environment.TickCount64; }
                 var front = GetForegroundWindow();
                 if (front == IntPtr.Zero) return;
                 // A window of the program itself (a design's own, say) is never the one the engineer works in.
                 GetWindowThreadProcessId(front, out var of);
-                if (front == _before || front != _main && !_its((int)of)) { _before = front; GetCursorPos(out _rested); return; }
+                if (front == _before || front != _main && !_its((int)of)) { _before = front; _theirs = false; return; }
                 // ETABS brings itself to the front when its analysis ends and would take the next click or key meant for the window the engineer works in (the Run at
-                // the PC, 2027-01-01): it goes behind again and that window is given the focus back. Not when the engineer went to it: asked for it in the Engine, or has
-                // gone to it or to the taskbar with the pointer; and three times in half a minute at most, so a switch by the keys wins in the end, and
-                // ETABS still goes behind when its next design brings it up (52z, 2027-01-01). One put up again after it was minimised
+                // the PC, 2027-01-01): it goes behind again and that window is given the focus back. Not when the engineer went to it: asked for it in the Engine, clicked
+                // it or the taskbar, or switched by the keys; it is then theirs until they work in another window. A pointer that only moved is no sign: the window
+                // comes up full size under it, and stayed in front when the wall design began (the Run of W78r at the PC, 2027-01-02). Ten times in half a minute at
+                // most, and ETABS still goes behind when its next design brings it up (52z, 2027-01-01). One put up again after it was minimised
                 // comes to the front by itself, maximised and under a pointer nobody moved, and always goes behind (52v, 2027-01-01).
                 if (_process != 0 && _brought == _process || _before == IntPtr.Zero || !IsWindowVisible(_before) || IsIconic(_before)) return;
                 // a box that asks something while it starts (a licence, say) is the engineer's to answer and stays in front
                 if (_main == IntPtr.Zero) { var kind = new System.Text.StringBuilder(64); GetClassNameW(front, kind, kind.Capacity); if (kind.ToString() == "#32770") return; }
                 var again = Environment.TickCount64 - _restored is >= 0 and < 3000;
                 if (Environment.TickCount64 - _lastPut > 30_000) _put = 0;
-                if (!again && (_put >= _most || PointedAt((int)of))) return;
+                if (!again && (_theirs |= _went)) return;
+                if (!again && _put >= _most) return;
                 if (!again) { _put++; _lastPut = Environment.TickCount64; }
                 if (_main != IntPtr.Zero) Put();
                 // SAP2000's splash stands above every other window, also over the Analysis Monitor while that has the focus (the Run of S1 at the PC, 2027-01-02): it goes
@@ -705,14 +708,17 @@ public static class ScratchDialogs
             finally { Volatile.Write(ref _busy, 0); }
         }
 
-        /// <summary>Whether the engineer went to a window of the program or to the taskbar: the pointer is on it, and moved or clicked since another window was in front.</summary>
-        private bool PointedAt(int its)
+        /// <summary>Whether the engineer goes to another window just now: a click on the program's or on the taskbar, or a switch by the keys (Alt+Tab, the Windows key).</summary>
+        private bool Goes()
         {
-            if (!GetCursorPos(out var at) || !_clicked && at.X == _rested.X && at.Y == _rested.Y) return false;
+            bool clicked = GetAsyncKeyState(1 /* VK_LBUTTON */) != 0, tab = GetAsyncKeyState(9 /* VK_TAB */) != 0;
+            bool left = GetAsyncKeyState(0x5B /* VK_LWIN */) != 0, right = GetAsyncKeyState(0x5C /* VK_RWIN */) != 0;
+            if (left || right || tab && GetAsyncKeyState(0x12 /* VK_MENU */) != 0) return true;
+            if (!clicked || !GetCursorPos(out var at)) return false;
             var on = GetAncestor(WindowFromPoint(at), 2 /* GA_ROOT */);
             if (on == IntPtr.Zero) return false;
             GetWindowThreadProcessId(on, out var process);
-            if (process == its) return true;
+            if (_its((int)process)) return true;
             var name = new System.Text.StringBuilder(64);
             GetClassNameW(on, name, name.Capacity);
             return name.ToString() is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "TaskListThumbnailWnd";

@@ -1008,6 +1008,12 @@ public static class EngineRun
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The steps of the load cases of several could not be worked out: " + ex.Message); }
             // The steel connections are in the model the program saves and nowhere else: saved once all else is read, so nothing read above depends on it.
+            // ETABS said it has nothing to design them for: there is none to wait for (the Run of W78r at the PC, 2027-01-02, waited 3 minutes and then warned).
+            if (connections && window is ScratchProgram asked2 && asked2.Answered().Any(NoConnectionCombos))
+            {
+                connections = false;
+                lock (Gate) Lines.Add($"{program.Name} has no design load combinations selected for the steel connection design, so there is no connection to show.");
+            }
             if (connections && !_cancel)
                 try
                 {
@@ -1017,7 +1023,7 @@ public static class EngineRun
                     StartNote(copy);
                     window.Link.Save();
                     // The program answers before the file is whole: waited for, or the run said "no connection" of a file that had them all (2026-12-31).
-                    var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), () => _cancel).Count;
+                    var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), ConnectionWait(copy), () => _cancel).Count;
                     if (_cancel) { }
                     else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
@@ -1807,6 +1813,12 @@ public static class EngineRun
         try { File.Delete(LeftFile(copy)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
+
+    /// <summary>True for ETABS's box that the steel connection design has no combinations.</summary>
+    internal static bool NoConnectionCombos(string box) => box.Contains("No design load combinations have been selected", StringComparison.OrdinalIgnoreCase) && box.Contains("connection", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>How long the saved model is waited for: by its size, 30 s for a small one and 3 minutes for 30 MB and more.</summary>
+    internal static TimeSpan ConnectionWait(string copy) => TimeSpan.FromSeconds(Math.Min(180, 30 + (File.Exists(copy) ? new FileInfo(copy).Length : 0) / 200_000d));
 
     /// <summary>True when the run copy was saved by someone after the run that left it, false when it is as it was left, null when no run noted it (versions to 0.5.2, or a run cut off).</summary>
     internal static bool? SavedSince(string copy)
