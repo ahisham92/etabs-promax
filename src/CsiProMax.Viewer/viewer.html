@@ -3101,7 +3101,10 @@ function jointNamer(t, u) {
 function readDisplacements(only) {
   if (!only) { disp = new Map(); dispSteps = new Map(); }
   // A Run keeps the steps of a case in a table of their own beside the largest and smallest values (PackTables.AddSteps).
-  for (const t of [(only || P.tables)["Joint Displacements"], (only || P.tables)["Joint Displacements (Step by Step)"]]) if (t) {
+  // ETABS writes the movements of its mesh joints in a table of their own after a Run: without them beams and the slab on the base stayed straight (W78u, 2027-01-02).
+  const from = only || P.tables, inner = "Joint Displacements (Including Internal Mesh Joints)";
+  for (const t of [from["Joint Displacements"], from["Joint Displacements (Step by Step)"], from[inner]]) if (t) {
+    const had0 = t === from[inner] ? new Map([...disp].map(([k, m]) => [k, new Set(m.keys())])) : null; // the joints the first table has already
     const stepped = / \(Step by Step\)$/.test(t.name || "");
     const u = col(t.fields, "UniqueName", "Unique Name", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), x = col(t.fields, "Ux", "UX", "U1"), y = col(t.fields, "Uy", "UY", "U2"), z = col(t.fields, "Uz", "UZ", "U3"); // SAP2000 names them U1 U2 U3
     const st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber");
@@ -3110,7 +3113,8 @@ function readDisplacements(only) {
     const moved = r => { const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0]; if (turned) d.turn = turn.map(i => parseFloat(r[i]) || 0); return d; };
     if (u >= 0 && c >= 0 && x >= 0 && y >= 0 && z >= 0)
       for (const r of t.rows) {
-        const k0 = caseKey(t, r, c, st, sn), own = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
+        const k0 = caseKey(t, r, c, st, sn); if (had0 && had0.has(k0) && had0.get(k0).has(nm(r))) continue;
+        const own = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
         if (st >= 0 && /min/i.test(r[st])) continue;
         if (own) { if (!disp.has(k0)) disp.set(k0, new Map()); disp.get(k0).set(nm(r), moved(r)); }
         if (!stepped && !disp.has(k)) disp.set(k, new Map());
@@ -4785,8 +4789,8 @@ let contour = null;
 // The range the colours cover. Automatic: the step between two colours is the spread of the values over the colours, taken up to the next
 // round number; the first colour starts at a whole number of steps at or under the smallest value. Measured on the programs' own scales (six
 // of ETABS 23.2, three of SAP2000 26.3, 2026-12-31 and 2027-01-01): ETABS's round numbers are 1, 1.2, 1.5, 2, 3, 4, 5, 6 and 8; SAP2000's
-// go by 0.1 up to 3, by 0.2 up to 5 and by 0.5 after (19, 25, 26, 50, 55, 65, 110, 130, 140 seen). All values 0: ETABS's scale is that of -1000 to 1000. A range the engineer typed is taken as it is.
-const rangeSteps = {sap2000: [...Array(20).keys()].map(i => (10 + i) / 10).concat([...Array(10).keys()].map(i => 3 + i / 5), [...Array(10).keys()].map(i => 5 + i / 2)), etabs: [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8]};
+// go by 0.1 up to 3 and by 0.5 after (18, 19, 20, 25, 26, 45, 50, 55, 65, 70, 75, 110, 130, 140 seen; 45 and not 42 to 44 for -453.013 to 133.836, RS2U's F11, 2027-01-02). All values 0: ETABS's scale is that of -1000 to 1000. A range the engineer typed is taken as it is.
+const rangeSteps = {sap2000: [...Array(20).keys()].map(i => (10 + i) / 10).concat([...Array(14).keys()].map(i => 3 + i / 2)), etabs: [1, 1.2, 1.5, 2, 3, 4, 5, 6, 8]};
 function contourEnds(a, b, n, own) {
   // The user's own two values stand at the first and the last number of SAP2000's scale, so one colour lies outside each (-1 to 1 shows -1, -0.85 ... 1; picture of 2027-01-01).
   if (own && program === "sap2000" && b > a) { const st = (b - a) / (n - 2); return [a - st, b + st]; }
@@ -4851,21 +4855,22 @@ function shellSpread(k, comp) {
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
 const swings = () => res.mode === "deformed" || res.mode === "contour" && res.defContour && program === "sap2000";
-// The story height most stories have; 0 without stories.
+// The story height ETABS's automatic sizes go by: the one most stories have, and a quarter of what the highest has more (TOWER, 5 m and then 3 m, goes by about 3.5 m; the only
+// building with unequal stories that was measured). 0 without stories.
 function etrStoryHigh() {
   const n = new Map(); let best = 0; for (const s of stories) { const h = +(+s.height || 0).toFixed(6); if (h > 0) { n.set(h, (n.get(h) || 0) + 1); if (!best || n.get(h) > n.get(best)) best = h; } }
-  return best;
+  return best + Math.max(0, Math.max(0, ...n.keys()) - best) / 4;
 }
 // ETABS 23.2's automatic size of a diagram and of the deformed shape, for the largest value shown: 7.5% of the window's height in the model's units, never over
-// 0.75 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
-// The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D 0.83 of the height and 0.53 of the plan's two sides, in a flat
-// view its height and 0.407 of the longer side; in a narrow window the width decides: 1.28 of the flat view's width, 0.58 of the plan's two sides in 3-D (W78t beside another
-// window, where the moments were 0.6 of ETABS's size, 2027-01-02). The deformed shape takes 7.8% and 0.68 of a story, with the
+// 0.7 of a story, over the value, with one figure kept and the rest cut off. Measured on six models of 4 to 20 stories and RS1P (displays-0102, 2027-01-01).
+// The window is taken as ETABS first fits it, so turning and zooming change nothing: in 3-D its height and half the plan's diagonal, in a flat
+// view its height and 0.407 of the longer side; in a narrow window the width decides: 1.28 of the flat view's width; in 3-D the eye stays where it is and the angle goes by the shorter side (W78t,
+// AS0, AS3 and TOWER in a window of 552 x 708, narrow-window-sizes.md, 2027-01-02). The deformed shape takes 7.9% and 0.68 of a story, 7.82% and 0.755 in a flat view, with the
 // beams' own bending in the largest movement: the eleven factors ETABS's own form shows for AS0 to AS4 and TOWER, in 3-D and elevation, and RS1P's two cases.
 const etrAutoUsed = {deformed: 0, forces: 0};
-function etrAutoK(p, top, share = 0.0745, storyShare = 0.75) {
+function etrAutoK(p, top, share = 0.0745, storyShare = 0.7) {
   if (!(top > 0)) return 0; let high = 0; const win = p.hold && p.hold.getBoundingClientRect(), tall = win && win.width > 0 && win.height > 0 ? win.height / win.width : 0.639;
-  if (p.mode === "3d" || !p.mode) { const plan = hi[0] - lo[0] + hi[1] - lo[1]; high = Math.max(1.07 * (hi[2] - lo[2]) + 0.357 * plan, 0.58 * plan * tall); }
+  if (p.mode === "3d" || !p.mode) high = (1.055 * (hi[2] - lo[2]) + 0.495 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1])) * Math.max(1, tall);
   else {
     const sig = [geometryStamp, p.visSig, p.mode, p.story, p.line ? p.line.dir + p.line.label : ""].join("|");
     if (p.fitSig !== sig) { const {right, up} = camAxes(p.cam), a = [1e30, -1e30, 1e30, -1e30]; for (const q of [...visiblePoints(p), ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [0, 1, 2].map(k => (i >> k & 1 ? hi : lo)[k]))]) { const r = dot(q, right), u = dot(q, up); a[0] = Math.min(a[0], r); a[1] = Math.max(a[1], r); a[2] = Math.min(a[2], u); a[3] = Math.max(a[3], u); } const w = Math.max(0, a[1] - a[0]), h = Math.max(0, a[3] - a[2]); p.fitHigh = [h + 0.407 * Math.max(h, w), 1.283 * w]; p.fitSig = sig; }
@@ -4888,7 +4893,7 @@ function deformK(p = panes[active]) {
   let max = 0; if (res.userScale) return res.userScale;
   (res.anim && etrWalks() && disp.get(res.walk) || disp.get(res.case)).forEach(d => max = Math.max(max, Math.hypot(...d)));
   if (program === "sap2000" && max > 0) { let top = 0; const see = inPlaneOf(p), at = disp.get(res.case); if (p.mode !== "3d") at.forEach((d, n) => { const q = pointXyz.get(n) || meshPts.get(n); if (q && see(q)) top = Math.max(top, Math.hypot(...d)); }); return sapAutoK(p, top || max, 0.051) * Math.pow(res.scale / 50, 2); }
-  if (etrOn() && max > 0) { const k = etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), 0.0782, 0.68) * Math.pow(res.scale / 50, 2); if (p === panes[active]) etrAutoUsed.deformed = k; return k; } // the bending between the joints counts too
+  if (etrOn() && max > 0) { const k = etrAutoK(p, Math.max(max, bendWanted() && bent.topOf === res.case && !(res.anim && etrWalks()) ? bent.top : 0), ...(p.mode === "3d" || !p.mode ? [0.079, 0.68] : [0.0782, 0.755])) * Math.pow(res.scale / 50, 2); if (p === panes[active]) etrAutoUsed.deformed = k; return k; } // the bending between the joints counts too
   return max > 0 ? size * 0.07 * Math.pow(res.scale / 50, 2) / max : 0;
 }
 // Cubic Curve of the deformed shape's form (ticked at first in ETABS and SAP2000): a member is drawn bent, by the movements and rotations of its two joints and
@@ -5151,9 +5156,10 @@ function diagram(p, M) {
   const etc = etrOn() && !isLoad && res.fContour, eown = etc && etrRange(...(res.fRange || [0, 0]));
   const along = stress && sapR.plot === "cont", bandEnds = etc ? contourEnds(...(eown || [a0, b0]), bandSet().length, !!eown) : sap && (along || !stress && sapR.opt === "cont") ? contourEnds(...(res.range || [a0, b0]), bandSet().length, !!res.range) : null, bandRgb = bandEnds ? bandSet().map(c => etc ? [...(k => k ? mul(rgb(c), 1 / (k + len(rgb(c)))) : rgb(c))(etrLit({p3d: p.mode === "3d"}, "frame")), 0.77] : rgb(c)) : null, fill = sap ? sapR.opt !== "vals" : res.fill, values = sap ? sapR.opt === "vals" && !along : res.values;
   const own = etrOn() && !isLoad, lens = frames.filter(f => map.has(f.name)).map(f => len(sub(f.b, f.a))).sort((a, b) => a - b), typical = lens.length ? lens[lens.length >> 1] : size * 0.1;
-  // ETABS sizes a diagram by the largest value of the members this window shows (etrAutoK).
+  // ETABS sizes a diagram by the largest value of the members this window shows (etrAutoK). With Show Contours it draws it at three quarters of that
+  // (RS1P's moments of Dead: 0.08 without the contours and 0.06 with them in the same window; displays-0102/b1-values and b1-contours).
   let top = 0; if (own || sap) for (const m of maps) for (const f of frames) if (p.vis && p.vis[f.id] && m.has(f.name)) for (const o of m.get(f.name)) top = Math.max(top, Math.abs(o[comp]));
-  const k = res.userScale ? res.userScale : (own && etrAutoK(p, top) || sap && sapAutoK(p, top) || typical * 0.42 / max) * (res.scale / 50);
+  const k = res.userScale ? res.userScale : (own && (etc ? etrAutoK(p, top, 0.056, 0.525) : etrAutoK(p, top)) || sap && sapAutoK(p, top) || typical * 0.42 / max) * (res.scale / 50);
   if (own && !res.userScale && p === panes[active]) etrAutoUsed.forces = k;
   const tris = new FL(8192), outl = new FL(4096), labels = [];
   if (along) return {tris: tris.out(), outl: outl.out(), labels, max, ends: bandEnds, along: maps};

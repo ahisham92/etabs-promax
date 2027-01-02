@@ -245,17 +245,39 @@ static class ViewColoursTests
             foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: SAP2000's contour scale goes by a half from 3 on: 45 for -453.013 to 133.836, and the steps of its other pictures", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("const rangeSteps = ", StringComparison.Ordinal); var b = html.IndexOf("\n// The numbers of a scale as the programs write them", a, StringComparison.Ordinal);
+            Check(a >= 0 && b > a, "viewer.html lost the steps of a scale");
+            // Smallest and largest value SAP2000 26.3 itself wrote under each picture, and the step of its scale (RS2U step 40, DM and RS6, 2027-01-01 and 02).
+            var js = "const program = \"sap2000\";\n" + html[a..b] + "\nconsole.log([[-453.013, 133.836], [-915.953, 912.205], [-39.67, 52.834], [-36.49, -8.833], [-17.319, 7.699], [-6.094, 4.39]].map(([x, y]) => { const [s, e] = contourEnds(x, y, 15); return +((e - s) / 15).toFixed(6); }).join(\" \"));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "45 140 7 2 1.8 0.75", "steps: " + said);
+        });
         yield return ("views: ETABS's own size of a diagram goes by the shape of its window, and its deformed shape by the mesh", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
-            var a = html.IndexOf("const etrAutoUsed = ", StringComparison.Ordinal); var b = html.IndexOf("\n// SAP2000's automatic size", a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost etrAutoK");
-            // W78t, 14 x 25 m and three stories of 3.5 m, in a window 552 wide and 708 high: ETABS's own numbers are 0.05 and 600 in Elevation 1, 0.06 and 800 in 3-D (2027-01-02).
-            // AS3, 36 x 12 m and four stories, in one 1108 wide: 0.004 for an axial force of 552.4 in Elevation 1.
-            var js = "let lo = [0, 0, 0], hi = [14, 25, 10.5], size = 30, geometryStamp = 1; const etrStoryHigh = () => 3.5, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], camAxes = () => ({right: [1, 0, 0], up: [0, 0, 1]}), visiblePoints = () => [];\n"
-                + html[a..b] + "\nconst win = (mode, w) => ({mode, cam: {}, hold: {getBoundingClientRect: () => ({width: w, height: 708})}}), f = (...x) => +etrAutoK(...x).toPrecision(6), out = [f(win('elev', 552), 30.99), f(win('elev', 552), 2.6511e-3, 0.0782, 0.68), f(win('3d', 552), 34.6), f(win('3d', 552), 2.6511e-3, 0.0782, 0.68)];"
-                + "hi = [36.1, 12.2, 14]; lo = [-0.1, -0.1, 0]; out.push(f(win('elev', 1108), 552.4)); console.log(out.join(' '));";
-            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "0.05 600 0.06 800 0.004", "sizes: " + said);
-            foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
+            string One(string from, string to) { var a = html.IndexOf(from, StringComparison.Ordinal); var b = html.IndexOf(to, a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost " + from); return html[a..b]; }
+            // ETABS 23.2's own numbers, every one that was read (displays-0102, 2027-01-01 and 02): W for a window 1108 wide, N for one 552 wide, both 708 high. Moments and forces in kN and m,
+            // the deformed shape by the largest movement in m (4.049 mm of AS0 is its beams' own bending), the values of load case Dead.
+            var js = "let lo, hi, size = 30, geometryStamp = 0, stories; const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], camAxes = c => c, visiblePoints = () => [];\n"
+                + One("function etrStoryHigh()", "\n// ETABS 23.2's automatic size") + "\n" + One("const etrAutoUsed = ", "\n// SAP2000's automatic size") + """
+
+                const box = (x, y, z, high) => { geometryStamp++; lo = [0, 0, 0]; hi = [x, y, z]; stories = high.map(height => ({height})); }, bad = [];
+                const see = (what, view, w, top, own, moved) => { const p = {mode: view === "3d" ? "3d" : view, hold: {getBoundingClientRect: () => ({width: w === "W" ? 1108 : 552, height: 708})}, cam: {right: [1, 0, 0], up: view === "plan" ? [0, 1, 0] : [0, 0, 1]}};
+                  const k = +(moved ? etrAutoK(p, top, ...(view === "3d" ? [0.079, 0.68] : [0.0782, 0.755])) : etrAutoK(p, top)).toPrecision(6); if (k !== own) bad.push(what + " " + view + " " + w + " " + top + ": " + k + ", ETABS " + own); };
+                const same = (n, h) => Array(n).fill(h);
+                box(18.3, 12.3, 14, same(4, 3.5)); see("AS0", "elev", "W", 288.84, 0.005); see("AS0", "3d", "W", 4.049e-3, 500, true); see("AS0", "3d", "W", 570.85, 0.003); see("AS0", "elev", "W", 4.049e-3, 400, true); see("AS0", "elev", "W", 16.01, 0.09); see("AS0", "plan", "W", 61.12, 0.02); see("AS0", "3d", "N", 4.049e-3, 500, true); see("AS0", "3d", "N", 61.12, 0.04); see("AS0", "elev", "N", 4.049e-3, 500, true); see("AS0", "elev", "N", 16.01, 0.1); see("AS0", "plan", "N", 4.049e-3, 500, true); see("AS0", "plan", "N", 61.12, 0.03);
+                box(18.3, 12.3, 28, same(8, 3.5)); see("AS1", "elev", "W", 595.86, 0.004); see("AS1", "3d", "W", 6.767e-3, 300, true); see("AS1", "3d", "W", 1021.04, 0.002); see("AS1", "elev", "W", 6.767e-3, 300, true);
+                box(18.3, 12.3, 28, same(4, 7)); see("AS2", "elev", "W", 307.25, 0.009); see("AS2", "3d", "W", 5.34e-3, 500, true); see("AS2", "3d", "W", 584.13, 0.005); see("AS2", "elev", "W", 5.34e-3, 500, true);
+                box(36.3, 12.3, 14, same(4, 3.5)); see("AS3", "elev", "W", 552.41, 0.004); see("AS3", "3d", "W", 38.88e-3, 60, true); see("AS3", "3d", "W", 1101.43, 0.002); see("AS3", "elev", "W", 38.88e-3, 50, true); see("AS3", "3d", "N", 38.88e-3, 60, true); see("AS3", "3d", "N", 177.07, 0.01); see("AS3", "elev", "N", 38.88e-3, 60, true); see("AS3", "elev", "N", 77.06, 0.03); see("AS4", "elev", "W", 288.14, 0.007); see("AS4", "3d", "W", 4.049e-3, 500, true); see("AS4", "3d", "W", 571.43, 0.004);
+                box(15.3, 10.3, 62, [5, ...same(19, 3)]); see("TOWER", "elev", "W", 1113.06, 0.002); see("TOWER", "3d", "W", 13.09e-3, 100, true); see("TOWER", "3d", "W", 1377.88, 0.001); see("TOWER", "3d", "W", 49.31, 0.04); see("TOWER", "elev", "N", 1113.06, 0.002); see("TOWER", "3d", "N", 13.09e-3, 100, true); see("TOWER", "3d", "N", 49.31, 0.04); see("TOWER", "elev", "N", 13.09e-3, 200, true); see("TOWER", "elev", "N", 34.66, 0.07);
+                box(14, 25, 10.5, same(3, 3.5)); see("W7T", "3d", "N", 2.6511e-3, 800, true); see("W7T", "3d", "N", 34.6, 0.06); see("W7T", "elev", "N", 2.6511e-3, 600, true); see("W7T", "elev", "N", 30.99, 0.05);
+                box(36, 10, 10.5, same(3, 3.5)); see("RS1P", "3d", "W", 2.392e-3, 900, true); see("RS1P", "3d", "W", 36.05e-3, 60, true); see("RS1P", "3d", "W", 26.797, 0.08);
+                console.log(bad.join("; ") || "equal");
+                """;
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "equal", "sizes: " + said);
+            foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
