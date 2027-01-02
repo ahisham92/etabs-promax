@@ -2233,7 +2233,7 @@ function load(pack, keep, moved) {
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
   $("line").innerHTML = elevLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
-  laterReset(); readCaseSteps(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
+  laterReset(); { const h = $("hint"); if (h && /not proven/i.test(h.textContent)) hmSay(""); } /* said of results that are replaced now (the PC's large Run, 2027-01-02) */ readCaseSteps(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   const overWas = [...selO];
   if (!still) {

@@ -506,6 +506,13 @@ static partial class SolvedResultsTests
             Check(Listed(true) == "OWN" && Listed(false).Split(' ').Length == m.Combos.Count, $"with a design: {Listed(true)}; without: {Listed(false)}");
         });
 
+        yield return ("results before the program answers: the copies of the files are taken away once nothing is made from them (2027-01-02)", () =>
+        {
+            var was = MadeTables.Grace; using var gone = new ManualResetEventSlim();
+            try { MadeTables.Grace = TimeSpan.Zero; new MadeTables().Afterwards(gone.Set); Check(gone.Wait(5_000), "the copies stay"); }
+            finally { MadeTables.Grace = was; }
+        });
+
         yield return ("results before the program answers: a copy of its file gives way when the program wants the file for itself (Windows; Ahmed 2027-01-01)", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-giveway-").FullName;
