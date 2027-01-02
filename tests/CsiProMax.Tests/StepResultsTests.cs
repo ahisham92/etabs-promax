@@ -65,6 +65,12 @@ static class StepResultsTests
             window.cpmLive = false; laterReset(); console.log(resCases("deformed").join());
             """, "DEAD,PUSHX,LMH,ENV,PUSHX/Step 0,PUSHX/Step 1,PUSHX/Step 2,LMH/Time 0,LMH/Time 0.05,LMH/Time 0.1\nPUSHX/Step 0,PUSHX,LMH/Time 0.05,F/Step 1,DEAD\ntrue,true,false,false,0/0.05/0.1,0\nDEAD,PUSHX,LMH,ENV"));
 
+        yield return ("step buttons: a Run's steps go with its results onto the open model (RS2V on the PC kept Step and Time grey, 2027-01-02)", () => Same("""
+            const P = null, engine = {res: {manifest: {units: 1, deferred: ["A"], steps: {cases: {PUSHX: {at: [0, 1]}}}}, tables: {}}, from: "x"}, engineAskSaved = () => {}, convertTables = t => t, engineKinds = () => true;
+            """ + "\n" + Cut(html, "function engineWith(", "// The results kept with the model") + """
+            const m = engineWith({manifest: {units: 1}, tables: {}}).manifest; console.log([m.analysis_run, m.deferred.join(), Object.keys(m.steps.cases).join()].join());
+            """, "true,A,PUSHX"));
+
         // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
         yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
         {
