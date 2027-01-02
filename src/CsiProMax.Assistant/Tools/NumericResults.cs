@@ -419,7 +419,7 @@ internal static class NumericResults
         /// </summary>
         private void Quick(ICsiLink main, string call)
         {
-            if (!IsShell(call) && !(call == "FrameJointForce" && Solved!.Large(call)) || Solved!.EachCase || Solved.Sample(call) is not { Count: > 0 } sample) return;
+            if (!IsShell(call) || Solved!.EachCase || Solved.Sample(call) is not { Count: > 0 } sample) return;
             var checks = Solved.Checks(call).Where(k => !Solved.MemberModes(call, cases[k.Case])).ToList();
             if (checks.Count == 0 || checks.Any(k => InFolder(folder, call, k.Case))) return;
             var watch = System.Diagnostics.Stopwatch.StartNew();

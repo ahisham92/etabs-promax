@@ -567,9 +567,6 @@ internal sealed partial class SolvedResults
         return all.Count <= SampleSize ? all : Enumerable.Range(0, SampleSize).Select(i => all[(int)((long)i * all.Count / SampleSize)]).ToList();
     }
 
-    /// <summary>Whether a frame call has so many rows that a few elements are enough to prove it on: ETABS takes 4 s for each load case of the large building's 21,096 joint forces.</summary>
-    internal bool Large(string call) => LayoutOf(call).Elm.Length >= 20_000;
-
     /// <summary>The most rows a call's modes are given in: a large model's shells have half a million rows a mode.</summary>
     internal static int MostModeRows { get; set; } = 4_000_000;
 

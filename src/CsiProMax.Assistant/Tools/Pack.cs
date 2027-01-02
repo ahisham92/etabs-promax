@@ -172,6 +172,7 @@ public static class Pack
         var id = e.Program.Key + "\u0001" + key + "\u0001" + string.Join("\u0002", cases ?? []) + "\u0001" + string.Join("\u0002", combos ?? []);
         lock (CacheLock) if (_reads is not null && _reads.TryGetValue(id, out var kept)) return kept;
         var data = e.ReadTable(key, cases, combos);
+        if (PunchingTable.Is(key)) data = PunchingTable.Once(data);
         lock (CacheLock) if (_reads is not null) _reads[id] = data;
         return data;
     }
@@ -234,7 +235,7 @@ public static class Pack
             catch (Exception ex) when (ex is not OutOfMemoryException) { /* only a report */ }
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var rows = -1;
-            try { var data = Own?.GetValueOrDefault(t.Name) ?? Worked?.Take(t.Name, cases, combos, (c, k) => ReadTable(e, t.Key, c, k)) ?? ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
+            try { var data = Own?.GetValueOrDefault(t.Name) ?? Worked?.Take(t.Name, cases, combos, (c, k) => ReadTable(e, t.Key, c, k)) ?? (PunchingTable.Is(t.Name) ? Punching?.Invoke(e, t) : null) ?? ReadTable(e, t.Key, cases, combos); rows = data.Rows.Count; return data; }
             finally
             {
                 lock (_tables) _tables.Add((t.Name, rows, watch.ElapsedMilliseconds));
@@ -661,6 +662,9 @@ public static class Pack
 
     /// <summary>The tables a large ETABS Run already made from its files: only a proof of them is read. Null to read them in full.</summary>
     internal static WorkedTables? Worked { get; set; }
+
+    /// <summary>Makes the punching table of a large ETABS Run from its saved file (<see cref="PunchingTable"/>); null to read it.</summary>
+    internal static Func<ICsiLink, TableName, TableData?>? Punching { get; set; }
 
     /// <summary>Whether the piers' and spandrels' design forces are made once everything else is read (<see cref="DesignForces"/>), and so not asked for.</summary>
     internal static bool WallForces { get; set; }

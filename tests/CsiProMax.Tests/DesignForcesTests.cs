@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Model;
+using CsiProMax.ProgramFiles;
 
 /// <summary>
 /// The forces beams, columns and braces are designed for, made from the frame forces (Ahmed 2027-01-01: "Find a way of the slow on beam
@@ -350,6 +351,40 @@ static class DesignForcesTests
                 Make(s, folder, content, model);
                 Check(Same(s, folder, cases, 2e-3) > 90, "every row was compared");
             }));
+        // W78t of ETABS 23.2: the joints and combinations of its saved run copy, and ETABS's own table of it (fault F105, 2027-01-02).
+        yield return ("punching: the whole table is made from the saved model as the program gives it, in its order, and not when one value of the proof differs", () =>
+        {
+            var samples = Path.GetDirectoryName(Small)!;
+            SavedPunching saved;
+            using (var packed = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(samples, "punching-saved.bin.gz")), System.IO.Compression.CompressionMode.Decompress)) saved = SavedPunching.Read(packed)!;
+            var tables = new List<TableData>();
+            foreach (var line in File.ReadLines(Path.Combine(samples, "punching-saved.tsv")))
+                if (line[0] == '#') tables.Add(new TableData(line[1..].Split('\t'), new List<string[]>())); else ((List<string[]>)tables[^1].Rows).Add(line.Split('\t'));
+            var (own, labels) = (tables[0], tables[1]);
+            var points = saved.Joints.Select(j => new PointRow(j.Name, j.X, j.Y, 0)).ToList();
+            var ask = PunchingTable.Proof(saved.Joints).Select(j => j.Name).ToList();
+            Check(ask.Count == 8, $"{ask.Count} joints are asked for");
+            var made = PunchingTable.Make(saved, labels, points, own, ask, "mm", out var said);
+            Check(made is not null, said);
+            Check(made!.Rows.Count == 36 && made.Rows.Zip(own.Rows).All(p => p.First.SequenceEqual(p.Second)), "every row is the program's: " + string.Join(" | ", made.Rows.Zip(own.Rows).Where(p => !p.First.SequenceEqual(p.Second)).Take(2).Select(p => string.Join(",", p.First) + " for " + string.Join(",", p.Second))));
+            // the same shown in kN and m
+            var inMetres = own.Rows.Select(r => r.ToArray()).ToList();
+            foreach (var r in inMetres)
+                foreach (var (name, by, digits) in new[] { ("GlobalX", 1e-3, 5), ("GlobalY", 1e-3, 5), ("ShrStrMax", 0, 2), ("ShrStrCap", 0, 2), ("Mu2", 1e-6, 4), ("Mu3", 1e-6, 4), ("Vu", 1e-3, 4), ("UnbalMu2", 1e-6, 4), ("UnbalMu3", 1e-6, 4), ("Depth", 1e-3, 3), ("Perimeter", 1e-3, 4) })
+                    if (own.Fields.ToList().IndexOf(name) is var c && r[c].Length > 0)
+                        r[c] = name == "ShrStrMax" ? "1208.45" : name == "ShrStrCap" ? "1308.19" : Math.Round(double.Parse(r[c], System.Globalization.CultureInfo.InvariantCulture) * by, digits).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var metres = PunchingTable.Make(saved, labels, [.. points.Select(p => new PointRow(p.Name, p.X / 1000, p.Y / 1000, 0))], new TableData(own.Fields, inMetres), ask, "m", out said);
+            Check(metres is not null && metres.Rows.Zip(inMetres).All(p => p.First.SequenceEqual(p.Second)), "in kN and m: " + said);
+            // one other value, and another combination
+            foreach (var (column, other) in new[] { ("Ratio", "0.923758"), ("Mu3", "14698366.01"), ("Combo", "DSlbS2"), ("NumRails", "4") })
+            {
+                var changed = own.Rows.Select(r => r.ToArray()).ToList();
+                changed.Last(r => r[own.Fields.ToList().IndexOf("Ratio")].Length > 0)[own.Fields.ToList().IndexOf(column)] = other;
+                Check(PunchingTable.Make(saved, labels, points, new TableData(own.Fields, changed), ask, "mm", out said) is null, $"another {column} is seen");
+            }
+            // the program writes the list once for each combination shown
+            Check(PunchingTable.Once(new TableData(own.Fields, [.. own.Rows, .. own.Rows, .. own.Rows])).Rows.Count == 36 && PunchingTable.Once(own).Rows.Count == 36, "the list is taken once");
+        });
         if (Environment.GetEnvironmentVariable("CPM_DESIGN_FORCES6") is { Length: > 0 } whole)
             foreach (var (method, file) in new[] { ("Step-by-Step - All", "f1.tsv"), ("Envelopes - All", "f2.tsv") })
                 yield return ($"design forces of the whole of REF6, {method}", () => With(Path.Combine(whole, file), (s, folder, cases) => { Make(s, folder, Content(s, method)); Console.WriteLine($"  {Same(s, folder, cases, 2e-3)} rows"); }));

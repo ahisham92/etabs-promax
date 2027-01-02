@@ -101,4 +101,4 @@ internal static class MeshTables
     /// <summary>A place as the table writes it: 9333.3 in millimetres (W78t), 6.36398 in metres (DIA). The other units by guess, between the two by their size.</summary>
     private static string Round(double v, int decimals) => (Math.Round(v, decimals, MidpointRounding.AwayFromZero) + 0.0).ToString("0.######", CultureInfo.InvariantCulture) is var s && s == "-0" ? "0" : s;
 
-    private static int Decimals(string? unit) => unit?.ToLowerInvariant() switch { "mm" => 1, "cm" => 3, "in" or "inch" => 3, "ft" => 4, _ => 5 };}
+    internal static int Decimals(string? unit) => unit?.ToLowerInvariant() switch { "mm" => 1, "cm" => 3, "in" or "inch" => 3, "ft" => 4, _ => 5 };}

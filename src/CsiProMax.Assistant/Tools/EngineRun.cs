@@ -819,6 +819,7 @@ public static class EngineRun
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
             var (connections, surfaces, columnsToo, lists) = (false, false, false, false);
+            DateTime? designFrom = null; // a run copy saved after this has the design in it
             var savedCopy = ""; // the run copy as it was saved for the connections, with every result in it
             if (kinds.Count > 0)
             {
@@ -842,6 +843,7 @@ public static class EngineRun
                 using var boxes = ScratchDialogs.DuringDesign(ctx.Link is { } live ? DesignResults.ProcessOf(live) : null, program,
                     _model?.Model is { } asked && DesignChoices.Held(asked, "slab", DesignChoices.StoriesItem).Length > 0);
                 var none = _model?.Model is { } drawn ? NothingFor(program, drawn, kinds) : [];
+                designFrom = DateTime.UtcNow;
                 if ((none.Count == kinds.Count ? new JsonObject() : ctx.Tool("run_design", DesignArgs(program, kinds.Except(none).ToList()))) is not { } designed)
                 {
                     var why = Failed(ctx);
@@ -1032,6 +1034,12 @@ public static class EngineRun
                 Pack.Meshed = SolvedResults.Of(NumericResults.Folder(folder, copyName));
                 Pack.Worked = proofs = new WorkedTables(_made.Made, program, ranCombos);
                 Pack.WallForces = true;
+                Pack.Punching = (link, t) =>
+                {
+                    string? said = null;
+                    try { return designFrom is { } from ? PunchingTable.Make(link, t, from, out said) : null; }
+                    finally { if (said is not null) Trace(folder, "punching: " + said); }
+                };
             }
             try { built = Pack.Build(window.Link, [], [], [], null, comments, by: "CSI ProMax Engine", instabilities: true, helpers: numeric is null ? helpers : null, zip: false, modelStamp: _startStamp, later: numericCalls.Count > 0 ? ByNumbers : readLater ? Pack.Later : null, envelopes: true, objectCasesOnly: need > 0 && !CheckLoss, buildCombos: need > 0 && !CheckLoss ? ranCombos : null, ran: need > 0 && !CheckLoss && _model!.Revision == _startRevision ? _model.Model : null); }
             // The large timed run of 2026-12-23: ETABS stopped answering near the end, and an hour's results were thrown away.
@@ -1040,7 +1048,7 @@ public static class EngineRun
                 built = back!.Zip.Length > 0 ? back : back with { Zip = Pack.ZipOf(back.Content) };
                 lock (Gate) { Lines.Add($"The other result tables could not all be read, so the model keeps the results shown so far: {ex.Message}"); _short.Add("Only the first results were read: " + ex.Message); }
             }
-            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.Made = null; Pack.Meshed = null; Pack.Worked = null; Pack.WallForces = false; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
+            finally { oneRead?.Dispose(); Pack.Reading = null; Pack.Made = null; Pack.Meshed = null; Pack.Worked = null; Pack.WallForces = false; Pack.Punching = null; Pack.ResultsBudget = budgetWas; if (traceWas is null) Pack.TraceFile = null; }
             try { if (numeric is not null) { var said = new List<string>(); numericCalls = numeric.Finish(window.Link, said); lock (Gate) Lines.AddRange(said); } }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EtabsException or InvalidOperationException) { lock (Gate) Lines.Add($"The results folder could not be finished: {ex.Message}"); }
             finally { if (helpers is not null) { Say($"Closing the {helpers.Asked} helper window{(helpers.Asked == 1 ? "" : "s")}"); helpers.Dispose(); helpers = null; } }
