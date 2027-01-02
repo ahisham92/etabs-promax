@@ -313,6 +313,7 @@ public static class SdbModel
             ProjectInformation();
             CoordinateSystems();
             ReferenceLines();
+            KeptOnly();
             Materials();
             SoilProfiles();
             RebarSizes();
@@ -827,6 +828,20 @@ public static class SdbModel
                     Add(row, "Item", r.Items![0].Text, "ProjectInfoByUser.0");
                     if (r.Items[1].Text.Length > 0) Add(row, "Data", r.Items[1].Text, "ProjectInfoByUser.1");
                 }
+        }
+
+        /// <summary>What the file has and the Engine keeps in it, but has no table of SAP2000's for yet: said, so nobody takes it as
+        /// missing (F4, 2027-01-02).</summary>
+        void KeptOnly()
+        {
+            void Said(string list, string one, string many)
+            {
+                var n = List(model, list).Count;
+                if (n > 0) notes.Add(n == 1 ? $"{one} stays in the file as it is and is not shown." : $"{n} {many} stay in the file as they are and are not shown.");
+            }
+            Said("GeneralizedDisplacements", "A generalized displacement", "generalized displacements");
+            Said("FramePDeltaForces", "A P-delta force on a frame", "P-delta forces on frames");
+            Said("ReferenceLines", "A reference line of an older version", "reference lines of an older version");
         }
 
         /// <summary>Draw > Draw/Edit General Reference Line (sap-kinds-am R01 and sap-kind-abcm S00-C1, SAP2000 26.3,

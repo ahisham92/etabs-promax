@@ -1899,6 +1899,7 @@ public sealed partial class SdbEdits
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) if (r.Field("Point") is { } lp) skip.Add(lp);
         foreach (var list in JointAssignLists) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } ap) skip.Add(ap);
         foreach (var list in new[] { "ConstraintJoints", "JointGroundDisplacements" }) foreach (var r in root.Field(list)?.Items ?? []) if (r.Field("Point") is { } cp) skip.Add(cp); // RemoveJoint moves these too
+        foreach (var r in root.Field("GeneralizedDisplacementTerms")?.Items ?? []) if (r.Field("Joint") is { } gp) skip.Add(gp);
         if (OtherReference(root, "", place, ["Point", "Joint"], skip) is { } other)
             throw Refused($"deleting joint {name}: {other} refers to a joint after it, and renumbering that reference was not in the saves");
         RemoveJoint(place);
@@ -5242,6 +5243,9 @@ public sealed partial class SdbEdits
         // Link objects name their joints by place, as frames do (X4d of X4a, 2026-12-22: a joint before L1's and L2's).
         if ((root.Field("Links")?.Items ?? []).FirstOrDefault(l => (l.Field("Joints")?.Items ?? []).Any(j => j.Number == place)) is { } tied)
             throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which link {tied.Items![0].Text} is on");
+        // A generalized displacement names its joints by place too (CSI's examples of SAP2000 20.1, 2027-01-02).
+        if ((root.Field("GeneralizedDisplacementTerms")?.Items ?? []).Any(t => t.Field("Joint")?.Number == place))
+            throw Refused($"deleting joint {points[place - 1].Items![JName].Text}, which a generalized displacement uses");
         StagedObjectGoes(CollapsePoint, place, $"joint {points[place - 1].Items![JName].Text}");
         AxesJointGoes(place, points[place - 1].Items![JName].Text);
         points.RemoveAt(place - 1);
@@ -5267,6 +5271,7 @@ public sealed partial class SdbEdits
             if (constrained.Count == 0) { cl.Items = null; cl.Rows = cl.Columns = 0; } else Count(cl);
         }
         foreach (var r in root.Field("JointForceLoads")?.Items ?? []) Down(r.Field("Point"));
+        foreach (var t in root.Field("GeneralizedDisplacementTerms")?.Items ?? []) Down(t.Field("Joint"));
         foreach (var r in root.Field("JointGroundDisplacements")?.Items ?? []) Down(r.Field("Point"));
         JointAssignsAfter(place);
         // The joint a nonlinear static case, multi-step or not, monitors is a place too (W5, W10; Z4 MSN); when it goes itself, the case monitors SAP2000's

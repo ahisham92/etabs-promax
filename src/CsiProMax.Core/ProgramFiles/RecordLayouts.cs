@@ -25,14 +25,17 @@ namespace CsiProMax.ProgramFiles;
 /// (a composite beam's design overwrites). <c>Q()</c> is one no save has shown filled: a file that has it is refused.</item>
 /// <item><c>xN</c> N bytes kept exactly as read, for settings whose meaning is not needed yet. <c>r</c> the bytes up
 /// to the next record of a class these layouts know, kept exactly as read (a few display and import settings whose
-/// length changes in a way not learnt yet); such bytes are never changed, only written back.</item>
+/// length changes in a way not learnt yet); such bytes are never changed, only written back. <c>p</c> the bytes up to the
+/// next text that is the program's own name with its version after it, none when it stands there at once: the levels, columns,
+/// beams and walls of a Revit model the file was made from (F4, 2027-01-02), kept as read.</item>
 /// <item><c>V2301(...)</c> fields only in files of format 23.01 or newer (the header's file version, 23.01 written
 /// 2301); <c>W2301(...)</c> fields only in older files. A program sometimes adds a field without changing the record's
 /// format number. <c>&amp;Name</c> the fields of the line <c>Name@0:</c> in place, for blocks that repeat inside a record
 /// with no header of their own. <c>Class.19.04@2</c> is a line for files of format 19.04 only; it wins over
 /// <c>Class@2</c> there (<c>Section.20.01@3</c> the same for a section). <c>Class&lt;Owner@2</c> is a line for a record
 /// read inside a record of class Owner; it wins over <c>Class@2</c> there. <c>Class&lt;Owner.3@2</c> is the same for
-/// owners of format 3 only (a composite column's Eurocode items before its format 4).</item>
+/// owners of format 3 only (a composite column's Eurocode items before its format 4). <c>Class&lt;Second@2</c> is the line of the
+/// record a field <c>o:Second</c> holds.</item>
 /// <item><c>g</c> a record named by a type GUID (a second way some records are written): the GUID as text, its
 /// format number, then the fields of the line <c>G_&lt;GUID with _ for -&gt;@format</c>. <c>K(...)</c> a
 /// three-dimensional table: a byte (0 none), three sizes, the items. <c>T(...)</c> fields at the end of a section that
@@ -42,7 +45,7 @@ namespace CsiProMax.ProgramFiles;
 /// temperature-dependent material writes its whole block of properties once per temperature this way (P4 save,
 /// 2026-12-14); with one temperature the record is the same as with <c>L(...)</c> and an empty <c>E(...)</c>.</item>
 /// <item><c>R(...)</c> a block of a fixed size with lists inside that are nearly always empty, read as one <c>xN</c> with
-/// each empty list's 0 byte in its place; a list that has items is kept in the block's Items, its place in the bytes in its
+/// each empty list's 0 byte (an <c>N(...)</c>'s count of 0) in its place; a list that has items is kept in the block's Items, its place in the bytes in its
 /// Number (a response spectrum case's eccentricity overrides, F7 save of 2026-12-22). What is known of the block by its
 /// place in the bytes stays true with and without the lists.</item>
 /// <item><c>D(...)</c> fields that are there only when the last byte of the design preferences record read before it is 1:
@@ -61,14 +64,14 @@ namespace CsiProMax.ProgramFiles;
 /// </summary>
 public sealed partial class RecordLayouts
 {
-    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten, Absent, Aside, Block }
+    public enum Kind { Byte, Int16, Int32, Int64, Single, Double, Text, Record, RecordNoFlag, List, ListNoFlag, Table, Present, Raw, RawToRecord, RawToProgram, Group, Since, Before, Named, GuidRecord, Cube, Tail, Otherwise, When, WhenDesigned, FirstOfList, RestOfList, RawWithLists, RawPastRecord, Overwritten, Absent, Aside, Block }
 
     public sealed record Field(Kind Kind, string? Name = null, IReadOnlyList<Field>? Items = null, int Size = 0, int Pad = 0);
 
     /// <summary>The bytes a field of an R(...) block takes with its lists empty.</summary>
     static int BlockSize(Field f) => f.Kind switch
     {
-        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single => 4, Kind.Int64 or Kind.Double => 8,
+        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single or Kind.ListNoFlag => 4, Kind.Int64 or Kind.Double => 8,
         _ => throw new FormatException($"A {f.Kind} has no place in an R(...) block."),
     };
 
@@ -261,7 +264,7 @@ public sealed partial class RecordLayouts
             fields.Add(new Field(type switch
             {
                 "b" => Kind.Byte, "h" => Kind.Int16, "i" => Kind.Int32, "q" => Kind.Int64, "f" => Kind.Single, "d" => Kind.Double,
-                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord, "g" => Kind.GuidRecord,
+                "s" => Kind.Text, "o" => Kind.Record, "O" => Kind.RecordNoFlag, "r" => Kind.RawToRecord, "p" => Kind.RawToProgram, "g" => Kind.GuidRecord,
                 _ => throw new FormatException($"'{t}' is not a field type this reader knows."),
             }, name));
         }
