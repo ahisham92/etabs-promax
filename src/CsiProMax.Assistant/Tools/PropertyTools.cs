@@ -890,6 +890,8 @@ public static class PropertyTools
         var ksSi = layer1.Length > 1 && double.TryParse(layer1[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k1) ? k1 : 18000;
         var ks = a.TryGetProperty("ks", out _) ? a.Number("ks") : ksSi / fk * lm * lm * lm;
         var material = a.Text("material", prop.GetValueOrDefault("Material") ?? "4000Psi");
+        // A model without SAP2000's 4000Psi (an older file, one in metric units): its own first concrete, as a footing can't be saved without its material (2027-01-02). // SAP2000 itself
+        if (a.Text("material").Length == 0 && name.Length == 0 && !link.Model.Materials.Exists(x => x.Name.Equals(material, StringComparison.OrdinalIgnoreCase)) && link.Model.Materials.Find(x => x.IsConcrete) is { } concrete) material = concrete.Name;
         return Core(() => link.Edit(m =>
         {
             var (now, said) = kind == "strip"

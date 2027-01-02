@@ -334,6 +334,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = block.ToArray(), Items = lists });
                 return at;
             }
+            case Kind.RawPastRecord when f.Pad == 2:
+            {
+                Need(at, 9, end);
+                var (rows, columns) = data[at] == 0 ? (0, 0) : (BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at + 1)), BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(at + 5)));
+                if (data[at] > 1 || rows is < 0 or > 1000 || columns is < 0 or > 1000) throw new InvalidDataException($"No table of whole numbers at byte {at:N0}, where one was expected.");
+                var size = (data[at] == 0 ? 1 : 9 + rows * columns * 4) + f.Size;
+                Need(at, size, end);
+                output.Add(new Value { Kind = Kind.Raw, Bytes = data[at..(at + size)] });
+                return at + size;
+            }
             case Kind.RawPastRecord:
             {
                 var mark = new byte[f.Name!.Length + 2];
