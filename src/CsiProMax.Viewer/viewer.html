@@ -625,7 +625,7 @@ input[type=checkbox]:focus-visible,input[type=radio]:focus-visible{outline:1px d
    of the program's keeps dark words, and the blue captions and tabs take the dark window's own. */
 :root{--fblue:#1f3fbf}:root[data-theme=dark]{--fblue:#8fb4ff}@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--fblue:#8fb4ff}}
 .dlg :where([style*="background:#fff"],[style*="background: rgb(255, 255, 255)"],[style*="background:#f0f0f0"],[style*="background:#d9d9d9"],[style*="background:#ccc"],.lbx,.p3l,.etcG td:first-child,.idbT,.etgG,.pvG,.sapG,.sbL){color:#1a1a1a}
-.dlg .itabs button,.dlg .etfRF .itabs button{color:var(--ink)}.dlg .db .etfRF legend{color:#00008b}.dlg :where([style*="background:#fff"]) table:is(.list,.grid){color:var(--ink)}.dlg table.list tr.on td[style*="background:#ccc"]{color:#1a1a1a}
+.dlg .itabs button,.dlg .etfRF .itabs button{color:var(--ink)}.dlg .db .etfRF fieldset:not(.off) legend{color:#00008b}.dlg :where([style*="background:#fff"]) table:is(.list,.grid){color:var(--ink)}.dlg table.list tr.on td[style*="background:#ccc"]{color:#1a1a1a}
 /* The tabs of a form. */
 .dlg .itabs{border-bottom-color:var(--fgroup)}
 .dlg .itabs button{border-radius:0;border-color:var(--fgroup);border-bottom:0;background:var(--form);border-right-width:0}.dlg .itabs button:last-child{border-right-width:1px}
@@ -6828,10 +6828,10 @@ function boxSelectNow(p, r, crossing, add) {
   if (!add) { sel.clear(); selJ.clear(); }
   for (const [what, name, line, closed] of overlaysIn(p)) {
     const s = line.map(to); if (s.some(q => !q[3])) continue; if (closed) s.push(s[0]);
-    if (s.every(q => q[0] >= r.x0 && q[0] <= r.x1 && q[1] >= r.y0 && q[1] <= r.y1) || (crossing && s.some((q, i) => i && segHitsRect(s[i - 1], q, r)))) selO.add(what + "|" + name);
+    if (s.every(q => q[0] >= r.x0 && q[0] <= r.x1 && q[1] >= r.y0 && q[1] <= r.y1) || (crossing && s.some((q, i) => i && segHitsRect(s[i - 1], q, r)))) pickOff ? selO.delete(what + "|" + name) : selO.add(what + "|" + name);
   }
-  onSimilar(p, got).forEach(id => sel.add(id)); gotJ.forEach(n => selJ.add(n));
-  selChanged();
+  onSimilar(p, got).forEach(id => pickOff ? sel.delete(id) : sel.add(id)); gotJ.forEach(n => pickOff ? selJ.delete(n) : selJ.add(n));
+  pickLeft(); selChanged();
 }
 function rightClick(p, x, y, shift, cx, cy) {
   // As ETABS: right click on an object gives its information; on a joint the joint's. Shift, or empty space, the menu.
@@ -7071,6 +7071,13 @@ function selChanged() { selVersion++; showPick(); if (!$("dock").hidden) { if ($
 
 // ---- the mouse ----
 let tool = "select", tipTimer = 0;
+// Select > Deselect > Pointer/Window, Intersecting Line and SAP2000's 3D Box use the same pointer, but take off what they
+// catch (full test of 0.5.3, 2027-01-02: they selected it). It lasts until Esc, another tool, or nothing is left selected.
+let pickOff = false;
+// What a measurement says stays in the status line while its tool is on: the next move of the mouse wiped it before it
+// could be read (the same test).
+const measureSays = () => tool.startsWith("measure:") && typeof etv !== "undefined" && etv.said;
+const pickSay = () => `Deselect: ${tool === "iline" ? "drag a line across the objects" : "click an object or drag a window round the objects"} to take out of the selection. Esc ends.`;
 function wire(p) {
   const cv = p.cv; let drag = null, lastMid = 0;
   const local = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -7123,7 +7130,7 @@ function wire(p) {
     if (d.act === "spoly") { if (!d.moved) etsPolyClick(p, x, y); return; }
     if (d.act === "scoord") { if (!d.moved) etsCoordClick(p, x, y); return; }
     if (!d.moved && d.button === 2 && /^[sd]i?poly$/.test(tool) && p.spoly && p.spoly.length) { etsPolyEnd(p); return; } // a right click ends the poly
-    if (d.act === "iline") { p.iline = null; if (d.moved) { const n = lineSelect(p, [d.x0, d.y0], [x, y]); $("hint").textContent = n + " objects crossed by the line selected."; } else draw(); return; }
+    if (d.act === "iline") { p.iline = null; if (d.moved) { const off = pickOff, n = lineSelect(p, [d.x0, d.y0], [x, y]); $("hint").textContent = n + " objects crossed by the line " + (off ? "deselected." : "selected."); } else draw(); return; }
     if (!d.moved && d.button === 2 && tool.startsWith("d:") && hm.chain.length) { if (!edxEnter(p)) drawEnd(p); return; } // ends the line as Esc does
     if (!d.moved) {
       if (d.button === 2) return rightClick(p, x, y, e.shiftKey, e.clientX, e.clientY);
@@ -7138,11 +7145,11 @@ function wire(p) {
         // As ETABS: a click adds the object to the selection, or takes it off when it is selected; a click on empty
         // space leaves the selection as it is. Only Esc and Clear Selection (Select menu, left strip) clear it (the
         // user's ask, 28 Nov).
-        if (j) { if (selJ.has(j)) js.forEach(n => selJ.delete(n)); else js.forEach(n => selJ.add(n)); }
-        else if (over) { if (selO.has(over)) selO.delete(over); else selO.add(over); }
-        else if (id) { if (sel.has(id)) ids.forEach(i => sel.delete(i)); else ids.forEach(i => sel.add(i)); }
+        if (j) { if (pickOff || selJ.has(j)) js.forEach(n => selJ.delete(n)); else js.forEach(n => selJ.add(n)); }
+        else if (over) { if (pickOff || selO.has(over)) selO.delete(over); else selO.add(over); }
+        else if (id) { if (pickOff || sel.has(id)) ids.forEach(i => sel.delete(i)); else ids.forEach(i => sel.add(i)); }
         else if (!lit) return; // empty space: a section lit from the Model Explorer goes out, the selection stays
-        lit = null; markTree(); selChanged();
+        lit = null; markTree(); pickLeft(); selChanged();
       }
       return;
     }
@@ -7176,7 +7183,7 @@ function scheduleHover(p, x, y, cx, cy) {
     if (!P || p.mode === "plot" || sapHover(p, x, y)) return;
     const at = hovOn("joint") && p.M ? pickAt(p, x, y, 5) : {id: idAt(p, x, y, 4)}, id = at.id;
     if (id !== hover) { hover = id; draw(); }
-    $("hint").textContent = id ? describe(objOf(id)) : at.j ? "Joint " + jointSaid(at.j) : hintText();
+    $("hint").textContent = measureSays() ? etv.said : id ? describe(objOf(id)) : at.j ? "Joint " + jointSaid(at.j) : hintText();
     const text = id ? tipText(objOf(id)) : at.j ? jointTip(at.j) : "";
     if (text) showTip(cx, cy, text, p.el.ownerDocument);
   }, 110);
@@ -7241,7 +7248,7 @@ function tipText(o) {
   if ((res.mode === "contour" || res.mode === "deformed") && disp.has(res.case)) { const idx = o.type === "f" ? [o.ia, o.ib] : o.idx; const ds = idx.filter(i => i >= 0).map(i => disp.get(res.case).get(String(points[i][0]))).filter(Boolean); if (ds.length) { const c = ["UX", "UY", "UZ"], best = ds.reduce((m, d) => Math.max(m, Math.hypot(...d)), 0); lines.push(`Largest movement ${fmt(best)}${unit ? " " + unit : ""} (${res.case})`); } }
   return lines.join("\n");
 }
-const hintText = () => tool === "pick:linkrev" ? "NLLink Reverse Connectivity: click a link/support object to reverse it. Esc ends." : tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : /^[sd]i?poly$/.test(tool) ? `Click the corners of the poly; Enter, a right click or a double click ends it. ${tool[0] === "d" ? "Deselects" : "Selects"} ${/ipoly/.test(tool) ? "the objects its sides cross" : "the objects inside it"}.` : /^[sd]c/.test(tool) ? `Click a joint: every object in the ${tool.slice(2).toUpperCase()} plane through it is ${tool[0] === "d" ? "deselected" : "selected"}.` : program === "sap2000" && sapResHint() || "Ready";
+const hintText = () => pickOff ? pickSay() : measureSays() ? etv.said : tool === "pick:linkrev" ? "NLLink Reverse Connectivity: click a link/support object to reverse it. Esc ends." : tool.startsWith("wp:") ? wpHint() : tool.startsWith("d:") ? drawHint() : tool === "zoom" ? "Drag a box to zoom into it." : tool === "pan" ? "Drag to pan. Wheel zooms." : tool === "orbit" ? "Drag to turn the 3-D view. Wheel zooms." : tool === "iline" ? "Drag a line across the objects to select every one it crosses." : /^[sd]i?poly$/.test(tool) ? `Click the corners of the poly; Enter, a right click or a double click ends it. ${tool[0] === "d" ? "Deselects" : "Selects"} ${/ipoly/.test(tool) ? "the objects its sides cross" : "the objects inside it"}.` : /^[sd]c/.test(tool) ? `Click a joint: every object in the ${tool.slice(2).toUpperCase()} plane through it is ${tool[0] === "d" ? "deselected" : "selected"}.` : program === "sap2000" && sapResHint() || "Ready";
 
 // ---- toolbars ----
 const I = {
@@ -8431,7 +8438,7 @@ function act(name) {
   if (name.startsWith("wp:")) { tool = name; wpPick.got = []; wpPick.frame = null; wpPick.hover = null; hm.chain = []; syncTools(); $("hint").textContent = hintText(); draw(); return; }
   // A Working Planes Pick left by Esc or another tool: the form comes back.
   if ((name.startsWith("t:") || name.startsWith("d:")) && name !== "t:wp:row" && typeof wpPick !== "undefined" && wpPick.row) { wpPick.row.d.style.display = ""; wpPick.row = null; }
-  if (name.startsWith("t:") || name.startsWith("d:")) { tool = name.startsWith("t:") ? name.slice(2) : name; panes.forEach(v => { v.spoly = null; v.spolyNext = null; }); hm.chain = []; hm.reshape = null; hm.hover = null; syncTools(); showObjBox(); draw(); return; }
+  if (name.startsWith("t:") || name.startsWith("d:")) { pickOff = name.endsWith(":off"); if (typeof etv !== "undefined") etv.said = ""; if (pickOff) name = name.slice(0, -4); tool = name.startsWith("t:") ? name.slice(2) : name; panes.forEach(v => { v.spoly = null; v.spolyNext = null; }); hm.chain = []; hm.reshape = null; hm.hover = null; syncTools(); showObjBox(); draw(); return; }
   if (name.startsWith("v:")) return setMode(p, name.slice(2));
   if (name.startsWith("cam:")) { if (p) setView3d(p, name.slice(4)); return; }
   if (name.startsWith("dlg:")) return dialogs[name.slice(4)]();
@@ -8580,7 +8587,7 @@ function ticked(a) {
   if (a.startsWith("dlg:") && ["deformed", "forces", "contour", "reactions"].includes(a.slice(4))) return res.mode === a.slice(4);
   if (a.startsWith("lay")) return layout === +a.slice(3);
   if (a.startsWith("dshow:")) { const [, k, id] = a.split(":"); return res.mode === "design" && res.dfam === k && res.dshow === id; }
-  if (a.startsWith("t:")) return tool === a.slice(2);
+  if (a.startsWith("t:")) return tool + (pickOff ? ":off" : "") === a.slice(2);
   if (a.startsWith("d:")) return tool === a;
   if (a === "m:etn:alive") return etn.alive;
   if (a.startsWith("eto:")) return etoTicked(a);
@@ -8826,8 +8833,18 @@ function jlFit(d, form, wrap) {
   return "";
 }
 let jlOn = true;
-function jlForm(title) {
-  const t = typeof joeyForms === "undefined" ? null : joeyForms[jlNorm(title)]; if (!t) return null;
+// ETABS's Select forms of one kind are one form with another heading (pictures B2-select-*, full test of 0.5.3, F28).
+const jlAlike = {"select by slab property": ["select by groups", "Groups", "Slabs"], "select by deck property": ["select by groups", "Groups", "Decks"], "select by wall property": ["select by groups", "Groups", "Walls"],
+  "select by link property": ["select by groups", "Groups", "Links"], "select by point spring property": ["select by groups", "Groups", "Point Springs"], "select by line spring property": ["select by groups", "Groups", "Line Springs"],
+  "select by area spring property": ["select by groups", "Groups", "Area Springs"], "select by panel zone property": ["select by groups", "Groups", "Panel Zones"],
+  "select by pier label": ["select by joint label", "Joint Labels", "Piers"], "select by spandrel label": ["select by joint label", "Joint Labels", "Spandrels"], "select by frame label": ["select by joint label", "Joint Labels", "Frame Labels"], "select by shell label": ["select by joint label", "Joint Labels", "Shell Labels"],
+  "select by frame unique names": ["select by joint unique names", "Joint Unique Names", "Frame Unique Names"], "select by shell unique names": ["select by joint unique names", "Joint Unique Names", "Shell Unique Names"], "select by link unique name": ["select by joint unique names", "Joint Unique Names", "Link Unique Names"]};
+// Database Documentation to Word is small until Document Selected Tables is picked (pictures of both programs, F30).
+const jlWordSmall = ["466|234\nG||10|6|447|220|\nG|0|14|14|419|107|Select A Documentation Option\nR|1|16|24|130|17| Document All Tables\nR|1|200|24|160|17| Document Selected Tables\nL|1|16|56|80|20|FileName\nL|1|16|78|387|20|\nB|1|323|48|80|23|Set FileName\nC|0|14|137|250|17| Open Word File after Documentation is Created\nB|0|146|172|69|23|OK\nB|0|246|172|69|23|Cancel"];
+function jlForm(title, d) {
+  if (typeof joeyForms === "undefined") return null;
+  const n = jlNorm(title), like = jlAlike[n], small = n === "database documentation to word" && d && d.querySelector("fieldset[hidden]");
+  const t = small ? jlWordSmall : like ? joeyForms[like[0]].map(s => s.replace("|" + like[1] + "\n", "|" + like[2] + "\n")) : joeyForms[n]; if (!t) return null;
   return t.map(s => { const [h, ...ls] = s.split("\n"), [w, hh] = h.split("|").map(Number); return {w, h: hh, list: ls.map(l => { const a = l.split("|"); return {k: a[0].length > 1 ? "D" : a[0], tree: a[0].length > 1, p: a[1] === "" ? "" : +a[1], x: +a[2], y: +a[3], w: +a[4] || 0, h: +a[5] || 0, n: jlNorm(a.slice(6).join("|"))}; })}; });
 }
 // A form that keeps our arrangement takes his sizes and spacing: boxes and buttons 23 high, OK and Cancel 69 wide and 38 apart,
@@ -8839,8 +8856,8 @@ function jlOwn(d) {
 // A long note is tried on one line first, then in rows.
 function jlDress(d, title) {
   if (!jlOn || program === "sap2000" && !jlSap || d.classList.contains("float") && !d.classList.contains("tool")) return;
-  const forms = jlForm(title); if (!forms) return; let again = false, busy = false;
-  const run = () => { again = false; if (!d.isConnected) return; busy = true; if (d.jlDone) { d.jlDone.undo(""); d.jlDone = null; } d.classList.remove("jlown"); d.jlWhy = ""; const whys = []; for (const f of forms) { if (d.jlWhy) whys.push(d.jlWhy); d.jlWhy = jlFit(d, f, false); if (d.jlWhy && !/^not/.test(d.jlWhy)) d.jlWhy = jlFit(d, f, true) && d.jlWhy; if (!d.jlWhy) break; } if (d.jlWhy) { d.jlWhy = [...whys, d.jlWhy].join(" | "); jlOwn(d); } setTimeout(() => { busy = false; }); };
+  const forms = jlForm(title, d); if (!forms) return; let again = false, busy = false;
+  const run = () => { again = false; if (!d.isConnected) return; busy = true; if (d.jlDone) { d.jlDone.undo(""); d.jlDone = null; } d.classList.remove("jlown"); d.jlWhy = ""; const whys = []; for (const f of jlForm(title, d)) { if (d.jlWhy) whys.push(d.jlWhy); d.jlWhy = jlFit(d, f, false); if (d.jlWhy && !/^not/.test(d.jlWhy)) d.jlWhy = jlFit(d, f, true) && d.jlWhy; if (!d.jlWhy) break; } if (d.jlWhy) { d.jlWhy = [...whys, d.jlWhy].join(" | "); jlOwn(d); } setTimeout(() => { busy = false; }); };
   const later = () => { if (!again && !busy) { again = true; requestAnimationFrame(run); } };
   later(); new MutationObserver(ms => { if (ms.some(m => m.target !== d)) later(); }).observe(d, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style"]});
 }
@@ -12350,7 +12367,7 @@ const dialogs = {
             ${box("Miscellaneous", [cb("amesh", "Show Analysis Model (If Available)"), cb("jOnly", "Show Joints Only for Objects in View"), cb("guide", "Show Guide Structure")])}</div>
           <div><fieldset><legend>View Type</legend><div class="g1">${vtr("standard", "Standard")}${vtr("offset", "Offset")}${vtr("extrude", "Extrude")}</div></fieldset>
             ${box("General", [cb("shrink", "Shrink Objects"), cb("fill", "Fill Objects"), cb("edges", "Show Edges"), cb("grid", "Show Reference Lines"), cb("bbox", "Show Bounding Boxes")])}
-            ${cb("fThick", "Show Frame Section Thickness in Extruded View")}</div>
+            ${cb("fThick", "<span style=\"display:inline-block;vertical-align:top\">Show Frame Section<br>Thickness in Extruded View</span>")}</div>
         </div></div>
         <div style="margin:8px 0 0">${cb("allWin", "Apply to All Windows")}</div>
         <div class="g1" style="justify-items:center;margin-top:6px"><button id="dDefaults" style="width:210px">Reset Form to Default Values</button><button id="dCurrent" style="width:210px">Reset Form to Current Window Settings</button></div>`;
@@ -12415,6 +12432,8 @@ const dialogs = {
       if (q(d, "#dCol")) q(d, "#dCol").value = "kind"; const r = q(d, '[name=vbc][value="kind"]'); if (r) r.checked = true; const t = q(d, '[name=vt][value="standard"]'); if (t) t.checked = true;
     };
     if (q(d, "#dCurrent")) q(d, "#dCurrent").onclick = () => { d.close(); dialogs.display(); };
+    // The programs' form keeps one size on its tabs: a shorter tab takes the height of the one before it (full test of 0.5.3, F32).
+    d.querySelectorAll(".itabs button").forEach(b => b.addEventListener("click", () => { const on = d.querySelector(".ipage.on"), h = Math.max(+d.dataset.pageH || 0, on ? on.offsetHeight : 0); d.dataset.pageH = h; d.querySelectorAll(".ipage").forEach(p => p.style.minHeight = h + "px"); }, true));
     d.querySelectorAll("[name=vbc]").forEach(r => r.onchange = () => { q(d, "#dSelGroups").disabled = q(d, "[name=vbc]:checked").value !== "group"; });
     if (q(d, "#dSelGroups")) q(d, "#dSelGroups").onclick = () => {
       const names = groupNames();
@@ -15106,7 +15125,7 @@ document.addEventListener("keydown", e => {
   else if (k === "Escape") {
     const info = document.querySelector(".dlg.info");
     if (document.querySelector(".ctx")) hideMenus(); else if ([...document.querySelectorAll(".dlg:not(.float)")].some(w => w.style.display !== "none")) return;
-    else if (info) info.querySelector(".dt .x").click(); else if (tool !== "select") act("t:select"); else act("selNone");
+    else if (info) info.querySelector(".dt .x").click(); else if (tool !== "select" || pickOff) act("t:select"); else act("selNone");
   }
   else if (ctrl && k.toLowerCase() === "t") { stop(); act("tables"); } else if (ctrl && k.toLowerCase() === "a") { stop(); act("selAll"); } else if (ctrl && k.toLowerCase() === "o") { stop(); act("open"); } else if (ctrl && k.toLowerCase() === "w") { stop(); dialogs.display(); }
   else if (ctrl && k.toLowerCase() === "c" && sel.size) { stop(); act("copyNames"); }
@@ -21248,6 +21267,8 @@ function etoTicked(a) {
   if (a === "eto:guids") return !!etoLocal.hideGuids;
   return false;
 }
+// What the status line calls each tick: the menu's own words.
+const etoWords = {StartPage: "Show Start Page at Startup", CursorValue: "Show Value at Cursor for Assign/Design", FrameInfo: "Show Frame Information in Local Plane", BoundPlane: "Show Bounding Plane", ArchDim: "Architectural Dimensioning", MomentTens: "Moment Diagrams on Tension Side", AniSound: "Animation Sound", Crosshairs: "Show Crosshairs"};
 async function etoAct(a) {
   if (a.startsWith("t:")) {
     const k = a.slice(2), v = (k === "StartPage" ? !etoLocal.startOff : etoMisc(k)) ? "No" : "Yes";
@@ -21255,7 +21276,7 @@ async function etoAct(a) {
     if (k === "Crosshairs") etoCross();
     if (k === "StartPage") { etoLocal.startOff = v === "No"; etoSave(); }
     await etoSet("Miscellaneous Options", {[k]: v});
-    return hmSay(`${k === "Crosshairs" ? "Show Crosshairs" : k}: ${v === "Yes" ? "on" : "off"}.`);
+    return hmSay(`${etoWords[k] || k}: ${v === "Yes" ? "on" : "off"}.`);
   }
   switch (a) {
     case "arrange": { const n = typeof layout === "number" ? layout : 1; const b = document.querySelector(`[data-lay="${n}"]`); if (b) b.click(); panes.forEach(p => fit(p)); return hmSay("Windows arranged."); }
@@ -22331,8 +22352,10 @@ function etsSub(de) {
     ["Labels", [...(safe ? [] : [["Pier Labels...", f("pier")], ["Spandrel Labels...", f("spandrel")], 0]), ["Joint Labels...", f("jlabel")], ["Frame Labels...", f("flabel")], ["Shell Labels...", f("slabel")], 0, ["Joint Unique Names...", f("jname")], ["Frame Unique Names...", f("fname")], ["Shell Unique Names...", f("sname")], ...(safe ? [] : [["Link Unique Names...", f("lname")]])]], 0,
     ["Groups...", f("groups"), de ? "" : "Ctrl+G"], 0, ...(etTowers() ? [["Towers...", f("towers")]] : []), ["Stories...", f("stories")], 0, ["All", de ? "selNone" : "selAll", de ? "" : "Ctrl+A"]];
 }
+// The same submenu under Deselect: its pointer and its line take objects off.
+const pickOffs = list => list.map(i => i && (i[1] === "t:select" || i[1] === "t:iline") ? [i[0], i[1] + ":off", ...i.slice(2)] : i);
 function etsSelectMenu() {
-  return [["Select", etsSub(false)], ["Deselect", etsSub(true)], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size && !selO.size]];
+  return [["Select", etsSub(false)], ["Deselect", pickOffs(etsSub(true))], 0, ["Invert Selection", "selInvert", "Ctrl+K"], 0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], 0, ["Clear Selection", "selNone", "Ctrl+Q", !sel.size && !selJ.size && !selO.size]];
 }
 // ---- SAP2000 26.3's Select menu, item for item, from the pictures taken on Ahmed's PC 2026-12-17
 // (field/reference-forms/sap2000/Select): Select and Deselect with the same submenu (Pointer/Window, Poly, Intersecting
@@ -22351,7 +22374,7 @@ function sapSelSub(de) {
 }
 function sapSelectMenu() {
   const none = !sel.size && !selJ.size;
-  return [["Select", sapSelSub(false)], ["Deselect", sapSelSub(true), "", none], 0, ["Select Using Tables", "m:sps:s:tables"], 0, ["Invert Selection", "selInvert", "Ctrl+K", none],
+  return [["Select", sapSelSub(false)], ["Deselect", pickOffs(sapSelSub(true)), "", none], 0, ["Select Using Tables", "m:sps:s:tables"], 0, ["Invert Selection", "selInvert", "Ctrl+K", none],
     0, ["Get Previous Selection", "selPrev", "Ctrl+J", !prevSel.f.length && !prevSel.j.length && !(prevSel.o || []).length], 0, ["Clear Selection", "selNone", "Ctrl+Q", none]];
 }
 // A SAP2000 list form (Select by Frame Section Properties, Select by Groups...): Filter with Clear Filter above the list,
@@ -22382,7 +22405,7 @@ async function sapSelForm(a) {
     case "parallel": return sapLinesParallel();
     case "parClick": return sapParallelClick(!de);
     case "tables": return showTables(true), hmSay("Select Using Tables: pick rows in the table, then Select in model.");
-    case "box": return act("t:select"), hmSay("3D Box: drag a window round the objects to " + (de ? "deselect" : "select") + ".");
+    case "box": return act(de ? "t:select:off" : "t:select"), hmSay("3D Box: drag a window round the objects to " + (de ? "deselect" : "select") + ".");
     case "material": { const mats = (defs.materials || []).map(m => m.name || m); return sapSelList("Select by Material Properties", "Material Properties", mats, chosen => ({ids: ids(objs.filter(o => !o.other && chosen.includes(sectionMat.get(o.section) || ((defs.frame_sections || []).concat(defs.shell_sections || []).find(s => s.name === o.section) || {}).material)))})); }
     case "frame": return sapSelList("Select by Frame Section Properties", "Frame Section Properties", ["None", ...(defs.frame_sections || []).map(s => s.name)].sort((x, y) => x.localeCompare(y)), chosen => ({ids: ids(frames.filter(o => !o.other && chosen.includes(o.section || "None")))}));
     case "area": return sapSelList("Select by Area Sections", "Area Sections", ["None", ...(defs.shell_sections || []).map(s => s.name)].sort((x, y) => x.localeCompare(y)), chosen => ({ids: ids(areas.filter(o => !o.other && chosen.includes(o.section || "None")))}));
@@ -22422,7 +22445,7 @@ function sapSelLabels() {
   const labels = k => [...new Set(kinds.find(x => x[0] === k)[1]())].sort((x, y) => shown(k, x).localeCompare(shown(k, y), undefined, {numeric: true}));
   const d = dialog("Select by Labels", `<fieldset><legend>Select This Type of Object</legend><div class="g2"><span>Object Type</span><select id="slT">${opts(kinds.map(k => k[0]), "Joint")}</select></div></fieldset>
     <fieldset><legend>Select Options</legend><label style="display:block"><input type="radio" name="slO" value="one" checked> Select a Single Object</label><label style="display:block"><input type="radio" name="slO" value="inc"> Select Multiple Objects by Specifying Increment</label><label style="display:block"><input type="radio" name="slO" value="list"> Select Multiple Objects from List</label></fieldset>
-    <fieldset><legend id="slLg">Select This Object</legend><div id="slB"></div></fieldset><div style="text-align:center"><button id="slR">Reset Form to Default Values</button></div>`,
+    <fieldset><legend id="slLg">Select This Object</legend><div id="slB" style="min-height:185px"></div></fieldset><div style="text-align:center"><button id="slR">Reset Form to Default Values</button></div>`,
     [["Select", x => { go(x, true); return false; }, true], ["Deselect", x => { go(x, false); return false; }, true], ["Close"]], {width: 440, float: true});
   const mode = () => q(d, "input[name=slO]:checked").value;
   const paint = () => {
@@ -22935,7 +22958,7 @@ function etvMeasureClick(p, x, y, dbl) {
   const kind = tool.slice(8), m = etv.measure && etv.measure.kind === kind ? etv.measure : (etv.measure = {kind, pts: []}), q0 = etvPoint(p, x, y); if (!q0) return;
   // ETABS 23.2 says the answer in its status bar in these words and leaves nothing on the view (pictured 2027-01-01).
   const own = program === "etabs", of = n => String(+n.toFixed(4)), un = (k = "") => lu() ? ` (${lu()}${k})` : "";
-  const said = (text, pts, words) => { if (own) { hmSay(words); etv.measure = null; draw(); return; } hmSay(text); etv.measured = {kind, pts, text: text.replace(/^Measure (Line|Angle|Area): /, "")}; etv.measure = null; draw(); };
+  const said = (text, pts, words) => { etv.said = own ? words : text; hmSay(etv.said); if (own) { etv.measure = null; draw(); return; } etv.measured = {kind, pts, text: text.replace(/^Measure (Line|Angle|Area): /, "")}; etv.measure = null; draw(); };
   etv.measured = null; if (!dbl) m.pts.push(q0); draw(); const U = lu() ? " " + lu() : "", f = v => num(L(v));
   if (kind === "line" && m.pts.length === 2) { const [a, b] = m.pts, dv = sub(b, a); said(`Measure Line: length ${f(len(dv))}${U}  (dX ${f(dv[0])}, dY ${f(dv[1])}, dZ ${f(dv[2])})`, m.pts, `Length is ${of(L(len(dv)))}${un()}`); return; }
   if (kind === "angle" && m.pts.length === 3) { const [a, o, b] = m.pts, u = sub(a, o), w = sub(b, o), c = dot(u, w) / ((len(u) * len(w)) || 1), deg = Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI; said(`Measure Angle: ${num(deg)} degrees`, m.pts, `Angle is ${+deg.toFixed(3)}`); return; }
@@ -22944,7 +22967,7 @@ function etvMeasureClick(p, x, y, dbl) {
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; n = add(n, cross(a, b)); per += len(sub(b, a)); }
     said(`Measure Area: area ${num(len(n) / 2 * L(1) * L(1))}${lu() ? " " + lu() + "²" : ""}, perimeter ${f(per)}${U}`, pts, `Area is ${of(len(n) / 2 * L(1) * L(1))}${un("²")} and Perimeter is ${of(L(per))}${un()}`); return;
   }
-  hmSay({line: "Measure Line: click the second point.", angle: m.pts.length === 1 ? "Measure Angle: click the corner of the angle." : "Measure Angle: click the third point.", area: "Measure Area: click the next corner; click the first corner again or double-click to finish."}[kind]);
+  etv.said = {line: "Measure Line: click the second point.", angle: m.pts.length === 1 ? "Measure Angle: click the corner of the angle." : "Measure Angle: click the third point.", area: "Measure Area: click the next corner; click the first corner again or double-click to finish."}[kind]; hmSay(etv.said);
 }
 function etvMeasureDraw(p, g, to, T, wide) {
   // What is being measured, drawn on the view: the points clicked, the line to the pointer, and the answer beside it when it is known.
@@ -49239,11 +49262,13 @@ function modelFilter(prog) {
   // ETABS 23.2's Open Model File lists "ETABS Model Files (*.EDB)" and "All files (*.*)" (pictures 11 and 12, 2026-11-28).
   // The first keeps the Engine's own and text files in view too, so a .cpme or .e2k still opens as before.
   if (k === "etabs") return `${L} Model Files (*.${progFile[k]})|${extList(own)}|All files (*.*)|*.*`;
+  // SAP2000 26.3: "SAP2000 Model Files (*.sdb)" (pictures File/Open and Save As, F37), then its text file and the Engine's own.
+  if (k === "sap2000") return `${L} Model Files (*.${progFile[k].toLowerCase()})|${extList(own)}|${L} text file (${extList(progText[k])})|${extList(progText[k])}|CSI ProMax model (*.${progExt[k]};*.cpm)|*.${progExt[k]};*.cpm`;
   return `${L} models (${extList(own)})|${extList(own)}|${L} model file (*.${progFile[k]})|*.${progFile[k]}|${L} text file (${extList(progText[k])})|${extList(progText[k])}|CSI ProMax model (*.${progExt[k]};*.cpm)|*.${progExt[k]};*.cpm`;
 }
 const modelFolder = () => { const f = (hm.state && hm.state.file) || ""; return f ? f.replace(/[\\/][^\\/]*$/, "") : ""; };
 async function hmOpen() {
-  const p = await hostPick({kind: "open", title: "Open Model" + (program === "etabs" ? " File" : ""), filter: modelFilter(program), folder: modelFolder()});
+  const p = await hostPick({kind: "open", title: "Open Model" + (program === "safe" ? "" : " File"), filter: modelFilter(program), folder: modelFolder()});
   if (p) { if (!p.cancelled) await hmOpenFile(p.path); return; }
   hmOpenTyped();
 }
@@ -49409,10 +49434,10 @@ async function hmSave(as) {
   // The program's own model file first (.EDB, .SDB, .FDB, written with no program, Ahmed 2026-12-07), then its text
   // file (.e2k, .s2k, .f2k, with the Engine's own .cpme/.cpms/.cpmf beside it).
   const k = progExt[program] ? program : "etabs", own = progFile[k], text = progText[k][0];
-  const p = await hostPick({kind: "save", title: "Save Model As".replace("Model", k === "etabs" ? "Model File" : "Model"), ext: own, folder: modelFolder(), name: file ? pickParts(file).name : ((P && P.manifest && P.manifest.model) || "Model"),
+  const p = await hostPick({kind: "save", title: "Save Model As".replace("Model", k === "safe" ? "Model" : "Model File"), ext: own, folder: modelFolder(), name: file ? pickParts(file).name : ((P && P.manifest && P.manifest.model) || "Model"),
     // ETABS 23.2's Save Model File As lists "ETABS Model Files (*.edb)" and "All files (*.*)" (pictures 13 and 14, 2026-11-28);
     // a name typed with .e2k under All files still saves the text file.
-    filter: k === "etabs" ? `${progLabel(k)} Model Files (*.${own.toLowerCase()})|*.${own}|All files (*.*)|*.*` : `${progLabel(k)} model file (*.${own})|*.${own}|${progLabel(k)} text file (*.${text})|*.${text}`});
+    filter: k === "etabs" ? `${progLabel(k)} Model Files (*.${own.toLowerCase()})|*.${own}|All files (*.*)|*.*` : `${progLabel(k)} ${k === "sap2000" ? `Model Files (*.${own.toLowerCase()})` : `model file (*.${own})`}|*.${own}|${progLabel(k)} text file (*.${text})|*.${text}`});
   if (p) {
     if (p.cancelled) return;
     const asOwn = p.path.toLowerCase().endsWith("." + own.toLowerCase());
@@ -50369,7 +50394,7 @@ async function sapOptAct(a) {
     case "names": return file("Set Table Name Source", "Source", {def: "def", list: [["program", "Program Default"], ["def", "Default File (Reads CSiDefaultTableNameFile.xml in folder where the program executable resides, if xml file exists, otherwise uses Program Default)"], ["user", "User Specified&nbsp; XML file"]]}, "sapNames", "Table names", 880);
     case "regen": case "translate": { const k = {regen: "sapRegen", translate: "sapTranslate"}[a], on = a === "regen" ? etoLocal[k] !== false : !!etoLocal[k]; sapSet(k, !on); return hmSay(`${a === "regen" ? "Auto Regenerate Hinges After Import" : "Translate Table and Field Names"}: ${on ? "off" : "on"}.`); }
     case "gdi": return hmSay("Classical Plus is the graphics mode.");
-    case "card": return etoAct("video");
+    case "card": return etoForm("video");
     case "gfx": {
       const g = {text: true, font: "Arial", aa: true, tr: true, max: 2000, xtext: true, xfont: "Arial", xaa: true, xtr: true, off: "1.000E-03", marq: false, xmax: 2000, ...(etoLocal.sapGfx || {})}, fonts = ["Arial", "Courier New", "Segoe UI", "Tahoma", "Times New Roman", "Verdana"];
       const chk = (k, t) => `<label><input type="checkbox" data-k="${k}" ${g[k] ? "checked" : ""}> ${t}</label>`, sel_ = k => `<select data-k="${k}">${opts(fonts, g[k])}</select>`, inp = k => `<input data-k="${k}" value="${esc(g[k])}" style="width:80px">`, grid = h => `<fieldset><div style="display:grid;grid-template-columns:1fr 130px;gap:8px;align-items:center">${h}</div></fieldset>`;
@@ -50448,7 +50473,7 @@ async function sapKeysXml() {
   const top = [["MODEL DEFINITION", ["System Data", "Property Definitions", "Load Pattern Definitions", "Other Definitions", "Load Case Definitions", "Bridge Data", "Connectivity Data", "Joint Assignments", "Frame Assignments", "Cable Assignments", "Tendon Assignments", "Area Assignments", "Solid Assignments", "Link Assignments", "Options/Preferences Data", "Miscellaneous Data"]],
     ["ANALYSIS RESULTS", ["Run Information", "Joint Output", "Element Output", "Structure Output"]], ["DESIGN DATA", ["Design Forces", "Steel Frame", "Concrete Frame", "Concrete Shell", "Aluminum Frame", "Cold Formed Frame", "Bridge"]]];
   const kids = new Map(); for (const n of names) { const p = etfCTPlace(n), g = p[1] === "Options and Preferences Data" ? "Options/Preferences Data" : p[1], k = top[0][1].includes(g) ? g : p[0] === "DESIGN DATA" ? null : "Miscellaneous Data"; if (k) (kids.get(k) || kids.set(k, []).get(k)).push(n); }
-  const d = dialog("Choose Tables To Be Included In XML File", `<div style="display:grid;grid-template-columns:1fr 100px;gap:14px"><div class="scroll" id="kxT" style="height:56vh;border:1px solid #999;padding:6px">${top.map(([a, L]) => `<details open><summary><input type="checkbox"> ${a}</summary>${L.map(g => `<details style="padding-left:18px"><summary><input type="checkbox" data-g="1"> ${esc(g)}</summary>${(kids.get(g) || []).map(n => `<label style="display:block;padding-left:34px"><input type="checkbox" data-t="1"> ${esc(n)}</label>`).join("")}</details>`).join("")}</details>`).join("")}</div>
+  const d = dialog("Choose Tables To Be Included In XML File", `<div style="display:grid;grid-template-columns:1fr 100px;gap:14px"><style>#kxT summary{list-style:none}#kxT summary::-webkit-details-marker{display:none}#kxT summary::before{content:"+";display:inline-block;width:9px;height:9px;border:1px solid #848484;font:9px/8px Arial;text-align:center;margin-right:4px;vertical-align:1px}#kxT details[open]>summary::before{content:"\\2212"}</style><div class="scroll" id="kxT" style="height:56vh;border:1px solid #999;padding:6px">${top.map(([a, L]) => `<details open><summary><input type="checkbox"> ${a}</summary>${L.map(g => `<details style="padding-left:18px"><summary><input type="checkbox" data-g="1"> ${esc(g)}</summary>${(kids.get(g) || []).map(n => `<label style="display:block;padding-left:34px"><input type="checkbox" data-t="1"> ${esc(n)}</label>`).join("")}</details>`).join("")}</details>`).join("")}</div>
     <div style="align-self:end;display:flex;flex-direction:column;gap:8px"><button type="button" id="kxO" class="primary" disabled>OK</button><button type="button" id="kxC">Cancel</button></div></div>`, [], {width: 760});
   d.querySelectorAll("#kxT input").forEach(x => { x.onclick = e => e.stopPropagation(); x.onchange = () => { if (x.parentElement.tagName === "SUMMARY") x.closest("details").querySelectorAll("input").forEach(y => y.checked = x.checked); q(d, "#kxO").disabled = !d.querySelector("#kxT input:checked"); }; });
   q(d, "#kxC").onclick = () => d.close(); q(d, "#kxO").onclick = async () => {
@@ -51332,7 +51357,7 @@ function sapNastran() {
   return d;
 }
 // These open only a file box in SAP2000, with no form (C9 notes): the Engine asks for the file and says it cannot read or write it.
-const sapFileOnly = {"i:fwp": ["FWP Model File to Open", "FWP Model File (*.SFC)", "*.SFC"], "i:strucad": ["Select StruCAD*3D File to Import", "All Files (*.*)", "*.*"], "i:sacs": ["Select SACS File to Import", "All Files (*.*)", "*.*"], "x:fwp": ["FWP Model File to Update", "FWP Model File (*.SFC)", "*.SFC"]};
+const sapFileOnly = {"i:fwp": ["FWP Model File to Open", "FWP Model File (*.SFC)", "*.SFC"], "i:strucad": ["Select StruCAD*3D File to Import", "StruCAD*3D model file (*.*)", "*.*"], "i:sacs": ["Select SACS File to Import", "SACS model file (*.*)", "*.*"], "x:fwp": ["FWP Model File to Update", "FWP Model File (*.SFC)", "*.SFC"]};
 // SAP2000's File > Print Setup for Graphics is Windows' own Print box (pictured 2026-12-17: File/Print Setup for
 // Graphics.jpg): Printer (Name, Properties..., Status, Type, Where, Comment, Print to file), Print range (All; Pages
 // from/to and Selection greyed) and Copies (Number of copies, Collate greyed). A page cannot list the PC's printers, so
@@ -52274,7 +52299,8 @@ function etiTabular(kind) {
   // SAP2000 26.3 (pictured 2026-12-17, File/Import Excel Spreadsheet*): "New model", "Add to existing model", and
   // Advanced Options... on for both, its title naming the import type.
   const sap = program === "sap2000";
-  if (sap) { q(d, "#itNew").nextSibling.textContent = "New model"; q(d, "#itAdd").nextSibling.textContent = "Add to existing model"; q(d, "#itAdv").disabled = false; }
+  q(d, "fieldset").style.padding = "6px 10px 12px"; d.style.minWidth = "0"; d.style.width = (program === "sap2000" ? 240 : 210) + "px"; // as narrow as the programs' own (F29)
+  if (sap) { d.querySelectorAll("label").forEach(l => { l.style.display = "flex"; l.style.alignItems = "center"; }); q(d, "#itNew").nextSibling.textContent = "New model"; q(d, "#itAdd").nextSibling.textContent = "Add to existing model"; q(d, "#itAdv").disabled = false; }
   d.querySelectorAll("[name=itT]").forEach(r => r.onchange = () => { q(d, "#itAdv").disabled = !sap && !q(d, "#itAdd").checked; });
   q(d, "#itAdv").onclick = () => etiTabOptions(false, sap && q(d, "#itNew").checked);
   return d;
@@ -53152,7 +53178,7 @@ function etfCreateIfc() {
         <fieldset style="margin:0"><legend>IFC Schema</legend><label style="margin:12px 0 18px 18px"><input type="radio" name="xiS" value="IFC2X3" checked>IFC 2x3</label><label style="margin-left:18px"><input type="radio" name="xiS" value="IFC4">IFC 4</label></fieldset>
         <fieldset style="margin:0"><legend>Model View</legend><label style="margin:12px 0 18px 10px"><input type="radio" name="xiV" value="arch" checked>Architectural Coordination</label><label style="margin-left:10px"><input type="radio" name="xiV" value="struct">Structural Analysis</label></fieldset>
         <fieldset style="margin:0"><legend>File Units</legend><select id="xiL" style="width:115px;margin:12px 8px 12px">${opts(lens, lens.includes(L0) ? L0 : "in")}</select><select id="xiF" style="width:115px;margin:0 8px">${opts(["lb", "kip"], "lb")}</select></fieldset></div></fieldset>
-      <fieldset><legend>File Contents</legend><div style="display:grid;grid-template-columns:215px 245px 130px;gap:0 6px" id="xiC"></div></fieldset>
+      <fieldset><legend>File Contents</legend><style>#xiC label{display:flex;align-items:center;min-height:34px}</style><div style="display:grid;grid-template-columns:215px 245px 130px;gap:0 6px;padding:6px 0" id="xiC"></div></fieldset>
       ${etxButtons("OK", "Cancel")}</div>`, [], {width: 700});
   const fill = () => {
     const struct = q(d, "[name=xiV]:checked").value === "struct", selOn = picked.length > 0, useSel = selOn && q(d, "[name=xiM]:checked") && q(d, "[name=xiM]:checked").value === "sel";
@@ -54385,7 +54411,7 @@ async function etfCommentsLog() {
   const j = await hmPost({tool: "project_information", args: {}}).catch(() => null);
   if (!j || !j.ok) return hmSay((j && j.error) || "The Engine is not answering.", true);
   const was = j.result.log || "";
-  const d = dialog("Log", `<textarea id="elogT" wrap="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:300px;resize:both;border:0;font:12px 'Segoe UI',Arial;white-space:pre;overflow:auto">${esc(was)}</textarea>`, [], {width: 268});
+  const d = dialog("Log", `<textarea id="elogT" wrap="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:300px;resize:both;border:0;padding:8px 4px;font:12px 'Segoe UI',Arial;white-space:pre;overflow:auto">${esc(was)}</textarea>`, [], {width: 268});
   d.classList.add("etfLog");
   const text = q(d, "#elogT"), close = d.close;
   let done = false;
@@ -55906,6 +55932,8 @@ function etsCoordClick(p, x, y) {
   const ids = frames.concat(areas).filter(o => (o.type === "f" ? [o.a, o.b] : o.pts).every(inPlane)).map(o => o.id);
   etsApply(tool[0] === "s", ids, points.filter(q => inPlane([q[1], q[2], q[3]])).map(q => String(q[0])));
 }
+// With nothing left selected there is nothing to take out: the pointer selects again.
+function pickLeft() { if (pickOff && !sel.size && !selJ.size && !selO.size) { pickOff = false; $("hint").textContent = hintText(); } }
 function lineSelect(p, a, b) { return inDevel(p, () => lineSelectNow(p, a, b)); }
 function lineSelectNow(p, a, b) {
   // Select Using Intersecting Line: every object the drawn line crosses.
@@ -55916,8 +55944,8 @@ function lineSelectNow(p, a, b) {
     const pts = (o.type === "f" ? [o.a, o.b] : o.pts).map(to), m = o.type === "f" ? 1 : pts.length;
     for (let i = 0; i < m; i++) if (cross(a, b, pts[i], pts[(i + 1) % pts.length])) { got.push(o.id); break; }
   }
-  onSimilar(p, got).forEach(id => sel.add(id));
-  selChanged(); return got.length;
+  onSimilar(p, got).forEach(id => pickOff ? sel.delete(id) : sel.add(id));
+  pickLeft(); selChanged(); return got.length;
 }
 function drawPreview(p, g, M) {
   const a = panes[active], h = hm.hover;
