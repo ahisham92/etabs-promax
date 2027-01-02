@@ -1146,9 +1146,15 @@ public sealed class ComEtabs : ICsiLink, IDisposable
             if (Tables().Any(t => t.Key == key || t.Name == key)) return new TableData(fields, []);
             throw new EtabsException($"{Program.Name} refused to read the table '{key}' (check its name with the table list).");
         }
-        var rows = new List<string[]>(Math.Max(records, 0));
         var width = fields.Length;
         records = width > 0 ? Math.Min(records, data.Length / width) : 0;
+        if ((long)records * width >= TableRows.Least)
+        {
+            var large = new TableRows(width);
+            for (var r = 0; r < records; r++) { large.Add(data, r * width); Array.Clear(data, r * width, width); } // the program's own texts go as they are copied
+            return new TableData(fields, large.Done());
+        }
+        var rows = new List<string[]>(records);
         // A value repeated down a column (the case, its type, the story, the step) is kept once: results tables repeat
         // them in every row, and they were most of a large table's memory.
         var same = new Repeats(width);

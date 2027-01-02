@@ -4398,11 +4398,12 @@ function initGL() {
     gl = glc.getContext("webgl2", {antialias: look.aa, alpha: false, premultipliedAlpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance"});
     if (!gl) throw new Error("no WebGL 2");
     prog.solid = compile(SOLID_VS, SOLID_FS); prog.line = compile(LINE_VS, LINE_FS); prog.edge = compile(EDGE_VS, EDGE_FS); prog.flat = compile(FLAT_VS, FLAT_FS);
+    if (!Object.hasOwn(gl, "drawArrays")) glCounted();
     objTex = gl.createTexture(); ptsTex = gl.createTexture();
     shows.clear(); showKey = "";
     for (const t of [objTex, ptsTex]) { gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
     pickFb = gl.createFramebuffer(); pickTex = gl.createTexture(); pickDepth = gl.createRenderbuffer(); pickSize = [0, 0];
-    if (!glc.dataset.watched) { glc.dataset.watched = "1"; glc.addEventListener("webglcontextlost", glContextLost); glc.addEventListener("webglcontextrestored", glContextRestored); }
+    if (!glc.dataset.watched) { glc.dataset.watched = "1"; document.addEventListener("visibilitychange", glWatch); glc.addEventListener("webglcontextlost", glContextLost); glc.addEventListener("webglcontextrestored", glContextRestored); }
   } catch (ex) {
     console.warn("3-D drawing is off:", ex.message); gl = null;
   }
@@ -5512,6 +5513,17 @@ function dropGeometry(used) {
 // While a picture is made for the printer the views are drawn `k` times finer, no line thinner than `min` (screen pixels):
 // Minimum Printer Line Thickness (ETABS, SAFE) or Printer Line Thickness (SAP2000), in the dots of a printer of 600 to the inch.
 let printing = null;
+// The 3-D canvas holds about 40 bytes for each pixel of the screen (32 MB at 1064 x 790, over 300 MB on a 4K screen). While nothing is drawn on it, as on the
+// Start Page, and while the window is hidden, it is a few pixels wide (Ahmed 2027-01-02, "always find a way to reduce the memory to the minimum available").
+let glDrew = 0, glSmall = false, glAsleep = 0;
+function glCounted() {
+  for (const k of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) { const own = gl[k].bind(gl); gl[k] = (...a) => { glDrew++; own(...a); }; }
+}
+function glWatch() {
+  clearTimeout(glAsleep);
+  if (!document.hidden) { draw(); return; }
+  glAsleep = setTimeout(() => { if (document.hidden && gl && !glLost && !printing && !panes.some(p => p.pop)) { glc.width = glc.height = 4; sceneLay = ""; } }, 20000);
+}
 const printerDots = 600, printerMin = scale => look.printLine * 96 / printerDots / (scale || 1), screenMin = () => printing ? Math.max(look.minLine, printing.min) : look.minLine;
 function printed(scale, take) {
   const own = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "lineWidth"), min = printerMin(scale);
@@ -5519,6 +5531,14 @@ function printed(scale, take) {
   try { render(performance.now()); return take(); } finally { panes.forEach(p => { if (p.g) delete p.g.lineWidth; p.sig = ""; }); printing = null; if (scale !== 0) draw(); }
 }
 function render(now) {
+  if (!gl || glLost) return renderViews(now);
+  // Nothing drawn: the canvas is small and out of sight, and each window fills its own behind its labels. As soon as something is drawn, all is at full size again.
+  glDrew = 0; renderViews(now);
+  if (scenesKept) return;
+  const small = !printing && !glDrew && !panes.some(p => p.fl || p.pop);
+  if (small !== glSmall) { glSmall = small; sceneLay = ""; sceneWhole = true; panes.forEach(p => { p.sig = ""; }); renderViews(now); glc.style.visibility = small ? "hidden" : ""; }
+}
+function renderViews(now) {
   const views = $("views"), vr = views.getBoundingClientRect(), dpr = (window.devicePixelRatio || 1) * (printing ? printing.k : 1), T = theme();
   const used = new Set(), displays = new Set();
   if (gl && !glLost) {
@@ -5530,7 +5550,8 @@ function render(now) {
     // canvas's top left first and copied out, and the views show only the canvas's top left.
     let W = Math.round(vr.width * dpr), H = Math.round(vr.height * dpr);
     for (const p of panes) if (p.pop && p.pop.doc) { const r = p.hold.getBoundingClientRect(), d = p.pop.win.devicePixelRatio || 1; W = Math.max(W, Math.round(r.width * d)); H = Math.max(H, Math.round(r.height * d)); }
-    if (glc.width !== W || glc.height !== H) { glc.width = W; glc.height = H; glc.style.width = W / dpr + "px"; glc.style.height = H / dpr + "px"; }
+    const w = glSmall ? 4 : W, h = glSmall ? 4 : H;
+    if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; glc.style.width = W / dpr + "px"; glc.style.height = H / dpr + "px"; }
   }
   legendSeen = new Map();
   // All windows share one 3D canvas. The windows in windows of their own are drawn first, each copied out; then the
@@ -5689,7 +5710,7 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (p.pop && p.pop.doc) { const t = paneTitle(p).split("  ·  ")[0] + " · " + document.title; if (p.pop.doc.title !== t) p.pop.doc.title = t; }
   if (cv.width !== R.W || cv.height !== R.H) { cv.width = R.W; cv.height = R.H; }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, R.w, R.h);
-  if (p.fl || p.pop) { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } // a floating window (or one of its own) is opaque whatever it shows
+  if (p.fl || p.pop || glSmall) { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } // a floating window (or one of its own) is opaque whatever it shows
   if (R.w < 4 || R.h < 4) return;
   const M = matrices(p, R.w, R.h); p.M = M; p.R = R;
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
@@ -57628,6 +57649,7 @@ function start() {
   }
   $("hint").textContent = hintText();
   const built = $("pack").textContent.trim();
+  if (window.cpmLive) $("pack").textContent = ""; // a large model's text stood in the page for as long as the window was open
   if (built) { try { load(withRows(JSON.parse(built))); } catch (ex) { console.error(ex); $("drop").firstElementChild.innerHTML = `<b>The pack in this page could not be read</b><br>${esc(ex.message)}`; } }
   else { layout = savedLayout || 2; buildPanes(null); syncTools(); draw(); }
   if (!gl) $("hint").textContent = "This browser has 3-D drawing (WebGL 2) turned off, so the model is drawn as lines only.";
