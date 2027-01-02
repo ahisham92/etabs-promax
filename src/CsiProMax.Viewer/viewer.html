@@ -19597,8 +19597,8 @@ function etnAnalyzeMenu(fm) {
     it("Cracking Analysis Options...", pf(/Cracking/i)), 0,
     ["Run Analysis", "eng:run", "F5"], ["Model Alive", "m:etn:alive"], ["Merge Analysis Results", "m:etn:merge"], 0,
     // ETABS greys these until there are analysis results (picture "00 Analyze menu model unlocked"). Modify Undeformed
-    // Geometry stays greyed until the picture of its form (asked of the capture thread) shows what it holds.
-    ["Modify Undeformed Geometry...", "m:etn:geometry", "", !live], 0,
+    // Geometry stays open here: its form says what it lacks, and the original geometry can be put back without results.
+    ["Modify Undeformed Geometry...", "m:etn:geometry"], 0,
     ["Show Analysis Messages...", "m:etn:messages", "", !ran], ["Last Analysis Run Log...", "m:etn:log", "", !ran], 0,
     [locked ? "Unlock Model" : "Lock Model", "m:etn:lock"],
     // The Engine's own Analyze items are in Engine Commands (Ctrl+Alt+E), not in ETABS's menu (Ahmed 2026-12-15).
