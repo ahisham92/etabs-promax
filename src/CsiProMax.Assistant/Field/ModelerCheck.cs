@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
@@ -37,6 +38,7 @@ public static class ModelerCheck
       const closeDialogs = () => document.querySelectorAll(".dlg").forEach(d => { const x = d.querySelector(".dt .x"); if (x) x.click(); else d.remove(); });
       async function step(name, body) {
         const before = errors.length;
+        document.documentElement.dataset.step = (items.length + 1) + " " + name; // a check that does not finish says where it stood
         try {
           const said = await body();
           const fresh = errors.slice(before);
@@ -86,6 +88,7 @@ public static class ModelerCheck
         engineClear(); await wait(400);
         return {ok: "a pack's results were shown on the model, then cleared"};
       };
+      const unsaved = async a => { const went = act(a); await wait(400); if (document.querySelector(".dlg.etfAsk")) formOk("No"); await went; };
       const OTHER_WAY = {
         "eng:import": engineImportCheck,
         // SAP2000 26.3 shows no form for Draw Developed Elevation Definition... and defines nothing (part 3 C, Ahmed's PC
@@ -226,12 +229,19 @@ public static class ModelerCheck
             return asked === 1 ? {ok: "the program's Print Graphics window with the page; Print asked for the printer once"} : {fail: `Print asked for the printer ${asked} times`};
           } finally { window.print = real; closeDialogs(); }
         },
+        // New Model and Open ask about a changed model first (2027-01-02); the check answers No, and then the form must open.
+        "m:new": async () => {
+          const before = dialogsOpen(); await unsaved("m:new"); await wait(700);
+          if (dialogsOpen() <= before) return {fail: "its form did not open: " + document.getElementById("hint").textContent};
+          closeDialogs(); await wait(150);
+          return dialogsOpen() === 0 ? {ok: "its form opened and closed"} : {fail: "its form did not close"};
+        },
         "m:open": async () => {
           const saved = await hmRun("save_model_as", {name: "CPM open check", folder: FOLDER}, true);
           if (!saved.ok) return {fail: "the check could not save a model to open: " + saved.error};
           const file = /\.cpm[esf]?$/i.test(saved.result.modeler_file || "") ? saved.result.modeler_file : saved.result.e2k || saved.result.file;
           const count = frames.length;
-          await act("m:open"); await wait(600);
+          await unsaved("m:open"); await wait(600);
           const box = document.querySelector(".dlg #oP");
           if (!box) return {fail: "the Open form did not open"};
           box.value = file; formOk("Open"); await wait(1500);
@@ -1237,7 +1247,7 @@ public static class ModelerCheck
             var (dom, error) = ViewerCheck.Browse(browser, profile, seconds, "--dump-dom", "--virtual-time-budget=900000", "--window-size=1400,900", server.ViewUrl);
             if (dom is null) return new ViewerCheck.Result([], [], "the browser could not be run: " + error);
             if (ViewerCheck.Read(dom) is not { } items)
-                return new ViewerCheck.Result([new ViewerCheck.Item("the Modeler page ran its check", false, "the page did not finish its check within the time the browser gave it")], [], null);
+                return new ViewerCheck.Result([new ViewerCheck.Item("the Modeler page ran its check", false, "the page did not finish its check within the time the browser gave it" + (Regex.Match(dom, "data-step=\"([^\"]*)\"") is { Success: true } at ? "; it stood at step " + at.Groups[1].Value : ""))], [], null);
             return new ViewerCheck.Result(items, pictures ? FormPictures(browser, profile, server.ViewUrl, Forms(dom), Path.Combine(folder, "Form pictures")) : [], null);
         }
         finally
