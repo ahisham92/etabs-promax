@@ -69,7 +69,9 @@ public static class BlankFiles
         if (!refused.Any(r => r.Contains("has nothing to copy for", StringComparison.Ordinal))) return null;
         var model = ProgramModel.Open(source);
         var target = model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : model.File.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? "sap2000" : "etabs";
-        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.File.Program == model.File.Program && start.Version == model.Version ? bytes : null;
+        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.File.Program == model.File.Program
+            // An older SAP2000 file is changed with 26.3's records, and written in its own version's (SapOlderRecords).
+            && (start.Version == model.Version || start.Version == SdbEdits.ProvenVersion && SapOlderRecords.Is(model.File.Program, model.Version)) ? bytes : null;
     }
 
     /// <summary>

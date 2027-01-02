@@ -230,7 +230,7 @@ static class EtabsFileMenuTests
             Check(v.Contains("dialog(\"Consistent Units\"", StringComparison.Ordinal) && v.Contains("Length Unit</td>", StringComparison.Ordinal) && v.Contains("Force Unit</td>", StringComparison.Ordinal) && v.Contains("Temperature Unit</td>", StringComparison.Ordinal), "the Consistent Units form");
             foreach (var tip in new[] { "title=\"Print...\"", "title=\"Printer Setup...\"", "title=\"Page Setup...\"", "title=\"Add Image\"", ">Preview...</button>", "<b>Drawing Scale</b>", "<b style=\"margin-left:10px\">Zoom</b>" })
                 Check(v.Contains(tip, StringComparison.Ordinal), "Print Graphics lacks " + tip);
-            Check(v.Contains("title: \"Open Model\" + (program === \"etabs\" ? \" File\" : \"\")", StringComparison.Ordinal) && v.Contains("title: \"Save Model As\".replace(\"Model\", k === \"etabs\" ? \"Model File\" : \"Model\")", StringComparison.Ordinal), "Open and Save As are not titled as ETABS's");
+            Check(v.Contains("title: \"Open Model\" + (program === \"safe\" ? \"\" : \" File\")", StringComparison.Ordinal) && v.Contains("title: \"Save Model As\".replace(\"Model\", k === \"safe\" ? \"Model\" : \"Model File\")", StringComparison.Ordinal), "Open and Save As are not titled as ETABS's");
         });
 
         yield return ("ETABS File > Export > .e2k: written in the Consistent Units form's units, the open model unchanged", () =>

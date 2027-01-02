@@ -58,6 +58,7 @@ internal static class AutoSave
     internal static void Start(OfflineEtabs model)
     {
         _model = model;
+        model.Leaving += Leave;
         _timer = new DispatcherTimer(DispatcherPriority.Background);
         _timer.Tick += (_, _) => _ = SaveSoon(model);
         Apply(AutoSavePrefs.Load());
@@ -130,7 +131,7 @@ internal static class AutoSave
                     ModelFile.Save(model.ForSave, temp);
                     ModelFile.Load(temp);
                     File.Move(temp, RescueFile, overwrite: true);
-                    File.WriteAllText(RescueSource, model.Path + "\n" + (half ? "half" : ""));
+                    File.WriteAllText(RescueSource, Note(model.Path, half, ShownIn(model)));
                     return RescueFile;
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -143,20 +144,25 @@ internal static class AutoSave
         }
     }
 
-    /// <summary>The window is closing: changes not saved stay in the recovery file for the next start; none, and it goes.</summary>
-    internal static void Stop(OfflineEtabs model)
+    /// <summary>The window is closing: changes not saved stay in the recovery file for the next start; none, and it goes.
+    /// <paramref name="keptAside"/>: the engineer chose not to save them, so the next start does not ask again; they are with the earlier copies.</summary>
+    internal static void Stop(OfflineEtabs model, bool keptAside = false)
     {
         _timer?.Stop();
         _watch?.Dispose();
-        Save(model);
+        if (keptAside) SetAside(model); else Save(model);
+        _leaving.Wait(TimeSpan.FromSeconds(20)); // the model that was left is still being written
     }
+
+    /// <summary>Changes the engineer chose not to save: with the earlier copies, and no longer asked about.</summary>
+    internal static void SetAside(OfflineEtabs model) { Leave(model.ForSave, model.FilePath); Clear(); }
 
     /// <summary>Copies the model to the recovery file when it changed since the last copy; removes the copy once it is saved.</summary>
     internal static void Save(OfflineEtabs model)
     {
         if (!model.Unsaved) { Clear(); return; }
         if (model.Revision == _copied || App.Dispatcher.IsRunning) return; // a tool half way through: the next tick
-        Write(ModelFile.ToJson(model.ForSave), model.Path, model.Revision, _turn);
+        Write(ModelFile.ToJson(model.ForSave), model.Path, ShownIn(model), model.Revision, _turn);
     }
 
     /// <summary>The same with the file written by another thread; the window waits only while the model is taken.</summary>
@@ -165,12 +171,12 @@ internal static class AutoSave
         if (_offering) return; // the question is still open: the empty model behind it must not clear the copy it is about
         if (!model.Unsaved) { Clear(); return; }
         if (_writing || model.Revision == _copied || App.Dispatcher.IsRunning) return;
-        var (json, path, revision, turn) = (ModelFile.ToJson(model.ForSave), model.Path, model.Revision, _turn);
+        var (json, path, shown, revision, turn) = (ModelFile.ToJson(model.ForSave), model.Path, ShownIn(model), model.Revision, _turn);
         _writing = true;
-        try { await Task.Run(() => Write(json, path, revision, turn)); } finally { _writing = false; }
+        try { await Task.Run(() => Write(json, path, shown, revision, turn)); } finally { _writing = false; }
     }
 
-    private static void Write(string json, string path, int revision, int turn)
+    private static void Write(string json, string path, string shown, int revision, int turn)
     {
         lock (RescueGate)
             try
@@ -180,11 +186,55 @@ internal static class AutoSave
                 var temp = CopyFile + ".tmp";
                 File.WriteAllText(temp, json);
                 File.Move(temp, CopyFile, overwrite: true); // never a half-written copy
-                File.WriteAllText(SourceFile, path);
+                File.WriteAllText(SourceFile, Note(path, false, shown));
                 _copied = revision;
                 DropRescue(); // this copy is newer and whole
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CsiProMax.Assistant.Program.NoteFrom("autosave", ex); }
+    }
+
+    // What stands beside a copy: the model's own file, whether it was made inside a change, and the units it was shown in when
+    // those are not its own (the copy is in its own units: a new model made in feet came back in metres; F23, 2027-01-02).
+    private static string Note(string path, bool half, string shown) => path + "\n" + (half ? "half" : "") + "\n" + shown;
+    private static string ShownIn(OfflineEtabs model) => model.SavedUnits is null ? "" : $"{model.Model.Units.Force},{model.Model.Units.Length},{model.Model.Units.Temperature}";
+    private static string[] ReadNote(string copy)
+    {
+        var lines = File.Exists(NoteOf(copy)) ? File.ReadAllText(NoteOf(copy)).Split('\n') : [];
+        string Line(int i) => i < lines.Length ? lines[i].Trim() : "";
+        return [Line(0), Line(1), Line(2)];
+    }
+
+    private static Task _leaving = Task.CompletedTask;
+
+    /// <summary>File > New, or File > Open of another file, in a window whose model has changes not saved: that model goes to the earlier
+    /// copies, named after it, before the next automatic backup clears or writes over its recovery file (F22 of the full test of 0.5.3).
+    /// The file is written by another thread; nothing changes the model any more.</summary>
+    internal static void Leave(StructuralModel model, string path)
+    {
+        if (model.Lines.Count + model.Areas.Count + model.Points.Count + model.Grids.Count == 0) return;
+        var name = path.Length > 0 ? Path.GetFileNameWithoutExtension(path) : model.Title.Trim().Length > 0 ? model.Title.Trim() : "Untitled";
+        foreach (var c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
+        var to = Path.Combine(EarlierFolder, $"{name} {DateTime.Now:yyyy-MM-dd HHmmss}{ModelFile.Legacy}");
+        var before = _leaving;
+        _leaving = Task.Run(async () =>
+        {
+            await before; // one at a time: the newest twenty stay
+            try
+            {
+                Directory.CreateDirectory(EarlierFolder);
+                ModelFile.Save(model, to);
+                KeepNewest();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { CsiProMax.Assistant.Program.NoteFrom("earlier copies", ex); }
+        });
+    }
+
+    /// <summary>Tests: until the model that was left is written.</summary>
+    internal static void WaitForLeft() => _leaving.Wait();
+
+    private static void KeepNewest()
+    {
+        foreach (var old in Directory.GetFiles(EarlierFolder).OrderByDescending(File.GetLastWriteTimeUtc).Skip(MostEarlier)) File.Delete(old);
     }
 
     private static void Clear()
@@ -216,7 +266,7 @@ internal static class AutoSave
             Directory.CreateDirectory(EarlierFolder);
             var to = Path.Combine(EarlierFolder, $"{Path.GetFileNameWithoutExtension(file)} {File.GetLastWriteTime(file):yyyy-MM-dd HHmmss}{Path.GetExtension(file)}");
             File.Move(file, to, overwrite: true);
-            foreach (var old in Directory.GetFiles(EarlierFolder).OrderByDescending(File.GetLastWriteTimeUtc).Skip(MostEarlier)) File.Delete(old);
+            KeepNewest();
             return to;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CsiProMax.Assistant.Program.NoteFrom("earlier copies", ex); return null; }
@@ -231,16 +281,15 @@ internal static class AutoSave
         stem ??= Stem;
         var (copy, rescue) = (CopyOf(stem), RescueOf(stem));
         var list = new List<(string File, string Source)>();
-        string Source(string file) => File.Exists(file) ? File.ReadAllText(file) : "";
         try
         {
-            if (File.Exists(copy)) list.Add((copy, Source(NoteOf(copy)).Trim()));
+            if (File.Exists(copy)) list.Add((copy, ReadNote(copy)[0]));
             if (File.Exists(rescue))
             {
-                var note = Source(NoteOf(rescue)).Split('\n');
-                var half = note.Length > 1 && note[1].Trim() == "half";
+                var note = ReadNote(rescue);
+                var half = note[1] == "half";
                 var first = list.Count == 0 || !half && File.GetLastWriteTimeUtc(rescue) > File.GetLastWriteTimeUtc(copy);
-                list.Insert(first ? 0 : list.Count, (rescue, note[0].Trim()));
+                list.Insert(first ? 0 : list.Count, (rescue, note[0]));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CsiProMax.Assistant.Program.NoteFrom("autosave recovery", ex); }
@@ -298,13 +347,15 @@ internal static class AutoSave
     {
         try
         {
+            var shown = ReadNote(file)[2];
             model.Recover(ModelFile.Load(file), source);
+            if (shown.Split(',') is [var force, var length, var temperature] && new CsiProMax.Model.Units { Force = force, Length = length, Temperature = temperature } is var units && ModelUnits.Known(units)) model.ShowIn(units);
             lock (RescueGate)
                 if (!string.Equals(file, CopyFile, StringComparison.OrdinalIgnoreCase))
                 {
                     Directory.CreateDirectory(Folder);
                     File.Move(file, CopyFile, overwrite: true);
-                    File.WriteAllText(SourceFile, source);
+                    File.WriteAllText(SourceFile, Note(source, false, shown));
                     File.Delete(NoteOf(file));
                 }
             return true;

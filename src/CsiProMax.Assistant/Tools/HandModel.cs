@@ -94,11 +94,14 @@ public static class HandModel
         if (!Tools.TryGetValue(name, out var tool)) return Answer(false, $"There is no Modeler command named '{name}'.", model);
         var args = request.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Object ? a.Clone() : JsonDocument.Parse("{}").RootElement.Clone();
         JsonNode result;
+        // {"join":true}: the page finishes what it drew (pinned ends, an offset), so one Undo takes back both (F44, 2027-01-02).
+        model.JoinStep = request.TryGetProperty("join", out var jn) && jn.ValueKind == JsonValueKind.True;
         try { result = tool.Invoke(args, model); }
         catch (Exception ex) when (ex is ToolInputException or EtabsException or InvalidOperationException or FormatException or KeyNotFoundException or ArgumentException or IndexOutOfRangeException)
         {
             return Answer(false, ex.Message, model);
         }
+        finally { model.JoinStep = false; }
         var answer = Answer(true, null, model);
         answer["result"] = result;
         return answer;

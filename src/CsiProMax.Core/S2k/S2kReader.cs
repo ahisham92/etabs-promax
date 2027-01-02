@@ -155,7 +155,7 @@ public static partial class S2kReader
         // GLOBAL converted to a general grid has no Grid Lines rows (S5a, 2026-12-22): its straight lines along X or Y still stand as the plan's grids.
         foreach (var r in T(t, "GENERAL GRIDS").Where(gg => S(gg, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(gg, "LineType") is ("" or "Straight")))
             if (S(r, "X1") == S(r, "X2")) m.AddGrid(S(r, "GridID"), "X", D(r, "X1")); else if (S(r, "Y1") == S(r, "Y2")) m.AddGrid(S(r, "GridID"), "Y", D(r, "Y1"));
-        KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
+        KeepSap("Grid Lines", gridRows.Where(gl => DefineTables.IsGlobalRound(gl) || otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
             var dir = S(r, "AxisDir").ToUpperInvariant();
@@ -476,6 +476,16 @@ public static partial class S2kReader
             foreach (var seedBar in seed.Materials.Where(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase) && !fileMaterials.Contains(x.Name)))
                 foreach (var section in m.Passthrough)
                     section.Lines = section.Lines.Select(l => l.Replace(E2kText.Quote(seedBar.Name), E2kText.Quote(own.Name), StringComparison.Ordinal)).ToList();
+        // The seed's link property too: it came back after a change of level in a model shown in other units, and the save was refused for it (2027-01-02).
+        var fileLinks = t.Where(x => x.Key.StartsWith("LINK PROPERTY DEFINITIONS 01", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.Value).Select(r => S(r, "Link")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seedLinks = PropertyDefs.Links(seed).Select(l => l.Name).Where(n => !fileLinks.Contains(n) && !m.Passthrough.Exists(p => p.Lines.Any(l => !l.TrimStart().StartsWith("LINKPROP ", StringComparison.Ordinal) && l.Contains(E2kText.Quote(n), StringComparison.OrdinalIgnoreCase)))).Select(n => E2kText.Quote(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var section in m.Passthrough) section.Lines.RemoveAll(l => E2kText.Tokenize(l) is ["LINKPROP", var link, ..] && seedLinks.Contains(link));
+        // And its tendon section, and what its concrete sections are reinforced with.
+        var fileTendons = t.Where(x => x.Key.StartsWith("TENDON SECTION DEFINITIONS", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.Value).SelectMany(r => r.Values).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seedTendons = seed.Passthrough.SelectMany(p => p.Lines).Select(E2kText.Tokenize).Where(l => l is ["TENDONSECTION", ..]).Select(l => l[1]).Where(n => !fileTendons.Contains(E2kText.Unquote(n))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var gone = seed.FrameSections.Select(s => s.Name).Where(n => !m.FrameSections.Exists(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).Select(E2kText.Quote).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var section in m.Passthrough)
+            section.Lines.RemoveAll(l => E2kText.Tokenize(l) is [var key, var name, ..] && (key == "TENDONSECTION" && seedTendons.Contains(name) || key == "CONCRETESECTION" && gone.Contains(name)));
         // A material stays while a section, tendon or other definition left in the model names it.
         m.Materials.RemoveAll(d => seed.Materials.Any(x => x.Name.Equals(d.Name, StringComparison.OrdinalIgnoreCase)) && !fileMaterials.Contains(d.Name) && Uses(m, d.Name) == 0);
     }
@@ -484,7 +494,7 @@ public static partial class S2kReader
     private static int Uses(StructuralModel m, string material) =>
         m.FrameSections.Count(s => s.Lines.Any(l => l.Any(x => E2kText.Unquote(x).Equals(material, StringComparison.OrdinalIgnoreCase))))
         + m.ShellSections.Count(s => s.Lines.Any(l => l.Any(x => E2kText.Unquote(x).Equals(material, StringComparison.OrdinalIgnoreCase))))
-        + m.Passthrough.Count(p => p.Lines.Any(l => l.Contains("\"" + material + "\"", StringComparison.Ordinal)));
+        + m.Passthrough.Count(p => !p.Heading.EndsWith("DESIGN PREFERENCES", StringComparison.Ordinal) && p.Lines.Any(l => l.Contains("\"" + material + "\"", StringComparison.Ordinal)));
 
     private static string Unique(IEnumerable<string> used, string name)
     {

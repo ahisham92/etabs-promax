@@ -28,6 +28,9 @@ public static class SourceTables
     private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
 
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
+    /// <summary>The program's file as it was read.</summary>
+    internal static string OriginalOf(ModelSource source) => Unpack(source.Original);
+
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
 
