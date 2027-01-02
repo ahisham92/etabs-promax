@@ -145,6 +145,14 @@ static class RunMonitorTests
             Check(RunLog.Trouble(negative).Any(x => x!["kind"]!.GetValue<string>() == "mechanism"), "negative eigenvalues found are still a mechanism");
         });
 
+        yield return ("run report: a Run our own check stopped is told as that, not as a licence message (the PC's test, 2027-01-02)", () =>
+        {
+            var told = RunLog.Plain("The instability check found 1 error(s) that would stop the analysis or make it unstable, so SAP2000 was not started (no licence was used). Fix them (Show on model), or press Run anyway.")!;
+            Check(told["kind"]!.GetValue<string>() == "check" && !told["meaning"]!.GetValue<string>().Contains("licence", StringComparison.Ordinal), told.ToJsonString());
+            Check(!RunLog.OfLicence("The instability check found 1 error(s), so SAP2000 was not started (no licence was used)."), "the headline blames a licence");
+            Check(RunLog.Plain("There is no licence free.")!["kind"]!.GetValue<string>() == "licence", "a real licence message is no longer told as one");
+        });
+
         yield return ("run monitor: the case the solver is on, one count per case, and the steps with their times", () =>
         {
             Check(RunLog.CaseOf("     CASE: DEAD") == "DEAD" && RunLog.CaseOf("  ITERATING FOR CASE PDELTA") == "PDELTA" && RunLog.CaseOf(" LINEAR STATIC CASES") is null, "case lines are not read");

@@ -1005,3 +1005,8 @@ SAP2000 26.3 takes no file from our line in its .ini, and then cannot open CSI P
 writes is, character for character, the one SAP2000 26.3 wrote itself on 2027-01-01 and opened CSI ProMax from; SAP2000 then started and opened CSI ProMax from its menu twice, with a normal close between (2027-01-01).
 An empty list, as on a PC where CSI ProMax is new, gets the same entry in SAP2000 26.3; that first click is not seen yet. In another SAP2000 26 or later the .ini names
 CSI ProMax then, and it opens only once SAP2000 was closed normally and started again. Other versions of SAP2000 were not tried.
+
+## Springs of a SAP2000 model read live by find_instabilities
+
+Read from the model file, as for a Run, springs on areas, frames, joints and solids were tried on RS2U's own file and on small ones. With the model open in SAP2000 the check asks
+FrameObj.GetSpring and AreaObj.GetSpring (2027-01-02), which no running SAP2000 has answered yet, and does not see solids.

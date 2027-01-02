@@ -171,8 +171,9 @@ public static class StabilityTools
                 var lineSpring = false;
                 if (api && !manyFrames)
                 {
-                    // A line spring (Assign > Frame > Line Springs) holds the frame along its length.
-                    if (CsiTools.Try(e, "read a frame's line spring", "FrameObj.GetSpringAssignment", CsiTools.D(("Name", f.Name))) is { } fs
+                    // A line spring (Assign > Frame > Line Springs) holds the frame along its length. SAP2000 keeps its own on the frame.
+                    if (program == CsiProgram.Sap2000.Key) lineSpring = HasSprings(e, "FrameObj", f.Name);
+                    else if (CsiTools.Try(e, "read a frame's line spring", "FrameObj.GetSpringAssignment", CsiTools.D(("Name", f.Name))) is { } fs
                         && ApiCall.Value(fs, "SpringProp")?.ToString() is { Length: > 0 } fsp && fsp != "None")
                         lineSpring = true;
                     if (CsiTools.Try(e, "read a frame's releases", "FrameObj.GetReleases", CsiTools.D(("Name", f.Name))) is { } rel)
@@ -201,7 +202,8 @@ public static class StabilityTools
                 {
                     if (program == CsiProgram.Etabs.Key && CsiTools.Try(e, "read an area's diaphragm", "AreaObj.GetDiaphragm", CsiTools.D(("Name", ar.Name))) is { } d && ApiCall.Value(d, "DiaphragmName")?.ToString() is { Length: > 0 } dn && dn != "None")
                         diaphragm = dn.Trim();
-                    if (CsiTools.Try(e, "read an area's springs", "AreaObj.GetSpringAssignment", CsiTools.D(("Name", ar.Name))) is { } s && ApiCall.Value(s, "SpringProp")?.ToString() is { Length: > 0 } sp2 && sp2 != "None")
+                    if (program == CsiProgram.Sap2000.Key) spring = HasSprings(e, "AreaObj", ar.Name);
+                    else if (CsiTools.Try(e, "read an area's springs", "AreaObj.GetSpringAssignment", CsiTools.D(("Name", ar.Name))) is { } s && ApiCall.Value(s, "SpringProp")?.ToString() is { Length: > 0 } sp2 && sp2 != "None")
                         spring = true;
                 }
                 var (areaLabel, areaStory) = LabelOf(e, "AreaObj", ar.Name, api && areas.Count <= MostOneByOne && program == CsiProgram.Etabs.Key);
@@ -257,6 +259,10 @@ public static class StabilityTools
         /// the same as the check of the model's file. The API's fixed-width strings come back padded: trimmed here.
         /// Elsewhere (or when not asked) the object's own name, with no story.
         /// </summary>
+        /// <summary>Whether SAP2000 has springs on a frame or an area (GetSpring: how many, and each one's kind).</summary>
+        private static bool HasSprings(ICsiLink e, string of, string name) =>
+            CsiTools.Try(e, "read its springs", of + ".GetSpring", CsiTools.D(("Name", name))) is { } s && ApiCall.Number(ApiCall.Value(s, "NumberSprings")) is > 0;
+
         private static (string Label, string? Story) LabelOf(ICsiLink e, string obj, string name, bool ask)
         {
             if (ask && CsiTools.Try(e, "read an object's label", obj + ".GetLabelFromName", CsiTools.D(("Name", name))) is { } got

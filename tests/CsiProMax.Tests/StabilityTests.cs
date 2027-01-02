@@ -12,6 +12,64 @@ static class StabilityTests
 
     static string Text(StabilityCheck.Report r) => string.Join(" | ", r.Findings.Select(f => $"{f.Level} {f.Check}: {f.Message}"));
 
+    /// <summary>A held post and, apart from it, a slab with a beam on one edge that only <paramref name="rows"/> can hold.</summary>
+    static string Loose(string rows) => """
+        TABLE:  "PROGRAM CONTROL"
+           ProgramName=SAP2000   Version=26.3.0   CurrUnits="KN, m, C"
+
+        TABLE:  "JOINT COORDINATES"
+           Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+           Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=0
+           Joint=3   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=0
+           Joint=4   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=0
+           Joint=5   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=1
+           Joint=6   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=0   Z=1
+           Joint=7   CoordSys=GLOBAL   CoordType=Cartesian   XorR=4   Y=4   Z=1
+           Joint=8   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=4   Z=1
+           Joint=9   CoordSys=GLOBAL   CoordType=Cartesian   XorR=-5   Y=0   Z=-3
+           Joint=10   CoordSys=GLOBAL   CoordType=Cartesian   XorR=-5   Y=0   Z=0
+
+        TABLE:  "JOINT RESTRAINT ASSIGNMENTS"
+           Joint=9   U1=Yes   U2=Yes   U3=Yes   R1=Yes   R2=Yes   R3=Yes
+
+        TABLE:  "CONNECTIVITY - FRAME"
+           Frame=F1   JointI=1   JointJ=2   IsCurved=No
+           Frame=P1   JointI=9   JointJ=10   IsCurved=No
+
+        TABLE:  "MATERIAL PROPERTIES 01 - GENERAL"
+           Material=C30   Type=Concrete   SymType=Isotropic   TempDepend=No
+
+        TABLE:  "MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"
+           Material=C30   UnitWeight=25   UnitMass=2.5   E1=30000000   G12=12500000   U12=0.2   A1=0.00001
+
+        TABLE:  "FRAME SECTION PROPERTIES 01 - GENERAL"
+           SectionName=R   Material=C30   Shape=Rectangular   t3=0.5   t2=0.5
+
+        TABLE:  "FRAME SECTION ASSIGNMENTS"
+           Frame=F1   SectionType=Rectangular   AutoSelect=N.A.   AnalSect=R   DesignSect=R   MatProp=Default
+           Frame=P1   SectionType=Rectangular   AutoSelect=N.A.   AnalSect=R   DesignSect=R   MatProp=Default
+
+        TABLE:  "AREA SECTION PROPERTIES"
+           Section=S   Material=C30   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness=0.2   BendThick=0.2
+
+        TABLE:  "AREA SECTION ASSIGNMENTS"
+           Area=A1   Section=S   MatProp=Default
+
+        TABLE:  "LOAD PATTERN DEFINITIONS"
+           LoadPat=DEAD   DesignType=Dead   SelfWtMult=1
+
+        TABLE:  "LOAD CASE DEFINITIONS"
+           Case=DEAD   Type=LinStatic   InitialCond=Zero   RunCase=Yes
+
+        TABLE:  "CASE - STATIC 1 - LOAD ASSIGNMENTS"
+           Case=DEAD   LoadType="Load pattern"   LoadName=DEAD   LoadSF=1
+
+        TABLE:  "CONNECTIVITY - AREA"
+           Area=A1   NumJoints=4   Joint1=1   Joint2=2   Joint3=3   Joint4=4
+
+
+        """.Replace("\r", "") + rows + "\nEND TABLE DATA\n";
+
     public static IEnumerable<(string Name, Action Body)> All()
     {
         foreach (var c in BrokenModels.All)
@@ -49,6 +107,31 @@ static class StabilityTests
             var r = StabilityCheck.Run(FromStructural.Read(pinned));
             Check(r.Errors == 0, "pinned bases with fixed beams still make a portal frame: " + Text(r));
         });
+
+        // The PC's test, 2027-01-02 (RS2U): a Run of a SAP2000 model on area springs was stopped as one that "touches nothing that is supported".
+        foreach (var (what, rows, held) in new[]
+        {
+            ("nothing", "", false),
+            ("area springs", "TABLE:  \"AREA SPRING ASSIGNMENTS\"\n   Area=A1   Type=Simple   Stiffness=30000   SimpleType=\"Compression Only\"   Face=Bottom   Dir1Type=\"Normal To Face\"   NormalDir=Inward\n   Area=A1   Type=Simple   Stiffness=5000   SimpleType=\"Tension and Compression\"   Face=Bottom   Dir1Type=\"User Vector\"   CoordSys=\"Object Local\"   VecX=1   VecY=0   VecZ=0\n", true),
+            ("an area spring of no stiffness", "TABLE:  \"AREA SPRING ASSIGNMENTS\"\n   Area=A1   Type=Simple   Stiffness=0   SimpleType=\"Compression Only\"   Face=Bottom   Dir1Type=\"Normal To Face\"   NormalDir=Inward\n", false),
+            ("line springs", "TABLE:  \"FRAME SPRING ASSIGNMENTS\"\n   Frame=F1   Type=Simple   Stiffness=20000   SimpleType=\"Tension and Compression\"   Dir1Type=\"Object Axes\"   Dir=2\n", true),
+            ("joint springs", "TABLE:  \"JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED\"\n   Joint=1   CoordSys=Local   U1=200   U2=200   U3=200   R1=0   R2=0   R3=0\n", true),
+            ("coupled joint springs", "TABLE:  \"JOINT SPRING ASSIGNMENTS 2 - COUPLED\"\n   Joint=1   CoordSys=Local   U1=200   U1U2=0   U2=200   U1U3=0   U2U3=0   U3=200   U1R1=0   U2R1=0   U3R1=0   R1=200   U1R2=0   U2R2=0   U3R2=0   R1R2=0   R2=200   U1R3=0   U2R3=0   U3R3=0   R1R3=0   R2R3=0   R3=200\n", true),
+            ("a link to the ground", "TABLE:  \"CONNECTIVITY - LINK\"\n   Link=L1   JointI=1   JointJ=1\n", true),
+            ("a link to what is held", "TABLE:  \"CONNECTIVITY - LINK\"\n   Link=L1   JointI=1   JointJ=10\n", true),
+            ("a cable to what is held", "TABLE:  \"CONNECTIVITY - CABLE\"\n   Cable=C1   JointI=1   JointJ=10\n", true),
+            ("a body constraint with what is held", "TABLE:  \"CONSTRAINT DEFINITIONS - BODY\"\n   Name=B1   CoordSys=GLOBAL   UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes\n\nTABLE:  \"JOINT CONSTRAINT ASSIGNMENTS\"\n   Joint=1   Constraint=B1   Type=Body\n   Joint=10   Constraint=B1   Type=Body\n", true),
+            ("a solid on springs", "TABLE:  \"CONNECTIVITY - SOLID\"\n   Solid=S1   Joint1=1   Joint2=2   Joint3=4   Joint4=3   Joint5=5   Joint6=6   Joint7=8   Joint8=7\n\nTABLE:  \"SOLID SPRING ASSIGNMENTS\"\n   Solid=S1   Type=Simple   Stiffness=30000   SimpleType=\"Tension and Compression\"   Face=5   Dir1Type=\"Normal To Face\"   NormalDir=Inward\n", true),
+        })
+            yield return ($"stability: a SAP2000 part held by {what} {(held ? "is" : "is not")} held (RS2U, 2027-01-02)", () =>
+            {
+                var m = CsiProMax.S2k.S2kReader.Read(Loose(rows)).Model;
+                var r = StabilityCheck.Run(FromStructural.Read(m, "sap2000"));
+                var loose = r.Findings.Where(f => f.Check == "floating").ToList();
+                Check(loose.Count == (held ? 0 : 1), Text(r));
+                Check(!Text(r).Contains("Story", StringComparison.Ordinal) && !Text(r).Contains('@'), "a SAP2000 model has no stories: " + Text(r));
+                if (!held) Check(loose[0].Message.Contains("A1", StringComparison.Ordinal) && loose[0].Message.Contains("F1", StringComparison.Ordinal), Text(r));
+            });
 
         yield return ("stability: a floor mechanism names the diaphragm and its story", () =>
         {

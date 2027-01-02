@@ -81,7 +81,7 @@ public sealed record Frame(string Name, string Label, string? Story, string Kind
 public sealed record Link(string Name, string I, string? J, string Kind = "link");
 
 /// <param name="Kind">floor, wall or shell.</param>
-public sealed record Shell(string Name, string Label, string? Story, string Kind, IReadOnlyList<string> Joints, string? Section, bool Spring = false, string? Diaphragm = null, bool MeshNone = false);
+public sealed record Shell(string Name, string Label, string? Story, string Kind, IReadOnlyList<string> Joints, string? Section, bool Spring = false, string? Diaphragm = null, bool MeshNone = false, bool SpringAllWays = false, bool EdgesJoined = false);
 
 /// <summary>A frame section: its material and the stiffness numbers the program gave (null when not known).</summary>
 public sealed record FrameProp(string Name, string? Material, double? Area, double? I22, double? I33, double? Torsion, string Shape = "", double Modifier = 1);

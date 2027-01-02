@@ -79,9 +79,12 @@ public static class StabilityCheck
         public static ObjectRef Ref(Shell s) => new("shell", s.Name, s.Story);
     }
 
-    private static string Show(Joint j) => j.Story is { } s && j.Label != j.Name ? $"point {j.Label} on {s}" : $"joint {j.Name}";
-    private static string Show(Frame f) => f.Story is { } s && f.Label != f.Name ? $"{Kind(f.Kind)} {f.Label} on {s}" : $"frame {f.Name}";
-    private static string Show(Shell s) => s.Story is { } st && s.Label != s.Name ? $"{(s.Kind == "wall" ? "wall" : s.Kind == "floor" ? "floor" : "area")} {s.Label} on {st}" : $"area {s.Name}";
+    private static string Show(Joint j) => j.Story is { } s && j.Label != j.Name ? $"point {j.Label} on {s}" : $"joint {Own(j.Name, j.Story)}";
+
+    /// <summary>A name as the program has it: with no story to tell, the one the Engine keeps behind "@" is left out.</summary>
+    private static string Own(string name, string? story) => story is null ? name.Split('@')[0] : name;
+    private static string Show(Frame f) => f.Story is { } s && f.Label != f.Name ? $"{Kind(f.Kind)} {f.Label} on {s}" : $"frame {Own(f.Name, f.Story)}";
+    private static string Show(Shell s) => s.Story is { } st && s.Label != s.Name ? $"{(s.Kind == "wall" ? "wall" : s.Kind == "floor" ? "floor" : "area")} {s.Label} on {st}" : $"area {Own(s.Name, s.Story)}";
     private static string Kind(string k) => k is "column" or "beam" or "brace" ? k : "frame";
     private static string List(IEnumerable<string> names, int most = 8)
     {
@@ -361,9 +364,10 @@ public static class StabilityCheck
             var j = l.J is not null && c.Index.TryGetValue(l.J, out var jj) ? jj : -1;
             if (l.J is not null && j < 0) continue;
             c.Ties.Add((i, j, l));
-            c.At[i].Add(new ObjectRef("link", l.Name));
+            var said = new ObjectRef(l.Kind is "solid" or "cable" ? l.Kind : "link", l.Name);
+            c.At[i].Add(said);
             used[i] = true;
-            if (j >= 0) { c.At[j].Add(new ObjectRef("link", l.Name)); used[j] = true; }
+            if (j >= 0) { c.At[j].Add(said); used[j] = true; }
         }
 
         // Frames: split at the joints they pass through when the program joins them there (ETABS, a meshed SAP2000
@@ -417,7 +421,9 @@ public static class StabilityCheck
                 else
                 {
                     var edge = onIt.Where(k => OnEdge(pts, c.Xyz(k), tol)).ToList();
-                    if (edge.Count > 0)
+                    // SAP2000's edge constraint (or its mesh at the joints on the edges) joins them.
+                    if (s.EdgesJoined) { all.AddRange(edge); foreach (var k in edge) c.At[k].Add(Context.Ref(s)); }
+                    else if (edge.Count > 0)
                         c.Add(Level.Warning, "connectivity", $"{Show(s)} has {List(edge.Select(k => Show(c.J(k))), 4)} on its edge, not at a corner: the area is not joined there unless it is meshed.",
                             a.Program == "sap2000" ? "Assign > Area > Automatic Area Mesh (mesh at the joints on its edges), or divide the area at the joint."
                                 : "Mesh the area (Assign > Shell > Wall/Floor Auto Mesh Options), or divide it at the joint.",
@@ -465,7 +471,7 @@ public static class StabilityCheck
             floatingParts++;
             foreach (var k in joints) c.Floating[k] = true;
             var objects = joints.SelectMany(k => c.At[k]).Distinct().ToList();
-            var shown = objects.Select(o => o.Story is { } st ? $"{o.Name.Split('@')[0]} on {st}" : o.Name);
+            var shown = objects.Select(o => o.Story is { } st ? $"{o.Name.Split('@')[0]} on {st}" : Own(o.Name, null));
             if (floatingParts <= 40)
                 c.Add(Level.Error, "floating", $"A part of the model ({objects.Count} object(s): {List(shown, 6)}) touches nothing that is supported: it floats free of the rest.",
                     "Join it to the structure (share a joint with a member that is held, or draw the member that connects it), or support it, or delete it if it is left over.",
@@ -547,7 +553,18 @@ public static class StabilityCheck
         foreach (var (i, j, f) in c.Pieces.Where(p => p.F.Spring))
             foreach (var k in new[] { i, j }) if (!c.Floating[k]) spring[k] = [true, true, true, false, false, false];
         foreach (var (joints, s, _) in c.Plates.Where(p => p.S.Spring))
-            foreach (var k in joints) if (!c.Floating[k]) spring[k][2] = true;
+        {
+            // Up and down, and square to the area: a wall against the ground is held sideways. SAP2000's springs along the face, or along a
+            // direction given, are taken to hold every way: only whether something can move freely is judged.
+            var (nx, ny, _) = Normal(joints.Select(c.Xyz).ToList());
+            foreach (var k in joints)
+                if (!c.Floating[k])
+                {
+                    spring[k][2] = true;
+                    if (s.SpringAllWays || Math.Abs(nx) > 0.1) spring[k][0] = true;
+                    if (s.SpringAllWays || Math.Abs(ny) > 0.1) spring[k][1] = true;
+                }
+        }
 
         // Stiffness numbers: what the program gave, else of the order of the model's own.
         var moduli = a.Materials.Values.Where(m => m.E is > 0).Select(m => m.E!.Value).OrderBy(x => x).ToList();
