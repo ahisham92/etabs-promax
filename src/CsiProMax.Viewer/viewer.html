@@ -15122,7 +15122,7 @@ async function hmRun(tool, args, quiet) {
   try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: steps} : {tool, args: args || {}}); }
   catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
   finally { hm.busy = false; document.body.classList.remove("hmbusy"); }
-  if (j.ok && (tool === "new_model" || tool === "open_model_file")) archForget();
+  if (j.ok && (tool === "new_model" || tool === "open_model_file")) { archForget(); etn.alive = false; clearTimeout(etn.aliveTimer); } // Model Alive is of the model it was turned on for (2027-01-02)
   if ("rev" in j) { hm.state = j; hmMended(); }
   // What was changed along with it (a load case taken out of its combinations): said after the form's own "Done".
   if (j.ok && j.result && Array.isArray(j.result.also_changed)) { const also = j.result.also_changed.join(" "); setTimeout(() => hmSay("Done. Also changed: " + also), 0); }
@@ -19034,7 +19034,12 @@ function etnLocked(tool, args) {
 function etnChanged(tool, args) {
   if (!etn.alive || !etnChanges(tool, args) || !window.cpmLive) return;
   clearTimeout(etn.aliveTimer);
-  etn.aliveTimer = setTimeout(() => { if (!etn.running) engineStart({analyse: true, kinds: [], selected: [], keep_open: false, stop_on_errors: true}); }, 1500);
+  // Not while a form is still saving or open: its OK stood unanswered until the run ended (Define Groups, 2027-01-02).
+  const go = () => {
+    if (!etn.alive) return; if (hm.busy || document.querySelector(".veil") || [...document.querySelectorAll(".dlg")].some(x => x.pressing)) { etn.aliveTimer = setTimeout(go, 500); return; }
+    if (!etn.running) engineStart({analyse: true, kinds: [], selected: [], keep_open: false, stop_on_errors: true});
+  };
+  etn.aliveTimer = setTimeout(go, 1500);
 }
 // ETABS 23.2's Check Model form, field by field as pictured (Analyze/02 ETABS Check Model.jpg): Length Tolerance for
 // Checks (the tolerance and the one the checks use), Joint, Frame, Shell and Other Checks, Fix, Check Selected Objects

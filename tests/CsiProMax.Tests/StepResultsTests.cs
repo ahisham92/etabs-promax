@@ -80,6 +80,14 @@ static class StepResultsTests
             console.log(out.join());
             """, "1/1/1,0/1/0.1,0/1/0.2,//,0/1/0.1"));
 
+        yield return ("model alive: the run waits until the form is closed, and another model opened turns it off (2027-01-02)", () => Same("""
+            let due = null, open = true; const runs = [], hm = {busy: false}, window = {cpmLive: true}, etn = {alive: true}, document = {querySelector: s => s === ".veil" && open, querySelectorAll: () => []}, clearTimeout = () => { due = null; }, setTimeout = f => { due = f; return 1; }, engineStart = () => runs.push(1);
+            const go = () => { const f = due; due = null; if (f) f(); };
+            """ + Line(html, "const etnChanges =") + Cut(html, "function etnChanged(", "// ETABS 23.2's Check Model form") + """
+            etnChanged("define_group", {}); go(); const held = runs.length; open = false; hm.busy = true; go(); const busy = runs.length; hm.busy = false; go(); const ran = runs.length;
+            etnChanged("define_group", {}); etn.alive = false; go(); console.log([held, busy, ran, runs.length].join());
+            """, "0,0,1,1"));
+
         yield return ("sap2000's run: the interaction surfaces its design gave are the open model's, so the Interaction button works (RS2V, 2027-01-02)", () =>
             Check(Cut(html, "function engineWith(", "let engineAsking").Contains("out.surfaces = engine.res.surfaces", StringComparison.Ordinal), "the surfaces of the Run reach the page"));
 
