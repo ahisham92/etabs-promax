@@ -626,6 +626,14 @@ static class RunMonitorTests
                 finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
             }
         });
+        yield return ("run results: a Run takes away the earlier analysis of its own model only, never that of the model run before it in the window (the PC's test, 2027-01-02)", () =>
+        {
+            const string copy = @"/models/S1w run/S1w (CSI ProMax run).sdb";
+            Check(!EngineRun.SameRun(copy, false) && EngineRun.SameRun(copy, true) && EngineRun.SameRun("/t/cpm-field-test-1.EDB", false), "another model's analysis stays");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(!run.Contains("before = _analysedFile;") && run.Split("before = Replaced(); _analysedModel = _model; _analysedOpens = _startOpens; _analysedOf = _startFile;").Length == 3
+                && run.Contains("_analysedOpens == _startOpens && string.Equals(_analysedOf, _startFile"), "asked before both of the places that take files away: the same opening and the same file");
+        });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-kept-" + Guid.NewGuid().ToString("N")[..6]);

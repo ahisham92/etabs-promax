@@ -77,7 +77,8 @@ public static class EngineRun
     // The last analysis: the model it was of, its revision, and the program's own file holding its results.
     private static OfflineEtabs? _analysedModel;
     private static int _analysedRevision = -1;
-    private static string _analysedFile = "", _analysedProgram = "";
+    private static string _analysedFile = "", _analysedProgram = "", _analysedOf = "";
+    private static int _analysedOpens = -1;
 
     // What the run tells the engineer once, without stopping (a model run in an older version than its own).
     private static JsonObject? _notice;
@@ -552,7 +553,7 @@ public static class EngineRun
                 lock (Gate)
                 {
                     Lines.Add($"{program.Name} already analysed this same model in the kept copy, and it is still locked with those results, so they are read again with no new analysis. Analyze > Unlock Model, then Run, analyses it afresh.");
-                    before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program);
+                    before = Replaced(); _analysedModel = _model; _analysedOpens = _startOpens; _analysedOf = _startFile; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program);
                 }
                 Forget(before, saved);
             }
@@ -647,7 +648,7 @@ public static class EngineRun
                     trouble.Count > 0 ? string.Join("; ", trouble.Select(t => t?["meaning"]?.GetValue<string>())) : RunLog.Complete(mon.LogLines) ? "analysis complete" : "");
                 var saved = window is ScratchProgram s2 ? s2.ModelPath : "";
                 string before;
-                lock (Gate) { before = _analysedFile; _analysedModel = _model; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program); }
+                lock (Gate) { before = Replaced(); _analysedModel = _model; _analysedOpens = _startOpens; _analysedOf = _startFile; _analysedRevision = _startRevision; _analysedFile = saved; _analysedProgram = ProgramKey(program); }
                 Forget(before, saved);
             }
             else
@@ -1744,6 +1745,15 @@ public static class EngineRun
 
     /// <summary>True when the job's program process has ended (waited for up to a minute after it was told to close).</summary>
     internal static bool Ended(IScratchWindow window) => window is not ScratchProgram sp || sp.Ended(TimeSpan.FromMinutes(1));
+
+    /// <summary>
+    /// The last analysis of this window when it was of the model that runs now: its title may have changed since, and with it the copy's name. Another file's, or that of
+    /// the file this one was saved from, is that file's own and stays: until 0.5.2 a Run took away the analysis of the model run before it (the PC's test, 2027-01-02).
+    /// </summary>
+    private static string Replaced() => SameRun(_analysedFile, _analysedOpens == _startOpens && string.Equals(_analysedOf, _startFile, StringComparison.OrdinalIgnoreCase)) ? _analysedFile : "";
+
+    /// <summary>The field test's own scratch models are replaced whichever came before.</summary>
+    internal static bool SameRun(string before, bool sameModel) => sameModel || Path.GetFileNameWithoutExtension(before).StartsWith("cpm-field-test-", StringComparison.Ordinal);
 
     /// <summary>The files of an earlier analysis this one replaces (the program's model and its result files, one name), in the run folder only.</summary>
     private static void Forget(string before, string now)
