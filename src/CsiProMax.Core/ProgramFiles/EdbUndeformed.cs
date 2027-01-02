@@ -114,7 +114,7 @@ public sealed partial class EdbEdits
         r.Field("Mode")!.Number = g.Mode;
         SetDouble(r.Field("MaxDisplacement")!, g.Largest);
         r.Field("Direction")!.Number = g.Direction;
-        if (g.Kind == 2 && g.Direction != 4) NotProvenInEtabs("a mode shape's largest displacement along X, Y or Z alone (the direction's number)");
+        if (g.Kind == 2 && g.Direction is not (1 or 4)) NotProvenInEtabs("a mode shape's largest displacement along Y or Z alone (the direction's number)");
     }
 
     /// <summary>What was asked, and the two places of each joint that stands where the Engine has it.</summary>
@@ -179,11 +179,18 @@ public sealed partial class EdbEdits
         bool Leaves(Value v) => v.Number >= 1 && v.Number <= to.Length && leaves[v.Number - 1];
         double[] By(Value v) => to[v.Number - 1] is { } t ? [.. t.Zip(from[(int)v.Number - 1], (a, b) => a - b)] : [0, 0, 0];
         double[] Place(Value v) => NowOf(joints[(int)v.Number - 1]);
-        void Curve(Value curve, Value i, Value j)
+        void Curve(Value curve, Value i, Value j, bool edge = false)
         {
             if (!Is(curve, "CurveData", 1) || curve.Items![4].Items is not { Count: >= 2 } xs) return;
+            // A reversed member's points keep the order they were drawn in, from its end to its start (BASE's frames 31 and 138).
+            if (i.Number >= 1 && j.Number >= 1 && curve.Items[5].Items is { Count: >= 1 } ys)
+            {
+                double Off(Value v) => Math.Abs(from[(int)v.Number - 1][0] - xs[0].Double) + Math.Abs(from[(int)v.Number - 1][1] - ys[0].Double) + (curve.Items[6].Items is { Count: >= 1 } zs ? Math.Abs(from[(int)v.Number - 1][2] - zs[0].Double) : 0);
+                if (Off(j) < Off(i)) (i, j) = (j, i);
+            }
             if (curve.Items[0].Number == 0) { var (a, b) = (Place(i), Place(j)); StraightCurve(curve, a[0], a[1], a[2], b[0], b[1], b[2]); }
             else UndeformedGeometry.Shift(curve.Items[0].Number == 1, xs.Count, By(i), By(j), (k, d) => { for (var x = 0; x < 3; x++) if (curve.Items[4 + x].Items!.ElementAtOrDefault(k) is { } v) SetDouble(v, v.Double + d[x]); });
+            if (edge) return; // an area's edges keep these (UG1)
             if (curve.Items.ElementAtOrDefault(8)?.Items is { Count: 3 } p8) SetDouble(p8[0], 0);
             if (curve.Items.ElementAtOrDefault(9)?.Items is { Count: 3 } p9) SetDouble(p9[1], 0);
         }
@@ -240,7 +247,8 @@ public sealed partial class EdbEdits
 
         var shells = List(ObjectsSection, ShellList, "areas");
         int AreaListOf(Value sh) => sh.Items![SBayList].Number == NullAreaBayKind ? NullAreaBayList : sh.Items[SOpening].Number != 0 ? OpeningBayList : sh.Items[SBayList].Number == WallBayKind ? WallBayList : FloorBayList;
-        var areaLabels = target.AreaAssigns.Select(a => (Area: target.Area(a.Label), a.Story)).Where(a => a.Area is not null).GroupBy(a => (string.Join("|", a.Area!.PointNames), a.Story)).ToDictionary(a => a.Key, a => a.First().Area!.Label);
+        var holes = SlabDefs.OpeningAreas(target).GroupBy(o => o.Area.Label).ToDictionary(o => o.Key, o => o.First().Area);
+        var areaLabels = target.AreaAssigns.Select(a => (Area: target.Area(a.Label) ?? holes.GetValueOrDefault(a.Label), a.Story)).Where(a => a.Area is not null).GroupBy(a => (string.Join("|", a.Area!.PointNames), a.Story)).ToDictionary(a => a.Key, a => a.First().Area!.Label);
         var goingAreas = shells.Where(s => s.Items![SJoints].Items?.Any(Leaves) == true).ToHashSet();
         var stayAreas = shells.Where(s => !goingAreas.Contains(s)).Select(s => (AreaListOf(s), (int)s.Items![SBay].Number)).ToHashSet();
         foreach (var s in shells)
@@ -248,9 +256,12 @@ public sealed partial class EdbEdits
             var t = s.Items!;
             if (t[SJoints].Items is not { Count: >= 3 } corners || !corners.Exists(Moved)) continue;
             if (t[SCurves].Items is { } edges && edges.Count == corners.Count)
-                for (var e = 0; e < edges.Count; e++) Curve(edges[e], corners[e], corners[(e + 1) % corners.Count]);
+                for (var e = 0; e < edges.Count; e++) Curve(edges[e], corners[e], corners[(e + 1) % corners.Count], edge: true);
             Shape(t, [.. corners.Select(Place)]);
-            NotProvenInEtabs("areas with their undeformed geometry modified (their edges, axes and sizes; the saves seen have frames alone)");
+            // A floor in plan and a wall along itself are as ETABS's (UG1, 2027-01-02).
+            if (t[SOpening].Number != 0 || corners.Exists(c => Math.Abs(By(c)[2]) > near)) NotProvenInEtabs("openings, and areas moved up or down, with their undeformed geometry modified");
+            else if (t[SKind].Number == WallKind && corners.Select(Place).ToList() is var q && q.Exists(p => q.Exists(s => Math.Abs((p[0] - q[0][0]) * (s[1] - q[0][1]) - (p[1] - q[0][1]) * (s[0] - q[0][0])) > near * Math.Max(1, Math.Abs(s[0] - q[0][0]) + Math.Abs(s[1] - q[0][1])))))
+                NotProvenInEtabs("walls leaning out of their plane with their undeformed geometry modified");
             if (!goingAreas.Contains(s)) continue;
             var (list, bay) = (AreaListOf(s), (int)t[SBay].Number);
             if (lists.ElementAtOrDefault(list)?.Items?.ElementAtOrDefault(bay - 1) is not { } old || !Is(old, "AreaBay", 1) || old.Items![5].Items?.Count != corners.Count) throw NoTemplate($"the corners of area {t[SName].Text}");
@@ -269,7 +280,6 @@ public sealed partial class EdbEdits
                     if (length <= 0) continue;
                     SetDouble(f[KLength], length);
                     SetAxes(f, dx / length, dy / length, dz / length, f[KAngle].Double);
-                    NotProvenInEtabs("links with their undeformed geometry modified");
                 }
         // A bay whose objects all went onto another one's goes, the ones after it moving up.
         foreach (var (list, bay) in touched.OrderByDescending(b => b.Bay))
