@@ -200,6 +200,9 @@ public static class Pack
     public static Action<string>? Reading { get; set; }
 
     /// <summary>Where a pack's time goes: each step and each table read, in milliseconds, for the manifest and the trace.</summary>
+    /// <summary>The step of the pack last finished, for the lines that say how much memory is held when (EngineRun).</summary>
+    internal static volatile string Doing = "";
+
     private sealed class Timing
     {
         private readonly System.Diagnostics.Stopwatch _all = System.Diagnostics.Stopwatch.StartNew();
@@ -221,7 +224,7 @@ public static class Pack
             return o;
         }
 
-        public void Step(string name) { _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
+        public void Step(string name) { Doing = "after " + name; _steps[name] = (_steps[name]?.GetValue<long>() ?? 0) + _step.ElapsedMilliseconds; _step.Restart(); }
 
         public TableData Read(ICsiLink e, TableName t, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
