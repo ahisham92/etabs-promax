@@ -71,14 +71,14 @@ static class StepResultsTests
             const m = engineWith({manifest: {units: 1}, tables: {}}).manifest; console.log([m.analysis_run, m.deferred.join(), Object.keys(m.steps.cases).join()].join());
             """, "true,A,PUSHX"));
 
-        yield return ("step buttons: Multiple Steps starts from the picked case's own steps, a history's from its times by 0.1 s, and what was typed for a case stays (RS2W, 2027-01-02)", () => Same("""
+        yield return ("step buttons: Multiple Steps starts as SAP2000 offers it, a history 0 to 1 s by 0.1 s, a pushover 1 to 1, and what was typed for a case stays (RS2W, 2027-01-02)", () => Same("""
             const f = {}, q = (d, s) => f[s] ||= {value: ""}, sapR = {}, grey = () => {}, d = {querySelectorAll: () => []}, show = () => ["#sr1", "#sr2", "#sr3"].map(i => f[i].value).join("/");
-            const LMH = [...Array(21)].map((_, i) => ({base: "LMH", by: "Time", n: String(+(i * 0.05).toFixed(2))})), PUSH = [...Array(41)].map((_, i) => ({base: "PUSHX", by: "Step", n: String(i)}));
+            const LMH = [...Array(101)].map((_, i) => ({base: "LMH", by: "Time", n: String(+(i * 0.05).toFixed(2))})), PUSH = [...Array(41)].map((_, i) => ({base: "PUSHX", by: "Step", n: String(i)}));
             """ + Line(html, "  d.cased = st =>") + """
             const out = []; for (const i of ["#sr1", "#sr2", "#sr3"]) q(d, i).value = "1"; d.stepsOf = "";
             d.cased(PUSH); out.push(show()); d.cased(LMH); out.push(show()); f["#sr3"].value = "0.2"; d.cased(LMH); out.push(show()); d.cased([]); out.push(show()); d.cased(LMH); out.push(show());
             console.log(out.join());
-            """, "1/40/1,0/1/0.1,0/1/0.2,//,0/1/0.1"));
+            """, "1/1/1,0/1/0.1,0/1/0.2,//,0/1/0.1"));
 
         yield return ("sap2000's run: the interaction surfaces its design gave are the open model's, so the Interaction button works (RS2V, 2027-01-02)", () =>
             Check(Cut(html, "function engineWith(", "let engineAsking").Contains("out.surfaces = engine.res.surfaces", StringComparison.Ordinal), "the surfaces of the Run reach the page"));

@@ -103,7 +103,7 @@ static class OldProgramTests
             tries = 0;
             Check(MenuCommand.Again(() => ++tries < 2 ? "the menu has no \"Start Design/Check\"; " + MenuCommand.NotOpened : null, () => false, S(5), S(0.05)) is null, "a drop-down that did not open is opened again");
             Check(MenuCommand.Limited(step => { step(MenuCommand.Pressing); return "(COMException: Operation timed out. (0x80131505))"; }, S(0.5), S(0.2), () => false) is null, "pressed, and busy with it");
-            Check(MenuCommand.Open(1, 1) && !MenuCommand.Open(1, 2) && MenuCommand.Open(2, 2) && !MenuCommand.Open(0, 0), "an item is missing only once its own drop-down is open");
+            Check(MenuCommand.Open(1, 1) && !MenuCommand.Open(1, 2) && MenuCommand.Open(2, 2) && !MenuCommand.Open(0, 0) && MenuCommand.Open(0, 1, own: true) && !MenuCommand.Open(0, 0, own: true), "an item is missing only once its own drop-down is open");
             never.Set();
         });
         yield return ("ETABS 23 shear wall design: no StartDesign in its API, so its own menu Design > Shear Wall Design > Start Design/Check is picked", () =>

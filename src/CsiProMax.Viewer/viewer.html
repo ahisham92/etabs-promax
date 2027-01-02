@@ -9850,8 +9850,8 @@ function sapDeformedForm() {
       res.defContour = c; res.range = c ? sapRange(d, got) : null; if (!c) return "deformed"; res.comp = q(d, "#srP").value; return "contour"; });
   range = sapRangeWire(d, () => !q(d, "#srK").checked);
   grey = () => { const c = q(d, "#srK").checked, multi = q(d, "[name=srY][value=multi]").checked; q(d, "#srP").disabled = q(d, "#srQ").disabled = !c; range(); q(d, "#srF").disabled = !q(d, "[name=srS][value=user]").checked; q(d, "#srD").disabled = q(d, "#srZ").disabled = multi; for (const i of ["#sr1", "#sr2", "#sr3"]) q(d, i).disabled = !multi; };
-  // The steps start from those of the load case picked: a history's are its times, 0 to its end by 0.1 s, as SAP2000 offers (LMH of RS2W, 2027-01-02).
-  d.cased = st => { const steps = st.length && st[0].by !== "Mode", times = steps && st[0].by === "Time"; q(d, "[name=srY][value=multi]").disabled = !steps; q(d, `[name=srY][value=${steps ? "multi" : "single"}]`).checked = true; d.querySelectorAll(".srT").forEach(x => { x.textContent = steps ? st[0].by : ""; }); for (const i of ["#sr1", "#sr2", "#sr3"]) if (!steps) q(d, i).value = ""; else if (q(d, i).value === "" || d.stepsOf !== st[0].base) q(d, i).value = i === "#sr2" ? st[st.length - 1].n : times ? i === "#sr1" ? st[0].n : Math.max(0.1, +(st[1].n - st[0].n).toPrecision(6)) : 1; d.stepsOf = steps ? st[0].base : ""; d.querySelectorAll("[name=srH]").forEach(x => { x.disabled = !steps || times; }); grey(); };
+  // Each load case starts as SAP2000 offers it: a history 0 to 1 s by 0.1 s, also when it runs to 5 s, a pushover of 40 steps 1 to 1 by 1 (LMH and PUSHX of RS2W, 2027-01-02).
+  d.cased = st => { const steps = st.length && st[0].by !== "Mode", times = steps && st[0].by === "Time"; q(d, "[name=srY][value=multi]").disabled = !steps; q(d, `[name=srY][value=${steps ? "multi" : "single"}]`).checked = true; d.querySelectorAll(".srT").forEach(x => { x.textContent = steps ? st[0].by : ""; }); for (const i of ["#sr1", "#sr2", "#sr3"]) if (!steps) q(d, i).value = ""; else if (q(d, i).value === "" || d.stepsOf !== st[0].base) q(d, i).value = times ? {"#sr1": 0, "#sr2": 1, "#sr3": 0.1}[i] : 1; d.stepsOf = steps ? st[0].base : ""; d.querySelectorAll("[name=srH]").forEach(x => { x.disabled = !steps || times; }); grey(); };
   d.querySelectorAll("#srK,[name=srS],[name=srY]").forEach(x => { x.onchange = grey; });
   d.cased(sapTimes(q(d, "#srC").value).length ? sapTimes(q(d, "#srC").value) : resCases("deformed").filter(k => casePart(k).base === q(d, "#srC").value && casePart(k).by).map(casePart).sort((a, b) => a.n - b.n)); return d;
 }
@@ -15077,7 +15077,8 @@ function instLocal() {
     summary: errors ? `${errors} error(s) found by the light check.` : warnings ? `No errors; ${warnings} warning(s).` : "The light check found nothing.",
     notes: ["This pack was made before the full check: only supports, floating parts, members of no length and doubled members were looked at. Make the pack again with CSI ProMax, or open the model in the Modeler, for the full check (releases, sections, mechanisms, load cases and mass)."]};
 }
-document.addEventListener("keydown", e => { if (e.key === "F7" && !(window.cpmLive && program === "etabs") && !e.ctrlKey && !e.altKey && !(e.target.closest && e.target.closest("input, textarea, select"))) { e.preventDefault(); act("inst"); } });
+// F7 is the joint reactions' key in SAP2000 (resultKey): both windows opened on each other there (RS2W, 2027-01-02).
+document.addEventListener("keydown", e => { if (e.key === "F7" && !(window.cpmLive && program === "etabs") && !(program === "sap2000" && P && resHave().reactions) && !e.ctrlKey && !e.altKey && !(e.target.closest && e.target.closest("input, textarea, select"))) { e.preventDefault(); act("inst"); } });
 // No browser menu (Back, Refresh, Save as, Print) anywhere in the window, as in the programs; text boxes keep theirs.
 document.addEventListener("contextmenu", e => { if (!(e.target.closest && e.target.closest("textarea, input:not([type=checkbox]):not([type=radio]):not([readonly])"))) e.preventDefault(); });
 window.cpmLoad = load;

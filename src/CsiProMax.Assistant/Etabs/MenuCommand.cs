@@ -316,8 +316,9 @@ public static class MenuCommand
         return all;
     }
 
-    /// <summary>Whether the drop-down an item is looked for in is open: the first item's under the main menu is the first one, its own menu's the second.</summary>
-    internal static bool Open(int dropDowns, int depth) => depth > 0 && dropDowns >= depth;
+    /// <summary>Whether the drop-down an item is looked for in is open: the first item's under the main menu is the first one, its own menu's the second. The items
+    /// can also stand right under the menu that was opened (<paramref name="own"/>, ETABS Plus 2027-01-02): then it is open too.</summary>
+    internal static bool Open(int dropDowns, int depth, bool own = false) => depth > 0 && (own || dropDowns >= depth);
 
     /// <summary>The main menu by its own window, which is found at once: a look through all that a program's window shows took most of a minute.</summary>
     private static AutomationElement? BarOf(IntPtr window)
@@ -360,11 +361,11 @@ public static class MenuCommand
         for (var since = Stopwatch.StartNew(); ; Thread.Sleep(100))
         {
             var drops = 0;
-            if (In(under, out _) is { } own) return own;
+            if (In(under, out var shows) is { } own) return own;
             foreach (var drop in Tops(processId, main))
                 try { if (In(drop, out var any) is { } there) return there; if (any) drops++; }
                 catch (ElementNotAvailableException) { } // closed meanwhile
-            looked = Open(drops, depth) ? looked + 1 : 0;
+            looked = Open(drops, depth, shows) ? looked + 1 : 0;
             if (looked >= 5 && since.Elapsed > TimeSpan.FromSeconds(1)) { absent = true; return null; }
             if (since.Elapsed > most) return null;
         }
