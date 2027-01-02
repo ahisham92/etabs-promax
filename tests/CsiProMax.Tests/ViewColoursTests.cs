@@ -245,6 +245,16 @@ static class ViewColoursTests
             foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: the rows of a large result read as numbers are those written out, a step's number as it is written (the modes of the large building, 2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("function figures(", StringComparison.Ordinal); var b = html.IndexOf("\nfunction engineSelected(", a, StringComparison.Ordinal);
+            Check(a >= 0 && b > a, "viewer.html lost the rows of a large table");
+            var js = html[a..b] + "\nconst t = k => ({count: 3, columns: [{names: ['a', 'b'], at: [0, 1, 0]}, {one: 'Mode'}, {values: [1, 1, 0.30000000000000004], digits: 6}, {values: [k, -0.0012345678, 0], digits: 6}]});"
+                + "const r = columnRows(t(1234.5678)); r.addColumns({count: 2, columns: t(7).columns}, [3, 1, -1, 2]); const p = [...r.plain([2])], w = Array.from(r);"
+                + "console.log(p.length, w.length, p.every((x, i) => x.every((v, k) => typeof v === 'number' ? Math.abs(v - parseFloat(w[i][k])) <= 1e-5 * Math.abs(v) : v === w[i][k])), p[2][2], p[0][3]);";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "5 5 true 0.3 1234.5678", "rows: " + said);
+        });
         yield return ("views: SAP2000's contour scale goes by a half from 3 on: 45 for -453.013 to 133.836, and the steps of its other pictures", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
