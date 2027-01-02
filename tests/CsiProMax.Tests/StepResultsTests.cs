@@ -23,7 +23,7 @@ static class StepResultsTests
 
     static string Line(string html, string start) => Cut(html, start, "\n") + "\n";
     static string CasePart(string html) => Line(html, "const envOf =") + Line(html, "const casePart =");
-    static string Columns(string html) => Line(html, "const isNum = v =>") + Line(html, "function col(fields, ...names)") + Line(html, "const caseCol = f =>") + Line(html, "const stepCol = f =>") + Line(html, "const stepNumCol = f =>") + Cut(html, "function numericCols(", "\n}\n") + "\n}\n";
+    static string Columns(string html) => Line(html, "function rowsWhere(") + Line(html, "const isNum = v =>") + Line(html, "function col(fields, ...names)") + Line(html, "const caseCol = f =>") + Line(html, "const stepCol = f =>") + Line(html, "const stepNumCol = f =>") + Cut(html, "function numericCols(", "\n}\n") + "\n}\n";
 
     public static IEnumerable<(string, Action)> All(string root)
     {

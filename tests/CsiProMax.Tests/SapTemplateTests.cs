@@ -169,6 +169,19 @@ static class SapTemplateTests
             Check(link.Model.Grids.Count(x => x.Direction == "X") == 3 && link.Model.Grids.Exists(x => x.Direction == "X" && x.Coordinate == 12), "and its grid lines where they were put");
             Sap("sap_wall", new { sections = new { areas = "W30" }, new_sections = new[] { new { kind = "area", name = "W30", material = "4000Psi", thickness = 0.3 } } });
             Check(link.Model.AreaAssigns.TrueForAll(x => x.Section == "W30") && Tables(S2kWriter.Write(link.Model, "a.s2k").Text)["AREA SECTION PROPERTIES"].Exists(x => x["Section"] == "W30" && x["Thickness"] == "0.3"), "a wall on its new section");
+            // Solid Models' "+": a solid property on a material added with the "+" in its form (the coordinator for Ahmed, 2027-01-02).
+            Sap(SapSolids.Kind, new { type = "Prism 1", sections = new { solids = "Rock" }, new_sections = new object[] { new { kind = "material", name = "C30", type = "Concrete", grade = "C30/37", values = new { E = 33e6, U = 0.2, A = 1e-5, WEIGHTPERVOLUME = 25, FC = 30000 } }, new { kind = "solid", name = "Rock", material = "C30", angle_a = 30, angle_b = 0, angle_c = 0, incompatible = false } } });
+            void Rock(StructuralModel m, string when)
+            {
+                var t = Tables(S2kWriter.Write(m, "a.s2k").Text);
+                Check(t["SOLID PROPERTY DEFINITIONS"].Exists(x => x["SolidProp"] == "Rock" && x["Material"] == "C30" && x["MatAngleA"] == "30" && x["InComp"] == "No") && t["SOLID PROPERTY DEFINITIONS"].Exists(x => x["SolidProp"] == "Solid1"), $"the solid property, {when}");
+                Check(t["SOLID PROPERTY ASSIGNMENTS"].Count == 60 && t["SOLID PROPERTY ASSIGNMENTS"].TrueForAll(x => x["SolidProp"] == "Rock"), $"all 60 solids on it, {when}");
+                Check(t["MATERIAL PROPERTIES 02 - BASIC MECHANICAL PROPERTIES"].Exists(x => x["Material"] == "C30" && Math.Abs(double.Parse(x["E1"], CultureInfo.InvariantCulture) / ModelUnits.Factor(ModelUnits.Dim.Stress, new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" }, m.Units) - 33e6) < 1), $"its material, {when}");
+            }
+            Rock(link.Model, "new");
+            var dir = Directory.CreateTempSubdirectory("cpm-rock-").FullName;
+            try { var to = Path.Combine(dir, "a.SDB"); link.SaveAsProgramFile(to); Rock(ProgramModelOpen.Open(to).Model, "saved as .SDB and read back"); }
+            finally { Directory.Delete(dir, true); }
             try { Sap("sap_2d_frames", new { grid = new { x = new[] { 0.0, 4 } } }); Check(false, "refused"); } catch (Exception ex) { Check(ex.Message.Contains("has 3 lines along X, not 2"), ex.Message); }
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains(": sapTplNewSection(f, u, b.dataset.plus, b.previousElementSibling));") && page.Contains("sap.new_sections = own; if (grid) sap.grid = grid;") && !page.Contains("SAP2000's grid form for a template is not in the Engine yet"), "the form has both");
