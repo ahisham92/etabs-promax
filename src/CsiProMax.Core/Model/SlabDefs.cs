@@ -1208,10 +1208,11 @@ public static class SlabDefs
 
     /// <summary>Gives an area that shares its label with other stories' a label of its own, as the program does when it makes an opening of
     /// one wall of a stack: the next "A" label. Its loads and its groups' lines follow it.</summary>
+    /// (Not the label of an opening the file has, which is no area in the list: two were called A1 in a SAFE 22.7 model, 2027-01-02.)
     public static void OwnLabel(StructuralModel m, AreaAssign a)
     {
         if (!m.AreaAssigns.Exists(x => x != a && x.Label == a.Label) || m.Area(a.Label) is not { } area) return;
-        var (was, now) = (a.Label, ModelEdit.NextName(m.Areas.Select(x => x.Label), "A"));
+        var (was, now) = (a.Label, ModelEdit.NextName(m.Areas.Select(x => x.Label).Concat(OpeningLineLabels(m)), "A"));
         m.Areas.Add(new AreaObject { Label = now, Kind = AreaKind.Null, PointNames = [.. area.PointNames], StoriesBelow = [.. area.StoriesBelow], Extra = [.. area.Extra] });
         foreach (var l in m.AreaLoads.Where(l => l.Object == was && l.Story == a.Story)) l.Object = now;
         var line = new System.Text.RegularExpressions.Regex(@"(\bAREA\s+)" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(was)) + @"(\s+" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(a.Story)) + ")");
@@ -1236,6 +1237,25 @@ public static class SlabDefs
             foreach (var a in m.AreaAssigns.Where(a => a.Label == name && IsOpening(a))) list.Add((area, a.Story));
         }
         return list;
+    }
+
+    /// <summary>The openings' own lines made areas like the others while the joints of all objects are moved (Modify Undeformed Geometry), and back.</summary>
+    internal static void OpeningsAsAreas(StructuralModel m)
+    {
+        foreach (var area in OpeningAreas(m).Select(o => o.Area).DistinctBy(a => a.Label)) m.Areas.Add(area);
+        foreach (var (line, t) in OpeningLines(m).ToList())
+            if (m.Area(Unquote(t[1])) is not null) m.UnparsedLines[AreaConnect].Remove(line);
+    }
+
+    internal static void OpeningsAsLines(StructuralModel m)
+    {
+        foreach (var area in m.Areas.Where(a => a.Kind == AreaKind.Null && m.AreaAssigns.Exists(x => x.Label == a.Label && IsOpening(x))).ToList())
+        {
+            m.Areas.Remove(area);
+            if (!m.UnparsedLines.TryGetValue(AreaConnect, out var lines)) m.UnparsedLines[AreaConnect] = lines = [];
+            lines.Add("AREA " + string.Join(" ", new[] { E2k.E2kText.Quote(area.Label), "AREA", area.PointNames.Count.ToString(CultureInfo.InvariantCulture) }
+                .Concat(area.PointNames.Select(E2k.E2kText.Quote)).Concat(area.PointNames.Select((_, k) => area.StoriesBelow.ElementAtOrDefault(k).ToString(CultureInfo.InvariantCulture)))));
+        }
     }
 
     public static List<Opening> Openings(StructuralModel m)

@@ -183,9 +183,11 @@ static class LargeModelTests
             });
             string Rows(JsonObject content, string table) => content["tables"]![table] is { } t ? string.Join(" / ", t["rows"]!.AsArray().Select(r => string.Join("|", r!.AsArray().Skip(2).Select(x => x!.ToString())))) : "none";
             string[] all = ["Frame Loads Assignments - Distributed", "Frame Loads Assignments - Temperature", "Area Load Assignments - Temperature", "Area Load Assignments - Non-uniform", "Joint Loads Assignments - Force"];
-            JsonObject Built(StructuralModel? ran) { link.Asked.Clear(); return Pack.Build(link, [], [], [], null, null, zip: false, ran: ran).Content; }
+            JsonObject Built(StructuralModel? ran) { link.Asked.Clear(); link.Supports = 0; return Pack.Build(link, [], [], [], null, null, zip: false, instabilities: true, ran: ran).Content; }
 
             var own = Built(m);
+            var supports = link.Supports; // those the pack shows
+            Equal(Physical.Frames(m).Count(), own["instabilities"]!["checked"]!["frames"]!.GetValue<int>(), "frames checked");
             Equal("", string.Join(", ", link.Asked.Intersect(all)), "load tables asked of the program");
             Equal("77|Dead|Force|Gravity|Relative|0|1|0|6|4.5|4.5|| / 77|Live|Moment|Local-1|Relative|0.25|0.5|1.5|3|||2|3", Rows(own, all[0]), all[0]);
             Equal("77|Live|Temperature|20|No", Rows(own, all[1]), all[1]);
@@ -194,7 +196,9 @@ static class LargeModelTests
             Equal("99|Dead|7|0|0|0|0|-2|0|0", Rows(own, all[4]), all[4]);
 
             // A pack that is not of a large run asks the program for all of them.
-            Built(null);
+            var theirs = Built(null);
+            Equal(supports + link.Points().Count, link.Supports, "only another pack's instability check asks the program joint by joint");
+            Equal(theirs["instabilities"]!["errors"]!.GetValue<int>(), own["instabilities"]!["errors"]!.GetValue<int>(), "errors found either way");
             Equal(all.Length, link.Asked.Intersect(all).Count(), "load tables asked without the model");
             // A direction not seen in the program's own rows, and a joint the program does not name: those two tables are asked for.
             Beam("TYPE", "\"UNIFF\"", "DIR", "\"XPROJ\"", "LC", "\"Dead\"", "FVAL", "1");
@@ -340,6 +344,10 @@ static class LargeModelTests
             string[] fields = ["Joint", "OutputCase", "CaseType", "StepType", "FX"];
             var three = new TableData(fields, [["1", "A", "LinStatic", "", "10"], ["1", "B", "LinStatic", "", "5"], ["2", "B", "LinStatic", "", "7"]]);
             var sums = new Dictionary<string, Combos.Def> { ["SUM"] = new("SUM", "linear", [new("A", false, 1), new("B", false, 2), new("IDLE", false, 1)]), ["ENV"] = new("ENV", "envelope", [new("SUM", true, 1), new("A", false, 1)]) };
+            // combinations within combinations use one another's columns again, and keep their values (F133, 2027-01-02)
+            sums["DEEP"] = new("DEEP", "linear", [new("ENV", true, 1), new("SUM", true, 1), new("A", false, 1), new("ENV", true, -1)]);
+            Equal("1 Max 40; 1 Min 20; 2 Max 28; 2 Min 0", string.Join("; ", CsiProMax.Assistant.Tools.Combos.WithCombos(three, sums, ["DEEP"], [], "Joint Reactions", ["IDLE"]).Rows.Where(r => r[1] == "DEEP")
+                .Select(r => $"{r[0]} {r[3]} {r[4]}").Order(StringComparer.Ordinal)), "a combination of combinations");
             string Made(IReadOnlyCollection<string>? idle) => string.Join("; ", CsiProMax.Assistant.Tools.Combos.WithCombos(three, sums, ["SUM", "ENV"], [], "Story Forces", idle).Rows.Skip(3).Select(r => $"{r[1]} {r[0]} {r[3]} {r[4]}".Replace("  ", " ")));
             Equal("SUM 1 20; SUM 2 14; ENV 1 Max 20; ENV 1 Min 10; ENV 2 Max 14; ENV 2 Min 0", Made(["IDLE"]), "every joint, the idle load case as nothing");
             Equal("", Made(null), "one that was not read stays not built");
@@ -482,6 +490,8 @@ static class LargeModelTests
     {
         internal readonly List<string> Asked = [];
         internal string? Force;
+        internal int Supports;
+        public override bool[] Restraint(string point) { Supports++; return base.Restraint(point); }
         private static readonly string[] Loads = ["Frame Loads Assignments - Distributed", "Frame Loads Assignments - Temperature", "Area Load Assignments - Temperature", "Area Load Assignments - Non-uniform", "Joint Loads Assignments - Force"];
         public override ModelInfo Info() => Force is null ? base.Info() : base.Info() with { Force = Force };
         public override IReadOnlyList<TableName> Tables() => [.. Loads.Concat(summaries.Keys).Select(n => new TableName(n, n, false, 2))];

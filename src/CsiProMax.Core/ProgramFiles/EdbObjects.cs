@@ -52,6 +52,7 @@ public static partial class EdbModel
         new("LINE ASSIGNS", "LINEASSIGN", "AUTOMESH MESHATINTERSECTIONS", "S_FrameAutoMesh", "field 0", "1 YES (both: no file has them apart)"),
         new("LINE ASSIGNS", "LINEASSIGN", "FLOORMESH", "Frame", "field 123, field 124; formats to 16: 115, 116", "the first 1 when the option is given (OW00 to OW47's .e2k), the second 1 Yes, 0 No"),
         new("LINE ASSIGNS", "LINEASSIGN", "COLSPLICEOVERWRITE", "Frame", "ColumnSplice, ColumnSpliceHeight", "1 from the preferences (not written), 2 None, 3 At Height with the height"),
+        new("LINE ASSIGNS", "LINEASSIGN", "NPCLEARLENGTH NPSTARTRD", "Frame", "the 16 bytes after the first four of field 22", "the relative distance, then the clear length; 0 by default (forms-054, N3)"),
         new("LINE ASSIGNS", "LINEASSIGN", "OFFSETSYS", "FrameOffset", "the record", "LOCAL when there, on a line of its own"),
         new("AREA ASSIGNS", "AREAASSIGN", "area story", "Shell", "AreaBay, Story, BayList", "BayList 1 panel, 2 floor, 4 null area"),
         new("AREA ASSIGNS", "AREAASSIGN", "OPENING", "Shell", "Opening", "1 Yes, and nothing else is written"),
@@ -482,8 +483,8 @@ public static partial class EdbModel
                         var length = f.Field("Length")!.Double;
                         var ratioI = BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 1, 8)]));
                         words.AddRange(["LENGTHOFFI", N(ratioI * length), "LENGTHOFFJ", N(f.Field("OffsetJ")!.Double * length)]);
-                        // SAFE 20.1's Frame@14, and SAFE 20.3's 15, field for field the same: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets).
-                        if (SafeFile && f.Format is (14 or 15) && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
+                        // SAFE 20.1's Frame@14, and SAFE 20.3's 15, field for field the same: the rigid zone factor in the 8 bytes after OffsetJ (EdbEdits.SetEndOffsets); ETABS 20.0 to 22.0's 14 to 16 too (2027-01-02).
+                        if (f.Format is >= 14 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var rigid && rigid is > 0 and <= 1) words.AddRange(["RIGIDZONE", N(rigid)]);
                     }
                     else if (auto.Number == 0)
                     {
@@ -496,6 +497,9 @@ public static partial class EdbModel
                     }
                     else if (!SafeFile && f.Format >= 17 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 17, 8)])) is var zone && zone is > 0 and <= 1)
                         words.AddRange(["RIGIDZONE", N(zone)]); // automatic lengths with a factor (AS1c's B29: RIGIDZONE 0.6 alone)
+                    // The same factor in ETABS 20.0 to 22.0's own record, where it stands after OffsetJ (2027-01-02).
+                    else if (!SafeFile && f.Format is >= 14 and <= 16 && BitConverter.ToDouble(Bytes([.. f.Items.GetRange(at + 10, 8)])) is var own && own is > 0 and <= 1)
+                        words.AddRange(["RIGIDZONE", N(own)]);
                     // The labels list of six eight-byte slots (field 64): the releases in the first three (EdbEdits.SetFrameReleases;
                     // P, V2, V3 and T were left out until 2026-12-23), the pier and spandrel labels in the sixth.
                     // Frame@14 to 16 keep the six slots eight places earlier, at 56 (safe20-edits4/07; ETABS 20.2's own Default file, whose
@@ -524,6 +528,7 @@ public static partial class EdbModel
                         if (I(mesh, 3) == 1) words.AddRange(["MESHMINSEGMENTS", Q("YES"), "MINMESHSEGMENTS", Whole(I(mesh, 5))]);
                     }
                     if (EdbEdits.InFloorMesh(f) is { } inMesh) words.AddRange([AssignTables.FloorMeshWord, Q(inMesh ? "Yes" : "No")]);
+                    if (EdbEdits.NonprismaticParameters(f) is var (clear, start) && clear != 0) words.AddRange(["NPCLEARLENGTH", N(clear), "NPSTARTRD", N(start)]);
                     switch (f.Field("ColumnSplice")!.Number)
                     {
                         case 2: words.AddRange(["COLSPLICEOVERWRITE", Q("None")]); break;
@@ -534,7 +539,7 @@ public static partial class EdbModel
                         words.AddRange(["REBARRATIOUSER", N(ratios[0].Double)]);
                 }
                 // ETABS 23.2 keeps a frame's line spring as the 1-based place of its property in field 25 (FINALSAVES FS20).
-                if (f.Format is var fof && (fof == 17 || SafeFile && fof is (14 or 15)) && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
+                if (f.Format is var fof && fof is >= 14 and <= 17 && I(f, 25) is var lspring && lspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("Unknown8"), lspring))]);
                 Line([.. words]);
                 // Local with offsets of 0 (system -1, as SetInsertionPoint leaves it); joint offsets that are not 0, Global (A02 of request 18) or
                 // Local (AS1a), are the Insertion Point row.
@@ -612,7 +617,7 @@ public static partial class EdbModel
                     for (var i = 0; i < mods.Count && i < AreaModifierWords.Length; i++)
                         if (mods[i].Double != 1) words.AddRange([AreaModifierWords[i], N(mods[i].Double)]);
                 // SAFE 20.1 keeps an area's spring as the 1-based place of its property in field 32 (safe20-edits4/02).
-                if ((SafeFile && s.Format == 28 || s.Format == 30) && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
+                if (s.Format is >= 26 and <= 30 && I(s, 32) is var aspring && aspring > 0) words.AddRange(["SPRINGPROP", Q(Name(SpringNames("AreaSprings"), aspring))]);
                 if (s.Field("Pier")!.Number is var pier && pier > 0) words.AddRange(["PIER", Q(Name(piers, pier))]);
                 // A wall's spandrel label: the number after the pier's (EdbEdits.SetAreaSpandrel).
                 if (I(s, s.Items!.IndexOf(s.Field("Pier")!) + 1) is var band && band > 0 && band <= spandrels.Count) words.AddRange(["SPANDREL", Q(spandrels[(int)band - 1])]);

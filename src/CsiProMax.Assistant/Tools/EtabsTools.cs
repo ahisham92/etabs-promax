@@ -508,6 +508,7 @@ public static class EtabsTools
         var section = NoSection(a, e) ? "None" : Section(a, e.AreaSections(), "slab");
         var outlines = a.Items("outlines").Select(o => o.EnumerateArray().Select(p => p.Point()).ToList()).ToList();
         if (outlines.Any(o => o.Count < 3)) throw new ToolInputException("A slab outline needs three points or more.");
+        if (outlines.Any(o => o.Select(p => (Math.Round(p.X, 6), Math.Round(p.Y, 6))).Distinct().Count() < o.Count)) throw new ToolInputException("A slab outline has the same point twice.");
         var names = new List<string>();
         foreach (var (story, _) in Levels(a, e, atBase: true))
             using (On(e, story)) foreach (var outline in outlines) names.Add(e.AddArea(outline.Select(p => (p.X, p.Y, story.Elevation)).ToList(), section));

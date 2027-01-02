@@ -61,7 +61,7 @@ public static class SapFoundations
             int nx = Parts(f.Lx / 2, f.MeshSize, 2), ny = Parts(f.Ly / 2, f.MeshSize, 2);
             var xs = Enumerable.Range(0, 2 * nx + 1).Select(k => -f.Lx / 2 + k * f.Lx / (2 * nx)).ToArray();
             var ys = Enumerable.Range(0, 2 * ny + 1).Select(k => -f.Ly / 2 + k * f.Ly / (2 * ny)).ToArray();
-            Footing(s, made, at[i], clicked[i], [nx], xs, ys, u, v, f.Thickness, f.Material, f.Ks, strip: false);
+            Footing(s, made, at[i], clicked[i], [nx], xs, ys, u, v, f.Thickness, f.Material, f.Ks, tol, strip: false);
             made.Close("Isolated Footing", property, rotation, [clicked[i]], had.Contains(clicked[i]));
             had.Add(clicked[i]);
         }
@@ -118,7 +118,7 @@ public static class SapFoundations
         var ny = Parts(f.Ly / 2, f.MeshSize, 2);
         var ys = Enumerable.Range(0, 2 * ny + 1).Select(k => -f.Ly / 2 + k * f.Ly / (2 * ny)).ToArray();
         var columns = along.Select(t => xs.FindIndex(x => Math.Abs(x - t) <= 1e-9)).ToList();
-        Footing(s, made, used[0], null, columns, [.. xs], ys, u, v, f.Thickness, f.Material, f.Ks, strip: true, clicked: clicked, columnPoints: used);
+        Footing(s, made, used[0], null, columns, [.. xs], ys, u, v, f.Thickness, f.Material, f.Ks, tol, strip: true, clicked: clicked, columnPoints: used);
         made.Close("Combined Footing", property, 0, clicked, true);
         var now = Read(m, s.Text(written));
         SapFoundationAssemblies.Drawn(m, now, made.Assemblies);
@@ -159,7 +159,7 @@ public static class SapFoundations
     /// <summary>One footing's objects. The mesh's x values run along u from the origin (the first column point), its y
     /// values along v; columns are the x indexes of the column points (one, the middle, for an isolated footing).</summary>
     private static void Footing(SapSheet s, Made made, double[] origin, string? clickedJoint, List<int> columns, double[] xs, double[] ys,
-        (double, double) u, (double, double) v, double thickness, string material, double ks, bool strip,
+        (double, double) u, (double, double) v, double thickness, string material, double ks, double tolerance, bool strip,
         List<string>? clicked = null, List<double[]>? columnPoints = null)
     {
         if (!strip) columns = [xs.Length / 2];
@@ -170,7 +170,9 @@ public static class SapFoundations
         string At(int i, int j)
         {
             if (node.TryGetValue((i, j), out var n)) return n;
-            n = s.Joint(P(i, j)); made.Joints++; made.JointNames.Add(n);
+            // A footing drawn where another one is goes on its joints: a joint has one place (one-file test, 2027-01-02).
+            n = s.JointAt(P(i, j), tolerance);
+            if (n is null) { n = s.Joint(P(i, j)); made.Joints++; made.JointNames.Add(n); }
             return node[(i, j)] = n;
         }
 
@@ -303,6 +305,7 @@ public static class SapFoundations
     {
         var r = S2kReader.Read(text, m.Title);
         r.Model.Target = m.Target;
+        SectionDesigner.Carry(m, r.Model);
         return r.Model;
     }
 
@@ -399,6 +402,9 @@ internal sealed class SapSheet
 
     private readonly Dictionary<string, HashSet<string>> taken = new(StringComparer.Ordinal);
 
+    /// <summary>The joints whose support in the text goes, as an added row gives them another.</summary>
+    public readonly HashSet<string> Freed = new(StringComparer.Ordinal);
+
     public void Add(string table, params (string, string)[] row) => Added.Add((table, [.. row]));
 
     public string? JointAt(double[] p, double tolerance) =>
@@ -416,6 +422,16 @@ internal sealed class SapSheet
     {
         var end = written.LastIndexOf("END TABLE DATA", StringComparison.OrdinalIgnoreCase);
         var head = end >= 0 ? written[..end] : written;
+        if (Freed.Count > 0)
+        {
+            var (kept, inside) = (new StringBuilder(head.Length), false);
+            foreach (var line in head.Split('\n'))
+            {
+                if (line.StartsWith("TABLE:", StringComparison.OrdinalIgnoreCase)) inside = line.Contains("\"JOINT RESTRAINT ASSIGNMENTS\"", StringComparison.OrdinalIgnoreCase);
+                if (!inside || !CsiTableText.Parse("TABLE:  \"R\"\r\n" + line).Values.Any(rows => rows.Exists(r => Freed.Contains(r.GetValueOrDefault("Joint") ?? "")))) kept.Append(line).Append('\n');
+            }
+            head = kept.ToString(0, Math.Max(0, kept.Length - 1));
+        }
         var sb = new StringBuilder(head);
         foreach (var g in Added.GroupBy(a => a.Table, StringComparer.OrdinalIgnoreCase))
             sb.Append(CsiTableText.Table(g.Key, g.Select(a => (IReadOnlyList<(string, string)>)a.Row)));

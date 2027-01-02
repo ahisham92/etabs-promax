@@ -258,6 +258,8 @@ public static class E2kReader
                 if (extra.Count > 0) assign.Extra.Add(extra);
                 return true;
             }
+            case "AREAWALLHINGEREINF" when rest.Count >= 4 && state.AreaAssigns.TryGetValue((Name(0), Name(1)), out var hinged):
+                return WallHingeBars.Take(hinged, [.. rest.Skip(2)], GeneratedHinges.Length(model, Name(0)));
             case "REFERENCEPLANE" when rest.Count >= 1:
             {
                 var extra = rest.Skip(1).ToList();
@@ -320,7 +322,7 @@ public static class E2kReader
                 var tail = rest.Skip(at).ToList();
                 if (tail[0] == "CURVETYPE")
                 {
-                    var type = Take(tail, "CURVETYPE") ?? ""; Take(tail, "NUMCURVEPTS");
+                    var type = Take(tail, "CURVETYPE") ?? ""; type = SapCurve.Type(type) ?? type; Take(tail, "NUMCURVEPTS");
                     var c = new CurveData { Kind = key.Item1, Label = key.Item2, Story = key.Item3, Edge = edge, Type = type, Extra = tail };
                     (model.Curves ??= []).Add(c);
                     state.Curves[key] = c;

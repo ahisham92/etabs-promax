@@ -229,6 +229,15 @@ public sealed partial class SdbEdits
     /// <summary>A link property's fields, or null when its record holds anything they do not say (a type no save shows, another hysteresis).</summary>
     public static LinkShape? ReadLink(Value link)
     {
+        // SAP2000 up to 26.2 writes format 3, the same but for the last 20 bytes, which 26.3 gives a link nobody chose them for (SapOlderRecords).
+        // Up to 2027-01-02 a link property of an older file was left out when the file was opened.
+        if (link.Class == "NLLINKPROPARRAY" && 3 == (link.FileFormat ?? link.Format) && link.Items is { Count: > 0 } held && held[^1] is { Kind: Kind.Raw, Bytes.Length: 62 } end)
+        {
+            var bytes = (byte[])end.Bytes.Clone();
+            Convert.FromHexString(SapOlderRecords.LinkEnd).CopyTo(bytes, 42);
+            link = Clone(new Value { Kind = link.Kind, Name = link.Name, Class = link.Class, Format = 5, Items = [.. held.Take(held.Count - 1), new Value { Kind = Kind.Raw, Name = end.Name, Bytes = bytes }] });
+            SaidOnce(link);
+        }
         if (!Is(link, "NLLINKPROPARRAY", 5)) return null;
         var (a, b, d) = (link.Items![3].Bytes, link.Items[6].Bytes, link.Items[^1].Bytes);
         var type = BinaryPrimitives.ReadInt32LittleEndian(a);
@@ -279,9 +288,25 @@ public sealed partial class SdbEdits
         // the window writes 1): it says nothing of the link.
         if (type == 15 && dofs.Find(x => x.Nonlinear) is { } rubber) for (var i = Math.Max(4, 4 + 2 * (int)rubber.Values[3]); i < 10; i++) PutDouble(again.Items![6].Bytes, LinkB30At + 8 * i, Thirty(i)); // terms not in use
         var used = dofs.Where(x => x.Nonlinear).SelectMany(x => LinkValues(type, x.Dof)).Select(v => v.Place).Concat(LinkFluidAt(type) is >= 0 and var fluid ? Enumerable.Range(fluid, 4) : []).ToHashSet();
-        for (var i = 0; i < 30; i++) if (!used.Contains(i) && (Thirty(i) is 0 or 1 or 2 || type == 16)) // a Sumitomo direction not in use holds a size in the units the link was made in (SC4b)
+        // -1 is what older versions leave in such a place (2027-01-02).
+        for (var i = 0; i < 30; i++) if (!used.Contains(i) && (Thirty(i) is 0 or 1 or 2 or -1 || type == 16)) // a Sumitomo direction not in use holds a size in the units the link was made in (SC4b)
             PutDouble(again.Items![6].Bytes, LinkB30At + 8 * i, Thirty(i));
         return Written(mine).AsSpan().SequenceEqual(Written(again)) ? shape : null;
+    }
+
+    /// <summary>Whether a link of an older file holds the 1 before its colour that 26.3 never writes (every nonlinear type in 2 files of 20 to 22, 2027-01-02).</summary>
+    internal static bool OlderLinkMark(Value link) => link.Class == "NLLINKPROPARRAY" && 3 == (link.FileFormat ?? link.Format) && link.Items is { Count: > 18 } i && i[18] is { Kind: Kind.Raw, Bytes: [1] };
+
+    /// <summary>Older versions write a direction's stiffness and damping in both of the record's places, 26.3 only in the one its type uses: the
+    /// other one is cleared when it says the same, and so is <see cref="OlderLinkMark"/>'s byte. On the copy that is read, never in the file.</summary>
+    static void SaidOnce(Value link)
+    {
+        var a = link.Items![3].Bytes;
+        var linear = BinaryPrimitives.ReadInt32LittleEndian(a) == 1;
+        for (var i = 0; i < 6; i++)
+            foreach (var (list, at) in new[] { (link.Field("Stiffness")!.Items!, LinkEffectiveKAt + 8 * i), (link.Field("Damping")!.Items!, LinkEffectiveCAt + 8 * i) })
+                if (list[LinkPlace(i, i)] is var own && own.Double == GetDouble(a, at)) { if (linear) PutDouble(a, at, 0); else SetDouble(own, 0); }
+        if (link.Items[18] is { Kind: Kind.Raw, Bytes: [1] } mark) mark.Bytes = [0];
     }
 
     /// <summary>A link with no points has a list of one empty record when a table made it, and no list once the program changes it (P15a to

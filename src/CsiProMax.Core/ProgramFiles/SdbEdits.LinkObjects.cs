@@ -13,7 +13,7 @@ public sealed partial class SdbEdits
     /// <summary>CPM-L1 of P19a byte for byte (SAP2000 26.3): its name, GUID, joints (I, J and a 0), property place, length
     /// and two local axes tables are set for each new link; the rest (a 1.0 before the length, the display flags, the
     /// default axis vectors, the 12 every frame of the file keeps too) stays as SAP2000 wrote it.</summary>
-    const string LinkRecordP19a = "010F535F4E4C4C494E4B4F424A45435453030000000643504D2D4C312462663936663539332D366537632D343332642D396130662D61333030313465636436383001030000001500000085030000000000000100000000000000000000000000F03F40030E92239ADE3F0100010A00000001010101010101010101010A000000010101010101010101010000000000000000000C00000001155459566563746F7253706563696669636174696F6E0100000001000000010000000300000001000000000000000000000000000000000000000000000000000000000000000000F03F01155459566563746F7253706563696669636174696F6E01000000010000000100000003000000010000000000000000000000000000000000F03F0000000000000000000000000000000001030000000300000000000000000000000000000000000000000000000000F0BF000000000000F0BF5EEFE5A01ABB003D00000000000000005EEFE5A01ABB003D000000000000F03F000000000000000001030000000300000000000000000000000000000000000000000000000000F0BF000000000000F0BF5EEFE5A01ABB003D00000000000000005EEFE5A01ABB003D000000000000F03F00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+    public const string LinkRecordP19a = "010F535F4E4C4C494E4B4F424A45435453030000000643504D2D4C312462663936663539332D366537632D343332642D396130662D61333030313465636436383001030000001500000085030000000000000100000000000000000000000000F03F40030E92239ADE3F0100010A00000001010101010101010101010A000000010101010101010101010000000000000000000C00000001155459566563746F7253706563696669636174696F6E0100000001000000010000000300000001000000000000000000000000000000000000000000000000000000000000000000F03F01155459566563746F7253706563696669636174696F6E01000000010000000100000003000000010000000000000000000000000000000000F03F0000000000000000000000000000000001030000000300000000000000000000000000000000000000000000000000F0BF000000000000F0BF5EEFE5A01ABB003D00000000000000005EEFE5A01ABB003D000000000000F03F000000000000000001030000000300000000000000000000000000000000000000000000000000F0BF000000000000F0BF5EEFE5A01ABB003D00000000000000005EEFE5A01ABB003D000000000000F03F00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
 
     /// <summary>Adds a link between two joints the model has, with a link property by name, as LinkObj.AddByPoint does (P19a).
     /// Its length is the distance from joint I to joint J, and its local axes are a frame's (axis 1 from I to J, axis 2 up),
@@ -32,7 +32,7 @@ public sealed partial class SdbEdits
         var list = List("Links", create: true);
         Unique(list, 0, name, "link");
         if (list.Any(l => !Is(l, "S_NLLINKOBJECTS", 3))) throw Refused($"link {name} in a model whose links are of a record not seen");
-        var link = Model.Layouts.ReadRecord(Convert.FromHexString(LinkRecordP19a), Model.Version);
+        var link = Model.Layouts.ReadRecord(Convert.FromHexString(LinkRecordP19a), ProvenVersion);
         if (!Is(link, "S_NLLINKOBJECTS", 3)) throw NoTemplate("a link");
         var f = link.Items!;
         SetText(f[0], name);
@@ -228,11 +228,17 @@ public sealed partial class SdbEdits
     /// as table rows.</summary>
     public static bool IsPlainLink(Value link)
     {
-        if (link.Class != "S_NLLINKOBJECTS" || link.Format != 3 || link.Items is not { Count: > 16 } f) return false;
+        var format = link.FileFormat ?? link.Format;
+        if (link.Class != "S_NLLINKOBJECTS" || format is not (2 or 3) || link.Items is not { Count: > 16 } f) return false;
         if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
         var copy = Clone(link);
         var seed = RecordReaderSeed();
         foreach (var k in new[] { 0, 1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16 }) copy.Items![k] = seed.Items![k];
+        // Up to SAP2000 25.1.0 a link has 4 of these marks, not 10, so a real 20.1 file's link was left out of the tables (2027-01-02).
+        foreach (var k in new[] { 9, 10 })
+            if (copy.Items![k].Items is { Count: 4 } four && four.Skip(1).All(m => m.Number == 1) && four[0].Number is 0 or 1) copy.Items[k] = seed.Items![k];
+        // Of the 4 in field 10 a CSI example of 20 to 22 has one or two set, the rest 0 (56 links, 2027-01-02): no table shows them.
+        if (copy.Items![10].Items is { Count: 4 } few && few.All(m => m.Number is 0 or 1)) copy.Items[10] = seed.Items![10];
         // The first of field 10's marks is 1 as drawn and 0 once SAP2000 has saved the opened file again (X4b and X4d of X4a, 2026-12-22): the same link.
         if (copy.Items![10].Items is [{ Number: 0 or 1 }, ..] marks && seed.Items![10].Items is [var mark, ..]) marks[0] = mark;
         // The link a drawn foundation made keeps a 2 and the foundation's place at the end (sap2000-objects part 3 02-04); SAP2000's
@@ -241,6 +247,14 @@ public sealed partial class SdbEdits
         // The analysis leaves each link its number there, 1, 2, 3, ... (CK-run of CK-all, 2026-12-31; J3 of refusals-sap, 2027-01-01): the same link,
         // and no reason to leave it out of the tables. Only the 1 was known before, so a model that had run lost its second link and the rest.
         if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } run) run.Bytes.AsSpan(LinkAnalysed, 4).Clear();
+        // SAP2000 up to 26.2 writes format 2, without the last 8 bytes.
+        if (format == 2 && copy.Items![^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } older)
+        {
+            var bytes = (byte[])older.Bytes.Clone();
+            seed.Items![^1].Bytes.AsSpan(45).CopyTo(bytes.AsSpan(45));
+            copy.Items[^1] = new Value { Kind = older.Kind, Name = older.Name, Bytes = bytes };
+            copy = new Value { Kind = copy.Kind, Name = copy.Name, Class = copy.Class, Format = 3, Items = copy.Items };
+        }
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

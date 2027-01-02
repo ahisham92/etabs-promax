@@ -12,6 +12,8 @@ namespace CsiProMax.Assistant;
 /// every Windows sign-in (or a Startup shortcut where tasks are not allowed) that looks at the lists once a minute and
 /// adds CSI ProMax back to each program that lost it. A PC updated only by the updater gets it this way; the
 /// install line sets it up too. Never throws.
+/// On a PC without the AI (AiMode, ai.txt) it is the other way round: that is the Engine alone, so the task and
+/// CSI ProMax's own entries are taken out (Ahmed 2027-01-02: "the one without AI becomes just engine only").
 /// </summary>
 public static class MenuKeeper
 {
@@ -57,15 +59,31 @@ public static class MenuKeeper
             if (!File.Exists(Script) || File.ReadAllText(Script, Encoding.ASCII) != text) File.WriteAllText(Script, text, Encoding.ASCII);
             var folder = ToolsMenu.InstallFolder();
             if (folder is null) return;
+            if (!CsiProMax.AiMode.Saved())
+            {
+                // An open program keeps its entry until it is closed: the next start of the Engine takes it out then.
+                if (File.Exists(Mark) || Listed(ToolsMenu.Repair(folder, change: false))) Run("-Remove", folder);
+                return;
+            }
             var off = File.Exists(Path.Combine(Root, "keep-plugins-off.txt"));
             if (!Due(File.Exists(Mark) ? File.ReadAllText(Mark) : null, folder, off)) return;
-            var powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
-            var info = new ProcessStartInfo(File.Exists(powershell) ? powershell : "powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
-            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", Script, "-Register", "-Quiet", "-Folder", folder })
-                info.ArgumentList.Add(arg);
-            using var started = Process.Start(info);
-            started?.WaitForExit(60_000);
+            Run("-Register", folder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { }
+    }
+
+    /// <summary>True when a program's list still names CSI ProMax, in one way or another.</summary>
+    internal static bool Listed(IEnumerable<ToolsMenu.Entry> entries) =>
+        entries.Any(e => e.State is ToolsMenu.State.Already or ToolsMenu.State.Moved or ToolsMenu.State.Shown);
+
+    /// <summary>keep-plugins.ps1 asked for one thing, with no window.</summary>
+    private static void Run(string what, string folder)
+    {
+        var powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+        var info = new ProcessStartInfo(File.Exists(powershell) ? powershell : "powershell.exe") { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", Script, what, "-Quiet", "-Folder", folder })
+            info.ArgumentList.Add(arg);
+        using var started = Process.Start(info);
+        started?.WaitForExit(60_000);
     }
 }

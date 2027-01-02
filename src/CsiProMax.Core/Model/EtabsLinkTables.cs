@@ -87,8 +87,7 @@ public static class EtabsLinkTables
                 var rot = dof[0] == 'R';
                 dofs[dof] = StructureExtras.Yes(r, "Fixed", false) ? (FixedStiffness, 0) : (Num(r.GetValueOrDefault(rot ? "RotKE" : "TransKE")), Num(r.GetValueOrDefault(rot ? "RotCE" : "TransCE")));
             }
-        if (dofs.Count == 0) dofs["U1"] = (0, 0);
-        PropertyDefs.SetLink(m, name, PropertyDefs.EngineLinkType(own.Type), dofs);
+        PropertyDefs.SetLink(m, name, PropertyDefs.EngineLinkType(own.Type), dofs, noDirection: own.Type == "Linear"); // a linear one may have none active, as its form opens
         // The link is in one type's table only (its type changed: the old type's rows go).
         foreach (var (_, t) in Types.Where(t => t.Table != own.Table))
             if (Rows(t).Count > 0) DefineTables.Set(m, t, name, []);

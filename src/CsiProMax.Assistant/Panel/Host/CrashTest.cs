@@ -53,7 +53,7 @@ internal static class CrashTest
     internal static OfflineEtabs Model()
     {
         var link = new OfflineEtabs();
-        if (Kind == "offer") return link;
+        if (Kind == "offer") { link.ChooseProgram = true; return link; } // as an Engine started with no file (Program.OpenModeler)
         var model = link.Model;
         model.Title = Title;
         link.Recover(model, "");

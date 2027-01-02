@@ -28,8 +28,8 @@ public static class DefineTools
     public static IReadOnlyList<Tool> All { get; } =
     [
         new("define_rebar_size",
-            "Define > Reinforcing Bar Sizes: adds or changes a bar size (name, area, diameter, in the model's units), or deletes it (delete true).",
-            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"area":{"type":"number"},"diameter":{"type":"number"},"delete":{"type":"boolean"}}}""",
+            "Define > Reinforcing Bar Sizes: adds or changes a bar size (name, area, diameter, in the model's units; new_name gives it another name), or deletes it (delete true).",
+            """{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"area":{"type":"number"},"diameter":{"type":"number"},"new_name":{"type":"string"},"delete":{"type":"boolean"}}}""",
             Ask.Changes, RebarSize, a => $"Rebar size {a.Text("name")}"),
         new("define_frame_rebar",
             "Define > Frame Sections > Modify/Show Rebar: a concrete section's reinforcement. TYPE Column or Beam. Column: LONGBARMATERIAL CONFINEBARMATERIAL PATTERN (R-n3-n2 or C-n) TRANSREINF (TIES or SPIRAL) DESIGNCHECK (DESIGN or CHECK) COVER LONGBARAREA CONFINEBARAREA CONFINEBARSPACING NUMCONFINEBARS3 NUMCONFINEBARS2. Beam: LONGBARMATERIAL CONFINEBARMATERIAL COVERTOP COVERBOTTOM ATI ABI ATJ ABJ. Only what is given changes. sizes: a column's bar sizes by name (BarSizeLong, BarSizeCorn, BarSizeConf; definition_data gives them as SIZE:...).",
@@ -49,7 +49,7 @@ public static class DefineTools
             Ask.Changes, SetForm, a => a.Text("table") is { Length: > 0 } t ? t : $"{a.Text("design")} design code {a.Text("code")}"),
         new("definition_data",
             "Reads the Define items above: rebar sizes, each concrete section's rebar, the definition tables with their fields, and the rows the model has.",
-            """{"type":"object","properties":{}}""",
+            """{"type":"object","properties":{"file_links":{"type":"boolean","description":"Also the rows of the link properties as the opened model file holds them"}}}""",
             Ask.Never, Read),
     ];
 
@@ -140,7 +140,7 @@ public static class DefineTools
         double? area = delete ? null : a.Number("area"), dia = delete ? null : a.Number("diameter");
         return Core(() => link.Edit(m =>
         {
-            DefineTables.SetRebarSize(m, name, area, dia);
+            DefineTables.SetRebarSize(m, name, area, dia, a.Text("new_name", "").Trim());
             return (JsonNode)new JsonObject { [delete ? "deleted" : "bar"] = name };
         }));
     }
@@ -170,6 +170,8 @@ public static class DefineTools
     {
         var link = Offline(e);
         var table = a.Need("table");
+        if (StructureExtras.IsLinkTable(table) && PropertyDefs.UnreadLink(link.Model, a.Need("name").Trim()) is { } unread && a.TryGetProperty("rows", out var givenRows) && givenRows.ValueKind == JsonValueKind.Array && givenRows.GetArrayLength() > 0)
+            throw new ToolInputException(unread);
         // Convert Auto To User Prop, on a hinge ETABS made for a wall (its .EDB before and after, WALLHINGE of 2026-12-31).
         if (table == GeneratedHinge.Table)
         {
@@ -282,8 +284,17 @@ public static class DefineTools
             tables[name] = new JsonObject
             {
                 ["fields"] = new JsonArray(DefineTables.FieldsFor(m.Target, name).Select(f => (JsonNode)new JsonArray(f.Key, f.Label)).ToArray()),
-                ["rows"] = new JsonArray((m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
+                // ETABS's panel zones are the model's own lines, so the form lists the ones of the file as well as those it made.
+                ["rows"] = new JsonArray((m.Target == ProgramOptions.Etabs && name is PanelZoneDefs.Table or PanelZoneDefs.NonlinearTable ? PanelZoneDefs.Rows(m, name) : m.DefinitionTables?.GetValueOrDefault(name) ?? []).Select(x => (JsonNode)Obj(x)).ToArray()),
             };
+        // The Link Properties form also shows what only the file holds of a link (FileLinkRows); a file that can't be read leaves it as the model has it.
+        if (a.Flag("file_links") && m.Target != ProgramOptions.Sap2000 && e is OfflineEtabs { FilePath: { Length: > 0 } path } && path.EndsWith("DB", StringComparison.OrdinalIgnoreCase))
+        {
+            var held = new Dictionary<string, List<Dictionary<string, string>>>();
+            try { held = CsiProMax.ProgramFiles.EdbSave.FileLinkRows(path, m); } catch (Exception x) when (x is not OutOfMemoryException) { }
+            foreach (var (t, list) in held)
+                if (tables[t] is JsonObject to) foreach (var r in list) to["rows"]!.AsArray().Add((JsonNode)Obj(r));
+        }
         // The hinges ETABS made for walls, as its file has them (Show Generated Props), and the walls it has made none for yet.
         if (GeneratedHinges.Current(m) is { Count: > 0 } made)
             tables[GeneratedHinge.Table] = new JsonObject

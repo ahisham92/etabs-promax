@@ -23,7 +23,7 @@ public static class EditTools
         catch (EtabsException ex) { throw new ToolInputException(ex.Message); }
     }
 
-    private const string Objects = "\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Frames, slabs and walls as label@story.\"}";
+    private const string Objects = "\"objects\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"Frames, slabs and walls as label@story; area:label@story for a slab or wall where a frame has the same label.\"}";
 
     public static IReadOnlyList<Tool> All { get; } =
     [
@@ -87,7 +87,7 @@ public static class EditTools
             Ask.Changes, RelabelObjects, a => a.TryGetProperty("auto", out _) || !SapNames.Any(k => a.TryGetProperty(k.Field, out _)) ? "Auto Relabel All" : "Change Labels"),
         new("add_template",
             "Edit > Add to Model from Template: adds a 2D Frame (type portal, concentric or eccentric), 2D Truss (sloped, vertical or pratt), 2D Wall (with 'opening' {l,h,b,d} or without) laid along a line from x, y at 'angle' degrees about Z, or a 3D structure (steel_deck, staggered_truss, flat_slab, flat_slab_perimeter_beams, waffle_slab, two_way_or_ribbed_slab) over the model's grid lines, on the stories from 'bottom_story' up to 'top_story' ('story' for a truss). Sections are the model's own: 2D columns/beams/braces, chords/diagonals/verticals or section; 3D 'use' maps column, beam, slab, drop (steel deck: lat_col, lat_bm, grav_col, grav_bm, sec_bm, deck; staggered truss t1..t12) to sections, with the rest in 'quick' as new_model takes it. Lengths in model units. On a SAP2000 model, kind sap_... is one of SAP2000's own templates with 'sap' as new_model takes it (type, values, rows, restraints, gridlines, origin), its sections the model's own.",
-            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["2d_frame","2d_truss","2d_wall","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","sap_beam","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage"]},"sap":{"type":"object"},"type":{"type":"string"},"top_story":{"type":"string"},"bottom_story":{"type":"string"},"story":{"type":"string"},"bays":{"type":"integer"},"bay_width":{"type":"number"},"gap_width":{"type":"number"},"divisions":{"type":"integer"},"length":{"type":"number"},"height":{"type":"number"},"columns":{"type":"string"},"beams":{"type":"string"},"braces":{"type":"string"},"chords":{"type":"string"},"diagonals":{"type":"string"},"verticals":{"type":"string"},"section":{"type":"string"},"opening":{"type":"object"},"restraints":{"type":"string","enum":["none","pinned","fixed"]},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"use":{"type":"object"},"quick":{"type":"object"}}}""",
+            """{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","enum":["2d_frame","2d_truss","2d_wall","steel_deck","staggered_truss","flat_slab","flat_slab_perimeter_beams","waffle_slab","two_way_or_ribbed_slab","sap_beam","sap_2d_trusses","sap_3d_trusses","sap_2d_frames","sap_3d_frames","sap_wall","sap_flat_slab","sap_shells","sap_staircases","sap_storage","sap_solid_models"]},"sap":{"type":"object"},"type":{"type":"string"},"top_story":{"type":"string"},"bottom_story":{"type":"string"},"story":{"type":"string"},"bays":{"type":"integer"},"bay_width":{"type":"number"},"gap_width":{"type":"number"},"divisions":{"type":"integer"},"length":{"type":"number"},"height":{"type":"number"},"columns":{"type":"string"},"beams":{"type":"string"},"braces":{"type":"string"},"chords":{"type":"string"},"diagonals":{"type":"string"},"verticals":{"type":"string"},"section":{"type":"string"},"opening":{"type":"object"},"restraints":{"type":"string","enum":["none","pinned","fixed"]},"x":{"type":"number"},"y":{"type":"number"},"angle":{"type":"number"},"use":{"type":"object"},"quick":{"type":"object"}}}""",
             Ask.Changes, AddTemplate, a => $"Add a {a.Text("kind")} from a template"),
         new("merge_joints",
             "Edit > Merge Joints: the joints named that lie within 'tolerance' of each other in plan become one; frames, slabs, walls, joint assignments and loads follow it, and a frame left with both ends at one joint is taken off.",
@@ -293,7 +293,7 @@ public static class EditTools
         double dx = a.Number("dx", 0), dy = a.Number("dy", 0), dz = a.Number("dz", 0);
         return Core(() => link.Edit(m =>
         {
-            var answer = new JsonObject { ["moved"] = Names(objects.Count == 0 ? [] : ModelOps.Move(m, objects, dx, dy, dz)) };
+            var answer = new JsonObject { ["moved"] = new JsonArray([.. (objects.Count == 0 ? [] : ModelOps.Move(m, objects, dx, dy, dz)).Select(x => (JsonNode)ModelOps.NameOf(m, x))]) };
             if (links.Count == 0) return (JsonNode)answer;
             // A moved link keeps its label: only its joints change.
             foreach (var k in links)
@@ -517,7 +517,9 @@ public static class EditTools
             {
                 var made = SapTemplates.AddTo(m, form);
                 SapFoundations.Take(m, made.Model);
-                return (JsonNode)new JsonObject { ["joints"] = made.Joints, ["frames"] = made.Frames, ["areas"] = made.Areas, ["coordinate_system"] = made.System };
+                var said = new JsonObject { ["joints"] = made.Joints, ["frames"] = made.Frames, ["areas"] = made.Areas, ["coordinate_system"] = made.System };
+                if (kind == SapPipesPlates.Kind && SapPipesPlates.NotProven(form) is { } note) said["note"] = note;
+                return (JsonNode)said;
             }));
         }
         return Core(() => link.Edit(m =>
@@ -589,6 +591,8 @@ public static class EditTools
         }
         var o = Core(() => ModelOps.Find(link.Model, a.Need("object")));
         var f = Pair(a, "from"); var t = Pair(a, "to");
+        // A frame and an area of one number and no kind said: the one that has an end or corner there.
+        if (o.Line && link.Model.AreaOn(o.Label, o.Story) is not null && ModelOps.KindOf(link.Model, a.Need("object")).Kind.Length == 0 && !ModelOps.HasCorner(link.Model, o, f[0], f[1])) o = o with { Line = false };
         return Core(() => link.Edit(m => (JsonNode)new JsonObject { ["reshaped"] = ModelOps.Reshape(m, o, f[0], f[1], t[0], t[1]).ToString() }));
     }
 

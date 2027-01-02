@@ -649,13 +649,30 @@ static partial class SolvedResultsTests
             Check(Worst(folder, fake, "FrameForce", "Live", out var again) <= 1e-6 && again, "worked out when it is opened again");
         }));
 
+        // The large building's 39 flat shells of 120,365 were read for each of its 108 load cases, 67 s (fault F105, 2027-01-02).
+        yield return ("elements that are not worked out: very flat shells the program gives the same are not read for every load case, one that differs is", () => With((folder, fake, _) =>
+        {
+            var link = new Picking(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel))), fake);
+            var w = Writer(folder);
+            w.Fast(link, Calls);
+            var results = Path.Combine(folder, "results");
+            var shells = NumericResults.Load(results, "AreaForceShell", 0).Texts.First(t => t.Name == "Elm").Values.Distinct().Take(6).ToList();
+            var rest = (Dictionary<string, List<string>>)typeof(SolvedResults).GetField("_rest", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(w.Solved!)!;
+            foreach (var call in Members.Where(c => c.StartsWith("Area"))) rest[call] = [.. shells];
+            fake.Changed = (call, e) => call == "AreaForceShell" && e == shells[2] ? 1.0001 : 1;
+            w.Prove(link, first: true); w.Prove(link, first: false);
+            Check(w.Solved!.Rest("AreaForceShell").SequenceEqual([shells[2]]), "one stays read: " + string.Join(", ", w.Solved.Rest("AreaForceShell")) + "; " + string.Join("; ", w.SolvedNotes));
+            Check(w.Solved.Rest("AreaJointForceShell").Count == 0 && w.SolvedNotes.Any(n => n.StartsWith("AreaJointForceShell: 6 very flat elements worked out as the others", StringComparison.Ordinal)), string.Join("; ", w.SolvedNotes));
+            foreach (var c in Worked) Check(Worst(folder, fake, "AreaForceShell", c, out var worked) <= 1e-6, $"AreaForceShell {c} ({(worked ? "worked out" : "read")})");
+        }));
+
         // One-check models O1 and design-engine-8 (2026-12-31): the modes were shown without a joist's and a coupled section's rows.
         yield return ("elements that are not worked out: their modes are read from the program last, one element at a time, every mode", () => With((folder, fake, _) =>
         {
             Release(Path.Combine(folder, "s5.Y_"), "9-1");
             fake.Changed = (call, e) => call.StartsWith("Frame") && e == "9-1" ? 1.5 : 1;
             var link = new Picking(new WrappedApi(new MemoryEtabs(), new EtabsApi(fake.Model, typeof(ETABSv1.cSolvedSapModel))), fake);
-            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA"];
+            string[] cases = ["DEAD", "LIVE", "PX", "TEMP", "MODAL", "P-DELTA", "MODAL"]; // a second modal case: F8 of the test of 0.5.3, its elements were never read (2027-01-02);
             string[] calls = ["JointDispl", "FrameForce", "FrameJointForce"];
             var results = Path.Combine(folder, "results");
             var w = new NumericResults.Writer(results, "S", cases, _ => { }) { YModel = Path.Combine(folder, "s5.sdb") };
@@ -667,9 +684,10 @@ static partial class SolvedResultsTests
                 Check(before.Rows == fake.Rows(call, ["MODAL"]).Rows.Count - fake.Rows(call, ["MODAL"], "9-1").Rows.Count && w.Solved!.Unproven(call, "MODAL")!.Contains("1 elements are not in it"), $"{call}: left out and said: {before.Rows}");
             }
             var said = w.ProveModes(link);
-            Check(said.Count(l => l.Contains("1 elements") && l.EndsWith("every mode.")) == 2, string.Join("; ", said));
+            Check(said.Count(l => l.Contains("1 elements") && l.EndsWith("every mode.")) == 4, string.Join("; ", said));
             foreach (var call in calls[1..])
             {
+                Check(w.Solved!.HasOdd(call, cases.Length - 1), $"{call}: the second modal case's are not read");
                 var all = NumericResults.Load(results, call, at);
                 var (fields, rows) = fake.Rows(call, ["MODAL"]);
                 Check(all.Rows == rows.Count && w.Solved!.Unproven(call, "MODAL") is null, $"{call}: {all.Rows} rows, {rows.Count} of the program's; {w.Solved!.Unproven(call, "MODAL")}");

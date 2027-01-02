@@ -41,7 +41,7 @@ internal static class CrashNotes
     }
 
     /// <summary>How the last window ended: the sentence for the user, the report's file, and the copy of the model.</summary>
-    internal sealed record Ended(string Says, string File, string Copy, bool Engine, bool Outside);
+    internal sealed record Ended(string Says, string File, string Copy, bool Engine, bool Outside, int Pid = 0);
 
     private static readonly object Gate = new();
     private static Session? _mine;
@@ -65,6 +65,13 @@ internal static class CrashNotes
             _mine = new Session { Pid = me.Id, StartTicks = me.StartTime.Ticks, Program = program, Version = version, Engine = engine };
             Write();
         }
+    }
+
+    /// <summary>The model a window has open, as its note says; "" when it has none (how a window of 0.5.3 tells its file).</summary>
+    internal static string ModelOf(int pid)
+    {
+        try { return File.Exists(FileOf(pid)) && JsonSerializer.Deserialize<Session>(File.ReadAllText(FileOf(pid))) is { Engine: true } s && Path.IsPathRooted(s.Model) ? s.Model : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { return ""; }
     }
 
     /// <summary>The window closed as it should: nothing to report.</summary>
@@ -147,7 +154,8 @@ internal static class CrashNotes
                 catch (JsonException) { }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
                 if (s is not null && alive(s.Pid, s.StartTicks)) continue;
-                try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                // Moved first: of two windows starting at once, one writes the report.
+                try { var mine = file + "." + Environment.ProcessId; File.Move(file, mine); File.Delete(mine); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
                 if (s is not null) found.Add((s, Report(s)));
             }
             Trim();
@@ -158,7 +166,7 @@ internal static class CrashNotes
 
     private static bool Alive(int pid, long ticks)
     {
-        try { using var p = Process.GetProcessById(pid); return !p.HasExited && p.StartTime.Ticks == ticks; }
+        try { using var p = Process.GetProcessById(pid); return !p.HasExited && Math.Abs(p.StartTime.Ticks - ticks) < TimeSpan.TicksPerSecond; }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { return false; }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or NotSupportedException) { return true; } // not ours to say
     }
@@ -193,7 +201,7 @@ internal static class CrashNotes
             File.WriteAllText(file, text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { file = ""; }
-        return new(says, file, s.Copy, s.Engine, outside);
+        return new(says, file, s.Copy, s.Engine, outside, s.Pid);
     }
 
     private static void Trim()

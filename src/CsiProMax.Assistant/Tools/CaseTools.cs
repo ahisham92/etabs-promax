@@ -93,10 +93,10 @@ public static class CaseTools
             """{"type":"object","properties":{"run":{"type":"array","items":{"type":"string"}},"not_run":{"type":"array","items":{"type":"string"}},"all":{"type":"boolean"}}}""",
             Ask.Changes, SetCasesToRun, a => "Set the load cases to run"),
         new("modify_undeformed_geometry",
-            "SAP2000's Analyze > Modify Undeformed Geometry. how target (Target Displacement): moves every joint by scale times what is left between its target and where load case 'case' (with 'stage' of a staged case) takes it, so the loaded structure comes to the target; run again and repeat until it is close. The target is the original geometry, as in SAP2000's form. " +
+            "Analyze > Modify Undeformed Geometry, in an etabs or sap2000 model. In an etabs model (2027-01-02): how target takes scale times the displacements of load case 'case' off the original place of every joint; how mode (Scaled Mode Shape) does as ETABS 23.2 does: it adds the deflected shape of 'shape_case', the case in the form's other list (the first static one, Dead), not the mode's, its largest displacement along 'direction' made 'max_displacement', and 'displacements' are then that case's: tell the user so; each of 'displacements' names its joint label@story; what stands on a joint moved by more than 0.1 mm gets a new label, as ETABS gives it; there is no stage, directions or joints. In a sap2000 model: how target (Target Displacement): moves every joint by scale times what is left between its target and where load case 'case' (with 'stage' of a staged case) takes it, so the loaded structure comes to the target; run again and repeat until it is close. The target is the original geometry, as in SAP2000's form. " + // ETABS itself
             "how mode (Scaled Mode Shape): the original geometry in the shape of 'mode' of the modal case, its largest displacement along 'direction' made 'max_displacement'. how reinstate: Reinstate Original Undeformed Geometry. how state only answers what the geometry was changed by. directions (X, Y, Z; all when left out) and joints (Apply to Selected Joints Only) limit what moves. " +
             "displacements are the program's own results of that case or mode from its Joint Displacements table, never worked out or guessed: [joint, U1, U2, U3] for every joint, in the model's length unit. The joints move, so the results no longer hold: run the analysis again.",
-            """{"type":"object","required":["how"],"properties":{"how":{"type":"string","enum":["target","mode","reinstate","state"]},"case":{"type":"string"},"stage":{"type":"string"},"scale":{"type":"number"},"mode":{"type":"integer"},"max_displacement":{"type":"number"},"direction":{"type":"string","enum":["X","Y","Z","Resultant"]},"directions":{"type":"array","items":{"type":"string","enum":["X","Y","Z"]}},"joints":{"type":"array","items":{"type":"string"}},"displacements":{"type":"array","items":{"type":"array"}}}}""",
+            """{"type":"object","required":["how"],"properties":{"how":{"type":"string","enum":["target","mode","reinstate","state"]},"case":{"type":"string"},"stage":{"type":"string"},"scale":{"type":"number"},"mode":{"type":"integer"},"max_displacement":{"type":"number"},"direction":{"type":"string","enum":["X","Y","Z","Resultant"]},"directions":{"type":"array","items":{"type":"string","enum":["X","Y","Z"]}},"joints":{"type":"array","items":{"type":"string"}},"displacements":{"type":"array","items":{"type":"array"}},"shape_case":{"type":"string"},"shape_step":{"type":"integer"},"run":{"type":"string"},"unique_names":{"type":"object"}}}""",
             Ask.Changes, ModifyUndeformed, a => a.Text("how") == "reinstate" ? "Put the original geometry back" : $"Modify the undeformed geometry by {a.Text("case")}"),
         new("order_load_cases",
             "Define > Load Cases, its up and down arrows: puts the model's load cases in the order given (every case's name, first to last); the program's own list and file take that order. Cases not named keep their places.",
@@ -185,6 +185,9 @@ public static class CaseTools
     {
         var link = Offline(e);
         var name = a.Need("name").Trim();
+        // The programs take UnifRS and UNIFRS for one name: the function there keeps its own letters (full test of 0.5.3, 2027-01-02).
+        if (a.Text("was").Trim().Length == 0 && AnalysisDefs.ListFunctions(link.Model) is var there && !there.Exists(x => x.Name == name))
+            name = there.Find(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
         var kind = a.Need("kind").ToLowerInvariant();
         var from = a.Text("from", "points").ToLowerInvariant();
         if (kind is not ("spectrum" or "history" or "psd" or "steady")) throw new ToolInputException("kind is spectrum, history, psd or steady.");
@@ -644,9 +647,12 @@ public static class CaseTools
         var objects = a.Texts("objects");
         if (objects.Count == 0) throw new ToolInputException("Name the objects, as label@story.");
         static (string, string) Split(string o) { var at = o.LastIndexOf('@'); if (at <= 0) throw new ToolInputException($"'{o}' is not label@story."); return (o[..at], o[(at + 1)..]); }
-        var (fl, fs) = Split(from);
         var m0 = link.Model;
-        string kind = m0.LineOn(fl, fs) is not null ? "frame" : m0.AreaOn(fl, fs) is not null ? "shell" : m0.Point(fl) is not null ? "joint" : throw new ToolInputException($"There is no object {from}.");
+        // area:1@Story1 where a frame is 1 too: without the kind the frame's loads were looked for (2027-01-02).
+        var (said, plain) = ModelOps.KindOf(m0, from);
+        from = plain; objects = [.. objects.Select(o => ModelOps.KindOf(m0, o).Name)];
+        var (fl, fs) = Split(from);
+        string kind = said == "area" && m0.AreaOn(fl, fs) is not null ? "shell" : m0.LineOn(fl, fs) is not null ? "frame" : m0.AreaOn(fl, fs) is not null ? "shell" : m0.Point(fl) is not null ? "joint" : throw new ToolInputException($"There is no object {from}.");
         foreach (var o in objects)
         {
             var (l, s) = Split(o);
@@ -692,7 +698,14 @@ public static class CaseTools
         if (option != "delete" && rows.Count == 0) throw new ToolInputException("Give the rows the form sets.");
         // Checked on a copy first: a refusal leaves the model as it was.
         Core(() => SapObjectLoads.Assign(ModelFile.FromJson(ModelFile.ToJson(link.Model)), table, objects, pattern.Length > 0 ? pattern : null, rows, option));
-        var n = link.Edit(m => SapObjectLoads.Assign(m, table, objects, pattern.Length > 0 ? pattern : null, rows, option));
+        var n = link.Edit(m =>
+        {
+            // A joint has one added mass and one set of springs in SAP2000, given in one way: what it had in another way goes (the full test of 0.5.3, 2027-01-02).
+            if (option != "delete" && SapObjectTables.OneOf.FirstOrDefault(g => g.Contains(table, StringComparer.OrdinalIgnoreCase)) is { } ways)
+                foreach (var other in ways.Where(w => !w.Equals(table, StringComparison.OrdinalIgnoreCase)))
+                    try { SapObjectLoads.Assign(m, other, objects, null, [], "delete"); } catch (ArgumentException) { } // none there
+            return SapObjectLoads.Assign(m, table, objects, pattern.Length > 0 ? pattern : null, rows, option);
+        });
         return new JsonObject { ["done"] = $"{table}: {option} on {n} object{(n == 1 ? "" : "s")}{(pattern.Length > 0 ? " in " + pattern : "")}.", ["objects"] = n };
     }
 
@@ -701,6 +714,7 @@ public static class CaseTools
     private static JsonNode ModifyUndeformed(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        if (link.Model.Target == ProgramOptions.Etabs) return ModifyUndeformedEtabs(a, link);
         if (link.Model.Target != ProgramOptions.Sap2000) throw new ToolInputException("This form is SAP2000's: the model is for " + link.Model.Target + "."); // SAP2000 itself
         var how = a.Need("how").ToLowerInvariant();
         if (how == "state") return Core(() => new JsonObject { ["type"] = S2k.SapUndeformed.State(link.Model) });
@@ -725,6 +739,36 @@ public static class CaseTools
                 _ => throw new ArgumentException("how is target, mode or reinstate."),
             };
             return (done.Model, (JsonNode)new JsonObject { ["joints_moved"] = done.Joints, ["largest_move"] = done.Largest, ["left_to_target_before"] = how == "target" ? done.Left : null });
+        }));
+    }
+
+    /// <summary>ETABS's form (23.2's own saves and pictures, forms-054 2027-01-02): the joints go by label and story.</summary>
+    private static JsonNode ModifyUndeformedEtabs(JsonElement a, OfflineEtabs link)
+    {
+        var how = a.Need("how").ToLowerInvariant();
+        if (how == "state") return Core(() => new JsonObject { ["type"] = UndeformedGeometry.State(link.Model), ["case"] = link.Model.Undeformed is { } g ? g.Kind == 2 ? g.ModeCase : g.Case : null, ["scale"] = link.Model.Undeformed?.Factor, ["mode"] = link.Model.Undeformed?.Mode, ["max_displacement"] = link.Model.Undeformed?.Largest });
+        var u = new Dictionary<(string, string), double[]>();
+        if (how != "reinstate" && a.TryGetProperty("displacements", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var r in list.EnumerateArray())
+            {
+                if (r.ValueKind != JsonValueKind.Array || r.GetArrayLength() != 4 || Enumerable.Range(1, 3).Any(i => r[i].ValueKind != JsonValueKind.Number)) throw new ToolInputException("Each of 'displacements' is [joint, U1, U2, U3].");
+                var name = r[0].ToString();
+                if (name.IndexOf('@') is > 0 and var at) u[(name[..at], name[(at + 1)..])] = [r[1].GetDouble(), r[2].GetDouble(), r[3].GetDouble()];
+            }
+        if (how != "reinstate" && u.Count == 0) throw new ToolInputException("Run the analysis first: the geometry is changed by the displacements the program worked out, each joint by its label@story.");
+        // The form says where the run's files are and each joint's unique name: the shape's digits are read there.
+        if (how == "mode" && a.Text("run") is { Length: > 0 } run && a.TryGetProperty("unique_names", out var unique) && unique.ValueKind == JsonValueKind.Object)
+            u = ProgramFiles.SolverModeShape.Of(run, a.Text("shape_case", a.Text("case")), a.Text("shape_case").Length > 0 ? (int)a.Number("shape_step", 1) : (int)a.Number("mode", 1), u, k => unique.TryGetProperty(k.Item1 + "@" + k.Item2, out var n) ? n.ToString() : null) ?? u;
+        return link.Edit(m => Core(() =>
+        {
+            var done = how switch
+            {
+                "target" => UndeformedGeometry.ToTarget(m, a.Need("case"), a.Number("scale", 1), u),
+                "mode" => UndeformedGeometry.ToMode(m, a.Need("case"), (int)a.Number("mode", 1), a.Number("max_displacement", 0), a.Text("direction", "Resultant"), u, a.Text("shape_case")),
+                "reinstate" => UndeformedGeometry.Reinstate(m),
+                _ => throw new ArgumentException("how is target, mode or reinstate."),
+            };
+            return (JsonNode)new JsonObject { ["joints_moved"] = done.Joints, ["largest_move"] = done.Largest };
         }));
     }
 

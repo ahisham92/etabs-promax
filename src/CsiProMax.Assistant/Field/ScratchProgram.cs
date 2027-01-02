@@ -1122,6 +1122,11 @@ public sealed class ScratchProgram : IScratchWindow
             return false;
         }
 
+        // One start of a program at a time over all CSI ProMax windows of this PC (2027-01-02): the new process is told from the
+        // ones before it, so two starts at once could each take the other's for its own, and end it.
+        var oneStart = CsiProMax.Host.EngineWindows.Turn("start-" + _program.ProcessName, StartTimeout + TimeSpan.FromMinutes(1));
+        if (!oneStart.Got) { oneStart.Dispose(); ctx.Fail($"start a second {name} window", $"another CSI ProMax window is still starting {name}. Try again when it is done."); return false; }
+
         // The program's plug-in lists as they are before the scratch window: put back when it has closed (KeptPlugIns).
         _plugIns = KeptPlugIns.Take(_program);
         var before = Process.GetProcessesByName(_program.ProcessName).Select(p => p.Id).ToHashSet();
@@ -1160,7 +1165,7 @@ public sealed class ScratchProgram : IScratchWindow
             if (answer != 0) throw new EtabsException($"{name} refused to start (it answered {answer}).");
             return started.SapModel;
         });
-        if (ctx.Step($"start a second {name} window{_pass}", () =>
+        var begun = ctx.Step($"start a second {name} window{_pass}", () =>
         {
             // While it starts, the maintenance reminder of a new process of this program (the test's own) is answered.
             var known = new System.Collections.Concurrent.ConcurrentDictionary<int, bool>();
@@ -1196,7 +1201,9 @@ public sealed class ScratchProgram : IScratchWindow
             if (ProcessId != 0) _watch = new Timer(_ => { try { lock (_noticesClosed) _noticesClosed.AddRange(ScratchDialogs.CloseNotices(ProcessId, _program)); var closing = _closing; if (ScratchDialogs.AnswerCloseQuestion(ProcessId, closing) > 0) { if (closing) _closeAnswered = true; else Interlocked.Increment(ref _keptOpen); } } catch (Exception ex) when (ex is not OutOfMemoryException) { /* the next look tries again */ } }, null, 1000, 1000);
             return mine.Count == 1 ? $"{name} process {ProcessId}, through {Path.GetFileName(ApiFile)}"
                 : $"{name} started through {Path.GetFileName(ApiFile)}; its process could not be told apart ({mine.Count} new {name} processes)";
-        }) is null) return false;
+        });
+        oneStart.Dispose();
+        if (begun is null) return false;
 
         // A name of this run's own: two tests on one PC (it happened) must never take each other's window for theirs.
         var target = _asIs ? Path.GetFullPath(modelFile) : Path.Combine(ctx.Folder, (_name ?? ScratchName()) + ModelExtension(_program));

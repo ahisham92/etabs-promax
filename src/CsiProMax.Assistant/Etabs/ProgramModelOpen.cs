@@ -108,6 +108,8 @@ public static class ProgramModelOpen
                 ? $"the file is only read, never changed: a changed model is saved as its text file{CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)}"
                 : CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
+                    + (CsiProMax.ProgramFiles.SafeVersions.Unchecked(file) ? $", and a save writes them into it in its own version, not checked in {program.Name} {version} yet" : "")
+                    + CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
             return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design, CsiProMax.ProgramFiles.EdbModel.NotShown(records) }.Where(x => x.Length > 0)]);
         }
@@ -160,7 +162,7 @@ public static class ProgramModelOpen
         var program = IsSafe(path) ? CsiProgram.Safe : Path.GetExtension(path).Equals(".sdb", StringComparison.OrdinalIgnoreCase) ? CsiProgram.Sap2000 : null;
         if (program is null) return null;
         var was = CsiInstalls.Chosen(program);
-        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Environment.ProcessId);
         try
         {
             var file = CsiProMax.ProgramFiles.ProgramFile.Read(path);
@@ -199,7 +201,7 @@ public static class ProgramModelOpen
     public static Result OpenInProgram(string path, Action<string>? say = null)
     {
         var program = CsiProgram.Etabs;
-        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        var folder = Path.Combine(Path.GetTempPath(), "CsiProMax", "open " + DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + Environment.ProcessId);
         Directory.CreateDirectory(folder);
         var copy = Path.Combine(folder, Path.GetFileName(path));
         File.Copy(path, copy, overwrite: true);

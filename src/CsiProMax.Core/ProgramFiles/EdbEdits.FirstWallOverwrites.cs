@@ -10,14 +10,13 @@ namespace CsiProMax.ProgramFiles;
 // whose table was applied is the same in every save, 0 everywhere but in a few places (edits3/205 and the 30 of PREFS2 and PREFSOV).
 public sealed partial class EdbEdits
 {
-    const int DesignGroup = 12, WSecPier = 4, WSecSpandrel = 5, WSecStory = 7, WSecKinds = 9, WSecAreas = 10, PartIsWall = 3, PartIsFrame = 2;
+    const int WSecPier = 4, WSecSpandrel = 5, WSecStory = 7, WSecKinds = 9, WSecAreas = 10, PartIsWall = 3, PartIsFrame = 2;
 
     /// <summary>A pier's or spandrel's record in a file that has none for it: every section of the file is given its own, as ETABS does,
     /// each left to the program. A pier the Engine has just given to walls has no section yet either, and gets it first.</summary>
     Value? FirstWallOverwrite(bool pier, int story, int label)
     {
-        if (Model.Section(DesignSection).Items is not { Count: > DesignGroup } design || design[DesignGroup].Items is not { } group
-            || design[DesignGroup].Field("If") is not { } made) return null;
+        if (WallDesign(Model.Section(DesignSection)) is not { } group || group.Find(v => v.Name == "If") is not { } made) return null;
         var holder = group.Find(v => v.Name == (pier ? "Piers" : "Spandrels"));
         if (holder is null) return null;
         bool This(Value s) => s.Items![pier ? WSecPier : WSecSpandrel].Number == label && s.Items[WSecStory].Number == story;
@@ -273,12 +272,20 @@ public sealed partial class EdbEdits
 
     static Value D(double d) => Dbl(d);
 
+    /// <summary>The fields that hold the piers' and spandrels' sections, overwrites and envelopes: after the masonry and steel wall
+    /// preferences from ETABS 22.2 on, in a group of their own before (20.2 to 22.0; F4, 2027-01-02). Null in a file without.</summary>
+    internal static List<Value>? WallDesign(Value design)
+    {
+        if (design.Items is not { } items) return null;
+        if (items.Exists(v => v.Name == "Piers")) return items;
+        return items.Where(v => v.Kind == Kind.Group).Select(WallDesign).FirstOrDefault(v => v is not null);
+    }
+
     /// <summary>The sections of a pier or spandrel label deleted go with it, the later labels' take the place before, and each wall is told
     /// the new place of its section (IU4, 2026-12-24). With none left the list is not there at all, as in a file that never had one.</summary>
     void TakeSections(bool pier, long place)
     {
-        if (Model.Section(DesignSection).Items is not { Count: > DesignGroup } design
-            || design[DesignGroup].Items?.Find(v => v.Name == (pier ? "Piers" : "Spandrels")) is not { Items: { Count: > 0 } lists } holder || lists[0].Items is not { } sections) return;
+        if (WallDesign(Model.Section(DesignSection))?.Find(v => v.Name == (pier ? "Piers" : "Spandrels")) is not { Items: { Count: > 0 } lists } holder || lists[0].Items is not { } sections) return;
         var at = pier ? WSecPier : WSecSpandrel;
         foreach (var area in ItemsAt(ObjectsSection, ShellList).Where(a => a.Field("Pier") is not null))
             if (SectionPlace(area, pier) is { Number: > 0 } n)

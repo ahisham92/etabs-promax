@@ -54,43 +54,6 @@ public static class Program
     }
 
     /// <summary>
-    /// A model file double-clicked while an Engine window is already open (Ahmed 2026-11-27: it must open that file):
-    /// the new start writes the file's path here, asks the open window to come forward, and ends; the open window takes
-    /// the paths and its page opens them (asking first when its model has unsaved changes).
-    /// </summary>
-    internal static class FileHandover
-    {
-        internal static string File(string name) => Path.Combine(Path.GetDirectoryName(NoteFile)!, name + ".open");
-
-        /// <summary>Leaves a file for the open window. True when one was left.</summary>
-        internal static bool Give(string name, string? file)
-        {
-            if (file is null || !System.IO.File.Exists(file)) return false;
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(NoteFile)!);
-                System.IO.File.AppendAllText(File(name), Path.GetFullPath(file) + "\n");
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Note("hand a file to the open window", ex); return false; }
-        }
-
-        /// <summary>The files left for this window, oldest first; none is left behind.</summary>
-        internal static List<string> Take(string name)
-        {
-            var at = File(name);
-            try
-            {
-                if (!System.IO.File.Exists(at)) return [];
-                var files = System.IO.File.ReadAllLines(at).Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                System.IO.File.Delete(at);
-                return files;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Note("take the files handed to this window", ex); return []; }
-        }
-    }
-
-    /// <summary>
     /// The product was called ETABS ProMax until 0.4: its chats, notes and license files under %APPDATA%\EtabsProMax
     /// move to %APPDATA%\CsiProMax once, when the new folder is not there yet.
     /// </summary>
@@ -118,6 +81,7 @@ public static class Program
     {
         if (model is null || Array.IndexOf(args, "--modeler") < 0) return args;
         var next = new List<string>();
+        args = [.. args.Where((a, i) => a != "--recover" && (i == 0 || args[i - 1] != "--recover"))]; // a copy opened at the start is this window's own by now
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--model-for") { i++; continue; }
@@ -295,7 +259,7 @@ public static class Program
             }
             // Started by an older window that is closing to let this version take over: wait for it to be gone.
             if (Array.IndexOf(args, "--after-pid") is var after and >= 0 && after + 1 < args.Length && int.TryParse(args[after + 1], out var before))
-                try { using var old = Process.GetProcessById(before); old.WaitForExit(20000); }
+                try { using var old = Process.GetProcessById(before); old.WaitForExit(modeler ? 60000 : 20000); }
                 catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone */ }
 
             // The crash test (tools/check-crashes.ps1): a folder of its own, beside whatever is open.
@@ -311,23 +275,37 @@ public static class Program
             if (!args.Contains("--no-update") && !args.Contains("--demo")) CsiProMax.Assistant.Packs.PackWatcher.EnsureRunning();
             // The Viewer on its own (its shortcut, or a pack opened with CSI ProMax): one window, no CSI program, no chat.
             if (args.Contains("--viewer")) return RunViewer(args);
-            // One window per ETABS: started again from ETABS's menu, the open window comes forward.
-            var name = "CsiProMax." + (modeler ? "modeler" : demo ? "demo" : etabsPid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "any") +
-                (CsiProMax.Host.CrashTest.On ? ".crash-test-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+            // One window per CSI program window: started again from its Tools menu, the open one comes forward. The Engine opens
+            // as many as are started, each with its own model (Ahmed 2027-01-02); only a model file that is open already brings
+            // its window forward instead.
+            var engine = modeler && !CsiProMax.Host.CrashTest.On;
+            var name = modeler ? CsiProMax.Host.EngineWindows.NameOf(Environment.ProcessId) + (engine ? "" : ".crash-test")
+                : "CsiProMax." + (demo ? "demo" : etabsPid?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "any");
             using var one = new Mutex(true, name, out var first);
             using var show = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".show");
             using var shown = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".shown");
-            // A model file double-clicked while the Engine is open goes to that window, which opens it.
-            var handed = modeler && !first && FileHandover.Give(name, ModelerFileArg(args));
             if (!first && !Handover(one, show, shown, name, args)) return 0;
-            // This start opens the window itself after all (the old one was gone): it opens its own file, so none is
-            // left for later. A window taking over from an older version (--after-pid) opens what was handed to that one.
-            if (handed || modeler)
+            if (engine)
             {
-                var left = FileHandover.Take(name);
-                if (modeler && args.Contains("--after-pid")) foreach (var f in left) CsiProMax.Host.ModelView.PendingOpens.Enqueue(f);
+                CsiProMax.Host.EngineWindows.Window? has;
+                using (CsiProMax.Host.EngineWindows.Turn())
+                {
+                    var file = ModelerFileArg(args);
+                    has = CsiProMax.Host.EngineWindows.HeldBy(file);
+                    if (has is null)
+                    {
+                        CsiProMax.Host.EngineWindows.Opening = file is null ? "" : Path.GetFullPath(file);
+                        CsiProMax.Host.EngineWindows.Say("");
+                    }
+                }
+                if (has is not null)
+                {
+                    if (!CsiProMax.Host.EngineWindows.Surface(has) && OperatingSystem.IsWindows())
+                        MessageBoxW(IntPtr.Zero, Path.GetFileName(has.File) + "\n\n" + CsiProMax.Host.EngineWindows.NotAnswering, CsiProMax.App.Engine, 0x40);
+                    return 0;
+                }
             }
-            Holder.Write(name);
+            else if (!modeler) Holder.Write(name);
 
             // Started for an ETABS that is no longer open: say so, instead of a window that closes by itself.
             if (!demo && etabsPid is { } asked && !EtabsIsOpen(asked))
@@ -354,8 +332,11 @@ public static class Program
             // "demo" is true for the Engine too (it needs no CSI program), so it is asked by its own word here: the first PC
             // run of the crash test showed the Engine left no note (2026-12-31).
             if (!args.Contains("--demo")) CsiProMax.Host.CrashNotes.Open(program.Name, CsiProMax.Update.Updater.CurrentText, modeler,
-                link is OfflineEtabs mine ? () => (mine.Path.Length > 0 ? mine.Path : mine.Model.Title + " (never saved)", mine.Unsaved) : null);
-            CsiProMax.Host.MainWindow.Crashed = ended.FirstOrDefault(x => x.Engine);
+                link is OfflineEtabs mine ? () => (mine.FilePath.Length > 0 ? mine.FilePath : mine.Model.Title + " (never saved)", mine.Unsaved) : null);
+            // The copy this start was asked to open (another window's question about the windows that ended), and what the last ones left.
+            CsiProMax.Host.AutoSave.ToOpen = Array.IndexOf(args, "--recover") is var rec and >= 0 && rec + 1 < args.Length ? args[rec + 1] : null;
+            CsiProMax.Host.AutoSave.After = Array.IndexOf(args, "--after-pid") is var ap and >= 0 && ap + 1 < args.Length && int.TryParse(args[ap + 1], out var gone) ? gone : null;
+            CsiProMax.Host.MainWindow.Crashed = [.. ended.Where(x => x.Engine)];
             CsiProMax.App.Start(link, etabsPid, demo);
             var window = new CsiProMax.Host.MainWindow();
             // Started from a shortcut, Windows hands the window the shortcut's "minimised" (meant for dotnet's console):
@@ -404,10 +385,9 @@ public static class Program
                         // Opened again from the Tools menu: the open window comes forward as it is. A newer version that
                         // is downloaded waits for the Update button (App.SwitchWhenIdle).
                         window.Surface();
-                        // The Modeler is its 3D view: double-clicked again, that window opens (or comes forward) too,
-                        // and a model file double-clicked goes to its page, which opens it.
+                        // The Engine is its 3D view: with the model's file double-clicked again, that view comes forward too.
                         if (CsiProMax.App.Modeler)
-                            try { foreach (var f in FileHandover.Take(name)) CsiProMax.Host.ModelView.PendingOpens.Enqueue(f); CsiProMax.Host.ModelView.Open(); }
+                            try { CsiProMax.Host.ModelView.Open(); }
                             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Note("modeler view", ex); }
                         // Told to the start that asked: it ends, knowing a window answered.
                         try { shown.Set(); } catch (ObjectDisposedException) { }
@@ -437,7 +417,7 @@ public static class Program
             // stays behind with no window and keeps the next start of the Modeler (or this program's window) from opening.
             var stopped = Task.Run(CsiProMax.App.Stop);
             if (!stopped.Wait(TimeSpan.FromSeconds(15))) Note("close", new TimeoutException("CSI ProMax was still stopping 15 seconds after its window closed; it ends now."));
-            Holder.Clear(name);
+            if (engine) CsiProMax.Host.EngineWindows.Gone(); else Holder.Clear(name);
             Environment.Exit(0);
             return 0;
         }
@@ -575,8 +555,8 @@ public static class Program
     internal static void NoteFrom(string where, Exception? ex) => Note(where, ex);
 
     /// <summary>
-    /// Started while another CSI ProMax holds this window's name (the Modeler, the demo, or the window of one CSI
-    /// program window). Usually that one is open: it is asked to come forward, and this start ends. But a double-click on
+    /// Started while another CSI ProMax holds this window's name (the demo, or the window of one CSI program window; the
+    /// Engine until 0.5.3, now each of its windows has a name of its own). Usually that one is open: it is asked to come forward, and this start ends. But a double-click on
     /// the Modeler once did nothing at all (2026-11-26): the one holding the name had no window (it was closing after an
     /// update, or was left behind). So: a start that gives way to an older version waits for it to end; one that gets
     /// no answer within 8 seconds ends the holder if it has no window, and opens itself. A holder with a window that does
@@ -667,6 +647,13 @@ public static class Program
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
+        /// <summary>When a process started, or null when it is gone. One Windows does not let us ask about counts as gone: it is not ours.</summary>
+        internal static DateTime? Started(int pid)
+        {
+            try { using var p = Process.GetProcessById(pid); return p.HasExited ? null : p.StartTime; }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
+        }
+
         internal static string Line(int pid, DateTime started) => pid.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + started.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         internal static (int Pid, long Ticks)? Parse(string? text)
@@ -676,12 +663,12 @@ public static class Program
         }
 
         /// <summary>
-        /// The dotnet that runs CsiProMax.dll with this name's flag (--modeler, --demo), from Windows' own process list,
-        /// for a holder that wrote no file (an older version). Only the Modeler's and the demo's: one per PC.
+        /// The dotnet that runs CsiProMax.dll with this name's flag (--demo), from Windows' own process list,
+        /// for a holder that wrote no file (an older version). Only the demo's: one per PC.
         /// </summary>
         internal static Process? Find(string name)
         {
-            var flag = name switch { "CsiProMax.modeler" => "--modeler", "CsiProMax.demo" => "--demo", _ => null };
+            var flag = name switch { "CsiProMax.demo" => "--demo", _ => null };
             if (flag is null || !OperatingSystem.IsWindows()) return null;
             try
             {

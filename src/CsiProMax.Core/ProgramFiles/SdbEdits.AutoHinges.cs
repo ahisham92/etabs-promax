@@ -101,9 +101,11 @@ public sealed partial class SdbEdits
         if (spread.Type == 3 && (spread.ByNumber || spread.AtEnds || all.Count > 1)) NotProven($"frame {frame}: {all.Count} hinges equally spaced; SAP2000's saves have one in the middle of its frame, so look at their places in SAP2000");
     }
 
-    static Value HingeRecord(Value assign, (byte[] Place, byte[] Asce17, byte[] Asce13, byte[] Fema, byte[] Caltrans) bytes, bool placed, string frame)
+    Value HingeRecord(Value assign, (byte[] Place, byte[] Asce17, byte[] Asce13, byte[] Fema, byte[] Caltrans) bytes, bool placed, string frame)
     {
         var own = assign.Field("Hinge");
+        // SAP2000 24 and older keep no hinge of its own for a frame that has none: it starts as the shipped file's.
+        if (own?.Items is null) own = ShapesHinges().Select(a => a.Field("Hinge")).FirstOrDefault(h => h?.Items is { Count: 5 });
         if (own?.Items is not { Count: 5 } || own.Class != "S_Hinge") throw NoTemplate($"frame {frame}'s own hinge");
         var made = Clone(own);
         if (!placed) BinaryPrimitives.WriteDoubleLittleEndian(bytes.Place.AsSpan(48), BinaryPrimitives.ReadInt32LittleEndian(bytes.Place.AsSpan(36)) == 2 ? BinaryPrimitives.ReadDoubleLittleEndian(bytes.Place.AsSpan(48)) : 1);
@@ -127,7 +129,7 @@ public sealed partial class SdbEdits
         s.WriteByte(1); s.WriteByte(11); s.Write("S_HingeProp"u8); s.Write(BitConverter.GetBytes(3));
         s.WriteByte(0); // the name, set below
         s.Write(bytes);
-        var made = Model.Layouts.ReadRecord(s.ToArray(), Model.Version);
+        var made = Model.Layouts.ReadRecord(s.ToArray(), ProvenVersion);
         SetText(made.Field("Name")!, name);
         return made;
     }

@@ -14,8 +14,8 @@ namespace CsiProMax.Assistant.Tools;
 internal sealed class MadeTables
 {
     private readonly object _lock = new();
-    private readonly Dictionary<string, (TableData Data, string Said)> _made = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, TableData> _own = new(StringComparer.Ordinal); // the program's own, read before the pack they belong to
+    private readonly Dictionary<string, (Kept Data, string Said)> _made = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Kept> _own = new(StringComparer.Ordinal); // the program's own, read before the pack they belong to
     private HashSet<string>? _shown;      // the tables of the pack shown last; null before one is
     private Thread? _cuts;
     private volatile bool _stop;
@@ -23,11 +23,22 @@ internal sealed class MadeTables
     /// <summary>What a table made from the files says of itself.</summary>
     internal static string Said(CsiProgram program) => $"not proven yet (made from {program.Name}'s result files; its own table comes next)";
 
+    /// <summary>A table kept: its rows as <see cref="PackRows"/> holds them, which each pack it goes into stands on too, so it is in the memory once.</summary>
+    private sealed record Kept(IReadOnlyList<string> Fields, System.Text.Json.JsonElement Rows)
+    {
+        public static Kept Of(TableData t) => new(t.Fields, PackRows.Held(t.Rows, int.MaxValue));
+    }
+
+    private static JsonObject Json(string name, Kept data, string? said) => new()
+    {
+        ["name"] = name, ["said"] = said, ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = JsonArray.Create(data.Rows),
+    };
+
     /// <summary>A table as a pack holds it.</summary>
     internal static JsonObject Json(string name, TableData data, string? said) => new()
     {
         ["name"] = name, ["said"] = said,
-        ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = new JsonArray(data.Rows.Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+        ["fields"] = new JsonArray(data.Fields.Select(f => (JsonNode)f).ToArray()), ["rows"] = PackRows.Of(data.Rows),
     };
 
     /// <summary>The pack about to be shown, with the tables made so far that it does not have.</summary>
@@ -53,8 +64,8 @@ internal sealed class MadeTables
             var more = new JsonObject();
             foreach (var (name, data) in tables)
             {
-                _made[name] = (data, said);
-                if (_shown?.Add(name) == true) more[name] = Json(name, data, said);
+                _made[name] = (Kept.Of(data), said);
+                if (_shown?.Add(name) == true) more[name] = Json(name, _made[name].Data, said);
             }
             return more.Count > 0 ? more : null;
         }
@@ -68,8 +79,8 @@ internal sealed class MadeTables
             var more = new JsonObject();
             foreach (var (name, data) in tables)
             {
-                _own[name] = data;
-                if (_shown?.Add(name) == true) more[name] = Json(name, data, null);
+                _own[name] = Kept.Of(data);
+                if (_shown?.Add(name) == true) more[name] = Json(name, _own[name], null);
             }
             return more.Count > 0 ? more : null;
         }
@@ -82,7 +93,7 @@ internal sealed class MadeTables
         lock (_lock)
         {
             foreach (var (name, t) in pack["tables"] as JsonObject ?? [])
-                if (t?["said"]?.ToString() is { } said && t["rows"] is JsonArray rows) _made.TryAdd(name, (new(Texts(t["fields"]), rows.Select(r => Texts(r).ToArray()).ToList()), said));
+                if (t?["said"]?.ToString() is { } said && t["rows"] is JsonArray rows) _made.TryAdd(name, (new(Texts(t["fields"]), System.Text.Json.JsonSerializer.SerializeToElement(rows)), said));
         }
         Into(pack);
     }
@@ -149,53 +160,67 @@ internal sealed class MadeTables
 
     /// <summary>
     /// The made tables held against the program's own once those are read, a line for each: how many values are the same. A value is the same within
-    /// what the table shows (two decimals; a combination's parts are each rounded before they are added).
+    /// what the table shows (two decimals; a combination's parts are each rounded before they are added). <paramref name="but"/>: those held against it already.
     /// </summary>
-    internal List<string> Against(JsonObject own, CsiProgram program)
+    internal List<string> Against(JsonObject own, CsiProgram program, IReadOnlySet<string>? but = null)
     {
         var said = new List<string>();
         lock (_lock)
             foreach (var (name, t) in _made)
-            {
-                if (own[name] is not JsonObject table || table["said"] is not null || table["rows"] is not JsonArray rows) continue;
-                var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
-                var mine = t.Data.Fields.ToList();
-                var first = mine.FindIndex(f => f is "P" or "FX" or "GlobalFX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX" or "U1" or "UX" or "Static" or "DampRatio" or "Pressure");
-                var forces = first >= 0 && mine[first] is "P" or "FX" or "GlobalFX" or "F1";
-                // a model without steps has no columns for them in the program's table
-                var at = mine.Select(f => fields.IndexOf(f)).ToList();
-                int oc = mine.IndexOf("CaseType");
-                if (first < 0) continue;
-                if (at.Skip(first).Any(i => i < 0)) { said.Add($"{name}: other columns ({string.Join(" ", fields)})"); continue; }
-                string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(i => mine[i] == "Station" ? StepRows.Place(v(i)) : v(i)));
-                var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
-                foreach (var r in t.Data.Rows) by.TryAdd(Key(i => r[i]), r);
-                int values = 0, same = 0, absent = 0; string? odd = null; var others = 0;
-                foreach (var row in rows)
-                {
-                    if (row is not JsonArray r) continue;
-                    string Own(int i) => i < 0 || at[i] < 0 || at[i] >= r.Count ? "" : r[at[i]]?.ToString() ?? "";
-                    if (!by.Remove(Key(Own), out var m)) { absent++; continue; }
-                    static double N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
-                    var most = Enumerable.Range(first, mine.Count - first).Max(i => Math.Abs(N(Own(i))));
-                    var close = (Own(oc) == "Combination" ? 0.02 : 0.0051) + (name == EarlyStrips.Name ? EarlyStrips.Rough : 1e-9) * most;
-                    for (var i = first; i < mine.Count; i++)
-                    {
-                        if (Own(i).Length == 0) continue;
-                        double a = N(m[i]), b = N(Own(i));
-                        if (!forces && (mine[i] is "Label" or "X" or "Y" or "Z" || mine[i].StartsWith("Max Loc", StringComparison.Ordinal))) continue; // which of several joints alike is named
-                        if (mine[i].StartsWith("DirCos", StringComparison.Ordinal)) continue; // a solid's directions: either way along a line, and any way where two values are one
-                        if (mine[i] == "Ratio" && (m[i].Length == 0 || b > 1e6)) continue; // over nothing
-                        values++;
-                        if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
-                        // the others are shown to digits of their own, a stiffness and a ratio over values that are
-                        var near = mine[i] == "SAngle" ? 1e-4 : name is EarlySolids.Strains or EarlySolids.Stresses or EarlyPlanes.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, name == EarlyPlanes.Stresses ? 4 : 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
-                        if (Math.Abs(a - b) <= near) same++; else if (others++ < 6) odd += (odd is null ? "" : "; ") + $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
-                    }
-                }
-                said.Add($"{name}: {same:N0} of {values:N0} values made from the files are {program.Name}'s own; {absent:N0} rows only in {program.Name}'s table, {by.Count:N0} only in the made one{(odd is null ? "" : $"; first other value: {odd}")}");
-            }
+                if (own[name] is JsonObject table && table["said"] is null && table["rows"] is JsonArray rows && !(but?.Contains(name) == true) && Compare(name, t.Data, table, rows, program) is { } got) said.Add(got.Line);
         return said;
+    }
+
+    /// <summary>A table made so far, its rows as the program's own come; null when it was not made.</summary>
+    internal TableData? Made(string name)
+    {
+        Kept t;
+        lock (_lock) { if (!_made.TryGetValue(name, out var held)) return null; t = held.Data; }
+        return new TableData(t.Fields, PackRows.Texts(JsonArray.Create(t.Rows)));
+    }
+
+    /// <summary>Some rows made here held against the program's own of the same load cases: whether every value is the same and no row is missing on either side.</summary>
+    internal static (bool Same, int Values, string Line) Proof(string name, TableData mine, TableData own, CsiProgram program) =>
+        Json(name, own, null) is var table && Compare(name, Kept.Of(mine), table, table["rows"]!.AsArray(), program) is { } got ? got : (false, 0, $"{name}: not known how to compare it");
+
+    private static (bool Same, int Values, string Line)? Compare(string name, Kept data, JsonObject table, JsonArray rows, CsiProgram program)
+    {
+        var fields = (table["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
+        var mine = data.Fields.ToList();
+        var first = mine.FindIndex(f => f is "P" or "FX" or "GlobalFX" or "F1" or "S11" or "E11" or "Period" or "Drift" or "Max Drift" or "Maximum" or "ShearX" or "U1" or "UX" or "Static" or "DampRatio" or "Pressure");
+        var forces = first >= 0 && mine[first] is "P" or "FX" or "GlobalFX" or "F1";
+        // a model without steps has no columns for them in the program's table
+        var at = mine.Select(f => fields.IndexOf(f)).ToList();
+        int oc = mine.IndexOf("CaseType");
+        if (first < 0) return null;
+        if (at.Skip(first).Any(i => i < 0)) return (false, 0, $"{name}: other columns ({string.Join(" ", fields)})");
+        string Key(Func<int, string> v) => string.Join("\u0001", Enumerable.Range(0, first).Where(i => i != oc).Select(i => mine[i] == "Station" ? StepRows.Place(v(i)) : v(i)));
+        var by = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var r in PackRows.Each(JsonArray.Create(data.Rows))) by.TryAdd(Key(i => r[i]), r);
+        int values = 0, same = 0, absent = 0; string? odd = null; var others = 0;
+        foreach (var r in PackRows.Each(rows))
+        {
+            string Own(int i) => i < 0 || at[i] < 0 || at[i] >= r.Length ? "" : r[at[i]];
+            if (!by.Remove(Key(Own), out var m)) { absent++; continue; }
+            static double N(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) ? x : 0;
+            var most = Enumerable.Range(first, mine.Count - first).Max(i => Math.Abs(N(Own(i))));
+            var close = (Own(oc) == "Combination" ? 0.02 : 0.0051) + (name == EarlyStrips.Name ? EarlyStrips.Rough : 1e-9) * most;
+            for (var i = first; i < mine.Count; i++)
+            {
+                if (Own(i).Length == 0) continue;
+                double a = N(m[i]), b = N(Own(i));
+                if (!forces && (mine[i] is "Label" or "X" or "Y" or "Z" || mine[i].StartsWith("Max Loc", StringComparison.Ordinal))) continue; // which of several joints alike is named
+                if (mine[i].StartsWith("DirCos", StringComparison.Ordinal)) continue; // a solid's directions: either way along a line, and any way where two values are one
+                if (mine[i] == "Ratio" && (m[i].Length == 0 || b > 1e6)) continue; // over nothing
+                values++;
+                if (name == EarlyStrips.Name && mine[i] is "CutWidth" or "GlobalX" or "GlobalY" or "GlobalZ" && Math.Abs(a - b) <= 1e-5 * Math.Abs(b) + StepRows.LastDigit(Own(i))) { same++; continue; } // a place, not a force
+                // the others are shown to digits of their own, a stiffness and a ratio over values that are
+                var near = mine[i] == "SAngle" ? 1e-4 : name is EarlySolids.Strains or EarlySolids.Stresses or EarlyPlanes.Stresses ? (name == EarlySolids.Strains ? 1e-12 : 1e-6) + (b == 0 ? 0 : StepRows.LastDigit(Own(i))) + 1e-6 * Enumerable.Range(first, name == EarlyPlanes.Stresses ? 4 : 6).Max(k => Math.Abs(N(Own(k)))) : forces ? close + 2e-6 * Math.Abs(b) : mine[i] == "Ratio" ? 2e-3 * Math.Abs(b) + 1.1e-3 : 1e-5 * Math.Abs(b) + 1.1 * Digit(Own(i));
+                if (name == "Story Stiffness" && mine[i].StartsWith("Shear", StringComparison.Ordinal)) near += 1e-3; // a shear of nothing: 0 here, 4.166E-05 in ETABS's own table // ETABS itself
+                    if (Math.Abs(a - b) <= near) same++; else if (others++ < 6) odd += (odd is null ? "" : "; ") + $"{string.Join(" ", m.Take(first).Where(x => x.Length > 0))} {mine[i]}: {m[i]}, {program.Name} {Own(i)}";
+            }
+        }
+        return (same == values && absent == 0 && by.Count == 0, values, $"{name}: {same:N0} of {values:N0} values made from the files are {program.Name}'s own; {absent:N0} rows only in {program.Name}'s table, {by.Count:N0} only in the made one{(odd is null ? "" : $"; first other value: {odd}")}");
         // one of the last digit shown; the program gives small ones in powers of ten
         static double Digit(string v) => v.IndexOf('E') is > 0 and var e && int.TryParse(v[(e + 1)..], out var p) ? Math.Pow(10, Math.Min(p - Math.Max(0, e - v.IndexOf('.') - 1) * (v.Contains('.') ? 1 : 0), -6)) is var d ? Math.Max(d, 1e-6) : 1 : v.IndexOf('.') is >= 0 and var dot ? Math.Pow(10, -Math.Max(3, v.Length - dot - 1)) : 1e-3;
     }

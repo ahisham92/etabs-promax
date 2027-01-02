@@ -26,9 +26,7 @@ public sealed partial class EdbEdits
         if (record is not null && !replace) throw Refused($"a second function named {name}");
         if (record is null)
         {
-            var template = functions.LastOrDefault(f => Is(f, "Function", 13) && f.Items![FuncTypeField].Number == type && f.Items[FuncCodeField].Number == UserSpectrum
-                && f.Items[FPairs].Items is { Count: > 0 } list && list.All(p => Is(p, "TimeValuePair", 2)))
-                ?? throw NoTemplate($"a user function of type {type} of format 13 with its points");
+            var template = UserFunction(functions, type);
             record = Fresh(template);
             SetText(record.Field("Name")!, name);
             functions.Add(record);
@@ -45,6 +43,13 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>The user function a new one of its type is copied from: the model's own, else the UnifRS or UnifTH every new ETABS model has
+    /// (an older model whose user functions were all deleted could take no spectrum, 2027-01-02).</summary>
+    Value UserFunction(List<Value> functions, int type) =>
+        functions.LastOrDefault(f => Is(f, "Function", 13) && f.Items![FuncTypeField].Number == type && f.Items[FuncCodeField].Number == UserSpectrum
+            && f.Items[FPairs].Items is { Count: > 0 } list && list.All(p => Is(p, "TimeValuePair", 2)))
+        ?? (TakesSeeds && type is (SpectrumFunction or HistoryFunction) ? SeedRecord("Function@13", $"user-{type}") : throw NoTemplate($"a user function of type {type} of format 13 with its points"));
+
     /// <summary>Adds (or sets anew) a generated time history or a code spectrum from its table's values (EtabsFunctionRecords: ETABS 23.2's
     /// saves I03, I04 and FN1 to FN4). It starts from the model's own user function of that type, so nothing of the code it was before stays, and has
     /// no points, as in ETABS's saves: ETABS works the curve out. Any other value of the table is refused by its name.</summary>
@@ -55,9 +60,7 @@ public sealed partial class EdbEdits
         var record = functions.FirstOrDefault(f => f.Field("Name")?.Text == name);
         if (record is not null && !replace) throw Refused($"a second function named {name}");
         if (record is not null && (!Is(record, "Function", 13) || record.Items![FuncTypeField].Number != shape.Type)) throw Refused($"{name} as another kind of function");
-        var template = functions.LastOrDefault(f => Is(f, "Function", 13) && f.Items![FuncTypeField].Number == shape.Type && f.Items[FuncCodeField].Number == UserSpectrum
-            && f.Items[FPairs].Items is { Count: > 0 } list && list.All(p => Is(p, "TimeValuePair", 2)))
-            ?? throw NoTemplate($"a user function of type {shape.Type} of format 13 with its points");
+        var template = UserFunction(functions, shape.Type);
         double damping = 0;
         if (shape.Type == SpectrumFunction && !double.TryParse(v.GetValueOrDefault("DampRatio"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out damping))
             throw Refused($"function {name} without a number for DampRatio");

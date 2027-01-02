@@ -156,7 +156,7 @@ static class SapRecords
             if (b.Count > a.Count) yield return $"{what} has {b.Count - a.Count} more in the file";
         }
         foreach (var set in asked.Sets)
-            if (got.Sets.Find(x => x.Kind == set.Kind && x.Name == set.Name)?.Text != set.Text) yield return $"{set.Kind.What} {set.Name} came back otherwise";
+            if (got.Sets.Find(x => x.Kind == set.Kind && x.Name == set.Name) is not { } readSet || !set.HeldBy(readSet)) yield return $"{set.Kind.What} {set.Name} came back otherwise";
         if (got.Sets.Count > asked.Sets.Count) yield return $"the file has {got.Sets.Count - asked.Sets.Count} more named sets";
         if (asked.AdvancedText != got.AdvancedText) yield return "the nonprismatic parameters of the frames came back otherwise";
         if (asked.TargetText != got.TargetText) yield return "the steel design targets came back otherwise";

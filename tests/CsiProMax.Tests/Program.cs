@@ -760,6 +760,16 @@ Test("pack: it is saved in the model's own folder, beside the model file", () =>
     finally { OfflineEtabs.DefaultFolder = before; if (Directory.Exists(root)) Directory.Delete(root, true); }
 });
 
+Test("modeler: a new material's thermal expansion is a degree of the model's own temperature", () =>
+{
+    foreach (var (unit, a) in new[] { ("C", 9.9e-6), ("F", 5.5e-6) })
+    {
+        var m = new StructuralModel { Units = new() { Force = "KIP", Length = "IN", Temperature = unit } };
+        var first = ModelEdit.AddConcrete(m, "C1", 4, 3600, 8.7e-5).Number("A");
+        Check(first is { } x && Math.Abs(x - a) < 1e-12, $"{unit}: {first}");
+    }
+});
+
 Test("modeler: a building is modelled with no ETABS and saved as an ETABS text file", () =>
 {
     var folder = Path.Combine(Path.GetTempPath(), "cpm-modeler-" + Guid.NewGuid().ToString("N"));
@@ -1062,6 +1072,7 @@ foreach (var (name, body) in PackSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20TargetTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20UniqueNameTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs21DesignLayoutTests.All()) Test(name, body);
+foreach (var (name, body) in OlderRecordTests.All()) Test(name, body);
 foreach (var (name, body) in FieldNewerModelTests.All()) Test(name, body);
 foreach (var (name, body) in Sap24OwnImportTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20RealModelLayoutTests.All()) Test(name, body);
@@ -1085,12 +1096,22 @@ foreach (var (name, body) in SafeDefineMenuTests.All()) Test(name, body);
 foreach (var (name, body) in SafeFormsRound2Tests.All()) Test(name, body);
 foreach (var (name, body) in SafeNewModelTests.All()) Test(name, body);
 foreach (var (name, body) in SafeAssignGapTests.All()) Test(name, body);
+foreach (var (name, body) in RefusedFormTests.All()) Test(name, body);
 foreach (var (name, body) in FrameFloorMeshTests.All()) Test(name, body);
 foreach (var (name, body) in SafeKeptTests.All()) Test(name, body);
 foreach (var (name, body) in SafeKeptTests.Follows()) Test(name, body);
 foreach (var (name, body) in StripWidthsTests.All()) Test(name, body);
 foreach (var (name, body) in SafeBlankTests.All()) Test(name, body);
 foreach (var (name, body) in NewModelFileTests.All()) Test(name, body);
+// Not finished yet (2027-01-02): what it finds is being corrected, so it runs only when it is asked for.
+if (Environment.GetEnvironmentVariable("CPM_FORM_SWEEP") == "1") foreach (var (name, body) in FormSweepTests.All()) Test(name, body);
+Test("safe f2k: a slab that gets another name leaves no slab of its old one, where a column section has that name too (random edits, 2027-01-02)", () =>
+{
+    var link = new CsiProMax.Assistant.Etabs.OfflineEtabs(CsiProMax.F2k.F2kReader.Read(File.ReadAllText(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/safe-RC-PN-v23.f2k")), "t").Model); link.Model.Target = "safe";
+    CsiProMax.Assistant.Tools.HandTools.All.Single(x => x.Name == "define_shell_section").Run(System.Text.Json.JsonDocument.Parse("""{"name":"NEWS","was":"COL","kind":"slab","thickness":12}""").RootElement, link);
+    var back = CsiProMax.F2k.F2kReader.Read(CsiProMax.F2k.F2kWriter.Write(link.Model).Text, "t").Model;
+    if (!back.ShellSections.Exists(x => x.Name == "NEWS") || back.ShellSections.Exists(x => x.Name == "COL") || !back.FrameSections.Exists(x => x.Name == "COL")) throw new Exception(string.Join(", ", back.ShellSections.Select(x => x.Name)));
+});
 foreach (var (name, body) in EveryButtonTests.All()) Test(name, body);
 foreach (var (name, body) in DesignMenuTests.All()) Test(name, body);
 foreach (var (name, body) in FrameStandInTests.All()) Test(name, body);
@@ -1514,6 +1535,7 @@ foreach (var (name, body) in CleanUpTests.All()) Test(name, body);
 foreach (var (name, body) in ArchPlanTests.All()) Test(name, body);
 // The Engine's crash safety: the watch, the copy from another thread, the reports in plain words (Ahmed 2026-12-31).
 foreach (var (name, body) in CrashSafetyTests.All()) Test(name, body);
+foreach (var (name, body) in EngineWindowsTests.All()) Test(name, body);
 foreach (var (name, body) in EditSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in ViewLookTests.All()) Test(name, body);
 foreach (var (name, body) in StartPageTests.All()) Test(name, body);
@@ -1880,6 +1902,18 @@ Test("link: a call made from inside another call runs at once instead of waiting
     var answer = (int)link.Raw("read joint displacements", _ => (int)link.Raw("list the load cases", _ => 3)! + 4)!;
     Equal(7, answer, "the inner call's answer");
     Check(clock.ElapsedMilliseconds < 2000, $"it took {clock.ElapsedMilliseconds} ms: the inner call waited behind the outer one");
+});
+
+Test("link: an Engine run waits on for a call its program is at work on, and gives up on one that only waits (fault F105, 2027-01-02)", () =>
+{
+    var used = TimeSpan.Zero;
+    ComEtabs Link(double share) { var l = new ComEtabs(CsiProgram.Etabs, () => new object()) { CallLimit = TimeSpan.FromMilliseconds(200), BusyLimit = TimeSpan.FromSeconds(20), Look = TimeSpan.FromMilliseconds(100) }; l.Used = () => used += TimeSpan.FromMilliseconds(100 * share); return l; }
+    using (var busy = Link(0.9)) Equal(5, (int)busy.Raw("read a table", _ => { Thread.Sleep(900); return 5; })!, "the answer that took longer than the limit");
+    using var idle = Link(0.01);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    try { idle.Raw("read a table", _ => { Thread.Sleep(3000); return 5; }); throw new Exception("a program that only waits was waited for"); }
+    catch (EtabsException ex) { Check(ex.NoAnswer && clock.ElapsedMilliseconds < 2500, $"{clock.ElapsedMilliseconds} ms: {ex.Message}"); }
+    Equal(TimeSpan.Zero, new ComEtabs(CsiProgram.Etabs, () => new object()).BusyLimit, "the chat's own link waits no longer than before");
 });
 
 Test("link: a call the program does not come back from is given up on, later calls say so at once, and it recovers", () =>

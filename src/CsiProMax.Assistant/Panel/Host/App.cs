@@ -70,6 +70,8 @@ public static class App
         Dispatcher = new EtabsDispatcher();
         Dispatcher.Initialize(Etabs);
         Host.ModelWatch.Start(link);
+        // A Run that waited for its turn reads the model on the window's thread, as one started at once does.
+        CsiProMax.Assistant.Tools.EngineRun.OnWindow = work => _ = Dispatcher.InvokeAsync(_ => { work(); return true; });
         DropForeignHistory();
         var registry = ToolRegistry.CreateDefault(Modeler, link.Program);
         Bridge = new BridgeServer(registry, Dispatcher, () => ETABSYear);
@@ -97,7 +99,7 @@ public static class App
         // Tools > CSI ProMax kept in every CSI program while CSI ProMax is closed, too (MenuKeeper, keep-plugins.ps1).
         _ = Task.Run(CsiProMax.Assistant.MenuKeeper.Ensure);
         // The team's learned tools: published from here and received from the others, every hour (Tools/TeamLibrary).
-        try { if (!Demo) TeamLibrary.Start(token); } catch (Exception) { /* team_library says what is wrong when asked */ }
+        try { if (!Demo && AiMode.On) TeamLibrary.Start(token); } catch (Exception) { /* team_library says what is wrong when asked */ }
         RunningCall.Version = Updater.CurrentText;
         RunningCall.Enabled = true;
         _ = Task.Run(() => { foreach (var line in RunningCall.Recover()) ActivityLog.Note("etabs_closed_during", line); });
@@ -181,7 +183,8 @@ public static class App
         // settings yet, or was open, when CSI ProMax was installed). What it did goes in the activity log.
         try
         {
-            foreach (var entry in CsiProMax.Assistant.ToolsMenu.Repair().Where(e => e.State is not CsiProMax.Assistant.ToolsMenu.State.Already))
+            // Without the AI it is the Engine alone: nothing is added (MenuKeeper takes out what is there).
+            if (AiMode.Saved()) foreach (var entry in CsiProMax.Assistant.ToolsMenu.Repair().Where(e => e.State is not CsiProMax.Assistant.ToolsMenu.State.Already))
                 ActivityLog.Note("tools_menu", entry.Says);
         }
         catch (Exception) { /* Help > Tools menu says what is wrong when asked */ }

@@ -119,6 +119,13 @@ static class SolverResultsTests
             Check(Math.Abs(modes[1].Period - 0.192043) < 1e-6 && modes[1].Frequency == 1 / modes[1].Period, "the second mode as the program's Modal Periods give it");
             var r = run.JointResults("React", "DEAD");
             Check(r[0].V1 == 1000 && r[0].V6 == 1005 && r[2].V1 == 0, "reactions");
+            // A shape the table rounds to 0.001 gets its digits back; one of another run, or a joint the run does not know, leaves the table as it is.
+            var table = new Dictionary<string, double[]> { ["A"] = [0, 0, 0], ["B"] = [-0.002, 0.002, 0] };
+            string? Name(string k) => k == "A" ? "1" : "2";
+            var full = SolverModeShape.Of(model, "DEAD", 1, table, Name);
+            Check(full is not null && Math.Abs(full["B"][1] / full["B"][0] + 1.5) < 1e-12, "the shape's own digits");
+            Check(SolverModeShape.Of(model, "DEAD", 1, new Dictionary<string, double[]> { ["A"] = [0, 0, 0], ["B"] = [-0.002, -0.005, 0] }, Name) is null && SolverModeShape.Of(model, "DEAD", 1, table, _ => "9") is null
+                && SolverModeShape.Of(Path.Combine(Path.GetTempPath(), "gone.EDB"), "DEAD", 1, table, Name) is null, "another run's digits are taken");
         });
 
         yield return ("solver files: an unknown database version, a short step or a missing joint is refused, never half read", () =>

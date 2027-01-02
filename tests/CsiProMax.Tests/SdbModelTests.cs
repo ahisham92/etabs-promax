@@ -270,14 +270,24 @@ static class SdbModelTests
             model.Items.Add(new Value { Kind = Kind.Record, Name = "ConcretePreferences", Class = "S_ConcretePreferences", Format = 17, Items = [Txt("ACI 318-19", "Code"), Raw(new byte[1093])] });
             model.Items.Add(new Value { Kind = Kind.Group, Items = [new Value { Kind = Kind.Present, Items = [List("ConcreteOverwrites", Rec("S_ConcreteData", 12, 1, null, (0, Raw(o))))] }] });
             var plot = new byte[107];
+            BitConverter.GetBytes(1).CopyTo(plot, 8);
             BitConverter.GetBytes(2).CopyTo(plot, 20);
-            model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("PF2", "Name")), (1, Raw(plot)))));
+            // An older file's has another tail, and one of a joint (type 3) is no energy though its component is 1 (2027-01-02).
+            var joint = plot[..56];
+            BitConverter.GetBytes(3).CopyTo(joint, 8);
+            BitConverter.GetBytes(1).CopyTo(joint, 12);
+            BitConverter.GetBytes(1).CopyTo(joint, 20);
+            BitConverter.GetBytes(1).CopyTo(joint, 24);
+            model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("PF2", "Name")), (1, Raw(plot))),
+                Rec("TIMEFUNCTIONARRAY", 2, 4, null, (0, Txt("OLD", "Name")), (1, Raw(plot[..56])), (3, Raw(new byte[10]))), Rec("TIMEFUNCTIONARRAY", 2, 4, null, (0, Txt("Joint7", "Name")), (1, Raw(joint)), (3, Raw(new byte[10])))));
             var result = SdbModel.S2k(model, "SAP2000", "26.3.0");
             var t = CsiTableText.Parse(result.Text);
             Check(Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "C1"), ("AutoSelect", "BEAM")) && Has(t, "FRAME SECTION ASSIGNMENTS", ("Frame", "B1"), ("AutoSelect", "N.A.")), "a frame's auto select list, N.A. for none");
             Check(Has(t, "FRAME SECTION PROPERTIES 04 - AUTO SELECT", ("ListName", "BEAM"), ("SectionName", "COL")), "the list's sections");
             Check(Has(t, "OVERWRITES - CONCRETE DESIGN - ACI 318-19", ("Frame", "B1"), ("DesignSect", "COL"), ("FrameType", "Sway Special"), ("RLLF", "0.6"), ("XLMajor", "0"), ("DsMinor", "0")), "an overwrite: set values are kept as minus themselves");
             Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "PF2"), ("Component", "Kinetic")), "a plot function's component");
+            Check(Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "OLD"), ("Type", "Energy"), ("Component", "Kinetic")), "an older file's plot function");
+            Check(t["FUNCTION - PLOT FUNCTIONS"].Count == 3 && Has(t, "FUNCTION - PLOT FUNCTIONS", ("PlotFunc", "Joint7"), ("Type", "Joint"), ("Component", "RelDispU1"), ("Mode", "All")), "a joint's plot function");
 
             // A General section with I23, centre of gravity offsets and eccentricities, and a wind pattern (sap-vars x001, x008).
             model = Model();
@@ -305,6 +315,7 @@ static class SdbModelTests
             model.Items.Add(List("WaveCharacteristics", Rec("S_WaveCharacteristics", 1, 15, null, (0, Byte(1)), (1, Txt("Default", "Name")), (2, Dbl(0.9)), (3, Int(1)),
                 (4, Dbl(18, "WaveHeight")), (5, Dbl(45, "WaterDepth")), (6, Dbl(12, "WavePeriod")), (7, Int(2)), (8, Int(1)), (9, Int(5)))));
             var plot = new byte[107];
+            BitConverter.GetBytes(1).CopyTo(plot, 8);
             BitConverter.GetBytes(1).CopyTo(plot, 20);
             model.Items.Add(List("TimeFunctions", Rec("TIMEFUNCTIONARRAY", 3, 2, null, (0, Txt("Input Energy", "Name")), (1, Raw(plot)))));
             var t = CsiTableText.Parse(SdbModel.S2k(model, "SAP2000", "26.3.0").Text);
