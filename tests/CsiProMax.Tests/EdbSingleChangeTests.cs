@@ -42,20 +42,23 @@ static class EdbSingleChangeTests
         for (var s = 1; s <= file.File.Sections!.Length; s++) _ = file.Section(s);
         file.Write(To("1-nothing-changed"));
         static string[] Real(StructuralModel m) => [m.Stories.Last(s => s.Height > 0).Name];
-        var concrete = ("define_material", (Func<StructuralModel, object>)(_ => new { name = "E-CON", fc = 30000, elastic_modulus = 3e7, unit_weight = 25 }));
+        // The same sizes and strengths in every file, whatever its units: 600 x 600 mm, 30 MPa (the PC's question, 2027-01-02).
+        static double L(StructuralModel m, double metres) => metres / ModelUnits.LengthM(m.Units.Length)!.Value;
+        static double F(StructuralModel m, double kn, int perLength) => kn / ModelUnits.ForceKn(m.Units.Force)!.Value * Math.Pow(ModelUnits.LengthM(m.Units.Length)!.Value, perLength);
+        var concrete = ("define_material", (Func<StructuralModel, object>)(m => new { name = "E-CON", fc = F(m, 30000, 2), elastic_modulus = F(m, 3e7, 2), unit_weight = F(m, 25, 3) }));
         var refused = new List<string>();
         var singles = new (string, (string Tool, Func<StructuralModel, object> Args)[])[]
         {
-            ("2-column", [("add_columns", m => new { points = new[] { new[] { 50.0, 50.0 } }, stories = Real(m), section = m.FrameSections[0].Name })]),
-            ("3-beam", [("add_beams", m => new { lines = new[] { new[] { 50.0, 50.0, 56.0, 50.0 } }, stories = Real(m), section = m.FrameSections[0].Name })]),
+            ("2-column", [("add_columns", m => new { points = new[] { new[] { L(m, 50.0), L(m, 50.0) } }, stories = Real(m), section = m.FrameSections[0].Name })]),
+            ("3-beam", [("add_beams", m => new { lines = new[] { new[] { L(m, 50.0), L(m, 50.0), L(m, 56.0), L(m, 50.0) } }, stories = Real(m), section = m.FrameSections[0].Name })]),
             ("4-pattern", [("define_load_pattern", _ => new { name = "CPM-SDL", type = "Super Dead", self_weight = 0 })]),
-            ("5-slab", [concrete, ("define_shell_type", _ => Shell("E-SLAB", "slab", "Slab", "ShellThin", "E-CON", 200)),
-                ("add_slabs", m => new { outlines = new[] { new[] { new[] { 60.0, 50 }, new[] { 66.0, 50 }, new[] { 66.0, 56 }, new[] { 60.0, 56 } } }, stories = Real(m), section = "E-SLAB" })]),
-            ("6-wall", [concrete, ("define_shell_type", _ => Shell("E-WALL", "wall", "", "ShellThin", "E-CON", 250)),
-                ("add_walls", m => new { lines = new[] { new[] { 70.0, 50.0, 76.0, 50.0 } }, stories = Real(m), section = "E-WALL" })]),
-            ("7-sections", [concrete, ("define_frame_section", _ => new { name = "E-COL", kind = "column", depth = 0.6, width = 0.6, material = "E-CON" }),
-                ("define_frame_section", _ => new { name = "E-BM", kind = "beam", depth = 0.7, width = 0.3, material = "E-CON" }),
-                ("define_frame_shape", _ => new { name = "E-TEE", shape = "Concrete Tee", material = "E-CON", dims = new { D = 0.7, B = 1.2, TF = 0.2, TW = 0.3 } })]),
+            ("5-slab", [concrete, ("define_shell_type", m => Shell("E-SLAB", "slab", "Slab", "ShellThin", "E-CON", L(m, 0.2))),
+                ("add_slabs", m => new { outlines = new[] { new[] { new[] { L(m, 60.0), L(m, 50) }, new[] { L(m, 66.0), L(m, 50) }, new[] { L(m, 66.0), L(m, 56) }, new[] { L(m, 60.0), L(m, 56) } } }, stories = Real(m), section = "E-SLAB" })]),
+            ("6-wall", [concrete, ("define_shell_type", m => Shell("E-WALL", "wall", "", "ShellThin", "E-CON", L(m, 0.25))),
+                ("add_walls", m => new { lines = new[] { new[] { L(m, 70.0), L(m, 50.0), L(m, 76.0), L(m, 50.0) } }, stories = Real(m), section = "E-WALL" })]),
+            ("7-sections", [concrete, ("define_frame_section", m => new { name = "E-COL", kind = "column", depth = L(m, 0.6), width = L(m, 0.6), material = "E-CON" }),
+                ("define_frame_section", m => new { name = "E-BM", kind = "beam", depth = L(m, 0.7), width = L(m, 0.3), material = "E-CON" }),
+                ("define_frame_shape", m => new { name = "E-TEE", shape = "Concrete Tee", material = "E-CON", dims = new { D = L(m, 0.7), B = L(m, 1.2), TF = L(m, 0.2), TW = L(m, 0.3) } })]),
         };
         // And all of them in one file, for one look in ETABS a version (Ahmed 2027-01-02).
         foreach (var (what, steps) in singles.Append(("8-all", [.. singles.SelectMany(s => s.Item2).Where(s => s.Tool != "define_material").Prepend(concrete)])))

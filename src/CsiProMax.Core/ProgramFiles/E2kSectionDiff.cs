@@ -26,8 +26,8 @@ public static class E2kSectionDiff
         var results = new List<Result>();
         foreach (var heading in headings ?? want.Keys)
         {
-            var e = (want.GetValueOrDefault(heading) ?? []).Where(line => compared?.Invoke(heading, line) ?? true).ToList();
-            var a = got.GetValueOrDefault(heading) ?? [];
+            var e = Words(want.GetValueOrDefault(heading) ?? []).Where(line => compared?.Invoke(heading, line) ?? true).ToList();
+            var a = Words(got.GetValueOrDefault(heading) ?? []).ToList();
             var left = a.Select(Normal).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
             var missing = new List<string>();
             var matched = 0;
@@ -46,6 +46,17 @@ public static class E2kSectionDiff
             results.Add(new Result(heading, e.Count, matched, missing, extra));
         }
         return results;
+    }
+
+    /// <summary>Design preference lines one word and value each: how many stand on a line is the writer's choice, not the model's (2027-01-02).</summary>
+    static IEnumerable<string> Words(List<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            var t = E2kText.Tokenize(line);
+            if (t.Count < 3 || !t[0].EndsWith("PREFERENCE", StringComparison.Ordinal) || t.Count % 2 == 0) { yield return line; continue; }
+            for (var i = 1; i < t.Count; i += 2) yield return $"{t[0]} {t[i]} {t[i + 1]}";
+        }
     }
 
     /// <summary>The lines under each heading (headings trimmed; a heading met twice adds to the first).</summary>

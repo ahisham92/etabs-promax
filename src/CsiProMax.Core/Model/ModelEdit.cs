@@ -75,7 +75,7 @@ public static class ModelEdit
             Lines =
             [
                 ["TYPE", "\"Concrete\"", "GRADE", E2kText.Quote(name), "WEIGHTPERVOLUME", E2kText.Number(weightPerVolume)],
-                ["SYMTYPE", "\"Isotropic\"", "E", E2kText.Number(elasticModulus), "U", "0.2", "A", "0.0000099"],
+                ["SYMTYPE", "\"Isotropic\"", "E", E2kText.Number(elasticModulus), "U", "0.2", "A", E2kText.Number(9.9e-6 * ModelUnits.TempC(m.Units.Temperature))], // 9.9E-6 a degree Celsius is 5.5E-6 a degree Fahrenheit (2027-01-02)
                 ["FC", E2kText.Number(fc)],
             ],
         };
