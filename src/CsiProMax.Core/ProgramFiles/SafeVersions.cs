@@ -107,12 +107,13 @@ public static class SafeVersions
     {
         var layouts = of ?? RecordLayouts.Shipped(file.Program);
         // Its own number reads it by what the layouts say in general; not when its own lines are to be left out.
-        (int? By, int Not) best = (null, hidden ? int.MaxValue : NotRead());
+        ((int? By, int Not) best, var came) = ((null, hidden ? int.MaxValue : NotRead()), hidden ? -1 : Came());
         if (best.Not == 0) return;
         foreach (var near in known.OrderBy(k => Math.Abs(k - own)))
         {
             file.ReadAs = near;
-            if (NotRead() is var not && not < best.Not) best = (near, not);
+            // As many sections not read: the version that comes furthest in the first of them names what is really not known (a SAP2000 file is one section).
+            if (NotRead() is var not && not < best.Not || not == best.Not && Came() > came) (best, came) = ((near, not), Came());
             if (best.Not == 0) break;
         }
         file.ReadAs = best.By;
@@ -134,6 +135,11 @@ public static class SafeVersions
         file.ReadAs = best.By;
 
         int NotRead() => RecordCoverage.Check(file, layouts).Count(r => !r.Same);
+        int Came()
+        {
+            for (var s = 1; s <= (file.Sections?.Length ?? 1); s++) if (RecordCoverage.Try(file, layouts, s) is (false, var reached)) return reached;
+            return int.MaxValue;
+        }
     }
 
     /// <summary>The layouts of <paramref name="near"/> with the records taken as <paramref name="other"/> has them that make the file

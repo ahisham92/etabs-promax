@@ -378,6 +378,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
+                if (layouts.Stands(GuidLayout(guid), format, version) is { } newest) (own, format) = (own ?? format, newest);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, FileFormat = own, Items = fields });
                 return at;
             }
@@ -472,6 +473,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
+                // An older ETABS file's record, its fields now at ETABS 23.2's places (RecordLayouts.Stands).
+                if (layouts.Stands(cls, format, version) is { } newest && ReferenceEquals(layout, layouts.Of(cls, format, version))) (own, format) = (own ?? format, newest);
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
                 // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
                 if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;

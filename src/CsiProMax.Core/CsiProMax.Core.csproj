@@ -45,6 +45,7 @@
     <EmbeddedResource Include="Seeds/sections-metres-etabs.txt" LogicalName="sections-metres-etabs.txt" />
     <EmbeddedResource Include="Seeds/defaults-etabs.txt" LogicalName="defaults-etabs.txt" />
     <EmbeddedResource Include="Seeds/records-etabs.txt" LogicalName="records-etabs.txt" />
+    <EmbeddedResource Include="Seeds/stands-etabs.txt" LogicalName="stands-etabs.txt" />
     <EmbeddedResource Include="Seeds/layouts-sap2000.txt" LogicalName="layouts-sap2000.txt" />
     <EmbeddedResource Include="Seeds/hinges-sap2000.txt" LogicalName="hinges-sap2000.txt" />
     <EmbeddedResource Include="Seeds/drawn-sap2000.txt" LogicalName="drawn-sap2000.txt" />
