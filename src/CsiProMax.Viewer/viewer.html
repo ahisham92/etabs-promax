@@ -24703,7 +24703,7 @@ async function sapFrameOverwrites(wave) {
   d.querySelectorAll("[data-pd]").forEach(c => c.onchange = () => tick(c.dataset.pd, c.checked));
   const reset = () => { for (const it of items) if (it[2] === "yn") d.querySelector(`[data-k="${it[1]}"]`).value = it[3]; else tick(it[1], true); q(d, "[name=owO][value=replace]").checked = true; };
   q(d, "#owR").onclick = reset;
-  q(d, "#owF").onclick = () => { if (!have) return; for (const it of items) { const v = have[it[1]]; if (it[2] === "yn") { if (v) d.querySelector(`[data-k="${it[1]}"]`).value = v; } else tick(it[1], v === undefined || v === "", v); } };
+  q(d, "#owF").onclick = () => { if (!have) return; for (const it of items) { const v = have[it[1]]; if (it[2] === "yn") { if (v) d.querySelector(`[data-k="${it[1]}"]`).value = v; } else tick(it[1], v === undefined || v === "" || +v === -1, v); } }; // -1 is SAP2000's own word for its default
   return d;
 }
 function hmSapFrameWave() { return sapFrameOverwrites(true); }

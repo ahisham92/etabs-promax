@@ -406,10 +406,13 @@ public static class SourceTables
             var pairs = rows[i].Pairs.ToList();
             foreach (var (k, _) in old!.Pairs)
                 if (@new.Get(k) is null) pairs.RemoveAll(p => p.Key.Equals(k, StringComparison.OrdinalIgnoreCase));
+            // A section given another shape: a size of the new shape that equals one the writer gave the old shape, and the file had no field for, is a
+            // value of the section too. A pipe made a tube lost its flange thickness (one-file test, 2027-01-02).
+            var reshaped = original.Name.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && old.Get("Shape") != @new.Get("Shape");
             foreach (var (k, v) in @new.Pairs)
             {
                 // Only what the change touched: a field the writer gives as it gave it before stays as the original has it.
-                if (old.Get(k) is { } was && Canon(was) == Canon(v)) continue;
+                if (old.Get(k) is { } was && Canon(was) == Canon(v) && !(reshaped && rows[i].Get(k) is null)) continue;
                 // The .sdb's joint has no GlobalX, Y and Z beside its own X, Y and Z: with only the moved ones of them added, its place could
                 // not be read and no end, corner or foot moved to a new place could be saved (edit sweep, 2027-01-01).
                 if (k.StartsWith("Global", StringComparison.OrdinalIgnoreCase) && original.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows[i].Get("GlobalX") is null) continue;

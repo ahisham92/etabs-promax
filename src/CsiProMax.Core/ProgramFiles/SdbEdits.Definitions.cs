@@ -333,7 +333,8 @@ public sealed partial class SdbEdits
         if (!(general.Items ?? []).Select(g => g.Field("GridID")!.Text).SequenceEqual(wanted))
             throw Refused($"a grid line in {system}, whose plan lines are not the ones SAP2000 builds from its grid lines");
         var auto = GridElevations(cs);
-        if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number != 3))
+        // After them the Z ones and those of the general reference lines (axis 4), which stay as they are (a file with both, full test of 0.5.3, 2027-01-02).
+        if (elevations.Count < auto.Length || !elevations.Take(auto.Length).Select(e => e.Field("Name")!.Text).SequenceEqual(auto) || elevations.Skip(auto.Length).Any(e => e.Field("Axis")!.Number is 1 or 2))
             throw Refused($"a grid line in {system}, whose developed elevations are not the ones SAP2000 builds from its grid lines");
         return auto.Length;
     }

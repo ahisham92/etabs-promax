@@ -28,7 +28,9 @@ public static class SectionDesigner
         {
             if (Lines(from, s.Name) is not { Count: > 0 } lines) continue;
             var name = section?.Invoke(s.Name) ?? s.Name;
-            if (made.FrameSections.Find(x => x.Name == name)?.Shape != "SD Section" || Has(made, name)) continue;
+            // SAP2000's tables give a drawn section its values alone, so it was read back as a General one (one-file test, 2027-01-02).
+            if (made.FrameSections.Find(x => x.Name == name) is not { Shape: "SD Section" or "General" } back || Has(made, name) || s.Shape != "SD Section") continue;
+            if (back.Shape == "General") back.Lines = [["MATERIAL", E2kText.Quote(back.Material), "SHAPE", E2kText.Quote("SD Section")], .. back.Lines.Where(l => l.Count > 0 && PropertyDefs.FrameModifiers.Contains(l[0]))];
             if (material is not null)
                 foreach (var l in lines)
                     for (var i = 0; i + 1 < l.Count; i++) if (l[i] is "MATERIAL" or "REBARMATERIAL") l[i + 1] = E2kText.Quote(material(E2kText.Unquote(l[i + 1])));

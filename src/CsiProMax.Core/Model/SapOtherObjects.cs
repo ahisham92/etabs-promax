@@ -616,7 +616,20 @@ public static class SapOtherObjects
         var solids = new List<double[][]>();
         for (var i = 0; i < number; i++)
             solids.Add(RightHanded([.. order.Select(p => at(p, i)), .. order.Select(p => at(p, i + 1))]));
+        if (solids.Exists(Flat)) throw new ArgumentException("The area is extruded in its own plane, so the solids have no volume. Give a distance out of the area's plane.");
         return solids;
+    }
+
+    /// <summary>True for a solid whose eight corners lie in one plane (full test of 0.5.3, 2027-01-02).</summary>
+    static bool Flat(double[][] solid)
+    {
+        double[] D(int a, int b) => [solid[b][0] - solid[a][0], solid[b][1] - solid[a][1], solid[b][2] - solid[a][2]];
+        static double Long(double[] v) => Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        static double[] Cross(double[] a, double[] b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        // Across the first face, between its two diagonals.
+        var n = Cross(D(0, 3), D(1, 2));
+        var size = Long(n);
+        return size < 1e-12 || Enumerable.Range(1, 7).All(k => D(0, k) is var d && Math.Abs(d[0] * n[0] + d[1] * n[1] + d[2] * n[2]) / size <= 1e-6 * Math.Max(1e-3, Long(d)));
     }
 
     /// <summary>

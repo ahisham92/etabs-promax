@@ -943,6 +943,11 @@ public static partial class S2kReader
         foreach (var g in use("FUNCTION - TIME HISTORY - USER").GroupBy(r => S(r, "Name")))
             try { AnalysisDefs.SetFunction(m, new FunctionDef(g.Key, "history", g.Select(r => (D(r, "Time"), D(r, "Value"))).ToList())); }
             catch (ArgumentException ex) { notes.Add(ex.Message); }
+        // The functions a new model starts with (UnifRS, UnifTH...) are the file's own where it has them in other letters (UNIFRS): one function was listed twice, and the one
+        // not in the file could be changed (full test of 0.5.3, 2027-01-02).
+        var named = SapFunctions.Tables.Keys.SelectMany(t => use(t)).Select(r => S(r, "Name")).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in AnalysisDefs.ListFunctions(m).Where(f => !named.Contains(f.Name) && named.Any(n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase))))
+            AnalysisDefs.DeleteFunction(m, f.Name);
     }
 
     private static void Cases(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, List<string> notes)

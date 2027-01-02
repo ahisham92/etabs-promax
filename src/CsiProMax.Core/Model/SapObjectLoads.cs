@@ -95,6 +95,13 @@ public static class SapObjectLoads
                 a.Tables ??= new(StringComparer.OrdinalIgnoreCase);
                 var list = a.Tables.TryGetValue(store, out var l) ? l : a.Tables[store] = [];
                 if (!SapObjectTables.Tables[store].Many) list.Clear();
+                // A joint has one value of a joint pattern: another is added to it, as the form's Add to Existing Values says (one-file test, 2027-01-02).
+                if (store == "Joint Pattern Assignments" && list.Find(x => x.GetValueOrDefault("Pattern") == r.GetValueOrDefault("Pattern")) is { } there
+                    && E2kText.TryNumber(there.GetValueOrDefault("Value"), out var already) && E2kText.TryNumber(r.GetValueOrDefault("Value"), out var more))
+                {
+                    there["Value"] = E2kText.Number(already + more);
+                    continue;
+                }
                 list.Add(r.Where(kv => kv.Value.Length > 0).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal));
             }
             if (a.Tables is { Count: 0 }) a.Tables = null;
