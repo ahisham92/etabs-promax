@@ -4984,7 +4984,7 @@ function sapMarks(p, g, to, T) {
   const w = sapMark(p), D = curDefK && disp.get(res.case), moved = q => { const i = D ? pointAt.get(key(...q)) : undefined, d = i === undefined ? null : D.get(String(i)); return d ? add(q, mul(d, curDefK)) : q; };
   const shown = q => (p.mode !== "elev" || !p.line || onLine(q, p.line)) && etvInLimits({type: "f", a: q, b: q}, p);
   const put = (q, list, ink) => { g.strokeStyle = ink; g.lineWidth = 1 / ((p.R && p.R.d) || window.devicePixelRatio || 1); g.beginPath(); for (const line of list) { const pts = line.map(to); if (pts.some(v => !v[3])) continue; pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); } g.stroke(); };
-  const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diag = [[0, 1, 1], [1, 0, 1], [1, -1, 0]], red = "#ff0000";
+  const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diag = [[0, 1, 1], [1, 0, 1], [1, 0, -1]], red = "#ff0000";
   g.save();
   for (const sp of supports) {
     if (sp.kind !== "other" || p.noTowers && p.noTowers.has(sp.tower) || !shown(sp.p)) continue;
@@ -4992,7 +4992,7 @@ function sapMarks(p, g, to, T) {
     if (h && !h.slice(0, 3).includes("1")) {
       const foot = (k, z, u) => [add(on(unit[k], -u), [0, 0, -z * w]), add(on(unit[k], u), [0, 0, -z * w])];
       list.push([q, on(unit[2], -0.4)]); for (const k of [0, 1]) if (h[5] === "1" || h[k ? 3 : 4] === "1") list.push(foot(k, 0.4, 0.2), foot(k, 0.57, 0.39));
-    } else { unit.forEach((v, k) => { if (h[k] !== "1") list.push([on(v, -0.35), on(v, 0.35)]); }); for (const v of diag) list.push([on(v, -0.35), on(v, 0.35)]); }
+    } else { unit.forEach((v, k) => { if (h[k] !== "1") list.push([on(v, -0.3), on(v, 0.3)]); }); for (const v of diag) list.push([on(v, -0.3), on(v, 0.3)]); }
     put(q, list, T.support);
   }
   for (const pt of sprungJoints()) {
@@ -8167,20 +8167,20 @@ function setMode(p, mode) {
   syncTools(); draw();
 }
 function setStory(name) {
-  let p = panes[active];
-  if (!p || p.mode !== "plan") { const i = panes.findIndex(q => q.mode === "plan"); if (i >= 0) { active = i; p = panes[i]; } else if (p) { p.mode = "plan"; } }
+  let p = panes[active], other = false;
+  if (!p || p.mode !== "plan") { const i = panes.findIndex(q => q.mode === "plan"); if (i >= 0) { active = i; p = panes[i]; } else if (p) { p.mode = "plan"; other = true; } }
   if (!p) return;
-  const same = p.mode === "plan" && p.story;
-  p.story = name; p.sig = ""; p.vis = null; p.cam = {...p.cam, ...planeCam(p)};
+  const same = !other && p.mode === "plan" && p.story;
+  p.story = name; p.sig = ""; p.vis = null; p.cam = {...p.cam, ...planeCam(p), ...(other ? {persp: false} : {})};
   if (!same) p.cam = fitCam(p, p.cam); else { const z = elevationOf(name); if (z !== null) p.cam.target = [p.cam.target[0], p.cam.target[1], z]; }
   syncTools(); draw();
 }
 function setLine(g) {
-  let p = panes[active];
-  if (!p || p.mode !== "elev") { const i = panes.findIndex(q => q.mode === "elev"); if (i >= 0) { active = i; p = panes[i]; } else if (p) p.mode = "elev"; }
+  let p = panes[active]; let other = false; // a window that was in 3-D or in plan is fitted again and loses its perspective, also where it has kept a line of the same direction (2027-01-02)
+  if (!p || p.mode !== "elev") { const i = panes.findIndex(q => q.mode === "elev"); if (i >= 0) { active = i; p = panes[i]; } else if (p) { p.mode = "elev"; other = true; } }
   if (!p) return;
-  const turned = !p.line || p.line.dir !== g.dir || g.devel && p.line.label !== g.label;
-  p.line = g; p.sig = ""; p.vis = null; p.cam = {...p.cam, ...planeCam(p)};
+  const turned = other || !p.line || p.line.dir !== g.dir || g.devel && p.line.label !== g.label;
+  p.line = g; p.sig = ""; p.vis = null; p.cam = {...p.cam, ...planeCam(p), ...(other ? {persp: false} : {})};
   if (turned) p.cam = fitCam(p, p.cam); else { const t = p.cam.target.slice(); t[g.dir === "X" ? 0 : 1] = g.at; p.cam.target = t; }
   syncTools(); draw();
 }
@@ -11237,7 +11237,7 @@ function sapFnWindow() {
     <div style="display:flex;flex-direction:column;gap:8px">${sapBox(`<span id="ptU">Time Range</span>`, "", `<div style="display:grid;grid-template-columns:40px 60px 1fr;gap:5px;align-items:center"><span>From</span><input id="ptF" value="${esc(sapSix(K.from))}"><button type="button" id="ptZ">Reset Defaults</button><span>To</span><input id="ptO" value="${esc(sapSix(K.to))}"></div>`)}${sapBox("Axis Range Override", "", `<div style="display:grid;grid-template-columns:90px 1fr 1fr;gap:4px"><span></span><span>Min</span><span>Max</span><label><input type="checkbox" id="ptH" ${K.hx ? "checked" : ""}> Horizontal</label><input data-r="0" style="width:60px"><input data-r="1" style="width:60px"><label><input type="checkbox" id="ptY" ${K.hy ? "checked" : ""}> Vertical</label><input data-r="2" style="width:60px"><input data-r="3" style="width:60px"></div>`)}${sapBox("Axis Labels", "", `<div style="text-align:center">Horizontal<input id="ptJ" value="${esc(K.lx)}" style="width:100%">Vertical<input id="ptK" value="${esc(K.ly)}" style="width:100%"></div>`)}<label><input type="checkbox" id="ptG" ${K.grid ? "checked" : ""}> Grid Overlay</label>
     <div style="display:flex;justify-content:space-between"><button type="button" id="ptN">Save Named Set...</button><button type="button" id="ptP">Display...</button></div><div><button type="button" id="ptQ">Show Named Set...</button></div></div></div>`, [["Done"]], {width: 560, float: true});
   const el = i => q(d, "#" + i), get = n => K.fs.find(f => f.name === n); let on = "";
-  const hist = () => { const re = K.fs.some(f => f.re) ? new RegExp(K.fs.find(f => f.re).re) : /basereactions/, t = P.tables[sapFnTableRw(re)], i = t ? col(t.fields, "CaseType") : -1, r = i >= 0 ? t.rows.find(x => String(x[caseCol(t.fields)]) === K.case) : null; return !r || /hist/i.test(r[i]); };
+  const hist = () => { const re = K.fs.some(f => f.re) ? new RegExp(K.fs.find(f => f.re).re) : /basereactions/, t = P.tables[sapFnTableRw(re)], i = t ? col(t.fields, "CaseType") : -1, r = i >= 0 ? t.rows.find(x => String(x[caseCol(t.fields)]) === K.case) : null; const k = r ? r[i] : (P.model.case_types || {})[K.case]; return !k || /hist/i.test(k); };
   const show = () => {
     K.ys = K.ys.filter(get); if (K.x && !get(K.x)) K.x = ""; if (!K.ys.includes(on)) on = ""; const f = get(on), w = hist() ? "TIME" : "STEP"; el("ptU").textContent = (w === "TIME" ? "Time" : "Step") + " Range"; el("ptA").innerHTML = K.fs.filter(x => !K.ys.includes(x.name)).map(x => `<option>${esc(x.name)}</option>`).join(""); el("ptV").innerHTML = K.ys.map(n => `<option ${n === on ? "selected" : ""}>${esc(n)}</option>`).join(""); el("ptX").innerHTML = opts([["", w], ...K.fs.map(x => [x.name, x.name])], K.x);
     el("ptL").disabled = el("ptW").disabled = !f; el("ptP").disabled = !K.ys.length; el("ptR").disabled = !el("ptA").selectedOptions.length; d.querySelectorAll("[name=ptT]").forEach(x => { x.disabled = !f; x.checked = f ? x.value === (f.t || "Solid") : x.value === "Solid"; }); el("ptS").disabled = el("ptI").disabled = !f; el("ptS").value = f ? sapSix(f.sf ?? 1) : ""; el("ptI").value = f ? f.ink || sapFnInks[K.ys.indexOf(on) % 8] : "#ffffff"; d.querySelectorAll("[data-r]").forEach((x, i) => { x.disabled = !(i < 2 ? K.hx : K.hy); x.value = x.disabled ? "" : K.r[i]; });
