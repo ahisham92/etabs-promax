@@ -10312,6 +10312,8 @@ function etrStoryResponse() {
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const diaphs = [...new Set(Object.values(P.tables).filter(t => /diaphragm/.test(norm(t.name)) && t.rows).flatMap(t => { const i = col(t.fields, "Diaphragm"); return i < 0 ? [] : t.rows.map(r => String(r[i])); }))];
   const S = etrStory || {type: "Max story displ", case: cases.find(c => !combos.includes(c)) || cases[0] || "", pattern: pats.find(p => /eq|seis|wind|^w/i.test(p)) || pats[0] || "", loadSet: "Load Set 1", range: "All Stories", top: st[st.length - 1], bottom: st[0], diaph: diaphs[0] || "D1", cx: "Blue", cy: "Red", legend: "None"};
+  // It opens on a load case that has a plot: a modal case stands first and has none (the test of 0.5.3, F18, 2027-01-02).
+  if (!etrStory) S.case = cases.filter(c => !combos.includes(c)).find(c => { const x = etrStoryData({...S, case: c}); return x && x.series.some(s => s.pts.length); }) || S.case;
   etrStory = S;
   const colours = ["Black", "Blue", "Red", "Green", "Magenta", "Cyan", "Yellow", "Gray"];
   const d = dialog("Story Response", `<div class="etrSR"><div class="etrTB"><button data-tb="save" title="Save">&#128190;</button><button data-tb="print" title="Print">&#128438;</button><button data-tb="image" title="Copy image">&#128444;&#9662;</button><button data-tb="table" title="Show table">&#9638;&#9662;</button><button data-tb="chart" title="Chart">&#9636;&#9662;</button><span></span><button data-tb="grid" title="Show or hide the properties">&#9776;</button></div>
