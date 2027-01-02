@@ -1870,9 +1870,35 @@ function columnRows(t) {
       }
     }
   };
+  // One row for each place where one of these columns changes, with these columns alone: what the cases of a table are found from. Every row was written out whole for
+  // it, 3.8 million of them, and Show Tables and the shell stresses stood for 35 to 80 seconds (F122 and F123 of the full test of 0.5.3, 2027-01-02).
+  const changes = function* (wanted, start = 0) {
+    for (const p of parts) {
+      if (p.to <= start) continue; const of = wanted.filter(i => i >= 0).map(i => [i, p.order ? p.order[i] < 0 ? null : p.columns[p.order[i]] : p.columns[i]]), by = of.map(x => x[1] && (x[1].at || x[1].values)).filter(Boolean), last = new Array(by.length), n = by.length;
+      for (let k = Math.max(0, start - p.from), first = true; k < p.to - p.from; k++) {
+        let same = !first; for (let i = 0; i < n; i++) if (by[i][k] !== last[i]) { same = false; last[i] = by[i][k]; }
+        if (same) continue; first = false; const r = []; for (const [i, c] of of) r[i] = !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits); yield r;
+      }
+    }
+  };
+  // The rows of one case or step alone, with the columns asked for alone and their numbers as numbers. "test" is asked once for the rows that share the columns of "by".
+  // A colour of the shells went through every case's rows, written out whole, to find one's (F122).
+  const where = function* (by, test, wanted) {
+    for (const p of parts) {
+      const at = is => is.filter(i => i >= 0).map(i => [i, p.order ? p.order[i] < 0 ? null : p.columns[p.order[i]] : p.columns[i]]), keys = at(by), cells = at(wanted.filter(i => !by.includes(i)));
+      const turns = keys.map(x => x[1] && (x[1].at || x[1].values)).filter(Boolean), last = new Array(turns.length); let base = null, yes = false;
+      for (let k = 0; k < p.to - p.from; k++) {
+        let same = base !== null; for (let i = 0; i < turns.length; i++) if (turns[i][k] !== last[i]) { same = false; last[i] = turns[i][k]; }
+        if (!same) { base = []; for (const [i, c] of keys) base[i] = !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits); yes = test(base); if (!yes && !turns.length) break; }
+        if (!yes) continue; const r = base.slice(); for (const [i, c] of cells) r[i] = !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : c.values[k]; yield r;
+      }
+    }
+  };
   return new Proxy(made, {
     get(a, n) {
       if (n === "plain") return plain;
+      if (n === "changes") return changes;
+      if (n === "where") return where;
       if (n === "addColumns") return (more, order) => { const from = a.length; a.length = from + more.count; parts.push({from, to: a.length, columns: more.columns, order}); };
       if (typeof n === "string" && a[n] === undefined && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return row(+n); // not kept: a whole table of them is what this is there to avoid
       return a[n];
@@ -3516,13 +3542,13 @@ const envSeen = new WeakMap(), envMade = new Map();
 // The cases of a table with a Min row; only the rows that came since are gone through again.
 function envCases(t) {
   let s = envSeen.get(t); if (!s || s.n > t.rows.length || s.rows !== t.rows) envSeen.set(t, s = {n: 0, rows: t.rows, cases: new Set()});
-  const c = caseCol(t.fields), st = stepCol(t.fields); if (c >= 0 && st >= 0) for (let i = s.n; i < t.rows.length; i++) if (/^min/i.test(t.rows[i][st])) s.cases.add(String(t.rows[i][c]));
+  const c = caseCol(t.fields), st = stepCol(t.fields); if (c >= 0 && st >= 0 && t.rows.changes) { for (const r of t.rows.changes([c, st], s.n)) if (/^min/i.test(r[st])) s.cases.add(String(r[c])); } else if (c >= 0 && st >= 0) for (let i = s.n; i < t.rows.length; i++) if (/^min/i.test(t.rows[i][st])) s.cases.add(String(t.rows[i][c]));
   s.n = t.rows.length; return s.cases;
 }
 const envHas = (mode, base) => !!envModes[mode] && !!P && tablesLike(envModes[mode]).some(t => envCases(t).has(String(base)));
 // The rows of one table for a part of an envelope, with the case named after it and no step type, as a case with one value has them.
 function envRows(t, key) {
-  const {base, part} = envOf(key), f = t.fields, c = caseCol(f), st = stepCol(f), rows = t.rows.filter(r => String(r[c]) === base), as = r => { const x = [...r]; x[c] = key; x[st] = ""; return x; };
+  const {base, part} = envOf(key), f = t.fields, c = caseCol(f), st = stepCol(f), rows = [...rowsWhere(t, [c, st, stepNumCol(f)], r => String(r[c]) === base, f.map((_, i) => i))], as = r => { const x = [...r]; x[c] = key; x[st] = ""; return x; };
   const min = rows.filter(r => /^min/i.test(r[st])); if (part === "Min") return {name: t.name, fields: f, rows: min.map(as)};
   const value = f.map(x => /^(u[xyz123]|r[xyz123]|p|v[23]|t|m[xyz123]|f[xyz123]|[fmvsegn](11|22|33|12|13|23|max|min|vm|maxv|1|2|3)?(top|bot|avg|angle)*)$/.test(norm(x))), id = r => r.filter((_, i) => !value[i] && i !== st).join("\u0001");
   const low = new Map(min.map(r => [id(r), r]));
@@ -3569,11 +3595,13 @@ const caseCol = f => col(f, "OutputCase", "Output Case", "Load Case/Combo", "Loa
 const stepCol = f => col(f, "StepType", "Step Type");
 const stepNumCol = f => col(f, "StepNum", "Step Num", "StepNumber", "Step");
 const objWords = ["UniqueName", "Unique Name", "Frame", "Beam", "Column", "Brace", "Link", "Area", "Shell", "Wall", "Slab", "Element", "Elem", "Line", "Tendon", "Cable", "Solid"];
+// The rows of a table that pass a test of their case and step, in the quick way where it is kept by columns; only the columns asked for can be counted on.
+function rowsWhere(t, by, test, wanted) { return t.rows.where ? t.rows.where(by, test, wanted) : t.rows.filter(test); }
 function numericCols(t, skip, all) {
-  const out = [];
+  const out = [], head = t.rows.slice(0, 300); // once: a row of a table kept by columns is written out each time it is looked at (F123)
   t.fields.forEach((x, i) => {
     if (skip.has(i) || !all && /^(story|label|uniquename|outputcase|casetype|steptype|stepnum|steplabel|location|direction|dir|pier|spandrel|joint|point|area|frame|link|element|elem|ishell|shell)$/.test(norm(x))) return;
-    let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; }
+    let n = 0, m = 0; for (const r of head) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; }
     if (m > 0 && n >= m * 0.6) out.push({i, name: x});
   });
   return out;
@@ -3748,7 +3776,7 @@ function shellParts(split) {
     for (const [t, field, k] of design ? from : s0 && P.tables[s0.t] ? [[envOf(res.case).part === "Max" ? P.tables[s0.t] : envRows(P.tables[s0.t], res.case), s0.f, 1]] : []) {
       const f = t.fields, v = f.findIndex(x => norm(x) === norm(field || "")), c = design ? -1 : caseCol(f), st = stepCol(f), sn = stepNumCol(f), j = col(f, "Joint", "Point", "PointElm"), o = col(f, "UniqueName", "Unique Name", "Area", "Shell", "Solid"), e = col(f, "ShellElm", "Element", "AreaElem", "Elm", "SolidElem"), g = ["GlobalX", "GlobalY", "GlobalZ"].map(x => col(f, x));
       if (v < 0 || o < 0) continue;
-      for (const r of t.rows) { const x = parseFloat(r[v]); if (isNaN(x) || !design && (st >= 0 && /min/i.test(r[st]) || caseKey(t, r, c, st, sn) !== res.case)) continue;
+      for (const r of rowsWhere(t, [c, st, sn], r => design || !(st >= 0 && /min/i.test(r[st])) && caseKey(t, r, c, st, sn) === res.case, [v, j, o, e, ...g])) { const x = parseFloat(r[v]); if (isNaN(x)) continue;
         let pn = j >= 0 ? runName("p", r[j]) : ""; if (!pointXyz.has(pn) && !meshPts.has(pn) && g.every(q => q >= 0)) pn = String(pointAt.get(key(+r[g[0]], +r[g[1]], +r[g[2]])) ?? "");
         const on = runName("a", r[o]), en = e >= 0 ? String(r[e]) : "";
         for (const d of new Set([dom(en, on), "o:" + on])) { const n = d + "\u0001" + pn; let w = sums[i].get(n); if (!w) sums[i].set(n, w = [0, 0]); w[0] += x * k; w[1]++; } } } });
@@ -3785,7 +3813,7 @@ function rowPlacer(t) {
   };
 }
 const valueTables = () => Object.values(P.tables).filter(t => t.rows && t.rows.length && numericCols(t, new Set()).length);
-const tableCases = t => { const c = caseCol(t.fields); if (c < 0) return []; const st = stepCol(t.fields), sn = stepNumCol(t.fields); return [...new Set(t.rows.map(r => caseKey(t, r, c, st, sn)))]; };
+const tableCases = t => { const c = caseCol(t.fields); if (c < 0) return []; const st = stepCol(t.fields), sn = stepNumCol(t.fields); if (t.rows.changes) { const out = new Set(); for (const r of t.rows.changes([c, st, sn])) out.add(caseKey(t, r, c, st, sn)); return [...out]; } return [...new Set(t.rows.map(r => caseKey(t, r, c, st, sn)))]; };
 function buildValuesView(spec) {
   // Any number of any table on the model: on each member, wall, pier, spandrel, joint or story the row names, the
   // value of largest size for the chosen case, coloured on the model and written beside it.
@@ -5018,7 +5046,7 @@ function shellSpread(k, comp) {
   const s = shellFields.find(x => x.name === comp), t = s && !s.derived && P.tables[s.t]; if (!t || k === etgShellCase) return null;
   const sig = [k, comp, t.rows.length].join("\u0001"); if (shellSpreadKept && shellSpreadKept.sig === sig && shellSpreadKept.t === t) return shellSpreadKept.v;
   const {base, part} = envOf(k), t1 = part === "Max" ? t : envRows(t, k), f = t1.fields, v = f.findIndex(x => norm(x) === norm(s.f)), c = caseCol(f), st = stepCol(f), sn = stepNumCol(f); let a = 1e30, b = -1e30;
-  if (v >= 0) for (const r of t1.rows) { if (st >= 0 && /min/i.test(r[st]) || caseKey(t1, r, c, st, sn) !== k) continue; const x = parseFloat(r[v]); if (isNaN(x)) continue; if (x < a) a = x; if (x > b) b = x; }
+  if (v >= 0) for (const r of rowsWhere(t1, [c, st, sn], r => !(st >= 0 && /min/i.test(r[st])) && caseKey(t1, r, c, st, sn) === k, [v])) { const x = parseFloat(r[v]); if (isNaN(x)) continue; if (x < a) a = x; if (x > b) b = x; }
   shellSpreadKept = {sig, t, v: b >= a ? [a, b] : null}; return shellSpreadKept.v;
 }
 // What can be animated: the deformed shape, also with its contours (SAP2000, a12-uz).
@@ -6887,7 +6915,7 @@ function stepRows(test, name, key, read) {
   for (const t of tablesLike(test)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"); if (u < 0 || c < 0) continue;
     const nm = /joint/i.test(t.name) ? jointNamer(t, u) : r => String(r[u]);
-    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key && (time === null || sn < 0 || Math.abs(parseFloat(r[sn]) - time) <= 1e-6 * Math.max(1, Math.abs(time)))) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
+    for (const r of rowsWhere(t, [c, st, sn], r => String(r[c]) === key.split(" · Mode ")[0] && caseKey(t, r, c, st, sn) === key, t.fields.map((_, i) => i))) if (nm(r) === name && (time === null || sn < 0 || Math.abs(parseFloat(r[sn]) - time) <= 1e-6 * Math.max(1, Math.abs(time)))) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
   }
   return [max, min.length ? min : null];
 }
@@ -10393,15 +10421,17 @@ function etrStoryResponse() {
     const c = q(d, "#srC"), g = c.getContext("2d"), T = theme(), data = etrStoryData(S), w = c.width, h = c.height;
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h); g.fillStyle = "#000"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = "italic bold 14px Segoe UI, sans-serif";
     g.fillText(data ? data.title : S.type, w / 2, 14);
-    const all = data ? data.series.flatMap(s => s.pts) : [], L = 56, R = 20, Tm = 30, B = 46;
+    const all = data ? data.series.flatMap(s => s.pts) : [], R = 20, Tm = 30, B = 46;
     const sts = stories.filter(s => { const top = stories.find(q => q.name === S.top), bot = stories.find(q => q.name === S.bottom); return (!top || s.elevation <= top.elevation + tol()) && (!bot || s.elevation >= bot.elevation - tol()); });
+    g.font = "10.5px Segoe UI, sans-serif"; const L = Math.min(w / 2, Math.max(56, ...sts.map(s => g.measureText(s.name + " \u2013").width + 8))); // the longest story name whole
     const z0 = Math.min(...sts.map(s => s.elevation - (s === sts[0] ? s.height || 0 : 0)), ...all.map(q => q.z)), z1 = Math.max(...sts.map(s => s.elevation), ...all.map(q => q.z));
     let v0 = Math.min(0, ...all.map(q => q.v)), v1 = Math.max(0, ...all.map(q => q.v)); if (!(v1 > v0)) { v0 = -6e-6; v1 = 6e-6; }
     const ticks = niceTicks(v0, v1, 10), stp = ticks.length > 1 ? ticks[1] - ticks[0] : 1; while (ticks[ticks.length - 1] < v1 - stp * 1e-9) ticks.push(+(ticks[ticks.length - 1] + stp).toPrecision(12)); v0 = ticks[0]; v1 = ticks[ticks.length - 1];
     const X = v => L + (w - L - R) * (v - v0) / (v1 - v0), Y = z => h - B - (h - B - Tm) * (z - z0) / ((z1 - z0) || 1);
     g.strokeStyle = "#d0d0d0"; g.lineWidth = 1; for (const v of ticks) { g.beginPath(); g.moveTo(X(v), Tm); g.lineTo(X(v), h - B); g.stroke(); }
     g.font = "10.5px Segoe UI, sans-serif"; g.fillStyle = "#000"; g.textAlign = "right"; sts.forEach(s => { g.fillText(s.name + " –", L - 2, Y(s.elevation)); g.strokeStyle = "#e4e4e4"; g.beginPath(); g.moveTo(L, Y(s.elevation)); g.lineTo(w - R, Y(s.elevation)); g.stroke(); });
-    const e = Math.max(...ticks.map(Math.abs)), pw = e ? Math.floor(Math.log10(e)) : 0, sc = Math.abs(pw) >= 4 ? Math.pow(10, pw) : 1;
+    // Small numbers that two decimals would write the same way twice are written in thousandths or millionths, as the program's other plots do (F124, 2027-01-02).
+    const e = Math.max(...ticks.map(Math.abs)), p10 = e ? Math.floor(Math.log10(e)) : 0, twice = Math.abs(p10) < 4 && new Set(ticks.map(v => v.toFixed(2))).size < ticks.length, pw = twice ? Math.floor(p10 / 3) * 3 : p10, sc = Math.abs(p10) >= 4 || twice && pw < 0 ? Math.pow(10, pw) : 1;
     g.textAlign = "center"; ticks.forEach(v => g.fillText((v / sc).toFixed(2), X(v), h - B + 10)); if (sc !== 1) { g.textAlign = "left"; g.fillText("E" + (pw > 0 ? "+" : "") + pw, w - R + 2, h - B + 10); }
     g.strokeStyle = "#000"; g.strokeRect(L, Tm, w - L - R, h - B - Tm);
     g.font = "bold 13px Segoe UI, sans-serif"; g.textAlign = "center"; g.fillText(data ? data.axis : "", (L + w - R) / 2, h - 16);
@@ -10433,7 +10463,7 @@ const fnIsStep = v => /^(step|time)/i.test(String(v ?? "")), fnSeen = new WeakMa
 function fnHasSteps(t) {
   if (!t || !t.rows || !t.rows.length) return false;
   const had = fnSeen.get(t); if (had && had.n === t.rows.length) return had.yes;
-  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && t.rows.some(r => fnIsStep(r[st]) && isNum(r[sn]));
+  const st = stepCol(t.fields), sn = stepNumCol(t.fields), yes = st >= 0 && sn >= 0 && caseCol(t.fields) >= 0 && (t.rows.changes ? t.rows.changes([st, sn]).some(r => fnIsStep(r[st]) && isNum(r[sn])) : t.rows.some(r => fnIsStep(r[st]) && isNum(r[sn])));
   fnSeen.set(t, {n: t.rows.length, yes}); return yes;
 }
 // Tables with steps, and the ones a run left to be read when they are shown.
