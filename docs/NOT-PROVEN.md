@@ -1036,3 +1036,22 @@ not been tried yet, nor another code, nor a section to be checked (PMMRatio). A 
 Since 2027-01-02 a change is written into the file's own version, each record in the format that version's own files have (Seeds/formats-sap2000.txt, learnt from CSI's example files). What is
 written reads back here with the same tables. SAP2000 itself has not opened one yet, so every such save says so. Assumed: a record no file of that old a version has is written in the oldest format
 seen; a frame's hinges in a file before 25.1 are placed one by one; a field the old version has not got is left out only when it holds what SAP2000 26.3 writes by itself, else the save names it.
+
+## ETABS's design forms: what is not in its results
+
+Not had, and shown as "-": the capacities in the interactive steel form (tension, compression, bending and shear, F102 of the full test of 0.5.3). ETABS 23.2 gives them in none of its tables, in no API
+call and not in the model it saves after the design (looked through record by record, 2027-01-02: it holds the ratios, the forces and the equation's name). They would have to be worked out by every steel code's rules.
+The course of a ratio along the member, and the blue points of the combinations' forces in the interaction window, are not in them either.
+
+Built, not seen in a Run yet (2027-01-02):
+- Every combination of a concrete column after a Run with ETABS (F92).
+- The Interaction button (F104): read from the run copy ETABS saved after its design, all ten points the picture shows are equal to its own window. Seen for one section with its bars worked out (ACI 318-19);
+  not for a section to be checked, a round one or another code. The run's own save, and the time it takes, have not been seen. A saved model over 40 MB is not read, and the Run says so.
+- Acceptable Designs of a member with an auto select list (F103): ETABS designs the run copy with each section of the list, and its own summary table gives the ratios. SetAutoSelectNull and SetDesignSection
+  have not been tried in ETABS. A member is left with its chosen section only when its own section does not give its ratio again or the table names another section. The order of the list is the auto select list's, and
+  a composite beam is taken as acceptable up to a ratio of 1. A list that would take over 30 s, or members times sections over 3,000, is left out, and the Run says so; so is a Run that keeps the program open.
+
+## Plane elements in the check before a Run and in a drawn section cut
+
+SAP2000 26.3 analysed RS27, whose Plane elements stand in X-Z with joints nothing holds along Y, without a word, so the check no longer stops there (F114). Plane elements in a slanted plane were not tried and are still named.
+A drawn section cut through a Plane element puts the forces of its third and fourth joints at the joints that keep the element in balance, not as SAP2000's table names them; SAP2000's own window of such a cut was not seen.

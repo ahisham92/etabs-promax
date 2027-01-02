@@ -87,7 +87,8 @@ public sealed record Shell(string Name, string Label, string? Story, string Kind
 public sealed record FrameProp(string Name, string? Material, double? Area, double? I22, double? I33, double? Torsion, string Shape = "", double Modifier = 1);
 
 /// <param name="Type">Shell (thin or thick: bending and membrane), Membrane (in-plane only) or Plate (bending only).</param>
-public sealed record ShellProp(string Name, string? Material, double? Thickness, string Type = "Shell", string Kind = "Slab");
+/// <param name="Plane">SAP2000's Plane element (plane stress or strain), a Membrane here.</param>
+public sealed record ShellProp(string Name, string? Material, double? Thickness, string Type = "Shell", string Kind = "Slab", bool Plane = false);
 
 public sealed record MaterialProp(string Name, double? E, double? Weight, double? Mass = null, string Type = "");
 

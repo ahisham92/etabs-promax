@@ -38,7 +38,9 @@ internal static class Manuals
     {
         var all = new List<Manual>();
         if (!Directory.Exists(program)) return all;
-        all.AddRange(Files(program, "Help", SearchOption.TopDirectoryOnly).Where(m => System.IO.Path.GetExtension(m.Path).Equals(".chm", StringComparison.OrdinalIgnoreCase)));
+        // The program's own help first: "CSI API ETABS v1.chm" stands before ETABS.chm by name, and Help opened it (F100 of the full test of 0.5.3, 2027-01-02). // ETABS itself
+        all.AddRange(Files(program, "Help", SearchOption.TopDirectoryOnly).Where(m => System.IO.Path.GetExtension(m.Path).Equals(".chm", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(m => !CsiProgram.All.Any(p => p.Name.Equals(System.IO.Path.GetFileNameWithoutExtension(m.Path), StringComparison.OrdinalIgnoreCase))));
         all.AddRange(In(System.IO.Path.Combine(program, "Manuals")));
         return all;
     }
