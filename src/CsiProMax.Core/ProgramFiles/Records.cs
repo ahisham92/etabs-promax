@@ -739,7 +739,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             case Kind.List or Kind.ListNoFlag or Kind.Table:
-                if (value.Items is null) { output.WriteByte(0); return; }
+                // A list without a flag has its count alone, 0 for none: one byte was written once its last item was deleted (2514's only steel frame, 2027-01-02).
+                if (value.Items is null) { if (value.Kind == Kind.ListNoFlag) output.Write(stackalloc byte[4]); else output.WriteByte(0); return; }
                 if (value.Kind != Kind.ListNoFlag) output.WriteByte(1);
                 if (value.Kind == Kind.Table)
                 {
@@ -755,7 +756,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items) Write(v, output);
                 return;
             case Kind.Present:
-                if (value.Items is null) { output.WriteByte(0); return; }
+                // Its list emptied by the change (the last frame with a steel design deleted): SAP2000 keeps none at all then, not an empty one.
+                if (value.Items is null or [{ Kind: Kind.ListNoFlag, Items: null }]) { output.WriteByte(0); return; }
                 output.WriteByte(1);
                 foreach (var v in value.Items) Write(v, output);
                 return;

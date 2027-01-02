@@ -396,8 +396,9 @@ public sealed partial class SdbEdits
         var zs = GridLines(cs, 2);
         if (zs.Count == 0) throw NoTemplate($"a Z grid line in {system}");
         if (zs.Any(g => g.Field("Coordinate")!.Double == coordinate)) throw new InvalidDataException($"{system} already has a Z grid line at {N(coordinate)}.");
-        CheckPlanLines(cs, system);
-        var general = cs.Field("GeneralGrids")!.Items!;
+        // A cylindrical system's plan lines are arcs and rays, which a Z line leaves as they are too.
+        if (cs.Items![1].Number != 2) CheckPlanLines(cs, system);
+        var general = cs.Field("GeneralGrids")?.Items ?? [];
         // Field 17 of the plan lines held the number of Z lines on the pile model (2) and took the new one (3) in C01.
         if (general.Any(p => p.Items![17].Number != zs.Count))
             throw Refused($"a Z grid line in {system}, whose plan lines do not hold its number of Z lines");
