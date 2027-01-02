@@ -243,6 +243,9 @@ public static class DefineTables
     public static bool IsSap(string table) => SapHinges.ContainsKey(table) || SapLoadTables.Has(table);
 
     /// <summary>The coordinate system and grid line tables: the .s2k writes them with GLOBAL's own, not on their own.</summary>
+    /// <summary>Whether a Grid Lines row is an R or T line of GLOBAL: with one, GLOBAL is a cylindrical system.</summary>
+    public static bool IsGlobalRound(Dictionary<string, string> r) => (r.GetValueOrDefault("CoordSys") ?? "").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && r.GetValueOrDefault("AxisDir") is "R" or "T";
+
     public static bool IsGridTable(string table) => table.Equals("Coordinate Systems", StringComparison.OrdinalIgnoreCase) || table.Equals("Grid Lines", StringComparison.OrdinalIgnoreCase)
         || table.Equals(SapFrameGeneral, StringComparison.OrdinalIgnoreCase) || table.Equals(SapAreaSections, StringComparison.OrdinalIgnoreCase)
         || table.Equals(SapLinkGeneral, StringComparison.OrdinalIgnoreCase) || table.Equals(SapLinkLinear, StringComparison.OrdinalIgnoreCase);
@@ -461,6 +464,8 @@ public static class DefineTables
         if (OneRowTables.Contains(full) && m.DefinitionTables?.GetValueOrDefault(full) is { } one) one.Clear();
         // An ETABS Auto Lateral Load code: a pattern has one code, so the rows of its other codes go (no rows: None, all go).
         if (EtabsLoadTables.Code(full) is not null) EtabsLoadTables.ClearCode(m, name, rows.Count > 0 ? full : null);
+        // ETABS's panel zone property is in the model's own lines too, which its files are written from.
+        if (full is PanelZoneDefs.Table or PanelZoneDefs.NonlinearTable && m.Target == ProgramOptions.Etabs) rows = PanelZoneDefs.Put(m, full, name.Trim(), rows);
         Set(m, full, fields, name, rows);
     }
 

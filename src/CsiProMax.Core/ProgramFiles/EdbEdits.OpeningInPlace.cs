@@ -60,5 +60,20 @@ public sealed partial class EdbEdits
         Changed();
     }
 
+    /// <summary>An opening made a floor or wall again: NullAreaToOpening undone, which leaves an area with no section in the same
+    /// list of bays (2027-01-02, asked of every opening the full test of 0.5.3 made; no save of ETABS or SAFE shows it).</summary>
+    public void OpeningToNullArea(string area)
+    {
+        var shell = Find(List(ObjectsSection, ShellList, "areas"), SName, area, "area", "Shell", ShellFormat);
+        var f = shell.Items!;
+        if (f[SBayList].Number != NullAreaBayKind || f[SOpening].Number != 1) throw Refused($"area {area} closed: it is not an opening");
+        f[SOpening].Number = 0;
+        // What the file hid while it was an opening (the floor's spring and insertion point) does not come back.
+        f[32].Number = 0;
+        if (shell.Field("InsertionTop") is { } top) top.Number = 0;
+        NotProvenInEtabs($"opening {area} made an area again");
+        Changed();
+    }
+
     const int FloorBayKind = 2;
 }

@@ -69,6 +69,39 @@ static class SdbDrawnSectionTests
             if (back["sets"]!.AsArray().Count != 3 || back["sets"]![0]!["P"]!.AsArray().Count != 11 * 24 * 8) throw new InvalidOperationException("the results file does not hold them whole");
         });
 
+        yield return ("design shown: ETABS's interaction surfaces, read from a model it saved after its concrete design, equal to its own window", () =>
+        {
+            using var packed = new System.IO.Compression.GZipStream(File.OpenRead(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/etabs-interaction.bin.gz")), System.IO.Compression.CompressionMode.Decompress);
+            using var all = new MemoryStream();
+            packed.CopyTo(all);
+            var data = all.ToArray();
+            var one = SapInteraction.ReadData(data).Single();
+            if (one.Section != "COL400" || one.Areas.Length != 8 || one.Sets.Count != 3) throw new InvalidOperationException($"{one.Section}: {one.Areas.Length} areas, {one.Sets.Count} sets");
+            // The first curve at the column's 1600 mm2, as ETABS 23.2's window lists it (c7-concrete-column-interaction, 2027-01-01): P in kN, M3 in kN-m, compression positive.
+            var window = new[] { (2275.0715, 0.0), (2275.0715, 62.9134), (2118.867, 101.7174), (1788.3709, 129.3587), (1430.3869, 146.2176), (1034.2278, 153.3858), (858.4786, 167.03), (612.4826, 169.8264), (187.8614, 123.84), (-264.0922, 58.8097) };
+            var k = one.Areas.ToList().FindLastIndex(a => a <= 1600e-6);
+            var part = (1600e-6 - one.Areas[k]) / (one.Areas[k + 1] - one.Areas[k]);
+            for (var p = 0; p < window.Length; p++)
+            {
+                double At(double[] list) => list[p * 24 * 8 + k] * (1 - part) + list[p * 24 * 8 + k + 1] * part;
+                if (Math.Abs(At(one.Sets[0].P) - window[p].Item1) > 6e-5 || Math.Abs(At(one.Sets[0].M3) - window[p].Item2) > 6e-5 || Math.Abs(At(one.Sets[0].M2)) > 6e-5) throw new InvalidOperationException($"point {p + 1}: {At(one.Sets[0].P)}, {At(one.Sets[0].M3)}, {At(one.Sets[0].M2)}");
+            }
+            if (SapInteraction.ReadData(data.AsSpan(0, data.Length - 100)).Count != 0) throw new InvalidOperationException("a record cut short was taken");
+        });
+
+        yield return ("design shown: the sections of an auto select list, each with the ratio of the program's own design with it", () =>
+        {
+            string[] fields = ["UniqueName", "DesignSect", "PMMRatio"];
+            static CsiProMax.Assistant.Etabs.TableData T(string[] f, params string[][] rows) => new(f, rows);
+            var was = T(fields, ["1", "W10", "0.5"], ["2", "W10", "0.6"], ["3", "W10", "0.7"]);
+            var members = new[] { "1", "2", "3" }.Select(n => new CsiProMax.Assistant.Etabs.AutoListDesigns.Member(n, "W10", ["W10", "W8"])).ToList();
+            var said = new List<string>();
+            // 2 was given another section than asked for, and 3 does not give its own ratio again: both are left out, and said.
+            var rows = CsiProMax.Assistant.Etabs.AutoListDesigns.Together(was, [T(fields, ["1", "W10", "0.5"], ["2", "W10", "0.6"], ["3", "W10", "0.71"]), T(fields, ["1", "W8", "0.9"], ["2", "W10", "0.6"], ["3", "W8", "1.2"])], members, false, said);
+            var text = string.Join("|", rows.Select(r => string.Join(",", r.Select(v => v!.ToString()))));
+            if (text != "1,steel,W10,0.5,,|1,steel,W8,0.9,," || said.Count != 1 || !said[0].Contains("2 members (2, 3)", StringComparison.Ordinal)) throw new InvalidOperationException(text + " / " + string.Join(" ", said));
+        });
+
         // And the turned shapes, two solids, a steel shape in concrete and the design types of NPQ5 (U04 to U07, 2026-12-31): CPM_SAP_DRAWN=that folder.
         var saves = Environment.GetEnvironmentVariable("CPM_SAP_SDS") is { Length: > 0 } folder ? new[] { "SDS1", "SDS2", "SDS3" }.Select(s => Path.Combine(folder, s, s + ".sdb")) : [];
         if (Environment.GetEnvironmentVariable("CPM_SAP_DRAWN") is { Length: > 0 } drawn) saves = saves.Concat(new[] { "U04-mix", "U04-two", "U04-type3", "U06-drawn", "U07-mix", "U07-channel", "U07-tee", "U07-angle", "U07-tube" }.Select(s => Path.Combine(drawn, s + ".sdb")));

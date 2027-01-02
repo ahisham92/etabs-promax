@@ -188,6 +188,20 @@ static class DesignForcesTests
             Check(t["rows"]!.AsArray().Count > 0 && served.Count == 3 && notes.Single().Contains("no rows for Dead, WA: no design of these members took them", StringComparison.Ordinal), string.Join(" / ", notes));
         }));
 
+        // B9 of the model "design-engine" (ETABS 23.2, 2027-01-02): the only composite beam with live load of all the samples. ETABS takes 0.75 of the live load by
+        // turns, in shear and moment; it was taken whole here, after a beam without live load. The forces it is made from have the table's four decimals only.
+        yield return ("design forces of a composite beam take 0.75 of its live load by turns, as ETABS does (F19, 2027-01-02)", () => With(Path.Combine(Path.GetDirectoryName(Small)!, "design-forces-composite-live.tsv"), (s, folder, cases) =>
+        {
+            Make(s, folder, Content(s));
+            Check(Same(s, folder, cases, 3e-4) == 45, "every row was compared");
+            // a code whose factor can be changed has it in the model's text
+            var m = s.Model();
+            m.UnparsedLines["COMPOSITE DESIGN PREFERENCES"] = ["  COMPOSITEPREFERENCE  CODE \"AISC 360-05\"", "  COMPOSITEPREFERENCE  SHORED \"NO\"  %MIDDLERANGE 70  PATTERNLLF 0.6  SRLIMIT 1"];
+            File.Delete(Path.Combine(folder, "design forces.json"));
+            Make(s, folder, Content(s), m);
+            Check(JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "design forces.json")))!["tables"]!.AsObject().SelectMany(t => t.Value!.AsArray()).Single()!["pattern"]!.GetValue<double>() == 0.6, "the factor of the model's text");
+        }));
+
         yield return ("design forces of an envelope turn at the station nearest to the middle of the whole member, its stiff ends too (the large model, 2027-01-01)", () =>
         {
             void At(double length, double turn, params double[] stations) => Check(stations[DesignForces.Turn(stations, length)] == turn && (turn == stations[0] || stations[DesignForces.Turn(stations, length) - 1] < turn), $"{length}: {stations[DesignForces.Turn(stations, length)]}, not {turn}");

@@ -16,12 +16,14 @@ public sealed record SapInteractionSurface(string Section, double[] Areas, IRead
 /// section's record after a concrete design (SAP2000 26.3, a small model of ours saved after its design, 2027-01-01, every point of the first curve equal to
 /// SAP2000's own window; Ahmed 2027-01-01: every result display as the programs have it). Only read, nothing is worked out here.
 /// The records are found by their class names, so a model with other parts this reader does not know still gives them.
+/// ETABS's saved model holds the same surfaces with its lists in another order and each list whole (Read by its own ProjectStartup record). Equal to all ten points of ETABS 23.2's window
+/// that c7-concrete-column-interaction shows, from the run copy of the same Run (F104 of the full test of 0.5.3, 2027-01-02). // ETABS itself
 /// The numbers are taken to be in the model file's own units, as all its other values are (the model read was in kN and m).
 /// </summary>
 public static class SapInteraction
 {
     const int Points = 11, Curves = 24, Lists = 5;
-    static readonly byte[] SectionName = Named("S_SDSection", 5), CurvesName = Named("S_SDInteractionCurves", 2), ListName = Named("S_TwoDArray", null), StartUp = Named("S_ProjectStartUp", null);
+    static readonly byte[] SectionName = Named("S_SDSection", 5), CurvesName = Named("S_SDInteractionCurves", 2), ListName = Named("S_TwoDArray", null), StartUp = Named("S_ProjectStartUp", null), EtabsStartUp = Named("ProjectStartup", 1);
 
     /// <summary>The surfaces in a model the program was told to save just now: it can answer before the file is whole, so an unfinished file is read again.</summary>
     public static List<SapInteractionSurface> ReadSaved(string path, DateTime before, TimeSpan most, Func<bool>? cancelled = null)
@@ -51,20 +53,37 @@ public static class SapInteraction
     {
         var found = new List<SapInteractionSurface>();
         var start = data.IndexOf(StartUp);
+        if (start < 0)
+        {
+            // ETABS's own: the file's mark with its length, then the codes of its length and force. // ETABS itself
+            start = data.IndexOf(EtabsStartUp);
+            var codes = start < 0 || start + EtabsStartUp.Length >= data.Length ? -1 : start + EtabsStartUp.Length + 1 + data[start + EtabsStartUp.Length];
+            if (codes < 0 || codes + 8 > data.Length) return found;
+            int length = BinaryPrimitives.ReadInt32LittleEndian(data[codes..]), force = BinaryPrimitives.ReadInt32LittleEndian(data[(codes + 4)..]);
+            if (length <= 0 || length >= EdbModel.LengthUnits.Length || force <= 0 || force >= EdbModel.ForceUnits.Length) return found;
+            if (ModelUnits.ForceKn(EdbModel.ForceUnits[force]) is not { } f || ModelUnits.LengthM(EdbModel.LengthUnits[length]) is not { } l) return found;
+            return Sections(data, f, l, true);
+        }
         if (start < 0 || start + StartUp.Length + 8 > data.Length) return found;
         var units = SdbModel.Units.GetValueOrDefault(BinaryPrimitives.ReadInt32LittleEndian(data[(start + StartUp.Length + 4)..]), "").Split(',');
         if (units.Length < 2 || ModelUnits.ForceKn(units[0]) is not { } kn || ModelUnits.LengthM(units[1]) is not { } m) return found;
+        return Sections(data, kn, m, false);
+    }
+
+    static List<SapInteractionSurface> Sections(ReadOnlySpan<byte> data, double kn, double m, bool etabs)
+    {
+        var found = new List<SapInteractionSurface>();
         for (var at = data.IndexOf(SectionName); at >= 0;)
         {
             var next = data[(at + SectionName.Length)..].IndexOf(SectionName);
             var end = next < 0 ? data.Length : at + SectionName.Length + next;
-            if (One(data[(at + SectionName.Length)..end], kn, m) is { } one) found.Add(one);
+            if (One(data[(at + SectionName.Length)..end], kn, m, etabs) is { } one) found.Add(one);
             at = next < 0 ? -1 : end;
         }
         return found;
     }
 
-    static SapInteractionSurface? One(ReadOnlySpan<byte> data, double kn, double m)
+    static SapInteractionSurface? One(ReadOnlySpan<byte> data, double kn, double m, bool etabs)
     {
         if (data.Length < 2 || data[0] == 0 || data[0] >= 128 || data.Length < 1 + data[0]) return null;
         var name = Encoding.Latin1.GetString(data.Slice(1, data[0]));
@@ -73,7 +92,7 @@ public static class SapInteraction
         for (var at = 0; data[at..].IndexOf(CurvesName) is >= 0 and var next;)
         {
             at += next + CurvesName.Length;
-            if (Set(data, ref at, kn, m) is not { } set || areas is not null && !areas.SequenceEqual(set.Areas)) return null;
+            if ((etabs ? EtabsSet(data, ref at, kn, m) : Set(data, ref at, kn, m)) is not { } set || areas is not null && !areas.SequenceEqual(set.Areas)) return null;
             areas = set.Areas;
             sets.Add(set.Set);
         }
@@ -101,6 +120,22 @@ public static class SapInteraction
             }
         }
         return (areas, new(lists[1], lists[2], lists[3]));
+    }
+
+    // ETABS's: four numbers, the steel areas, then five lists, each of points by curves by areas in one piece: a number of the strain's kind, the neutral axis's depth, P, M3 and M2. // ETABS itself
+    static (double[] Areas, SapInteractionSet Set)? EtabsSet(ReadOnlySpan<byte> data, ref int at, double kn, double m)
+    {
+        at += 4 * 8;
+        if (Count(data, ref at) is not (> 0 and <= 64 and var count) || Numbers(data, ref at, count, m * m) is not { } areas) return null;
+        var lists = new double[Lists][];
+        for (var list = 0; list < Lists; list++)
+        {
+            if (Count(data, ref at) != Points || at + 8 > data.Length || BinaryPrimitives.ReadInt32LittleEndian(data[at..]) != Curves || BinaryPrimitives.ReadInt32LittleEndian(data[(at + 4)..]) != count) return null;
+            at += 8;
+            if (Numbers(data, ref at, Points * Curves * count, list == 2 ? kn : list > 2 ? kn * m : 1) is not { } all) return null;
+            lists[list] = all;
+        }
+        return (areas, new(lists[2], lists[3], lists[4]));
     }
 
     static int? Count(ReadOnlySpan<byte> data, ref int at)

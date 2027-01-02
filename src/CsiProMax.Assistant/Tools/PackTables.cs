@@ -90,7 +90,9 @@ public static class PackTables
     /// The rule is for all three programs. An importable table (the program says so) is never one.
     /// </summary>
     internal static bool ProgramSummary(TableName t, string normalized) =>
-        t.Import <= 0 && (normalized.Contains("summary", StringComparison.Ordinal) || normalized.StartsWith("materiallist", StringComparison.Ordinal));
+        t.Import <= 0 && (normalized.Contains("summary", StringComparison.Ordinal) || normalized.StartsWith("materiallist", StringComparison.Ordinal)
+            // ETABS's "Generated Panel Zone Properties": what it made of the panel zones in the run (0.5.3's test, fault F70, 2027-01-02).
+            || normalized.StartsWith("generated", StringComparison.Ordinal));
 
     /// <summary>
     /// The analysis mesh: the program divides each floor and wall into shell elements and gives their forces at the

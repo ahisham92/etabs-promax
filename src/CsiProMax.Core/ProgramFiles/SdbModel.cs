@@ -114,7 +114,9 @@ public static class SdbModel
         if (file.Sections is not null)
             throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 26 are.");
         var reader = new RecordReader(file.Data, RecordLayouts.For(file), RecordCoverage.FormatVersion(file));
-        return reader.ReadSection(1, 51, file.Data.Length);
+        var section = reader.ReadSection(1, 51, file.Data.Length);
+        var format = RecordCoverage.FormatVersion(file);
+        return SapOlderRecords.Is(file.Program, format) ? SapOlderRecords.UpSection(section, RecordLayouts.For(file), format) : section;
     }
 
     /// <summary>The table text of a model section already read by the SAP2000 layouts.</summary>
@@ -313,6 +315,8 @@ public static class SdbModel
             ProjectInformation();
             CoordinateSystems();
             ReferenceLines();
+            KeptOnly();
+            GeneralizedDisplacements();
             Materials();
             SoilProfiles();
             RebarSizes();
@@ -414,7 +418,7 @@ public static class SdbModel
         /// editable table) are written as it shows them, with that said in their source.</summary>
         void AnalysisOptions()
         {
-            if (model.Field("RunOptions") is not { Items: not null } run || run.Format != 7 || At(run, 8) is not { Kind: Kind.Raw, Bytes.Length: 63 } raw) return;
+            if (model.Field("RunOptions") is not { Items: not null } run || (run.FileFormat ?? run.Format) != 7 || At(run, 8) is not { Kind: Kind.Raw, Bytes.Length: 63 } raw) return;
             var b = raw.Bytes;
             var row = Row("ANALYSIS OPTIONS");
             Add(row, "Solver", Word("Solver", b[3], (0, "Standard"), (1, "Advanced"), (2, "Multithreaded")), "RunOptions.8 byte 3");
@@ -827,6 +831,18 @@ public static class SdbModel
                     Add(row, "Item", r.Items![0].Text, "ProjectInfoByUser.0");
                     if (r.Items[1].Text.Length > 0) Add(row, "Data", r.Items[1].Text, "ProjectInfoByUser.1");
                 }
+        }
+
+        /// <summary>What the file has and the Engine keeps in it, but has no table of SAP2000's for yet: said, so nobody takes it as
+        /// missing (F4, 2027-01-02).</summary>
+        void KeptOnly()
+        {
+            void Said(string list, string one, string many)
+            {
+                var n = List(model, list).Count;
+                if (n > 0) notes.Add(n == 1 ? $"{one} stays in the file as it is and is not shown." : $"{n} {many} stay in the file as they are and are not shown.");
+            }
+            Said("ReferenceLines", "A reference line of an older version", "reference lines of an older version");
         }
 
         /// <summary>Draw > Draw/Edit General Reference Line (sap-kinds-am R01 and sap-kind-abcm S00-C1, SAP2000 26.3,
@@ -2435,30 +2451,28 @@ public static class SdbModel
                 var p = Row("SOLID PROPERTY ASSIGNMENTS");
                 Add(p, "Solid", name, from + ".Name");
                 Add(p, "SolidProp", Name(props, s.Field("Property")!.Number, $"Solid {name}'s property"), from + ".Property -> SolidProperties");
+                SolidAxes(s, name, from);
+                if (SdbEdits.SolidMeshRow(s) is { } meshed) { var m = Row(SdbEdits.SolidMeshTable); foreach (var (k, v) in meshed) Add(m, k, v, from + ".17"); }
                 if (s.Field("EdgeConstraint")!.Number == 0) continue;
                 var c = Row("SOLID EDGE CONSTRAINT ASSIGNMENTS");
                 Add(c, "Solid", name, from + ".Name");
                 Add(c, "Constrained", "Yes", from + ".EdgeConstraint");
             }
-            // Surface springs as the export gave P22b's (SAP2000 26.3, 2026-12-17): a simple spring, normal to its face,
-            // outward. A record with other values than P22b's in the fields that one save cannot name shows them as
-            // they are, so the save layer sees a kind it does not write.
-            var springs = model.Field("SolidSprings")?.Items ?? [];
-            for (var i = 0; i < springs.Count; i++)
+            FaceSprings("SolidSprings", "SOLID SPRING ASSIGNMENTS", "Solid", solids);
+        }
+
+        /// <summary>A solid's three angles, in a row where one is not 0 or the axes are advanced, and the advanced row (SR01, SR02, SAP2000 26.3, 2027-01-02).</summary>
+        void SolidAxes(Value s, string name, string from)
+        {
+            if (At(s, 7).Bytes is not { Length: 28 } b) return;
+            double[] angles = [.. Enumerable.Range(0, 3).Select(k => BitConverter.ToDouble(b, 8 * k))];
+            if (angles.Any(a => a != 0) || SdbEdits.IsAdvanced("Solid", s))
             {
-                var r = springs[i];
-                var from = $"SolidSprings[{i}]";
-                var row = Row("SOLID SPRING ASSIGNMENTS");
-                Add(row, "Solid", Object(solids, r.Field("Solid")!.Number, "A solid spring's solid"), from + ".Solid");
-                var plain = r.Field("Type")!.Number == 1 && r.Items![3].Number == 1 && r.Items[5].Number == 3 && r.Field("LocalOneType")!.Number == 2
-                    && r.Items[8].Number == 1 && r.Field("Outward")!.Number == 1 && r.Field("LinkProp")!.Number == -1;
-                Add(row, "Type", plain ? "Simple" : "Type " + r.Field("Type")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Type");
-                Add(row, "Stiffness", N(r.Field("Stiffness")!.Double), from + ".Stiffness");
-                Add(row, "SimpleType", plain ? "Tension and Compression" : r.Items![3].Number.ToString(CultureInfo.InvariantCulture), from + ".3");
-                Add(row, "Face", r.Field("Face")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Face");
-                Add(row, "Dir1Type", plain ? "Normal To Face" : r.Field("LocalOneType")!.Number.ToString(CultureInfo.InvariantCulture), from + ".LocalOneType");
-                Add(row, "NormalDir", plain ? "Outward" : "Outward " + r.Field("Outward")!.Number.ToString(CultureInfo.InvariantCulture), from + ".Outward");
+                var row = Row(SdbEdits.SolidAxesTable);
+                Add(row, "Solid", name, from + ".Name");
+                for (var k = 0; k < 3; k++) Add(row, "Angle" + "ABC"[k], N(angles[k]), from + ".7");
             }
+            AdvancedAxes("Solid", s, from + ".7 to .10");
         }
 
         /// <summary>The "Local Axes Assignments 2 - Advanced" row of a frame, area or link whose axes are advanced (SdbEdits.LocalAxes).</summary>
@@ -2472,17 +2486,19 @@ public static class SdbModel
         /// <summary>The springs on areas' faces, as the export of a drawn footing gives them (sap2000-objects part 3 02, SAP2000
         /// 26.3, 2026-12-04: Simple, "Compression Only", Bottom and the edge faces 1 to 4, normal to the face, inward).
         /// Tension only, the top face and outward are the API's own numbers beside those.</summary>
-        void AreaSprings()
+        void AreaSprings() => FaceSprings("AreaSprings", "AREA SPRING ASSIGNMENTS", "Area", List(model, "Areas"));
+
+        /// <summary>The springs of an area's or a solid's faces: one record for both (P22b, 2026-12-17, has a solid's simple one, normal to its face, outward).</summary>
+        void FaceSprings(string list, string table, string owner, List<Value> owners)
         {
-            var areas = List(model, "Areas");
-            var springs = model.Field("AreaSprings")?.Items ?? [];
+            var springs = model.Field(list)?.Items ?? [];
             for (var i = 0; i < springs.Count; i++)
             {
                 var r = springs[i];
-                var from = $"AreaSprings[{i}]";
-                var row = Row("AREA SPRING ASSIGNMENTS");
+                var from = $"{list}[{i}]";
+                var row = Row(table);
                 string Kind(string field, long n) => $"{field} {n.ToString(CultureInfo.InvariantCulture)}";
-                Add(row, "Area", Object(areas, r.Field("Solid")!.Number, "An area spring's area"), from + ".Solid");
+                Add(row, owner, Object(owners, r.Field("Solid")!.Number, "A spring's " + owner.ToLowerInvariant()), from + ".Solid");
                 var type = r.Field("Type")!.Number;
                 Add(row, "Type", type switch { 1 => "Simple", 2 => "Link Property", _ => Kind("Type", type) }, from + ".Type");
                 if (type == 2)
@@ -2506,6 +2522,50 @@ public static class SdbModel
                     default: Add(row, "NormalDir", r.Field("Outward")!.Number == 0 ? "Inward" : "Outward", from + ".Outward"); break;
                 }
                 if (type == 2) Add(row, "Axis2Angle", N(r.Field("Angle")!.Double), from + ".Angle");
+            }
+        }
+
+        /// <summary>Define > Generalized Displacements: a row for each joint of each, in the table of its type.</summary>
+        void GeneralizedDisplacements()
+        {
+            var (names, terms, points) = (List(model, "GeneralizedDisplacements"), List(model, "GeneralizedDisplacementTerms"), List(model, "Points"));
+            for (var k = 0; k < names.Count; k++)
+                for (var i = 0; i < terms.Count; i++)
+                {
+                    if (terms[i].Field("Displacement")!.Number != k + 1) continue;
+                    var (t, from) = (terms[i], $"GeneralizedDisplacementTerms[{i}]");
+                    var row = Row(names[k].Field("Type")!.Number == 2 ? SdbEdits.GeneralizedRotation : SdbEdits.GeneralizedTranslation);
+                    Add(row, "GenDispl", names[k].Field("Name")!.Text, $"GeneralizedDisplacements[{k}].Name");
+                    Add(row, "Joint", Object(points, t.Field("Joint")!.Number, "A generalized displacement's joint"), from + ".Joint");
+                    var factors = t.Field("Factors")!.Items ?? [];
+                    for (var f = 0; f < factors.Count && f < SdbEdits.GeneralizedFactors.Length; f++) Add(row, SdbEdits.GeneralizedFactors[f], N(factors[f].Double), $"{from}.Factors[{f}]");
+                }
+        }
+
+        /// <summary>A frame's P-delta forces and its wave and open structure wind parameters (SR07 to SR10, SAP2000 26.3, 2027-01-02).</summary>
+        void FrameRows(List<Value> frames)
+        {
+            var forces = List(model, "FramePDeltaForces");
+            for (var i = 0; i < forces.Count; i++)
+            {
+                var (r, from) = (forces[i], $"FramePDeltaForces[{i}]");
+                var row = Row(SdbEdits.FramePDeltaTable);
+                Add(row, "Frame", Object(frames, r.Field("Frame")!.Number, "A P-delta force's frame"), from + ".Frame");
+                Add(row, "CoordSys", Object(List(model, "CoordSystems"), r.Field("CoordSystem")!.Number, "A P-delta force's coordinate system"), from + ".CoordSystem");
+                var way = r.Field("Direction")!.Number;
+                Add(row, "Direction", way is >= 0 and <= 3 ? SdbEdits.PDeltaDirections[way] : $"Direction {way.ToString(CultureInfo.InvariantCulture)}", from + ".Direction");
+                Add(row, "Force", N(r.Field("Force")!.Double), from + ".Force");
+            }
+            foreach (var (list, table) in new[] { ("FrameWaveOverwrites", SdbEdits.FrameWaveTable), ("FrameWindOverwrites", SdbEdits.FrameWindTable) })
+            {
+                var rows = List(model, list);
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var (r, from) = (rows[i], $"{list}[{i}]");
+                    var row = Row(table);
+                    Add(row, "Frame", Object(frames, r.Field("Frame")!.Number, "A wave or wind parameter's frame"), from + ".Frame");
+                    foreach (var (field, word, _) in SdbEdits.OverwriteFields(table)) Add(row, field, word ? r.Field(field)!.Number != 0 ? "Yes" : "No" : N(r.Field(field)!.Double), $"{from}.{field}");
+                }
             }
         }
 
@@ -2560,13 +2620,14 @@ public static class SdbModel
             for (var i = 0; i < temperatures.Count; i++)
             {
                 var (t, from) = (temperatures[i], $"MaterialTemperatures[{i}]");
-                if (Word("A material temperature's object", t.Field("Kind")!.Number, (SdbEdits.TemperatureFrame, "Frame"), (SdbEdits.TemperatureArea, "Area")) is not { } kind) continue;
-                var row = Row(kind == "Frame" ? SdbEdits.FrameTemperatureTable : SdbEdits.AreaTemperatureTable);
-                Add(row, kind, Object(kind == "Frame" ? List(model, "Frames") : objects, t.Field("Object")!.Number, "A material temperature's object"), from + ".Object");
+                if (Word("A material temperature's object", t.Field("Kind")!.Number, (SdbEdits.TemperatureFrame, "Frame"), (SdbEdits.TemperatureArea, "Area"), (SdbEdits.TemperatureSolid, "Solid")) is not { } kind) continue;
+                var row = Row(kind switch { "Frame" => SdbEdits.FrameTemperatureTable, "Solid" => SdbEdits.SolidTemperatureTable, _ => SdbEdits.AreaTemperatureTable });
+                Add(row, kind, Object(kind == "Frame" ? List(model, "Frames") : kind == "Solid" ? List(model, "Solids") : objects, t.Field("Object")!.Number, "A material temperature's object"), from + ".Object");
                 Add(row, "Temp", N(t.Field("Temp")!.Double), from + ".Temp");
                 Add(row, "JtPattern", Pattern(t.Field("JtPattern")!.Number), from + ".JtPattern");
             }
             var frames = List(model, "Frames");
+            FrameRows(frames);
             for (var i = 0; i < frames.Count; i++)
                 if (frames[i].Field("RebarRatio")?.Items is [_, { Items: [{ } ratio, ..] }, ..])
                 {

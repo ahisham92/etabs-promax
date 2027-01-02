@@ -28,6 +28,9 @@ public static class SourceTables
     private static readonly HashSet<string> InOrder = new(StringComparer.OrdinalIgnoreCase) { "TENDON LAYOUT DATA 02 - SEGMENTS" };
 
     /// <summary>The source to keep in the model: the file's text and what the writer made of the model read from it.</summary>
+    /// <summary>The program's file as it was read.</summary>
+    internal static string OriginalOf(ModelSource source) => Unpack(source.Original);
+
     public static ModelSource Capture(string program, string original, string written) =>
         new() { Program = program, Original = Pack(TablesOnly(original)), Written = Pack(written) };
 
@@ -403,10 +406,13 @@ public static class SourceTables
             var pairs = rows[i].Pairs.ToList();
             foreach (var (k, _) in old!.Pairs)
                 if (@new.Get(k) is null) pairs.RemoveAll(p => p.Key.Equals(k, StringComparison.OrdinalIgnoreCase));
+            // A section given another shape: a size of the new shape that equals one the writer gave the old shape, and the file had no field for, is a
+            // value of the section too. A pipe made a tube lost its flange thickness (one-file test, 2027-01-02).
+            var reshaped = original.Name.Equals("FRAME SECTION PROPERTIES 01 - GENERAL", StringComparison.OrdinalIgnoreCase) && old.Get("Shape") != @new.Get("Shape");
             foreach (var (k, v) in @new.Pairs)
             {
                 // Only what the change touched: a field the writer gives as it gave it before stays as the original has it.
-                if (old.Get(k) is { } was && Canon(was) == Canon(v)) continue;
+                if (old.Get(k) is { } was && Canon(was) == Canon(v) && !(reshaped && rows[i].Get(k) is null)) continue;
                 // The .sdb's joint has no GlobalX, Y and Z beside its own X, Y and Z: with only the moved ones of them added, its place could
                 // not be read and no end, corner or foot moved to a new place could be saved (edit sweep, 2027-01-01).
                 if (k.StartsWith("Global", StringComparison.OrdinalIgnoreCase) && original.Name.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows[i].Get("GlobalX") is null) continue;
@@ -437,6 +443,9 @@ public static class SourceTables
     private static Kind? KindOf(string table, string field, Row row)
     {
         var t = table.ToUpperInvariant();
+        // A generalized displacement's joint is one of the file's as well: under the Engine's own number the row went to another joint when a frame
+        // before it was deleted (2027-01-02).
+        if (field.Equals("Joint", StringComparison.OrdinalIgnoreCase) && t.StartsWith("GENERALIZED DISPLACEMENT DEFINITIONS", StringComparison.Ordinal)) return Kind.Joint;
         // "Frame Hinge Assigns 02 - User Defined Properties" is the frames' own table: taken for a list of properties, it kept the Engine's
         // B3_Story0 beside the file's B3, and no hinge changed in a file was ever written (C2g, form check 2026-12-23).
         if (!t.StartsWith("FRAME HINGE ASSIGNS", StringComparison.Ordinal)
@@ -489,12 +498,19 @@ public static class SourceTables
     private static (long, long, long) Cell((double X, double Y, double Z) p) =>
         ((long)Math.Floor(p.X / NearTol), (long)Math.Floor(p.Y / NearTol), (long)Math.Floor(p.Z / NearTol));
 
+    /// <summary>A joint given by radius and angle, in X and Y: each was taken for another joint than the Engine's (CSI's tank in 25.13, 2027-01-02).</summary>
+    private static (string, string, string)? Turned(Row r) =>
+        "Cylindrical".Equals(r.Get("CoordType"), StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)
+        && double.TryParse(r.Get("XorR"), NumberStyles.Float, CultureInfo.InvariantCulture, out var radius) && double.TryParse(r.Get("T"), NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) && r.Get("Z") is { } z
+            ? ((radius * Math.Cos(angle * Math.PI / 180)).ToString("R", CultureInfo.InvariantCulture), (radius * Math.Sin(angle * Math.PI / 180)).ToString("R", CultureInfo.InvariantCulture), z) : null;
+
     /// <summary>A joint row's global place as numbers (as <see cref="At"/> reads it), or null.</summary>
     private static (double X, double Y, double Z)? Xyz(Row r)
     {
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
         if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
             (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        else if (x is null && Turned(r) is { } turned) (x, y, z) = turned;
         static double? D(string? v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
         return D(x) is { } a && D(y) is { } b && D(z) is { } c ? (a, b, c) : null;
     }
@@ -504,6 +520,7 @@ public static class SourceTables
         string? x = r.Get("GlobalX"), y = r.Get("GlobalY"), z = r.Get("GlobalZ");
         if (x is null && (r.Get("CoordType") ?? "Cartesian").Equals("Cartesian", StringComparison.OrdinalIgnoreCase) && (r.Get("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase))
             (x, y, z) = (r.Get("XorR"), r.Get("Y"), r.Get("Z"));
+        else if (x is null && Turned(r) is { } turned) (x, y, z) = turned;
         if (x is null || y is null || z is null) return null;
         static string R(string v) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? Math.Round(d, 5).ToString("R", CultureInfo.InvariantCulture) : v;
         return R(x) + "|" + R(y) + "|" + R(z);

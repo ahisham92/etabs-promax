@@ -130,7 +130,7 @@ internal static class StepRows
             {
                 ["name"] = name + PackTables.StepSuffix,
                 ["fields"] = new JsonArray(data.Fields.Select(x => (JsonNode)x).ToArray()),
-                ["rows"] = new JsonArray(InWords(each, data.Fields, program).Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+                ["rows"] = PackRows.Of(InWords(each, data.Fields, program).ToList()),
             };
             put.Add(name);
         }
@@ -142,7 +142,7 @@ internal static class StepRows
 
     private static TableData? Held(JsonObject tables, string name) =>
         tables[name] is JsonObject t && t["left_out"] is null && t["fields"] is JsonArray fields && t["rows"] is JsonArray { Count: > 0 } rows
-            ? new([.. fields.Select(x => x?.ToString() ?? "")], rows.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList()) : null;
+            ? new([.. fields.Select(x => x?.ToString() ?? "")], PackRows.Texts(rows)) : null;
 
     /// <summary>The displacements of each diaphragm's centre of mass, from the joint ETABS makes there, which its own rows name; the plain load cases and each step. Null when a joint is not in the files.</summary>
     internal static TableData? OfCentres(string edb, SolvedResults solved, IReadOnlyList<string> several, TableData theirs)

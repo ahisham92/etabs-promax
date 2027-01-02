@@ -348,15 +348,20 @@ public static class HandTools
 
     private static JsonNode DefineGrids(JsonElement a, ICsiLink e)
     {
-        var rows = a.GetProperty("grids").EnumerateArray().Select(g => (Label: Need(g, "label"), Dir: Need(g, "direction").ToUpperInvariant(), At: NeedNum(g, "coordinate"),
+        var sap = Offline(e).Model.Target == "sap2000";
+        var rows = a.GetProperty("grids").EnumerateArray().Select(g => (Label: sap ? Opt(g, "label") ?? "" : Need(g, "label"), Dir: Need(g, "direction").ToUpperInvariant(), At: NeedNum(g, "coordinate"),
             Visible: g.TryGetProperty("visible", out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : (bool?)null, Bubble: Opt(g, "bubble"))).ToList();
+        // SAP2000's own new models have lines with no label, and one label on an X and on a Y line (its Beam template): its form's OK was refused on
+        // them (found with the saves of every template, Ahmed 2027-01-02). Lines sent with no label are the model's own such ones, in turn.
+        var blanks = rows.Where(r => r.Label.Length == 0).ToList();
+        rows.RemoveAll(r => r.Label.Length == 0);
         if (rows.FirstOrDefault(r => r.Dir is not ("X" or "Y")) is { Label.Length: > 0 } bad) throw new ToolInputException($"Grid {bad.Label}: the direction is X or Y.");
-        if (rows.GroupBy(r => r.Label, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two grid lines are labelled '{twice.Key}'.");
+        if (rows.GroupBy(r => sap ? r.Label + "|" + r.Dir : r.Label, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ToolInputException($"Two grid lines are labelled '{twice.First().Label}'.");
         // The program files hold a label in double quotes, so one with a double quote in it cannot be written (edit carry, 2026-12-04).
         if (rows.FirstOrDefault(r => r.Label.Contains('"')) is { Label.Length: > 0 } quoted) throw new ToolInputException($"Grid {quoted.Label}: a grid label cannot hold a double quote.");
         // SAP2000 keeps the bubble size on each grid line (GRID LINES BubbleSize), so with no lines it has nowhere to go
         // (edit carry, 2026-12-04).
-        if (Num(a, "bubble_size") is > 0 && Offline(e).Model.Target == "sap2000" && rows.Count == 0)
+        if (Num(a, "bubble_size") is > 0 && Offline(e).Model.Target == "sap2000" && rows.Count + blanks.Count == 0)
             throw new ToolInputException("SAP2000 keeps the bubble size on each grid line; with no grid lines there is no bubble size to set.");
         return Offline(e).Edit(m =>
         {
@@ -367,6 +372,26 @@ public static class HandTools
             // named in the list, so it is kept as it is, in its place; dropped, the save planned deleting it (every-option
             // test on Model-B, 2026-12-16).
             var unnamed = mine.Where(g => string.IsNullOrEmpty(g.Label)).ToList();
+            // A second line at the place of another was refused only at the save (one-file test, 2027-01-02): said here, where it is typed. Two that the
+            // file itself has stay.
+            if (sap)
+                foreach (var g in rows.Concat(blanks).GroupBy(r => (r.Dir, r.At)).Where(g => g.Count() > 1 && g.Count() > mine.Count(x => x.Direction == g.Key.Dir && x.Coordinate == g.Key.At)))
+                    throw new ToolInputException($"Two {g.Key.Dir} grid lines are at {g.Key.At.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)} ({string.Join(" and ", g.Select(r => r.Label.Length > 0 ? r.Label : "one with no label"))}): give each a place of its own.");
+            if (blanks.Count > 0)
+            {
+                var (had, sent) = (unnamed.ToList(), new List<GridLine>());
+                foreach (var b in blanks)
+                {
+                    var g = had.Find(x => x.Direction == b.Dir);
+                    if (g is not null) had.Remove(g);
+                    else { var end = mine.FindLastIndex(x => x.Direction == b.Dir); g = new GridLine { Direction = b.Dir }; mine.Insert(end >= 0 ? end + 1 : b.Dir == "X" ? 0 : mine.Count, g); }
+                    g.Coordinate = b.At;
+                    if (b.Visible is not null || b.Bubble is not null) StoryGridOptions.SetGrid(g, b.Visible ?? StoryGridOptions.Visible(g), b.Bubble ?? StoryGridOptions.Bubble(g));
+                    sent.Add(g);
+                }
+                foreach (var gone in had) mine.Remove(gone);
+                unnamed = [.. mine.Where(sent.Contains)];
+            }
             var old = mine.Where(g => !string.IsNullOrEmpty(g.Label)).ToDictionary(g => g.Label + "|" + g.Direction, StringComparer.Ordinal);
             var place = mine.Select((g, i) => (g, i)).Where(x => !string.IsNullOrEmpty(x.g.Label)).ToDictionary(x => x.g.Label + "|" + x.g.Direction, x => x.i, StringComparer.Ordinal);
             m.Grids = [];

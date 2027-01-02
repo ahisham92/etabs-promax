@@ -296,6 +296,30 @@ static class StabilityTests
             Check(bare.Findings.Any(f => f.Check == "releases"), "a beam held only at its ends is: " + Text(bare));
         });
 
+        yield return ("stability: SAP2000's Plane elements are free across their plane without an error, and a joint a frame meets there is not", () =>
+        {
+            // Two Plane elements in X-Z standing on two supports (RS27, F114 of the full test of 0.5.3).
+            AnalysisModel Wall(bool plane)
+            {
+                var a = new AnalysisModel { Program = "sap2000", JoinsAtIntersections = false };
+                a.Materials["C35"] = new MaterialProp("C35", 3e7, 25);
+                a.FrameProps["C500"] = new FrameProp("C500", "C35", 0.25, 5.2e-3, 5.2e-3, 8.8e-3);
+                a.ShellProps["PS"] = new ShellProp("PS", "C35", 0.3, "Membrane", Plane: plane);
+                foreach (var (n, x, z, held) in new[] { ("1", 0.0, 0.0, true), ("2", 2.0, 0.0, true), ("3", 2.2, 2.0, false), ("4", 0.1, 1.8, false) })
+                    a.Joints.Add(new Joint(n, n, null, x, 20, z, held ? [true, true, true, true, true, true] : new bool[6]));
+                a.Shells.Add(new Shell("P1", "P1", null, "wall", ["1", "2", "3", "4"], "PS"));
+                return a;
+            }
+            var r = StabilityCheck.Run(Wall(true));
+            Check(!r.Findings.Any(f => f.Check == "mechanism"), "the plane is called unstable: " + Text(r));
+            Check(StabilityCheck.Run(Wall(false)).Findings.Any(f => f.Check == "mechanism"), "a membrane standing alone is not found any more");
+            // A strut pinned at both ends reaches the plane's corner: what it leaves free is still looked at.
+            var b = Wall(true);
+            b.Joints.Add(new Joint("5", "5", null, 2.2, 20, 5, new bool[6]));
+            b.Frames.Add(new Frame("S", "S", null, "column", "3", "5", "C500", new bool[12]));
+            Check(StabilityCheck.Run(b).Findings.Any(f => f.Check == "mechanism"), "a frame that swings on a plane's corner is not found");
+        });
+
         yield return ("stability: the 12x12 member stiffness is symmetric and a free member has its six rigid motions", () =>
         {
             var bar = new StiffnessProbe.Bar(0, 1, 1e6, 1e4, 2e4, 5e3, new bool[12], "x");

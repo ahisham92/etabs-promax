@@ -77,6 +77,8 @@ public sealed class Value
 
     /// <summary>The number the file itself gives the record, when it is newer than any known and was read as <see cref="Format"/>.</summary>
     public int? FileFormat { get => Rare?.FileFormat; init { if (value is not null) Own().FileFormat = value; } }
+    /// <summary>Gives a record made here the number its file writes it with.</summary>
+    internal void WriteAs(int format) => Own().FileFormat = format;
 
     /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
     /// list, table or record is not there (the program wrote 0).</summary>
@@ -180,6 +182,9 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
     bool designed;
 
+    /// <summary>Takes every class and the format number the file has it in, when it is given.</summary>
+    internal HashSet<(string Class, int Format)>? Seen { get; init; }
+
     /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
     public Value ReadSection(int section, int start, int end)
@@ -189,7 +194,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         var items = new List<Value>();
         var at = start;
         foreach (var f in fields) at = Read(f, at, items, end);
-        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0} (at byte {at:N0} of the model data): its layout is not complete.");
         return new Value { Kind = Kind.Group, Name = "Section " + section, Items = items };
     }
 
@@ -244,7 +249,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 same &= Same(from, at, values);
             }
         }
-        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0} (at byte {at:N0} of the model data): its layout is not complete.");
         return same;
     }
 
@@ -272,7 +277,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
 
     RecordReader Copy()
     {
-        var copy = new RecordReader(data, layouts, version) { lastIf = lastIf, lastResults = lastResults, designed = designed };
+        var copy = new RecordReader(data, layouts, version) { Seen = Seen, lastIf = lastIf, lastResults = lastResults, designed = designed };
         if (owners.TryPeek(out var owner)) copy.owners.Push(owner);
         return copy;
     }
@@ -321,10 +326,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 List<Value>? lists = null;
                 foreach (var part in parts)
                 {
-                    if (part.Kind != Kind.List || part.Items is null) { Write(part, block); continue; }
+                    if (part.Kind is not (Kind.List or Kind.ListNoFlag) || part.Items is null || part.Kind == Kind.ListNoFlag && part.Items.Count == 0) { Write(part, block); continue; }
                     part.Number = block.Length;
                     (lists ??= []).Add(part);
-                    block.WriteByte(0);
+                    block.Write(new byte[part.Kind == Kind.List ? 1 : 4]);
                 }
                 output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = block.ToArray(), Items = lists });
                 return at;
@@ -337,6 +342,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var found = data.AsSpan(at, end - at).IndexOf(mark);
                 if (found < 0) throw new InvalidDataException($"No {f.Name} where one was expected.");
                 var size = found + mark.Length + f.Size;
+                if (f.Pad == 1)
+                {
+                    size += 25; // the record's format and count, and the curve's name and format
+                    foreach (var one in (ReadOnlySpan<int>)[8, 8, 8, 4, 8, 8, 8, 8])
+                    {
+                        Need(at, size - f.Size + 5, end);
+                        var list = at + size - f.Size;
+                        var count = data[list] == 0 ? 0 : BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(list + 1));
+                        if (data[list] > 1 || count is < 0 or > 10000) throw new InvalidDataException($"The {f.Name} at byte {at + found:N0} has no list where one was expected.");
+                        size += data[list] == 0 ? 1 : 5 + count * one;
+                    }
+                }
                 Need(at, size, end);
                 output.Add(new Value { Kind = Kind.Raw, Bytes = data[at..(at + size)] });
                 return at + size;
@@ -344,6 +361,12 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.RawToRecord:
             {
                 var stop = NextKnownRecord(at, end);
+                output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
+                return stop;
+            }
+            case Kind.RawToProgram:
+            {
+                var stop = NextProgram(at, end);
                 output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = data[at..stop] });
                 return stop;
             }
@@ -372,6 +395,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
+                Seen?.Add((guid, own ?? format));
+                if (layouts.Stands(GuidLayout(guid), format, version) is { } newest) (own, format) = (own ?? format, newest);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, FileFormat = own, Items = fields });
                 return at;
             }
@@ -457,7 +482,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // A line Class<Owner@n wins inside a record of class Owner: ETABS 23.2 writes two different records
                 // under one name and format (S_PTStressCheckData@2 is a strip on its own and 29 bytes inside a
                 // S_PTStressCheck; Model-C and Model-A saved by 23.2, 2026-12-04).
-                var layout = (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
+                var layout = (f.Name == "Second" ? layouts.Of(cls + "<Second", format, version) : null) ?? (owners.TryPeek(out var owner) ? layouts.Of($"{cls}<{owner.Class}.{owner.Format}", format, version) ?? layouts.Of(cls + "<" + owner.Class, format, version) : null)
                     ?? layouts.Of(cls, format, version) ?? throw UnknownRecord.At(cls, format, start);
                 Reached = Math.Max(Reached, start);
                 var fields = new List<Value>(layout.Count());
@@ -466,6 +491,9 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
+                Seen?.Add((cls, own ?? format));
+                // An older ETABS file's record, its fields now at ETABS 23.2's places (RecordLayouts.Stands).
+                if (layouts.Stands(cls, format, version) is { } newest && ReferenceEquals(layout, layouts.Of(cls, format, version))) (own, format) = (own ?? format, newest);
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
                 // before their own "has overwrites" byte (SAP2000 24 to 26 models with one and not the other, 2026-12-30).
                 if (owners.Count == 0 && cls.EndsWith("Preferences", StringComparison.Ordinal)) designed = data[at - (cls == "S_SteelPreferences" ? 2 : 1)] == 1;
@@ -507,7 +535,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // The byte named Results two before that one says the same when the Run designed them and no overwrite is the user's
                 // (DE8-16, CW1-10 and CW2-17 of 2026-12-31: 13, 12 and 12 beams; such a file could not be opened).
                 // After a record named by a GUID, only when there is none (a SAP2000 area with no concrete shell design, DM of 2027-01-01).
-                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 } or { Kind: Kind.GuidRecord, Class: NothingObject })
+                // After a text, only when it names something: a SAP2000 26.0 area whose concrete shell design is a GUID, not ~NothingObject~ (2027-01-02).
+                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 } or { Kind: Kind.GuidRecord, Class: NothingObject } or { Kind: Kind.Text, Text: not NothingObject })
                     && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }])
                     && !(output is [.., { Kind: Kind.Byte, Name: "Results", Number: 1 }, { Kind: Kind.Byte }, { Kind: Kind.Byte }, { Kind: Kind.List }]))
                 {
@@ -557,9 +586,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.Since or Kind.Before:
             {
-                if ((version >= f.Size) != (f.Kind == Kind.Since)) return at;
+                var there = !layouts.Standing || version >= RecordLayouts.NewestEtabs || RecordLayouts.NewestEtabs >= f.Size == (f.Kind == Kind.Since);
+                if ((version >= f.Size) != (f.Kind == Kind.Since))
+                {
+                    // An older file seen at 23.2's places: the place of a field it has not is held, so the ones after it are where 23.2's are.
+                    if (layouts.Standing && version < RecordLayouts.NewestEtabs && there) output.Add(new Value { Kind = Kind.Group, Name = f.Name, Absent = true });
+                    return at;
+                }
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                if (!there && output.Count > 0) { (output[^1].After ??= []).Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields }); return at; }
                 output.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields });
                 return at;
             }
@@ -591,6 +627,24 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             if (plain && layouts.Of(Encoding.ASCII.GetString(name), Int(q + 2 + length), version) is not null) return q;
         }
         return end;
+    }
+
+    static readonly byte[][] Programs = ["\u0005ETABS"u8.ToArray(), "\u0004SAFE"u8.ToArray()]; // ETABS itself
+
+    /// <summary>Where the program's own name stands next with its version after it ("ETABS", "20.3.0"), or here when it does not.</summary>
+    int NextProgram(int at, int end)
+    {
+        var next = end;
+        foreach (var name in Programs)
+            for (var q = at; q < next; q++)
+            {
+                if (data.AsSpan(q, next - q).IndexOf(name) is var found && found < 0) break;
+                q += found;
+                var after = q + name.Length;
+                // The version: a short text that starts with a number and a point ("13.0.0 Beta 4H").
+                if (after + 5 < end && data[after] is > 3 and < 30 && data.AsSpan(after + 1, Math.Min(3, end - after - 1)) is var said && char.IsAsciiDigit((char)said[0]) && said.IndexOf((byte)'.') > 0) next = q;
+            }
+        return next == end ? at : next;
     }
 
     /// <summary>An item of one field that always gives one value, kept as it is rather than in a group.</summary>
@@ -640,7 +694,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         {
             // Nothing is dropped silently: a value put where this version has no place for one is refused.
             if (value.Number != 0 || value.Class is not null || value.Items is { Count: > 0 } || value.Bytes.Any(b => b != 0))
-                throw new InvalidDataException($"This version's file has no place for {value.Name ?? "a value"}; it was not written.");
+                throw new InvalidDataException($"This version's file has no place for {value.Name ?? value.Class ?? $"a value ({value.Kind}, {value.Number})"}; it was not written.");
         }
         else WriteHere(value, output);
         foreach (var v in value.After ?? []) Write(v, output);
@@ -657,13 +711,13 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int64: BinaryPrimitives.WriteInt64LittleEndian(buffer, value.Number); output.Write(buffer); return;
             case Kind.Raw when value.Items is { Count: > 0 } lists:
             {
-                // An R(...) block: each list in the place of its 0 byte.
+                // An R(...) block: each list in the place of its 0 byte, or of its count of 0 when it has no byte.
                 var from = 0;
                 foreach (var list in lists.OrderBy(l => l.Number))
                 {
                     output.Write(value.Bytes.AsSpan(from, (int)list.Number - from));
                     Write(list, output);
-                    from = (int)list.Number + 1;
+                    from = (int)list.Number + (list.Kind == Kind.List ? 1 : 4);
                 }
                 output.Write(value.Bytes.AsSpan(from));
                 return;
@@ -715,7 +769,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items!) Write(v, output);
                 return;
             case Kind.List or Kind.ListNoFlag or Kind.Table:
-                if (value.Items is null) { output.WriteByte(0); return; }
+                // A list without a flag has its count alone, 0 for none: one byte was written once its last item was deleted (2514's only steel frame, 2027-01-02).
+                if (value.Items is null) { if (value.Kind == Kind.ListNoFlag) output.Write(stackalloc byte[4]); else output.WriteByte(0); return; }
                 if (value.Kind != Kind.ListNoFlag) output.WriteByte(1);
                 if (value.Kind == Kind.Table)
                 {
@@ -731,7 +786,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 foreach (var v in value.Items) Write(v, output);
                 return;
             case Kind.Present:
-                if (value.Items is null) { output.WriteByte(0); return; }
+                // Its list emptied by the change (the last frame with a steel design deleted): SAP2000 keeps none at all then, not an empty one.
+                if (value.Items is null or [{ Kind: Kind.ListNoFlag, Items: null }]) { output.WriteByte(0); return; }
                 output.WriteByte(1);
                 foreach (var v in value.Items) Write(v, output);
                 return;
@@ -787,13 +843,15 @@ public static class RecordCoverage
         catch (InvalidDataException) { return (false, reader.Reached); }
     }
 
-    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
+    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts) => Check(file, layouts, null);
+
+    internal static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts, HashSet<(string, int)>? seen)
     {
         // A file with no section table (SAP2000 up to at least 24, ETABS 16) is one section: all the data after the
         // three header texts (51 bytes), read by the layouts' Section@1 line.
         var starts = file.Sections ?? [51];
         var results = new List<SectionResult>();
-        var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
+        var reader = new RecordReader(file.Data, layouts, FormatVersion(file)) { Seen = seen };
         for (var i = 0; i < starts.Length; i++)
         {
             var start = (int)starts[i];

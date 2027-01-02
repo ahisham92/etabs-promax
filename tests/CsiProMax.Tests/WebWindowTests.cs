@@ -21,16 +21,17 @@ static class WebWindowTests
             // "When I double click the modeller it does not open": a second start only asked the holder of
             // CsiProMax.modeler to come forward, and a holder with no window (closing after an update) answered nothing.
             var program = Source("Program.cs");
-            Check(program.Contains("if (!first && !Handover(one, show, shown, name, args)) return 0;", StringComparison.Ordinal), "a second start ends again without checking that the open one answered");
+            Check(program.Contains("if (!first && !Handover(one, show, shown, name, args)) return 0;", StringComparison.Ordinal), "a second start beside one CSI program window ends without checking that the open one answered");
+            Check(program.Contains("EngineWindows.NameOf(Environment.ProcessId)", StringComparison.Ordinal), "the Engine's windows share one name again: a second start would not open");
             Check(program.Contains("shown.Set();", StringComparison.Ordinal) && program.Contains("CsiProMax.Host.ModelView.Open();", StringComparison.Ordinal), "the open Modeler does not answer, or does not bring its 3D view back");
             Check(program.Contains("stopped.Wait(TimeSpan.FromSeconds(15))", StringComparison.Ordinal) && program.Contains("Environment.Exit(0);", StringComparison.Ordinal), "a closed window can stay behind as a process with no window");
             var now = DateTime.UtcNow;
             Check(CsiProMax.Assistant.Program.Holder.Parse(CsiProMax.Assistant.Program.Holder.Line(77, now)) is { Pid: 77 } h && h.Ticks == now.Ticks, "the holder file is not read back");
             Check(CsiProMax.Assistant.Program.Holder.Parse("garbage") is null, "a broken holder file is read as a process");
             var ctx = new FieldContext(CsiProgram.Etabs, Path.GetTempPath(), new OfflineEtabs());
-            ModelerStartFieldSteps.Run(ctx, full: true, () => (new WindowFieldSteps.Seen(true, "'CSI ProMax Modeler' opened"), new WindowFieldSteps.Seen(false, "the second start did not end within 30 seconds")));
+            ModelerStartFieldSteps.Run(ctx, full: true, () => (new WindowFieldSteps.Seen(true, "'CSI ProMax Modeler' opened"), new WindowFieldSteps.Seen(false, "the second start ended and opened no window")));
             var step = ctx.Steps.Single(s => s.Name.Contains("second double-click", StringComparison.Ordinal));
-            Check(!step.Ok && !step.Skipped, "a second double-click nobody answers is a failure");
+            Check(!step.Ok && !step.Skipped, "a second double-click that opens no window is a failure");
             Check(File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "FieldTest.cs")).Contains("ModelerStartFieldSteps.Run(ctx,", StringComparison.Ordinal), "the field test does not start the Modeler");
         });
 

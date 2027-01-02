@@ -25,7 +25,12 @@ public static partial class SdbSave
             var lines = SectionDesigner.Lines(m, name);
             var row = rows.Find(r => S(r, "SectionName") == name);
             // With no shapes given it is as the file has it, or there is nothing to draw.
-            if (lines.Count == 0) { if (row is null) refused.Add(No(name, "it has no shapes")); continue; }
+            if (lines.Count == 0)
+            {
+                if (row is null) refused.Add(No(name, "it has no shapes"));
+                else if (had.GetValueOrDefault(name) is { } asRead) row[DrawnColumn] = S(asRead, DrawnColumn);
+                continue;
+            }
             if (SdShapes.Read(lines.Skip(1).ToList(), out var why, true) is not { } read) { refused.Add(No(name, why)); continue; }
             var shapes = SdShapes.InSap2000(read);
             var header = lines[0];

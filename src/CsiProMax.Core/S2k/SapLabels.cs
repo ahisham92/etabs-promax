@@ -92,7 +92,7 @@ public static class SapLabels
             if (real.Count > 0) change[kind] = real;
         }
         if (change.Count == 0) return (m, 0);
-        return (Reread(m, Text(text, change), "The new names"), change.Sum(c => c.Value.Count));
+        return (Reread(m, Text(text, change), "The new names", n => change.GetValueOrDefault("frame section")?.GetValueOrDefault(n) ?? n, n => change.GetValueOrDefault("material")?.GetValueOrDefault(n) ?? n), change.Sum(c => c.Value.Count));
     }
 
     /// <summary>The model with its levels changed, all at once: the Z grid line at From and every joint on it go to To (null: the line goes and the joints
@@ -123,19 +123,73 @@ public static class SapLabels
             if (line && level.Label is not null) now["GridID"] = level.Label;
             return [now, .. rows];
         });
-        return Reread(m, text, "The moved levels");
+        return Reread(m, OnOneJoint(S2kWriter.Write(m).Text, text), "The moved levels");
+    }
+
+    static readonly string[] ObjectKinds = ["frame", "area", "solid", "link"];
+
+    /// <summary>The table text with every joint that a move put on another one gone into it, as SAP2000 merges them: a joint has one place, and two joints
+    /// on one place were refused at the save (one-file test, 2027-01-02). Joints that shared a place before the move stay two.</summary>
+    static string OnOneJoint(string before, string after)
+    {
+        static Dictionary<string, (double X, double Y, double Z)> Places(string text)
+        {
+            var at = new Dictionary<string, (double, double, double)>(StringComparer.Ordinal);
+            foreach (var r in CsiTableText.Parse(text).GetValueOrDefault("JOINT COORDINATES") ?? [])
+                if (r.GetValueOrDefault("Joint") is { Length: > 0 } n && E2kText.TryNumber(r.GetValueOrDefault("XorR") ?? "", out var x) && E2kText.TryNumber(r.GetValueOrDefault("Y") ?? "", out var y)
+                    && E2kText.TryNumber(r.GetValueOrDefault("Z") ?? "", out var z) && (r.GetValueOrDefault("CoordSys") ?? "GLOBAL").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase)) at[n] = (x, y, z);
+            return at;
+        }
+        static (long, long, long) Cell((double X, double Y, double Z) p) => ((long)Math.Round(p.X * 1e5), (long)Math.Round(p.Y * 1e5), (long)Math.Round(p.Z * 1e5));
+        var (was, now) = (Places(before), Places(after));
+        bool Moved(string n) => !was.TryGetValue(n, out var p) || p != now[n];
+        var into = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var g in now.Keys.GroupBy(n => Cell(now[n])).Where(g => g.Count() > 1))
+        {
+            // The one that stayed keeps its name.
+            var stay = g.FirstOrDefault(n => !Moved(n)) ?? g.First();
+            foreach (var n in g) if (n != stay && Moved(n) && !(was.ContainsKey(n) && was.ContainsKey(stay) && Cell(was[n]) == Cell(was[stay]))) into[n] = stay;
+        }
+        if (into.Count == 0) return after;
+        // A frame or an area left with no length or fewer than three corners goes, with everything that names it.
+        var gone = new HashSet<(string Kind, string Name)>();
+        var tables = CsiTableText.Parse(after);
+        string To(string n) => into.GetValueOrDefault(n) ?? n;
+        foreach (var r in tables.GetValueOrDefault("CONNECTIVITY - FRAME") ?? []) if (To(r.GetValueOrDefault("JointI") ?? "") == To(r.GetValueOrDefault("JointJ") ?? "")) gone.Add(("frame", r["Frame"]));
+        List<string> Corners(Dictionary<string, string> r) => [.. Enumerable.Range(1, 4).Select(k => r.GetValueOrDefault("Joint" + k.ToString(CultureInfo.InvariantCulture)) ?? "").Where(j => j.Length > 0).Select(To).Distinct(StringComparer.Ordinal)];
+        foreach (var a in (tables.GetValueOrDefault("CONNECTIVITY - AREA") ?? []).GroupBy(r => r.GetValueOrDefault("Area") ?? "")) if (a.Count() == 1 && Corners(a.First()).Count < 3) gone.Add(("area", a.Key));
+        // A solid pressed flat, and a link between two joints that are one now.
+        foreach (var r in tables.GetValueOrDefault("CONNECTIVITY - SOLID") ?? []) if (Enumerable.Range(1, 8).Select(k => To(r.GetValueOrDefault("Joint" + k.ToString(CultureInfo.InvariantCulture)) ?? "")).Distinct(StringComparer.Ordinal).Count() < 5) gone.Add(("solid", r["Solid"]));
+        foreach (var r in tables.GetValueOrDefault("CONNECTIVITY - LINK") ?? []) if (r.GetValueOrDefault("JointJ") is { Length: > 0 } j && j != r.GetValueOrDefault("JointI") && To(j) == To(r.GetValueOrDefault("JointI") ?? "")) gone.Add(("link", r["Link"]));
+        var taken = tables.Where(t => t.Key.StartsWith("JOINT ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value.Select(r => (t.Key, r.GetValueOrDefault("Joint") ?? ""))).ToHashSet();
+        return Text(after, (table, row) =>
+        {
+            if (gone.Count > 0 && row.Any(f => Array.Exists(ObjectKinds, kind => gone.Contains((kind, f.Value)) && (kind == "link" ? f.Key.Equals("Link", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase) : Names(table, row, f.Key, kind))))) return [];
+            // What is the joint's own (its place, support, spring) is the other's where that has one; its loads are added to the other's.
+            if (table.StartsWith("JOINT ", StringComparison.OrdinalIgnoreCase) && !table.StartsWith("JOINT LOADS", StringComparison.OrdinalIgnoreCase)
+                && into.TryGetValue(row.GetValueOrDefault("Joint") ?? "", out var other) && (taken.Contains((table, other)) || !taken.Add((table, other)))) return [];
+            Dictionary<string, string>? changed = null;
+            foreach (var (key, value) in row) if (into.TryGetValue(value, out var name) && Names(table, row, key, "joint")) (changed ??= new(row, StringComparer.OrdinalIgnoreCase))[key] = name;
+            if (changed is not null && table.Equals("CONNECTIVITY - AREA", StringComparison.OrdinalIgnoreCase) && Corners(row) is { Count: 3 } three && row.ContainsKey("Joint4"))
+            {
+                changed.Remove("Joint4");
+                for (var k = 0; k < 3; k++) changed["Joint" + (k + 1).ToString(CultureInfo.InvariantCulture)] = three[k];
+            }
+            return changed is null ? null : [changed];
+        });
     }
 
     /// <summary>The model with these rows of the Joint Coordinates table in place of the joints' own (SapUndeformed): their loads, supports and names stay.</summary>
     internal static StructuralModel WithJoints(StructuralModel m, IReadOnlyDictionary<string, Dictionary<string, string>> rows) =>
         Reread(m, Text(S2kWriter.Write(m).Text, (table, row) => table.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows.TryGetValue(row.GetValueOrDefault("Joint") ?? "", out var now) ? [now] : null), "The moved joints");
 
-    static StructuralModel Reread(StructuralModel m, string renamed, string what)
+    static StructuralModel Reread(StructuralModel m, string renamed, string what, Func<string, string>? section = null, Func<string, string>? material = null)
     {
         var made = S2kReader.Read(renamed, m.Title).Model;
         made.Target = m.Target;
         made.ProgramVersion = m.ProgramVersion;
         made.OpenedFrom = m.OpenedFrom;
+        SectionDesigner.Carry(m, made, section, material);
         // The text has no foundation properties (SdbModel.Read): they are the model's own.
         if (m.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable) is { } foundations)
             (made.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;

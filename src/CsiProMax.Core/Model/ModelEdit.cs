@@ -101,6 +101,9 @@ public static class ModelEdit
     public static void AddRebarLine(this StructuralModel m, string name, bool beam)
     {
         var rebar = m.Materials.Find(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase))?.Name ?? DefaultRebar;
+        // A SAP2000 model may have no bar material at all, and a bar material no model has is refused at the save: the Engine's own comes with the section.
+        if (m.Target == "sap2000" && !m.Materials.Exists(x => x.Name.Equals(rebar, StringComparison.OrdinalIgnoreCase))
+            && ModelUnits.Known(m.Units) && ModelUnits.Convert(New("seed"), m.Units).Materials.Find(x => x.Name == DefaultRebar) is { } bar) m.Materials.Add(bar);
         string[] bars = ["CONCRETESECTION", E2kText.Quote(name), "LONGBARMATERIAL", E2kText.Quote(rebar), "CONFINEBARMATERIAL", E2kText.Quote(rebar)];
         // ETABS's defaults in SI (covers 60 and 40 mm, a 20 mm bar, 10 mm ties at 150 mm), in the model's own units: ETABS
         // reads these numbers in the model's units, so a model in mm or kip-in would otherwise get 0.06 mm covers.
@@ -228,6 +231,9 @@ public static class ModelEdit
         if (corners.Count < 3) throw new ArgumentException("A slab needs at least 3 corners.");
         m.RequireStory(story, 0);
         var names = corners.Select(c => m.PointAt(c.X, c.Y).Name).ToList();
+        // A corner given again right after itself is one corner; what is then no more than a line is said here, not at the save (a line extruded by 0, full test of 0.5.3, 2027-01-02).
+        names = names.Where((n, i) => n != names[(i + names.Count - 1) % names.Count]).ToList();
+        if (names.Distinct().Count() < 3) throw new ArgumentException("The corners lie on one line or at one place, so the area has no size. Give it a distance.");
         return m.AssignArea(AreaKind.Floor, names, names.Select(_ => 0).ToList(), "F", story, section, diaphragm);
     }
 
@@ -503,9 +509,22 @@ public static class ModelEdit
         throw new ArgumentException($"Elevation {N(z)} is not a story level: members join at story levels. The levels are: {string.Join(", ", m.Stories.Select((s, i) => $"{s.Name} {N(m.Elevation(i))}"))}.");
     }
 
+    /// <summary>SAP2000's Draw > New Labels while a command of the window is made: the names frames and areas made by it get, the first free one from Next on. Null:
+    /// the Engine's own (full test, 2027-01-02: the form named cables, solids and links only).</summary>
+    public static void NewLabels((string Prefix, int Next, int Increment)? frame, (string Prefix, int Next, int Increment)? area) => (FrameLabels, AreaLabels) = (frame, area);
+    [ThreadStatic] private static (string Prefix, int Next, int Increment)? FrameLabels;
+    [ThreadStatic] private static (string Prefix, int Next, int Increment)? AreaLabels;
+
     /// <summary>The next free name: prefix plus the smallest number above every name of that form in use.</summary>
     internal static string NextName(IEnumerable<string> used, string prefix)
     {
+        if ((prefix is "B" or "C" or "D" ? FrameLabels : prefix is "F" or "W" or "A" ? AreaLabels : null) is { } own)
+        {
+            var taken = used.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var at = own.Next;
+            while (taken.Contains(own.Prefix + at.ToString(System.Globalization.CultureInfo.InvariantCulture))) at += Math.Max(1, own.Increment);
+            return own.Prefix + at.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
         var max = 0;
         foreach (var name in used)
             if (name.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(name.AsSpan(prefix.Length), out var n) && n > max) max = n;

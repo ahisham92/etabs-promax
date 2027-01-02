@@ -137,6 +137,14 @@ internal sealed class McpHttpServer : IDisposable
         }
     }
 
+    // The page's answers: the head and then the body as it is. A Run's results are some hundred MB, and one more copy of them beside the first was made here.
+    private static async Task AnswerAsync(NetworkStream stream, int status, byte[] body, string contentType)
+    {
+        await WriteAsync(stream, HttpRequest.Head(status, body.Length, contentType, new Dictionary<string, string> { ["Cache-Control"] = "no-store" })).ConfigureAwait(false);
+        await WriteAsync(stream, body).ConfigureAwait(false);
+        CsiProMax.Assistant.SpareMemory.Soon();
+    }
+
     private async Task RouteAsync(HttpRequest request, NetworkStream stream, CancellationToken stop)
     {
         // The 3D view of the model, for a browser on this PC: its own secret in the address, and it only reads.
@@ -145,9 +153,8 @@ internal sealed class McpHttpServer : IDisposable
             (byte[] Body, string ContentType)? page = null;
             try { page = ViewHandler?.Invoke(request.Path.Substring(7 + ViewToken.Length), request.Query); }
             catch (Exception) { /* answered as not found */ }
-            await WriteAsync(stream, page is { } p
-                ? HttpRequest.Response(p.Body.Length == 0 ? 204 : 200, p.Body, p.ContentType, new Dictionary<string, string> { ["Cache-Control"] = "no-store" })
-                : HttpRequest.Response(404, Json(new { error = "not found" }), "application/json")).ConfigureAwait(false);
+            await (page is { } p ? AnswerAsync(stream, p.Body.Length == 0 ? 204 : 200, p.Body, p.ContentType)
+                : WriteAsync(stream, HttpRequest.Response(404, Json(new { error = "not found" }), "application/json"))).ConfigureAwait(false);
             return;
         }
         if (request.Method == "POST" && request.Path.StartsWith("/view/" + ViewToken + "/", StringComparison.Ordinal))
@@ -162,9 +169,8 @@ internal sealed class McpHttpServer : IDisposable
                 try { done = await post(request.Path.Substring(7 + ViewToken.Length), request.Body).ConfigureAwait(false); }
                 catch (Exception ex) { done = (Json(new { ok = false, error = ex.Message }), "application/json"); }
             }
-            await WriteAsync(stream, done is { } d
-                ? HttpRequest.Response(200, d.Body, d.ContentType, new Dictionary<string, string> { ["Cache-Control"] = "no-store" })
-                : HttpRequest.Response(own ? 404 : 403, Json(new { error = own ? "not found" : "forbidden" }), "application/json")).ConfigureAwait(false);
+            await (done is { } d ? AnswerAsync(stream, 200, d.Body, d.ContentType)
+                : WriteAsync(stream, HttpRequest.Response(own ? 404 : 403, Json(new { error = own ? "not found" : "forbidden" }), "application/json"))).ConfigureAwait(false);
             return;
         }
         if (request.Path != "/mcp")
@@ -600,18 +606,17 @@ internal sealed class HttpRequest
     }
 
     /// <summary>A whole answer: status, headers and body. Every answer closes the connection.</summary>
-    public static byte[] Response(int status, byte[] body, string? contentType, IDictionary<string, string>? headers = null)
+    public static byte[] Response(int status, byte[] body, string? contentType, IDictionary<string, string>? headers = null) => [.. Head(status, body.Length, contentType, headers), .. body];
+
+    /// <summary>An answer's lines before its body of <paramref name="length"/> bytes.</summary>
+    public static byte[] Head(int status, int length, string? contentType, IDictionary<string, string>? headers = null)
     {
         var head = new StringBuilder($"HTTP/1.1 {status} {Reason(status)}\r\n");
         if (contentType is not null) head.Append("Content-Type: ").Append(contentType).Append("\r\n");
-        head.Append("Content-Length: ").Append(body.Length).Append("\r\n");
+        head.Append("Content-Length: ").Append(length).Append("\r\n");
         foreach (var h in headers ?? new Dictionary<string, string>()) head.Append(h.Key).Append(": ").Append(h.Value).Append("\r\n");
         head.Append("Connection: close\r\n\r\n");
-        var bytes = Encoding.ASCII.GetBytes(head.ToString());
-        var all = new byte[bytes.Length + body.Length];
-        Buffer.BlockCopy(bytes, 0, all, 0, bytes.Length);
-        Buffer.BlockCopy(body, 0, all, bytes.Length, body.Length);
-        return all;
+        return Encoding.ASCII.GetBytes(head.ToString());
     }
 
     /// <summary>The head of an event-stream answer; its events follow, and it ends when the connection closes.</summary>

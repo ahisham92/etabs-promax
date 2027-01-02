@@ -17,13 +17,17 @@ public static class Safe227Records
     /// <summary>The bytes after a frame's automatic offset flag: 28 in format 16 (eight of them read as OffsetJ), 29 in 17.</summary>
     const int OffsetBytes = 28;
 
-    public static bool Is(string program, int version) => version == 2301 && program.StartsWith("SAFE", StringComparison.Ordinal);
+    /// <summary>SAFE 22 and 23. 23.1 (23.05) keeps the three records as ETABS 23.2 does already, so nothing is turned in it (2027-01-02).</summary>
+    public static bool Is(string program, int version) => version >= 2200 && program.StartsWith("SAFE", StringComparison.Ordinal);
 
     /// <summary>A section just read from <paramref name="file"/>, turned when the file is SAFE 22.7's.</summary>
     public static Value Of(ProgramFile file, int section, Value values) => Is(file.Program, RecordCoverage.FormatVersion(file)) ? Up(section, values) : values;
 
     /// <summary>The section's frames, areas or groups as ETABS 23.2 writes them.</summary>
     public static Value Up(int section, Value values) => Turn(section, values, Up);
+
+    /// <summary>Whether the file keeps the three records as SAFE 22.7 does.</summary>
+    public static bool Turned(string program, int version) => version <= 2301 && Is(program, version);
 
     /// <summary>The same section as SAFE 22.7 writes it.</summary>
     public static Value Down(int section, Value values) => Turn(section, values, Down);

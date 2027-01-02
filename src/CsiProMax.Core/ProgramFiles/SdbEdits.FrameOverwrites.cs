@@ -115,13 +115,15 @@ public sealed partial class SdbEdits
         foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
             foreach (var o in Nested(root, kind.Overwrites)?.Items ?? [])
                 if (OverwriteBlocks(o) is { } x) all.Add((x.Frame, o.Items![x.At[0]], OverwriteShape(kind.Kind).Section));
+                else if (OlderOverwrite(kind.Kind, o)) all.Add((o.Items![0].Number, o.Items[1], kind.Kind == "Concrete" ? 0 : OverwriteShape(kind.Kind).Section));
         return all;
     }
 
-    static int OverwriteSection((long Frame, Value Raw, int At) o) => BinaryPrimitives.ReadInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At));
+    static int OverwriteSection((long Frame, Value Raw, int At) o) => o.Raw.Kind == Kind.Int32 ? (int)o.Raw.Number : BinaryPrimitives.ReadInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At));
 
     static void OverwriteSection((long Frame, Value Raw, int At) o, int place)
     {
+        if (o.Raw.Kind == Kind.Int32) { o.Raw.Number = place; return; } // SAP2000 24.0.4 (format 9)
         o.Raw.Bytes = (byte[])o.Raw.Bytes.Clone();
         BinaryPrimitives.WriteInt32LittleEndian(o.Raw.Bytes.AsSpan(o.At), place);
     }
@@ -200,6 +202,52 @@ public sealed partial class SdbEdits
         return holder.Items.Count > before;
     }
 
+    /// <summary>True for a design overwrite as an older SAP2000 keeps it: the frame's place first, then the newest one's values, fewer of them.</summary>
+    static bool OlderOverwrite(string kind, Value o) => o.Class == OverwriteShape(kind).Class && o.Format < OverwriteShape(kind).Format && o.Items is [{ Kind: Kind.Int32 }, _, ..];
+
+    /// <summary>A record with nothing of the user's in an older file's own format. Each stretch of values of the older record is the start of the newest one's
+    /// (the steel ones of 23 to 26.0 and a 25.1 file's 57 frames, equal byte for byte; concrete ones before 24 lack two whole numbers at byte 112; seen
+    /// 2027-01-02). Without one SAP2000 26.3 says "an indexing error in the Steel Design Overwrites was detected and corrected" when it opens the file.</summary>
+    static Value FreshOlderOverwrite(string kind, Value like, int frame, byte[][] fresh)
+    {
+        var all = fresh[0];
+        byte[][] parts = kind switch
+        {
+            "Steel" => [all[..264], fresh[1][BeforeSecond..(BeforeSecond + BeforeLists)], fresh[1][^28..]],
+            "Concrete" => [like.Format < 8 ? [.. all[4..116], .. all[124..324]] : all[4..324], all[^336..]],
+            "Aluminum" => [all[..436], all[456..]],
+            _ => [all[..456], all[476..]],
+        };
+        var one = Clone(like);
+        var items = one.Items!;
+        items[0].Number = frame;
+        var (part, at) = (0, 0);
+        for (var i = 1; i < items.Count; i++)
+        {
+            var v = items[i];
+            if (v.Kind is Kind.List or Kind.ListNoFlag)
+            {
+                if (at > 0) (part, at) = (part + 1, 0);
+                // The braces of a steel, aluminum or cold formed frame; the two lists of numbers near the end keep their length, all 0.
+                if (kind != "Concrete" && !(part == 2 && kind == "Steel")) v.Items = null;
+                else foreach (var n in v.Items ?? []) { n.Number = 0; n.Bytes = new byte[n.Bytes.Length]; }
+                continue;
+            }
+            if (kind != "Concrete" && v.Kind != Kind.Raw)
+            {
+                if (at > 0) (part, at) = (part + 1, 0);
+                v.Number = v.Name == "Braces" ? 1 : 0;
+                continue;
+            }
+            var size = v.Kind == Kind.Raw ? v.Bytes.Length - v.Pad : v.Kind == Kind.Double ? 8 : v.Kind == Kind.Int32 ? 4 : 0;
+            if (size == 0 || part >= parts.Length || at + size > parts[part].Length) throw NoTemplate($"a {kind.ToLowerInvariant()} design overwrite of format {like.Format}");
+            var bytes = parts[part][at..(at + size)];
+            if (v.Kind == Kind.Int32) v.Number = BinaryPrimitives.ReadInt32LittleEndian(bytes); else v.Bytes = [.. bytes, .. new byte[v.Pad]];
+            at += size;
+        }
+        return one;
+    }
+
     /// <summary>Adds a record with nothing of the user's for the frame at this place of the model's list, at the end of the design's list.</summary>
     Value AddOverwrite(string kind, Value holder, List<Value> frames, int at, byte[][] fresh)
     {
@@ -207,8 +255,15 @@ public sealed partial class SdbEdits
         var one = kind == "Concrete" && holder.Items!.Count > 0 ? Clone(holder.Items[^1]) : Blank(shape.Class, shape.Format);
         var (r, of) = (one.Items!, frames[at - 1].Items!);
         if (kind != "Concrete") r[0].Number = at;
-        if (kind == "Steel") SapBracing.Set(one, []);
         var made = fresh.Select(x => (byte[])x.Clone()).ToArray();
+        if (holder.Items!.Count > 0 && OlderOverwrite(kind, holder.Items[^1]))
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(made[0].AsSpan(shape.Section), (int)of[FSection].Number);
+            holder.Items.Add(FreshOlderOverwrite(kind, holder.Items[^1], at, made));
+            (of[FOverwrite].Number, of[FMesh].Number) = (shape.Procedure, holder.Items.Count);
+            return holder.Items[^1];
+        }
+        if (kind == "Steel") SapBracing.Set(one, []);
         if (kind == "Concrete") BinaryPrimitives.WriteInt32LittleEndian(made[0], at);
         BinaryPrimitives.WriteInt32LittleEndian(made[0].AsSpan(shape.Section), (int)of[FSection].Number);
         for (var k = 0; k < made.Length; k++) r[shape.Raws[k]].Bytes = BlockOf(kind, k, made[k]);
@@ -224,7 +279,7 @@ public sealed partial class SdbEdits
         var frames = root.Field("Frames")?.Items;
         if (frames is null) return;
         foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
-            if (Nested(root, kind.Overwrites) is { Items: { Count: > 0 } list } holder && OverwriteBlocks(list[^1]) is not null && list[^1].Format == OverwriteShape(kind.Kind).Format
+            if (Nested(root, kind.Overwrites) is { Items: { Count: > 0 } list } holder && (OverwriteBlocks(list[^1]) is not null && list[^1].Format == OverwriteShape(kind.Kind).Format || OlderOverwrite(kind.Kind, list[^1]))
                 && EveryFrameOfTheDesign(kind.Kind, holder, frames, FreshOverwrite(kind.Kind, root.Field(kind.Record)?.Field("Code")?.Text ?? "", (kind.Record, kind.Length))))
                 Count(holder);
         MarkSteelOverwrites(root);

@@ -122,6 +122,9 @@ public static class SapObjectTables
     public static readonly string[] AlsoNative = ["Joint Added Mass Assignments", "Joint Spring Assignments 1 - Uncoupled", "Frame Offset Along Length Assignments",
         "Frame Hinge Assigns 00 - Hinge Distribution Type", "Frame Hinge Assigns 02 - User Defined Properties", "Frame Hinge Assigns 09 - Hinge Overwrites",
         .. AutoHinges];
+    /// <summary>Tables of which a joint has a row in one only: SAP2000 keeps one record of added mass a joint, and one of springs.</summary>
+    public static readonly string[][] OneOf = [["Joint Added Mass Assignments", "Joint Added Mass By Weight Assignments", "Joint Added Mass By Volume Assignments"],
+        ["Joint Spring Assignments 1 - Uncoupled", "Joint Spring Assignments 2 - Coupled"]];
     public static bool Has(string table) => Tables.ContainsKey(table);
 
     /// <summary>The table's name as the catalogue spells it.</summary>

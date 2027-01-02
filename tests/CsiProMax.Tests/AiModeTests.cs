@@ -81,6 +81,17 @@ static class AiModeTests
             Check(modeler[^1] == "Turn the AI chat on" && beside[^1] == "Turn the AI chat on", "and the way to turn the chat on");
         });
 
+        yield return ("no-AI: the Engine alone is in no Tools menu, and nothing puts it back", () =>
+        {
+            var root = SourceText.Root();
+            string Read(params string[] parts) => File.ReadAllText(Path.Combine([root, "src", "CsiProMax.Assistant", .. parts]));
+            Check(Read("MenuKeeper.cs").Contains("if (!CsiProMax.AiMode.Saved())") && Read("MenuKeeper.cs").Contains("Run(\"-Remove\", folder)"), "a start of the Engine takes out what is there");
+            Check(Read("Panel", "Host", "App.cs").Contains("if (AiMode.Saved()) foreach (var entry in CsiProMax.Assistant.ToolsMenu.Repair()"), "and adds nothing");
+            CsiProMax.Assistant.ToolsMenu.Entry At(CsiProMax.Assistant.ToolsMenu.State state) => new("ETABS 23", CsiProgram.Etabs, 23, "", state, "");
+            Check(CsiProMax.Assistant.MenuKeeper.Listed([At(CsiProMax.Assistant.ToolsMenu.State.Missing), At(CsiProMax.Assistant.ToolsMenu.State.Already)]), "one that is listed is found");
+            Check(!CsiProMax.Assistant.MenuKeeper.Listed([At(CsiProMax.Assistant.ToolsMenu.State.Missing), At(CsiProMax.Assistant.ToolsMenu.State.Others)]), "nothing is run when there is none");
+        });
+
         yield return ("no-AI: the field test checks both ways, and skips Claude Code without the chat", () =>
         {
             var root = SourceText.Root();

@@ -30,7 +30,11 @@ public static class HandModel
         if (link is not OfflineEtabs model)
             return Answer(false, "Modelling by hand is in the Modeler (no CSI program behind it). In ETABS, use ETABS's own commands.", null); // ETABS itself
         _of = model;
-        return Do(model, request);
+        (string, int, int)? Labels(string kind) => model.Model.Target == ProgramOptions.Sap2000 && request.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty(kind, out var k) && k.ValueKind == JsonValueKind.Object
+            ? (k.Text("prefix"), k.Whole("next", 1), k.Whole("inc", 1)) : null;
+        ModelEdit.NewLabels(Labels("frame"), Labels("area"));
+        try { return Do(model, request); }
+        finally { ModelEdit.NewLabels(null, null); }
     }
 
     /// <summary>
@@ -94,11 +98,14 @@ public static class HandModel
         if (!Tools.TryGetValue(name, out var tool)) return Answer(false, $"There is no Modeler command named '{name}'.", model);
         var args = request.TryGetProperty("args", out var a) && a.ValueKind == JsonValueKind.Object ? a.Clone() : JsonDocument.Parse("{}").RootElement.Clone();
         JsonNode result;
+        // {"join":true}: the page finishes what it drew (pinned ends, an offset), so one Undo takes back both (F44, 2027-01-02).
+        model.JoinStep = request.TryGetProperty("join", out var jn) && jn.ValueKind == JsonValueKind.True;
         try { result = tool.Invoke(args, model); }
         catch (Exception ex) when (ex is ToolInputException or EtabsException or InvalidOperationException or FormatException or KeyNotFoundException or ArgumentException or IndexOutOfRangeException)
         {
             return Answer(false, ex.Message, model);
         }
+        finally { model.JoinStep = false; }
         var answer = Answer(true, null, model);
         answer["result"] = result;
         return answer;

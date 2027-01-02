@@ -185,6 +185,9 @@ public static class CaseTools
     {
         var link = Offline(e);
         var name = a.Need("name").Trim();
+        // The programs take UnifRS and UNIFRS for one name: the function there keeps its own letters (full test of 0.5.3, 2027-01-02).
+        if (a.Text("was").Trim().Length == 0 && AnalysisDefs.ListFunctions(link.Model) is var there && !there.Exists(x => x.Name == name))
+            name = there.Find(x => x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Name ?? name;
         var kind = a.Need("kind").ToLowerInvariant();
         var from = a.Text("from", "points").ToLowerInvariant();
         if (kind is not ("spectrum" or "history" or "psd" or "steady")) throw new ToolInputException("kind is spectrum, history, psd or steady.");
@@ -692,7 +695,14 @@ public static class CaseTools
         if (option != "delete" && rows.Count == 0) throw new ToolInputException("Give the rows the form sets.");
         // Checked on a copy first: a refusal leaves the model as it was.
         Core(() => SapObjectLoads.Assign(ModelFile.FromJson(ModelFile.ToJson(link.Model)), table, objects, pattern.Length > 0 ? pattern : null, rows, option));
-        var n = link.Edit(m => SapObjectLoads.Assign(m, table, objects, pattern.Length > 0 ? pattern : null, rows, option));
+        var n = link.Edit(m =>
+        {
+            // A joint has one added mass and one set of springs in SAP2000, given in one way: what it had in another way goes (the full test of 0.5.3, 2027-01-02).
+            if (option != "delete" && SapObjectTables.OneOf.FirstOrDefault(g => g.Contains(table, StringComparer.OrdinalIgnoreCase)) is { } ways)
+                foreach (var other in ways.Where(w => !w.Equals(table, StringComparison.OrdinalIgnoreCase)))
+                    try { SapObjectLoads.Assign(m, other, objects, null, [], "delete"); } catch (ArgumentException) { } // none there
+            return SapObjectLoads.Assign(m, table, objects, pattern.Length > 0 ? pattern : null, rows, option);
+        });
         return new JsonObject { ["done"] = $"{table}: {option} on {n} object{(n == 1 ? "" : "s")}{(pattern.Length > 0 ? " in " + pattern : "")}.", ["objects"] = n };
     }
 

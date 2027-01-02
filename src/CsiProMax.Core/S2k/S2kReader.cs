@@ -155,7 +155,7 @@ public static partial class S2kReader
         // GLOBAL converted to a general grid has no Grid Lines rows (S5a, 2026-12-22): its straight lines along X or Y still stand as the plan's grids.
         foreach (var r in T(t, "GENERAL GRIDS").Where(gg => S(gg, "CoordSys").Equals("GLOBAL", StringComparison.OrdinalIgnoreCase) && S(gg, "LineType") is ("" or "Straight")))
             if (S(r, "X1") == S(r, "X2")) m.AddGrid(S(r, "GridID"), "X", D(r, "X1")); else if (S(r, "Y1") == S(r, "Y2")) m.AddGrid(S(r, "GridID"), "Y", D(r, "Y1"));
-        KeepSap("Grid Lines", gridRows.Where(gl => otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
+        KeepSap("Grid Lines", gridRows.Where(gl => DefineTables.IsGlobalRound(gl) || otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))));
         foreach (var r in gridRows.Where(gl => !otherSystems.Any(o => S(o, "Name").Equals(S(gl, "CoordSys"), StringComparison.OrdinalIgnoreCase))))
         {
             var dir = S(r, "AxisDir").ToUpperInvariant();
@@ -218,6 +218,7 @@ public static partial class S2kReader
         ConcreteRebar(m, t);
 
         // Frames: what is level is a beam, upright a column, else a brace; on the level of the top end.
+        var overwrites = Use("FRAME SECTION ASSIGNMENTS").Where(r => S(r, "MatProp") is { Length: > 0 } mp && !mp.Equals("Default", StringComparison.OrdinalIgnoreCase)).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "MatProp"), StringComparer.OrdinalIgnoreCase);
         var sections = Use("FRAME SECTION ASSIGNMENTS").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "AnalSect", S(g.First(), "DesignSect")), StringComparer.OrdinalIgnoreCase);
         var lines = new Dictionary<string, LineObject>(StringComparer.Ordinal);
         var frameAt = new Dictionary<string, (string Label, string Story)>(StringComparer.OrdinalIgnoreCase);
@@ -244,6 +245,7 @@ public static partial class S2kReader
             if (!lines.ContainsKey(label)) { lines[label] = line; m.Lines.Add(line); }
             var assign = new LineAssign { Label = label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind)] };
             if (sections.TryGetValue(name, out var sec) && sec.Length > 0) assign.Section = sec;
+            if (overwrites.TryGetValue(name, out var material)) AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Material Overwrites"] = [new() { ["Material"] = material }] });
             m.LineAssigns.Add(assign);
             frameAt[name] = (label, story);
         }
@@ -350,6 +352,19 @@ public static partial class S2kReader
         foreach (var r in Use("JOINT COORDINATES"))
             if (S(r, "SpecialJt").Equals("Yes", StringComparison.OrdinalIgnoreCase) && joints.ContainsKey(S(r, "Joint")) && !used.Contains(S(r, "Joint"))) PointOf(S(r, "Joint"));
         Diaphragms(m, Use, joints, areaAt, areaJoints, storyNames, PointOf, notes);
+
+        // Define > Generalized Displacements, as the form has them: one table for both types, a joint as label@story.
+        foreach (var (table, pre, type) in new[] { (ProgramFiles.SdbEdits.GeneralizedTranslation, "Trans", "Translational"), (ProgramFiles.SdbEdits.GeneralizedRotation, "Rot", "Rotational") })
+            foreach (var r in Use(table))
+            {
+                if (!joints.ContainsKey(S(r, "Joint"))) { notes.Add($"The generalized displacement {S(r, "GenDispl")} names joint {S(r, "Joint")}, which is not in the file; that row was left out."); continue; }
+                var (level, point) = Where(S(r, "Joint"));
+                m.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase);
+                if (!m.DefinitionTables.TryGetValue("Generalized Displacement Definitions", out var list)) m.DefinitionTables["Generalized Displacement Definitions"] = list = [];
+                var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Name"] = S(r, "GenDispl"), ["Type"] = type, ["PointName"] = point.Name + "@" + storyNames[level] };
+                foreach (var f in ProgramFiles.SdbEdits.GeneralizedFactors) row[pre + f] = S(r, f, "0");
+                list.Add(row);
+            }
 
         Releases(m, Use, frameAt, notes);
         Patterns(m, Use, notes);
@@ -476,6 +491,16 @@ public static partial class S2kReader
             foreach (var seedBar in seed.Materials.Where(x => x.Type.Equals("Rebar", StringComparison.OrdinalIgnoreCase) && !fileMaterials.Contains(x.Name)))
                 foreach (var section in m.Passthrough)
                     section.Lines = section.Lines.Select(l => l.Replace(E2kText.Quote(seedBar.Name), E2kText.Quote(own.Name), StringComparison.Ordinal)).ToList();
+        // The seed's link property too: it came back after a change of level in a model shown in other units, and the save was refused for it (2027-01-02).
+        var fileLinks = t.Where(x => x.Key.StartsWith("LINK PROPERTY DEFINITIONS 01", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.Value).Select(r => S(r, "Link")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seedLinks = PropertyDefs.Links(seed).Select(l => l.Name).Where(n => !fileLinks.Contains(n) && !m.Passthrough.Exists(p => p.Lines.Any(l => !l.TrimStart().StartsWith("LINKPROP ", StringComparison.Ordinal) && l.Contains(E2kText.Quote(n), StringComparison.OrdinalIgnoreCase)))).Select(n => E2kText.Quote(n)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var section in m.Passthrough) section.Lines.RemoveAll(l => E2kText.Tokenize(l) is ["LINKPROP", var link, ..] && seedLinks.Contains(link));
+        // And its tendon section, and what its concrete sections are reinforced with.
+        var fileTendons = t.Where(x => x.Key.StartsWith("TENDON SECTION DEFINITIONS", StringComparison.OrdinalIgnoreCase)).SelectMany(x => x.Value).SelectMany(r => r.Values).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var seedTendons = seed.Passthrough.SelectMany(p => p.Lines).Select(E2kText.Tokenize).Where(l => l is ["TENDONSECTION", ..]).Select(l => l[1]).Where(n => !fileTendons.Contains(E2kText.Unquote(n))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var gone = seed.FrameSections.Select(s => s.Name).Where(n => !m.FrameSections.Exists(s => s.Name.Equals(n, StringComparison.OrdinalIgnoreCase))).Select(E2kText.Quote).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var section in m.Passthrough)
+            section.Lines.RemoveAll(l => E2kText.Tokenize(l) is [var key, var name, ..] && (key == "TENDONSECTION" && seedTendons.Contains(name) || key == "CONCRETESECTION" && gone.Contains(name)));
         // A material stays while a section, tendon or other definition left in the model names it.
         m.Materials.RemoveAll(d => seed.Materials.Any(x => x.Name.Equals(d.Name, StringComparison.OrdinalIgnoreCase)) && !fileMaterials.Contains(d.Name) && Uses(m, d.Name) == 0);
     }
@@ -484,7 +509,7 @@ public static partial class S2kReader
     private static int Uses(StructuralModel m, string material) =>
         m.FrameSections.Count(s => s.Lines.Any(l => l.Any(x => E2kText.Unquote(x).Equals(material, StringComparison.OrdinalIgnoreCase))))
         + m.ShellSections.Count(s => s.Lines.Any(l => l.Any(x => E2kText.Unquote(x).Equals(material, StringComparison.OrdinalIgnoreCase))))
-        + m.Passthrough.Count(p => p.Lines.Any(l => l.Contains("\"" + material + "\"", StringComparison.Ordinal)));
+        + m.Passthrough.Count(p => !p.Heading.EndsWith("DESIGN PREFERENCES", StringComparison.Ordinal) && p.Lines.Any(l => l.Contains("\"" + material + "\"", StringComparison.Ordinal)));
 
     private static string Unique(IEnumerable<string> used, string name)
     {
@@ -933,6 +958,11 @@ public static partial class S2kReader
         foreach (var g in use("FUNCTION - TIME HISTORY - USER").GroupBy(r => S(r, "Name")))
             try { AnalysisDefs.SetFunction(m, new FunctionDef(g.Key, "history", g.Select(r => (D(r, "Time"), D(r, "Value"))).ToList())); }
             catch (ArgumentException ex) { notes.Add(ex.Message); }
+        // The functions a new model starts with (UnifRS, UnifTH...) are the file's own where it has them in other letters (UNIFRS): one function was listed twice, and the one
+        // not in the file could be changed (full test of 0.5.3, 2027-01-02).
+        var named = SapFunctions.Tables.Keys.SelectMany(t => use(t)).Select(r => S(r, "Name")).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in AnalysisDefs.ListFunctions(m).Where(f => !named.Contains(f.Name) && named.Any(n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase))))
+            AnalysisDefs.DeleteFunction(m, f.Name, sapRows: false);
     }
 
     private static void Cases(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, List<string> notes)

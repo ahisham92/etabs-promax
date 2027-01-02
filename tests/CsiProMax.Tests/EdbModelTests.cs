@@ -105,6 +105,7 @@ static class EdbModelTests
             case Kind.Single: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[4] }); return;
             case Kind.Text: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = [] }); return;
             case Kind.Raw: output.Add(new Value { Kind = f.Kind, Name = f.Name, Bytes = new byte[f.Size] }); return;
+            case Kind.RawWithLists: output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] }); return;
             case Kind.List or Kind.ListNoFlag or Kind.Table or Kind.Cube: output.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); return;
             case Kind.Record or Kind.RecordNoFlag or Kind.GuidRecord or Kind.Present or Kind.RawToRecord: output.Add(new Value { Kind = f.Kind == Kind.RawToRecord ? Kind.Raw : f.Kind, Name = f.Name, Bytes = [] }); return;
             default: output.Add(new Value { Kind = f.Kind, Name = f.Name }); return;

@@ -70,9 +70,67 @@ static class SapTemplateTests
                     var m = link.Model;
                     Check(m.Target == "sap2000", $"{type}: the model is for SAP2000");
                     var g = RoundTrip(m, type);
+                    var solids = SapOtherObjects.List(m).Count(o => o.Kind == "solid");
                     // SAP2000's Straight pipe has no supports (its export, 2026-12-04); every other template has some.
-                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count > 0 && (g.Restrained.Count > 0 || kind == SapPipesPlates.Kind), $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
+                    Check(g.Joints.Count >= 3 && g.Frames.Count + g.Areas.Count + solids > 0 && (g.Restrained.Count > 0 || kind == SapPipesPlates.Kind), $"{type}: it made joints, members and supports ({g.Joints.Count}, {g.Frames.Count}, {g.Areas.Count}, {g.Restrained.Count})");
                 }
+        });
+
+        yield return ("sap2000 templates: Solid Models makes SAP2000's four types, in a new model and added to one, and saves as .SDB", () =>
+        {
+            foreach (var (type, joints, solids, held) in new[] { ("Thick Arch", 924, 600, 164), ("Variable Arch", 1344, 900, 204), ("Prism 1", 120, 60, 24), ("Block", 594, 400, 54) })
+            {
+                var link = new OfflineEtabs(ModelEdit.New("x"));
+                ModelerTools.All.Single(x => x.Name == "new_model").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { title = "T", program = "sap2000", template = SapSolids.Kind, sap = new { type } })).RootElement, link);
+                void Same(StructuralModel m, string when)
+                {
+                    var all = SapOtherObjects.List(m).Where(o => o.Kind == "solid").ToList();
+                    var g = Geometry(S2kWriter.Write(m, "a.s2k").Text);
+                    Check(all.Count == solids && g.Joints.Count == joints && g.Restrained.Count == held, $"{type}, {when}: {all.Count} solids, {g.Joints.Count} joints, {g.Restrained.Count} held");
+                    // SAP2000's order of the corners (1 + x + 2y + 4z): the three edges from corner 1 are right-handed.
+                    foreach (var s in all)
+                    {
+                        double[] D(int i) => [.. s.Points[i].Zip(s.Points[0], (a, b) => a - b)];
+                        var (a, b, c) = (D(1), D(2), D(4));
+                        Check(a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]) > 0, $"{type}: solid {s.Name} is inside out");
+                    }
+                }
+                Same(link.Model, "new");
+                var dir = Directory.CreateTempSubdirectory("cpm-solid-").FullName;
+                try { var to = Path.Combine(dir, "a.SDB"); link.SaveAsProgramFile(to); Same(ProgramModelOpen.Open(to).Model, "saved and read back"); }
+                finally { Directory.Delete(dir, true); }
+                // The grid as in SAP2000's own files of 2027-01-02 (TA, VA, P1, BL): an arch makes GLOBAL cylindrical.
+                static string Grid(StructuralModel m)
+                {
+                    var t = S2kWriter.Write(m).Text;
+                    List<Dictionary<string, string>> Rows(string table) => [.. t.Split($"\"{table}\"")[1].Split("TABLE:")[0].Split('\n').Where(l => l.Contains('=')).Select(l => l.Trim().Split("   ").Select(f => f.Split('=', 2)).ToDictionary(f => f[0], f => f[1]))];
+                    return Rows("COORDINATE SYSTEMS")[0]["Type"] + " " + string.Join(" ", Rows("GRID LINES").Select(r => r["AxisDir"] + r["GridID"] + "=" + r[r["AxisDir"] == "T" ? "TAngle" : "XRYZCoord"]).Where(x => x[0] != 'T' || x.StartsWith("T2=") || x.StartsWith("T21=")));
+                }
+                var grid = type switch { "Thick Arch" => "Cylindrical RA=18 RB=20 T2=49.5 T21=135 ZZ1=0 ZZ2=20", "Variable Arch" => "Cylindrical RA=28 RB=36 RC=40 T2=49.5 T21=135 ZZ1=0 ZZ2=20 ZZ3=30",
+                    "Prism 1" => "Cartesian XA=-10 XC=-7 XD=8 XB=10 Y1=-15 Y3=-12 Y4=3 Y2=15 ZZ1=0 ZZ2=20", _ => "Cartesian XA=-20 XB=20 Y1=-20 Y2=20 ZZ1=0 ZZ2=50" };
+                Check(Grid(link.Model) == grid, $"{type}: the grid is {Grid(link.Model)}");
+                if (type == "Thick Arch")
+                {
+                    // Its lines and a level changed in the saved file.
+                    var at = Directory.CreateTempSubdirectory("cpm-round-").FullName;
+                    try
+                    {
+                        string Kept(string name) { var to = Path.Combine(at, name); link.SaveAsProgramFile(to); return Grid(ProgramModelOpen.Open(to).Model); }
+                        Check(Kept("a.SDB") == grid, "the cylindrical grid is not in the saved file");
+                        link = new OfflineEtabs(ProgramModelOpen.Open(Path.Combine(at, "a.SDB")).Model, Path.Combine(at, "a.SDB"));
+                        var rows = link.Model.DefinitionTables!["Grid Lines"];
+                        rows.RemoveAll(r => r["AxisDir"] == "T" && r["GridID"] != "2" && r["GridID"] != "21");
+                        rows.Insert(1, new(rows[0]) { ["GridID"] = "M", ["XRYZCoord"] = "19" });
+                        link.Model.Stories[1].Height = 21;
+                        Check(Kept("b.SDB") is "Cylindrical RA=18 RM=19 RB=20 T2=49.5 T21=135 ZZ1=0 ZZ2=21", "changed: " + Kept("c.SDB"));
+                    }
+                    finally { Directory.Delete(at, true); }
+                }
+                if (type != "Prism 1") continue;
+                EditTools.All.Single(x => x.Name == "add_template").Invoke(JsonDocument.Parse(JsonSerializer.Serialize(new { kind = SapSolids.Kind, sap = new { type, origin = new[] { 100.0, 0, 0, 0, 0, 0 } } })).RootElement, link);
+                Check(SapOtherObjects.List(link.Model).Count(o => o.Kind == "solid") == 120, "the second prism is not beside the first");
+                RoundTrip(link.Model, "two prisms");
+            }
         });
 
         yield return ("sap2000 templates: Locate Origin and Add to Model From Template place the template on the model's own sections", () =>

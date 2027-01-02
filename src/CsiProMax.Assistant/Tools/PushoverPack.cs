@@ -83,7 +83,7 @@ internal static class PushoverPack
     {
         foreach (var (n, t) in tables)
             if (ResultTools.Norm(n) == name && t is JsonObject o && o["fields"] is JsonArray f && o["rows"] is JsonArray { Count: > 0 } r && o["left_out"] is null)
-                return new TableData(f.Select(v => v?.ToString() ?? "").ToArray(), r.Select(x => ((JsonArray)x!).Select(v => v?.ToString() ?? "").ToArray()).ToList());
+                return new TableData(f.Select(v => v?.ToString() ?? "").ToArray(), PackRows.Texts(r));
         if (known.FirstOrDefault(t => !t.Empty && ResultTools.Norm(t.Name) == name) is not { } there) return null;
         try { return e.ReadTable(there.Key, [], []); }
         catch (EtabsException) { return null; }

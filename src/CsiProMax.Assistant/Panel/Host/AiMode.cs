@@ -7,6 +7,8 @@ namespace CsiProMax;
 /// install just the package without AI"). With it off, the window has no chat, no Claude Code is looked for, offered or
 /// started, and the Viewer page has no Chat tab; the Modeler, hand modelling, the 3D view, review packs, the Viewer, the
 /// field test and live updates all work the same.
+/// Since 2027-01-02 the two are two installations (Ahmed: "the one without AI becomes just engine only and with AI includes
+/// the chat"): without the AI nothing of CSI ProMax is in the Tools menu of a CSI program either (MenuKeeper, install.ps1).
 ///
 /// The choice is one word in %LOCALAPPDATA%\CsiProMax\ai.txt ("on" or "off"): the one-line installer writes it
 /// (install.ps1 -NoAI, or install-no-ai.ps1), the CSI ProMax menu switches it, and every version reads it, so an update

@@ -338,7 +338,7 @@ public sealed partial class EdbEdits
         {
             if (through[k] == through[k - 1]) throw Refused("a strip from a joint to itself");
             var fa = through[0].Items!; var fb = through[k].Items!;
-            if (fa[JStory].Number != fb[JStory].Number || fa[JZ].Double != fb[JZ].Double)
+            if (fa[JStory].Number != fb[JStory].Number || !SamePlace(fa[JZ].Double, fb[JZ].Double))
                 throw Refused($"a strip from joint {names[0]} to joint {names[k]} on another level; the series drew one on a level");
         }
         return through;

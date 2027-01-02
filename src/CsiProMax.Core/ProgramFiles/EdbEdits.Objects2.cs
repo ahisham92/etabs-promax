@@ -241,7 +241,8 @@ public sealed partial class EdbEdits
         var shell = FindArea(area);
         // SAFE 20.1's reader gives its slabs AUTOMESH, and SAFE 20.1 itself gave a new slab 0 there (its own save 03,
         // Ehab 2026-12-06), as the default mesh.
-        if (shell.Format == Safe20Shell && type == "AUTOMESH") type = "DEFAULT";
+        // The WallMesh of -2 is what says it there too: a floor copied from one without it read back DEFAULT (SAFE 20.0, 2027-01-02).
+        if (shell.Format == Safe20Shell && type == "AUTOMESH") { type = "DEFAULT"; shell.Field("WallMesh")!.Number = -2; }
         // SAFE 22.7's floors all read AUTOMESH, by their WallMesh of -2 whatever field 40 holds (its project files).
         if (IsSafe227 && type == "AUTOMESH") { shell.Field("WallMesh")!.Number = -2; Changed(); return; }
         shell.Items![SFloorMesh].Number = type switch

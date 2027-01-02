@@ -644,7 +644,7 @@ public static partial class EdbModel
             Heading("AUTO SELECT SECTION LISTS");
             foreach (var f in all.Where(f => f.Field("Shape")!.Number == 12))
             {
-                var members = f.Field("AutoSelectList")!.Items ?? [];
+                var members = f.Field("AutoSelectList")!.Items?.Where(m => m.Number > 0).ToList() ?? []; // a size deleted from the model stays in its list as a 0
                 for (var i = 0; i < members.Count; i += 8)
                     Line(["AUTOSECTION", Q(f.Field("Name")!.Text), .. members.Skip(i).Take(8).Select(m => Q(Name(frameSections, m.Number)))]);
             }
@@ -677,8 +677,8 @@ public static partial class EdbModel
         {
             var t3 = f.Field("T3")!.Double; var t2 = f.Field("T2")!.Double;
             // The bottom flange is one place later in SAFE 20.1's format 14, which has the web twice (Ehab's sec-steel-i and
-            // sec-trapezoid, 2026-12-22).
-            var bottom = f.Format == 14 ? 18 : 17;
+            // sec-trapezoid, 2026-12-22), and in ETABS 20.0 to 22.0's 14 to 17 (W14X500: 2.19, 0.5, 2.19, 17, 3.5; 2027-01-02).
+            var bottom = EdbEdits.SectionAt(f, 17);
             return f.Field("Shape")!.Number switch
             {
                 // I: depth, top width, top flange, web; the bottom flange (fields 17 and 18) only when it differs.
@@ -688,7 +688,7 @@ public static partial class EdbModel
                 9 => ["D", N(t3)],
                 7 => ["D", N(t3), "T", N(D(f, 15))],
                 51 when steel => ["D", N(t3)],
-                5 or 11 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "DIS", N(D(f, 19))],
+                5 or 11 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15)), "DIS", N(D(f, EdbEdits.SectionAt(f, 19)))],
                 2 or 3 or 4 or 6 when steel => ["D", N(t3), "B", N(t2), "TF", N(D(f, 14)), "TW", N(D(f, 15))],
                 62 => ["D", N(t3), "B", N(t2), "BB", N(D(f, bottom))],
                 _ => ["D", N(t3), "B", N(t2)],
@@ -1142,9 +1142,8 @@ public static partial class EdbModel
             Heading("PANEL ZONE PROPERTIES");
             foreach (var p in Records(s2, 13))
             {
-                var name = Q(p.Field("Name")!.Text);
-                Line("PANELZONE", name, "PZENDOFFSETSRIGID", Q(I(p, 25) != 0 ? "Yes" : "No"), "PZACTIVEDIRECTIONS", Q(I(p, 26) switch { 1 => "Major", 2 => "Minor", _ => "Both" }), "PZTYPE", Q(I(p, 3) == 1 ? "From Column" : "Other"));
-                Line("PANELZONE", name, "PZDOUBLER", N(D(p, 5)));
+                if (EdbEdits.PanelZoneRow(p, k => k > 0 ? Name(Records(s2, 9).Select(l => l.Field("Name")!.Text).ToList(), k) : "", N) is { } row)
+                    foreach (var line in PanelZoneDefs.Lines(p.Field("Name")!.Text, row, EdbEdits.PanelZoneNonlinear(p, N))) Line([.. E2kText.Tokenize(line)]);
             }
         }
 
@@ -1340,7 +1339,7 @@ public static partial class EdbModel
             var lines = new List<string[]>();
             foreach (var x in all)
             {
-                if (x.Class != "FloorVibrationExcitationData" || I(x, 4) != 1 || I(x, 7) != 1 || I(x, 9) != 1) continue;
+                if (x.Class != "FloorVibrationExcitationData" || I(x, 4) != 1 || I(x, 7) != 1 || x.Items!.Count > 9 && I(x, 9) != 1) continue; // ETABS 22.0 keeps no tenth
                 var (e, r) = (JointAt(x.Field("ExcitationJoint")!.Text), JointAt(x.Field("ResponseJoint")!.Text));
                 if (e is null || r is null || e.Value.Story != r.Value.Story) continue;
                 lines.Add(["FLOORVIBRATIONEXCITATIONSET", Q(x.Field("Name")!.Text), "STORY", Q(e.Value.Story), "TYPE", Q("Walking"), "EXCITATIONPOINT", Q(e.Value.Point),

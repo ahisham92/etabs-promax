@@ -85,7 +85,7 @@ public sealed partial class SdbEdits
         name ??= NextNumber(list, 0);
         Unique(list, 0, name, "solid");
         // Always S02's record: a solid the model has may differ from a new one in its edge constraint and display flags.
-        var solid = Model.Layouts.ReadRecord(Convert.FromHexString(SolidRecordS02), Model.Version);
+        var solid = Model.Layouts.ReadRecord(Convert.FromHexString(SolidRecordS02), ProvenVersion);
         if (!Is(solid, "S_SOLIDOBJECTS", 3)) throw NoTemplate("a solid");
         SetText(solid.Field("Guid")!, Guid.NewGuid().ToString("D"));
         SetText(solid.Field("Name")!, name);
@@ -184,6 +184,7 @@ public sealed partial class SdbEdits
                 if (p.Items[JTypes].Items![k].Number == SolidObject && p.Items[JObjects].Items![k].Number > place) p.Items[JObjects].Items![k].Number--;
         foreach (var r in root.Field("SolidSprings")?.Items ?? []) if (r.Field("Solid") is { } at && at.Number > place) at.Number--;
         SolidLoadsAfter(place);
+        TemperatureGone(TemperatureSolid, place);
         var list = root.Field("Solids")!;
         if (solids.Count == 0) { list.Items = null; list.Rows = list.Columns = 0; }
         else Recount("Solids");
@@ -228,27 +229,25 @@ public sealed partial class SdbEdits
     const string SolidSpringP22b = "0109545953537072696E6701000000010100000001000000010000000000000000408F400300000001000000020000000100000001FFFFFFFF000000000000F03F000000000000000000000000000000000000000000000000";
 
     /// <summary>Sets a solid's surface springs, as Assign > Solid > Surface Springs does (P22b, SAP2000 26.3, 2026-12-17:
-    /// one TYSSpring record per spring in the list after the area modifiers, by the solid's place). Only what P22b shows
-    /// is written: a simple spring, tension and compression, normal to its face, outward, with its stiffness and face;
-    /// the save layer refuses any other kind. An empty list takes the solid's springs off.</summary>
-    public void SetSolidSprings(string solid, IReadOnlyList<(double Stiffness, int Face)> springs)
+    /// one TYSSpring record per spring in the list after the area modifiers, by the solid's place). P22b shows a simple one, normal
+    /// to its face, outward; the record is an area's (Q1l, Q6b to Q6d), whose other kinds are written the same way
+    /// (full test of 0.5.3, 2027-01-02). An empty list takes the solid's springs off.</summary>
+    public void SetSolidSprings(string solid, IReadOnlyList<Dictionary<string, string>> springs)
     {
         Unlocked();
         var solids = List("Solids");
         var s = Find(solids, 0, solid, "solid", "S_SOLIDOBJECTS", 3);
         var place = solids.IndexOf(s) + 1;
-        if (springs.Any(x => x.Face is < 1 or > 6)) throw new ArgumentException("A solid has faces 1 to 6.");
         var list = List("SolidSprings", create: true);
         list.RemoveAll(r => r.Field("Solid")?.Number == place);
         var at = list.FindIndex(r => r.Field("Solid")?.Number > place);
         if (at < 0) at = list.Count;
-        foreach (var (stiffness, face) in springs)
+        foreach (var row in springs)
         {
-            var r = Model.Layouts.ReadRecord(Convert.FromHexString(SolidSpringP22b), Model.Version);
+            var r = Model.Layouts.ReadRecord(Convert.FromHexString(SolidSpringP22b), ProvenVersion);
             if (!Is(r, "TYSSpring", 1)) throw NoTemplate("a solid spring");
+            r = Spring($"solid {solid}", row, 6, r);
             r.Field("Solid")!.Number = place;
-            SetDouble(r.Field("Stiffness")!, stiffness);
-            r.Field("Face")!.Number = face;
             list.Insert(at++, r);
         }
         var field = root.Field("SolidSprings")!;
