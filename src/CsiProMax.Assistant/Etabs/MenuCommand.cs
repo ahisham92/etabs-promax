@@ -82,14 +82,56 @@ public static class MenuCommand
     /// back in 3 minutes, and the Run stopped with the walls designed and no results (large timed run, 2026-12-31). A box that
     /// waits for an answer uses none, so it is not waited for here.
     /// </summary>
-    public static void UntilDone(int processId)
+    public static void UntilDone(Func<TimeSpan?> used) => Idle(used, TimeSpan.FromSeconds(1), 4, TimeSpan.FromHours(1));
+
+    /// <summary>The processor time a program has used; null when it has ended or can't be looked at.</summary>
+    internal static TimeSpan? UsedBy(int processId)
     {
-        try
+        try { using var p = Process.GetProcessById(processId); return p.HasExited ? null : p.TotalProcessorTime; }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return null; }
+    }
+
+    /// <summary>
+    /// Waits until the program shows the tables of the design it was started on. True once it lists them, has been quiet for a look and lists the
+    /// same again: a large model's ETABS answered one call in the middle of its wall design (2026-12-31), and half a design is never taken. False
+    /// when it has been quiet for eight looks without any, has ended, has failed, has not answered while it did nothing for so long
+    /// (silent), or the time is over: the caller then waits as it does for every other design.
+    /// </summary>
+    internal static bool Shown(Func<IReadOnlyList<string>> tables, Func<TimeSpan?> used, TimeSpan look, TimeSpan most, TimeSpan silent)
+    {
+        var since = Stopwatch.StartNew();
+        // Whether the program used under a tenth of one processor for a look; null when it has ended.
+        bool? Quiet(Func<bool> wait)
         {
-            using var p = Process.GetProcessById(processId);
-            Idle(() => { p.Refresh(); return p.HasExited ? null : p.TotalProcessorTime; }, TimeSpan.FromSeconds(1), 4, TimeSpan.FromHours(1));
+            var (before, at) = (used(), since.Elapsed);
+            wait();
+            return before is { } b && used() is { } now ? (now - b).TotalMilliseconds < (since.Elapsed - at).TotalMilliseconds / 10 : null;
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        bool Look() { Thread.Sleep(look); return true; }
+        IReadOnlyList<string>? Ask()
+        {
+            var asked = Task.Run(tables);
+            var still = TimeSpan.Zero;
+            try
+            {
+                while (true)
+                {
+                    var (done, at) = (false, since.Elapsed);
+                    if (Quiet(() => done = asked.Wait(look)) is not { } quiet) return done ? asked.Result : null;
+                    if (done) return asked.Result;
+                    still = quiet ? still + (since.Elapsed - at) : TimeSpan.Zero;
+                    if (still > silent || since.Elapsed > most) { _ = asked.ContinueWith(t => t.Exception, TaskScheduler.Default); return null; }
+                }
+            }
+            catch (AggregateException ex) when (ex.InnerException is EtabsException) { return null; }
+        }
+        for (var looks = 0; looks < 8 && since.Elapsed < most;)
+        {
+            if (Ask() is not { } first || Quiet(Look) is not { } quiet) return false;
+            if (first.Count > 0 && quiet) { if (Ask() is not { } again) return false; if (again.SequenceEqual(first)) return true; }
+            looks = quiet && first.Count == 0 ? looks + 1 : 0;
+        }
+        return false;
     }
 
     /// <summary>True once the work has used under a tenth of one processor for so many looks in a row; false when the time was over. Null of used: the program ended.</summary>

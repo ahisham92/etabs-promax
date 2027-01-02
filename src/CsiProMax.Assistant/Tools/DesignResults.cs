@@ -396,12 +396,18 @@ public static class DesignResults
     internal static Func<ICsiLink, int?> ProcessOf = e => e is ComEtabs c ? c.ProcessId : null;
 
     /// <summary>Picks the design's menu (MenuCommand); given so a test stands in for the program's window.</summary>
-    internal static Func<int, IReadOnlyList<string>, string?> PickMenu = (pid, path) =>
+    internal static Func<int, IReadOnlyList<string>, string?> PickMenu = (pid, path) => MenuCommand.Pick(pid, path);
+
+    /// <summary>The processor time the program has used, null when it has ended; given so a test stands in for it.</summary>
+    internal static Func<int, TimeSpan?> UsedBy = MenuCommand.UsedBy;
+
+    /// <summary>The wall design's tables that have rows, in the program's list; asked for afresh, and for as long as a design may take.</summary>
+    private static List<string> WallDesign(ICsiLink e)
     {
-        var why = MenuCommand.Pick(pid, path);
-        if (why is null) MenuCommand.UntilDone(pid);
-        return why;
-    };
+        PackSession.Forget(e);
+        return ((IReadOnlyList<TableName>)e.Raw("start of the wall design: wait for its tables", _ => e.Tables())!)
+            .Where(t => !t.Empty && IsDesignTable(t.Name) && FamilyOf(t.Name) is { On: "pier" or "spandrel" }).Select(t => t.Name).Distinct().Order(StringComparer.Ordinal).ToList();
+    }
 
     /// <summary>
     /// Starts a design from the program's menu ("Design > Shear Wall Design > Start Design/Check") and waits for it: the
@@ -410,7 +416,15 @@ public static class DesignResults
     internal static string ByMenu(ICsiLink e, int pid, string menu)
     {
         var path = menu.Split('>', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // ETABS answers no table call while it designs the walls, and its first answer with their tables is the whole design (the PC, 2027-01-02),
+        // so that is waited for instead of 5.5 s. One that had such tables already is waited for as before: they are the earlier design's.
+        var walls = false;
+        if (e.Program.Key == CsiProgram.Etabs.Key && path is [_, "Shear Wall Design", ..])
+            try { walls = WallDesign(e).Count == 0; }
+            catch (EtabsException) { }
         var why = PickMenu(pid, path);
+        if (why is null && walls && MenuCommand.Shown(() => WallDesign(e), () => UsedBy(pid), TimeSpan.FromMilliseconds(500), TimeSpan.FromHours(1), TimeSpan.FromMinutes(1))) return "ran";
+        if (why is null) MenuCommand.UntilDone(() => UsedBy(pid));
         if (why is not null) return $"no api; the menu could not be picked either: {why}";
         Thread.Sleep(1500);
         try { e.Info(); } catch (EtabsException ex) { return "failed after the menu was picked: " + ex.Message; }
