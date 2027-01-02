@@ -45,9 +45,9 @@ public sealed partial class EdbEdits
                 case Kind.Aside: (to[^1].After ??= []).AddRange(BlankFields(f.Items!)); continue;
                 case Kind.Since or Kind.Before:
                     var (here, there) = (Model.Version >= f.Size == (f.Kind == Kind.Since), RecordLayouts.NewestEtabs >= f.Size == (f.Kind == Kind.Since));
-                    if (here && !there) to.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = BlankFields(f.Items!) });
+                    if (here && !there) (to[^1].After ??= []).Add(new Value { Kind = Kind.Group, Name = f.Name, Items = BlankFields(f.Items!) });
                     else if (here) to.Add(Fitted(from[at++]));
-                    else if (there) at++;
+                    else if (there) { to.Add(new Value { Kind = Kind.Group, Name = f.Name, Absent = true }); at++; }
                     continue;
             }
             if (at >= from.Count) throw NoTemplate($"{cls} as this version keeps it");

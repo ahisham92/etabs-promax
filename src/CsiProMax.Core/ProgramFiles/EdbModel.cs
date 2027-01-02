@@ -644,7 +644,7 @@ public static partial class EdbModel
             Heading("AUTO SELECT SECTION LISTS");
             foreach (var f in all.Where(f => f.Field("Shape")!.Number == 12))
             {
-                var members = f.Field("AutoSelectList")!.Items ?? [];
+                var members = f.Field("AutoSelectList")!.Items?.Where(m => m.Number > 0).ToList() ?? []; // a size deleted from the model stays in its list as a 0
                 for (var i = 0; i < members.Count; i += 8)
                     Line(["AUTOSECTION", Q(f.Field("Name")!.Text), .. members.Skip(i).Take(8).Select(m => Q(Name(frameSections, m.Number)))]);
             }

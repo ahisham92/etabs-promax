@@ -574,9 +574,16 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             }
             case Kind.Since or Kind.Before:
             {
-                if ((version >= f.Size) != (f.Kind == Kind.Since)) return at;
+                var there = !layouts.Standing || version >= RecordLayouts.NewestEtabs || RecordLayouts.NewestEtabs >= f.Size == (f.Kind == Kind.Since);
+                if ((version >= f.Size) != (f.Kind == Kind.Since))
+                {
+                    // An older file seen at 23.2's places: the place of a field it has not is held, so the ones after it are where 23.2's are.
+                    if (layouts.Standing && version < RecordLayouts.NewestEtabs && there) output.Add(new Value { Kind = Kind.Group, Name = f.Name, Absent = true });
+                    return at;
+                }
                 var fields = new List<Value>();
                 foreach (var inner in f.Items!) at = Read(inner, at, fields, end);
+                if (!there && output.Count > 0) { (output[^1].After ??= []).Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields }); return at; }
                 output.Add(new Value { Kind = Kind.Group, Name = f.Name, Items = fields });
                 return at;
             }
@@ -675,7 +682,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         {
             // Nothing is dropped silently: a value put where this version has no place for one is refused.
             if (value.Number != 0 || value.Class is not null || value.Items is { Count: > 0 } || value.Bytes.Any(b => b != 0))
-                throw new InvalidDataException($"This version's file has no place for {value.Name ?? "a value"}; it was not written.");
+                throw new InvalidDataException($"This version's file has no place for {value.Name ?? value.Class ?? $"a value ({value.Kind}, {value.Number})"}; it was not written.");
         }
         else WriteHere(value, output);
         foreach (var v in value.After ?? []) Write(v, output);

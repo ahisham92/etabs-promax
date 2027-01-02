@@ -223,6 +223,7 @@ public static partial class EdbSave
         ConnectionHeld(file, before, target);
         PipeWalls(target);
         Safe20CircleBars(before, target);
+        StartSections(file, before, target); // EdbSave.StartSections.cs
         SafeShapeRebar(before, target, safe20 || safe227); // EdbSave.SafeShapes.cs
         NonprismaticLines(before, target);
         OnceInGroups(target);
@@ -494,7 +495,7 @@ public static partial class EdbSave
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
         var madeHere = new MadeInSave();
         var (madeAnew, sectionsBack) = SectionStandIns(before, planned, safe20 || safe227);
-        var plan = Plan(before, planned, names with { Safe20 = safe20, Safe227 = safe227 }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name), madeHere);
+        var plan = Plan(before, planned, names with { Safe20 = safe20, Safe227 = safe227 }, refused, edits, autos, name => IsStartSection(name) || EdbEdits.HasOutline(fileModel.Value, name), madeHere);
         sectionsBack();
         SectionsInPlace(madeAnew, planned, plan, edits, refused);
         SectionChangePlan(before, planned, safe20 || safe227, madeAnew, file, plan, edits);
@@ -1658,6 +1659,7 @@ public static partial class EdbSave
         var sdDrawn = new HashSet<string>(StringComparer.Ordinal);
         var composites = new List<FrameSection>(); // after every new section too, as an encased one names the steel in it
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
+        StartSectionsPlan(was, Do);
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             if (SafeShapePlan(was, now, f, outlined, Do, refused, names.Safe20 || names.Safe227)) continue;
@@ -1765,7 +1767,7 @@ public static partial class EdbSave
             var bars = DefineTables.Rebar(now, f.Name);
             // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
             // From a section ETABS computed (00-base, every-command test 2026-12-06: ConcBm has no outline to copy).
-            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name) && outlined(w.Name);
+            bool KeptSection(FrameSection w) => IsStartSection(w.Name) || now.FrameSections.Any(n => n.Name == w.Name) && outlined(w.Name);
             var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
@@ -1909,7 +1911,12 @@ public static partial class EdbSave
             Do($"convert frame section {sdConvert} to a section designer section", e => e.ConvertConcreteToSdSection(sdConvert));
             sdWritten.Add(E2kText.Quote(sdConvert));
         }
-        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(was.LineAssigns.Exists(a => a.Section == f.Name) ? InUse + 4 : 4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
+        foreach (var s in was.FrameSections.Where(w => IsStartSection(w.Name)))
+        {
+            var gone = s.Name;
+            Do($"take out start section {gone}", e => e.DeleteFrameSection(gone));
+        }
+        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => !IsStartSection(f.Name) && now.FrameSections.All(w => w.Name != f.Name))) Delete(was.LineAssigns.Exists(a => a.Section == f.Name) ? InUse + 4 : 4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name) && !IsWallAutoSelect(x)))

@@ -105,10 +105,12 @@ public sealed partial class EdbEdits
                 ?? OtherBases.Select(b => joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == b && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)).FirstOrDefault(j => j is not null)
                 ?? (!Bare && joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
                 ?? JointOfColumnAlone(joints, true)
+                ?? Firsts(ObjectsSection, JointList).LastOrDefault(j => j.Items![JStory].Number == FirstsStories && j.Items[JRestraint] is { Class: "JointRestraint", Format: 1 })
                 ?? throw NoTemplate("a restrained joint at the base level")
             : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? (!Bare && joints.Any(j => Is(j, "Joint", 8)) ? null : OnStoryOrNear(ShapesList(ObjectsSection, JointList), ShapesStory(story, Stories().Count), (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null))
                 ?? JointOfColumnAlone(joints, false) // every joint of the file carries a load (a SAFE 20.3 slab, 2026-12-31): one is copied without it
+                ?? Firsts(ObjectsSection, JointList).LastOrDefault(j => j.Items![JStory].Number < FirstsStories && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -238,7 +240,7 @@ public sealed partial class EdbEdits
         if (bay == 0)
         {
             var bayTemplate = bays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? Safe20BeamBay()
-                ?? ShapesList(BaysSection, BeamBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
+                ?? ShapesList(BaysSection, BeamBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? Firsts(BaysSection, BeamBayList).LastOrDefault(b => b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
             var newBay = Fresh(bayTemplate);
             SetText(newBay.Items![1], BayLabel(bays, "B"));
             newBay.Items[4].Number = pi;
@@ -351,7 +353,10 @@ public sealed partial class EdbEdits
         {
             if (joints.Any(j => Is(j, "Joint", 8))) return null;
             var (others, otherBase) = (ShapesList(ObjectsSection, JointList), shapes is not null ? StoriesOf(shapes).Count : Bare ? FirstsStories : 0);
-            var at = ShapesStory(story, baseLevel);
+            return From(others, otherBase, ShapesStory(story, baseLevel));
+        }
+        Value? From(List<Value> others, int otherBase, int at)
+        {
             bool AloneThere(Value j, int st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JForces].Items is null
                 && (st == otherBase ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
                 && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
@@ -362,6 +367,7 @@ public sealed partial class EdbEdits
             return framed;
         }
         var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story) ?? JointOfColumnAlone(joints, story == baseLevel)
+            ?? From(Firsts(ObjectsSection, JointList), FirstsStories, story == baseLevel ? FirstsStories : FirstsStories - 1)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
         bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
@@ -370,11 +376,11 @@ public sealed partial class EdbEdits
         // every column has a temperature load); a new column has none of them (R02), so one is copied without them.
         var template = frames.LastOrDefault(f => Plain(f, true)) ?? frames.LastOrDefault(f => Plain(f, false))
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, true)) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, false))
-            ?? FirstColumn(frames, 17) ?? throw NoTemplate("a column with nothing assigned");
+            ?? FirstColumn(frames, 17) ?? Firsts(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, true)) ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
         bool ColumnBay(Value b) => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1;
         var bayTemplate = columnBays.LastOrDefault(ColumnBay) ?? ShapesList(BaysSection, ColumnBayList).LastOrDefault(ColumnBay)
-            ?? FirstColumnBay() ?? throw NoTemplate("a column bay");
+            ?? FirstColumnBay() ?? Firsts(BaysSection, ColumnBayList).LastOrDefault(ColumnBay) ?? throw NoTemplate("a column bay");
 
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -623,7 +629,7 @@ public sealed partial class EdbEdits
             throw Refused($"a section like {like}, which is not a rectangular concrete section");
         var f = sibling.Items!;
         double t3 = f[12].Double, t2 = f[13].Double;
-        if (f[17 + o].Double != t2) throw NoTemplate($"a rectangular section whose width is written twice ({like})");
+        if (f[17 + o].Double != t2 && !TakesSeeds) throw NoTemplate($"a rectangular section whose width is written twice ({like})");
         if (depth <= 0 || width <= 0) throw Refused($"a section {N(depth)} x {N(width)}");
         double k = depth / t3, kx = width / t2;
         var proportional = Math.Abs(kx - k) <= 1e-12 * Math.Max(1, k);
@@ -634,6 +640,8 @@ public sealed partial class EdbEdits
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
+        // One that came from a property file keeps that file's name of it (ConcCol of a model first made in ETABS 9): not the new one's.
+        if (TakesSeeds) foreach (var t in new[] { 1, 4, 5, 10, 11 }) if (s[t].Kind == Kind.Text && s[t].Text.Length > 0) SetText(s[t], "");
         SetDouble(s[12], depth);
         SetDouble(s[13], width);
         SetDouble(s[17 + o], width);
@@ -4489,9 +4497,12 @@ public sealed partial class EdbEdits
     /// <summary>The shapes file's list at that place (empty with none): where a record is copied from when the model has
     /// none of its kind, as in a new model saved into the program's own generic file once that file's objects are deleted
     /// (Ehab 2026-12-07: the first new column found no joint to copy).</summary>
-    List<Value> ShapesList(int section, int index) => shapes is null && Bare
-        ? firsts.TryGetValue((section, index), out var own) ? own : firsts[(section, index)] = SeedList($"list-{section}-{index}")
+    List<Value> ShapesList(int section, int index) => shapes is null && Bare ? Firsts(section, index)
         : shapes?.Section(section).Items is { } items && index < items.Count && items[index].Kind is Kind.List or Kind.ListNoFlag ? items[index].Items ?? [] : [];
+
+    /// <summary>The same list of ETABS's own new model, for a file of ETABS where nothing of its own can be copied (a verification model of one
+    /// beam whose joints all carry loads; Ahmed 2027-01-02: no refused saves); empty for a SAFE file.</summary>
+    List<Value> Firsts(int section, int index) => !TakesSeeds ? [] : firsts.TryGetValue((section, index), out var own) ? own : firsts[(section, index)] = SeedList($"list-{section}-{index}");
 
     /// <summary>Whether this is a file of this ETABS that had no beam or column when it was opened (a blank one, or one of joints or
     /// areas alone): its first object is copied from ETABS's own new model, as the Engine's new model is from its start file
@@ -4519,7 +4530,7 @@ public sealed partial class EdbEdits
         if (shapes is not null) items[index].Items ??= [];
         // An ETABS file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
         // unless something came in (a beam deleted, or a first floor drawn, in a model of beams alone: Ahmed 2026-12-31).
-        else if (!IsSafeFile && (section == ObjectsSection && index is ShellList or FrameList or JointList || section == BaysSection && Bare)) Model.Started(items[index]);
+        else if (!IsSafeFile && (section == ObjectsSection && index is ShellList or FrameList or JointList || section == BaysSection && TakesSeeds)) Model.Started(items[index]);
         return items[index].Items ?? throw NoTemplate(what);
     }
 
@@ -4612,6 +4623,7 @@ public sealed partial class EdbEdits
             // A new SAFE model's first beam: the file has no frame yet, so the start file's own column or beam is the pattern (Ahmed 2027-01-01).
             ?? (IsSafe20 ? Safe20BeamFromColumn(ShapesList(ObjectsSection, FrameList)) ?? Safe20BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
             ?? (IsSafe227 ? BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
+            ?? Firsts(ObjectsSection, FrameList).LastOrDefault(Plain)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
     }
 
