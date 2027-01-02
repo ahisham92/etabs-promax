@@ -1782,7 +1782,7 @@ function engineWith(pack, keep) {
       if (!j.design_changed || engine.res !== res) return;
       const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
       if (!out.length) return;
-      engine.res = {...res, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
+      engine.res = {...res, surfaces: null, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
       load({...(engine.base || P)}, true);
       if (typeof hmSay === "function") hmSay("The design settings changed: the analysis results stay, and the design's were removed. Run the design again to see them.");
     }).catch(gone);
