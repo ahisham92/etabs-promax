@@ -470,10 +470,9 @@ public static class RunLog
             if (status < 0 && err < 0 && warn < 0) continue;
             int fail = 0, errors = 0, warnings = 0;
             var examples = new JsonArray();
-            foreach (var r in t["rows"] as JsonArray ?? [])
+            foreach (var row in PackRows.Each(t["rows"] as JsonArray))
             {
-                if (r is not JsonArray row) continue;
-                string V(int i) => i >= 0 && i < row.Count ? row[i]?.ToString() ?? "" : "";
+                string V(int i) => i >= 0 && i < row.Length ? row[i] : "";
                 // A program writes "No Message" on every member that is fine, in all three fields (design-small Run, 2026-12-24).
                 bool Said(string v) => v.Trim().Length > 0 && !v.Trim().Equals("No Message", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("No Messages", StringComparison.OrdinalIgnoreCase) && !v.Trim().Equals("None", StringComparison.OrdinalIgnoreCase) && v.Trim() != "0";
                 var s = V(status);

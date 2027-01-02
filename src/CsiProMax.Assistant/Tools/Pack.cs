@@ -924,7 +924,7 @@ public static class Pack
         var table = new JsonObject
         {
             ["name"] = name, ["fields"] = Texts(data.Fields),
-            ["rows"] = new JsonArray(data.Rows.Take(most).Select(r => (JsonNode)new JsonArray(r.Select(v => (JsonNode)v).ToArray())).ToArray()),
+            ["rows"] = PackRows.Of(data.Rows, most),
         };
         if (from is not null) table["from"] = from;
         if (data.Rows.Count > most)
@@ -1165,7 +1165,8 @@ public static class Pack
         foreach (var part in parts.OrderBy(p => p["part"]!.GetValue<int>()))
             if (tables[part["name"]!.GetValue<string>()] is JsonObject whole && whole["rows"] is JsonArray into && part["rows"] is JsonArray more)
             {
-                foreach (var row in more.ToList()) { more.Remove(row); into.Add(row); }
+                var moved = more.ToList(); more.Clear();
+                foreach (var row in moved) into.Add(row);
                 whole.Remove("parts");
             }
         content["tables"] = tables;

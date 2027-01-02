@@ -1200,7 +1200,7 @@ public static class EngineRun
             try
             {
                 for (var i = 0; i < 60; i++) { lock (Gate) if (_running || (_pack is null && _first is null)) break; Thread.Sleep(500); }
-                if (GC.GetGCMemoryInfo().TotalCommittedBytes < 2L << 30) return;
+                if (GC.GetGCMemoryInfo().TotalCommittedBytes < 300L << 20) return;
                 lock (Gate) if (_running) return; // another run has begun: its own end does this
                 var before = Memory();
                 CsiProMax.Assistant.OutOfMemory.Free();
@@ -1334,7 +1334,7 @@ public static class EngineRun
         if (t?["fields"] is not JsonArray fields || t["rows"] is not JsonArray rows) return [];
         var f = fields.Select(x => x?.ToString() ?? "").ToList();
         int type = f.IndexOf("StepType"), of = f.IndexOf("OutputCase");
-        return type < 0 || of < 0 ? [] : rows.OfType<JsonArray>().Where(r => r.Count > Math.Max(type, of) && r[type]?.ToString() is { } s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]?.ToString() ?? "").Distinct();
+        return type < 0 || of < 0 ? [] : PackRows.Each(rows).Where(r => r.Length > Math.Max(type, of) && r[type] is var s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]).Distinct();
     }
 
     /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>
