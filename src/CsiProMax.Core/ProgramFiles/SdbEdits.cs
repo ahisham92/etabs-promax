@@ -6218,7 +6218,8 @@ public sealed partial class SdbEdits
     /// <summary>What each design limit state gets for a new case, by the pattern's design type: SAP2000 adds an entry of
     /// 0 and this choice to every limit state whose case list holds every case, in the first limit state (1) and the
     /// second (2). Live and Super Dead 2 and 2, Other 0 and 0, Quake and Wind 2 and 0 (pile model: sap-cmd C02, C03 and
-    /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A Dead pattern's was not in a save.</summary>
+    /// sap-cmd2 D01 to D03, Ahmed 2026-12-06). A new Dead pattern's was not in a save: it gets 2 and 2, as the pile model's own DEAD has.
+    /// Any other type gets Other's, so that no save is refused for it (Ahmed 2027-01-02); both are named as not proven.</summary>
     static readonly Dictionary<long, (long First, long Second)> LimitStateChoices = new() { [2] = (2, 2), [3] = (2, 2), [5] = (2, 0), [6] = (2, 0), [8] = (0, 0), [34] = (0, 0),
         [4] = (2, 2), [7] = (2, 2), [11] = (2, 2), [10] = (0, 0), [12] = (0, 0) }; // Snow, Temperature and Roof Live opened and kept (F03, 2026-12-31), Notional too (NPQ12 T5)
 
@@ -6243,7 +6244,11 @@ public sealed partial class SdbEdits
                 // type in this model, when they all agree. It holds for each type a save did show (pile model: DEAD and
                 // Live 2, the Other patterns 0, in both limit states; button test P01 BTN DEAD, 2026-12-06).
                 else if (SameTypeChoices(list, designType) is [var only]) choice = only;
-                else throw NoTemplate($"a design limit state's entry for a pattern of design type {designType}");
+                else
+                {
+                    choice = designType == 1 ? 2 : 0;
+                    NotProven($"the design limit states' choice for a new case of a pattern of design type {designType}");
+                }
                 states.Add((state, sf[2], list, choice));
             }
         foreach (var (state, count, list, choice) in states)

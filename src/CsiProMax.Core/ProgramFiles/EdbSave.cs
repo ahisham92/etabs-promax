@@ -265,7 +265,7 @@ public static partial class EdbSave
         else if (renamed.Count > 0)
         {
             var renamedText = E2kWriter.Write(target);
-            foreach (var (from, to) in renamed) renamedText = renamedText.Replace(E2kText.Quote(to), E2kText.Quote("\u0001" + from));
+            foreach (var (from, to) in renamed) renamedText = ChangeWords(renamedText, to, (t, k) => MaybeStory(t, k) ? "\u0001" + from : null);
             planned = WithTables(E2kReader.Read(renamedText.Replace("\u0001", "")), target);
         }
         // Stories deleted with their structure kept: the file's own model is read as after them, and they go first (EdbSave.KeptStories.cs).
@@ -322,12 +322,13 @@ public static partial class EdbSave
             if (pointMoves.Count + columnMoves.Count > 0)
             {
                 var movedText = E2kWriter.Write(before);
+                var storyNames = before.Stories.Select(s => s.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var (from, to, x, y, beam, newBeam) in pointMoves)
                 {
                     var was = before.Point(from)!;
                     movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"^(\s*POINT\s+)""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""\s.*$",
                         m => $"{m.Groups[1].Value}\"{to}\"  {E2kText.Number(x)}  {E2kText.Number(y)}" + (was.Below != 0 ? $"  {E2kText.Number(was.Below)}" : ""), System.Text.RegularExpressions.RegexOptions.Multiline);
-                    movedText = movedText.Replace(E2kText.Quote(from), E2kText.Quote(to)).Replace(E2kText.Quote(beam), E2kText.Quote(newBeam));
+                    movedText = RenameFrameInText(RenamePointInText(movedText, from, to), beam, newBeam, storyNames);
                     foreach (var key in names.Joints.Keys.Where(k => k.Point == from).ToList()) { names.Joints[(to, key.Story)] = names.Joints[key]; names.Joints.Remove(key); }
                     foreach (var key in names.Frames.Keys.Where(k => k.Label == beam && beam != newBeam).ToList()) { names.Frames[(newBeam, key.Story)] = names.Frames[key]; names.Frames.Remove(key); }
                 }
@@ -337,8 +338,8 @@ public static partial class EdbSave
                         m => $"{m.Groups[1].Value}\"{col}\"  BRACE  \"{from}\"  \"{to}\"{m.Groups[2].Value}", System.Text.RegularExpressions.RegexOptions.Multiline);
                     movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"^(\s*POINT\s+)""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""\s.*$",
                         m => m.Value + "\n" + $"{m.Groups[1].Value}\"{to}\"  {E2kText.Number(x)}  {E2kText.Number(y)}", System.Text.RegularExpressions.RegexOptions.Multiline);
-                    movedText = System.Text.RegularExpressions.Regex.Replace(movedText, @"""" + System.Text.RegularExpressions.Regex.Escape(from) + @"""(\s+)""" + System.Text.RegularExpressions.Regex.Escape(story) + @"""", m => $"\"{to}\"{m.Groups[1].Value}\"{story}\"");
-                    movedText = movedText.Replace(E2kText.Quote(col), E2kText.Quote(brace));
+                    movedText = RenamePointInText(movedText, from, to, story);
+                    movedText = RenameFrameInText(movedText, col, brace, storyNames);
                     if (names.Joints.Remove((from, story), out var joint)) names.Joints[(to, story)] = joint;
                     if (names.Frames.Remove((col, story), out var frame)) names.Frames[(brace, story)] = frame;
                 }
