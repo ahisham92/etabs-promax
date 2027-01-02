@@ -9,7 +9,8 @@ using CsiProMax.ProgramFiles;
 /// Every drawing and edit an engineer makes on objects, each alone on a fresh copy of one small model, saved into the
 /// SAP2000 and the SAFE file and read back (Ahmed 2027-01-01: no refusal left in SAP2000 and SAFE either). The model is
 /// built here from the file each program starts with, so the test needs no outside file. CPM_SWEEP_REPORT=a file
-/// writes what each edit answered; CPM_SWEEP_KEEP=a folder keeps each saved file for the program to open.
+/// writes what each edit answered; CPM_SWEEP_KEEP=a folder keeps each saved file for the program to open. CPM_SWEEP_START=a real
+/// SAFE file: the model is drawn into a copy of it instead, so each edit is tried in the version that file has (2027-01-02).
 /// </summary>
 static class SapSafeEditSweepTests
 {
@@ -43,7 +44,16 @@ static class SapSafeEditSweepTests
     {
         var link = new OfflineEtabs();
         var safe = program == "safe";
-        ModelerTools.All.Single(x => x.Name == "new_model").Run(JsonDocument.Parse($$"""{"title":"S","program":"{{program}}","template":"empty"}""").RootElement, link);
+        var real = safe && Environment.GetEnvironmentVariable("CPM_SWEEP_START") is { Length: > 0 } given ? given : null;
+        if (real is not null)
+        {
+            File.Copy(real, file, true);
+            File.SetAttributes(file, FileAttributes.Normal);
+            link = new OfflineEtabs((ProgramModelOpen.ReadItself(file) ?? throw new Exception("not read by CSI ProMax itself")).Model);
+            link.ShowIn(new CsiProMax.Model.Units { Force = "kN", Length = "m", Temperature = "C" });
+            link.Edit(m => { m.Stories[0].Elevation = 0; foreach (var st in m.Stories.Skip(1)) st.Height = 3; return 0; });
+        }
+        else ModelerTools.All.Single(x => x.Name == "new_model").Run(JsonDocument.Parse($$"""{"title":"S","program":"{{program}}","template":"empty"}""").RootElement, link);
         while (link.Model.Stories.Count < 4) link.Edit(m => { m.AddStory("Story" + m.Stories.Count, 3); return 0; });
         var mat = link.Model.Materials.First(x => x.Type.Equals("Concrete", StringComparison.OrdinalIgnoreCase)).Name;
         Do(link, "add_section", $$"""{"name":"SWB","kind":"beam","depth":0.6,"width":0.3,"material":"{{mat}}"}""");
@@ -90,6 +100,11 @@ static class SapSafeEditSweepTests
             Do(link, "define_table_rows", $$"""{"table":"Solid Property Definitions","name":"SWSOL","rows":[{"Material":"{{mat}}"}]}""");
             string c(double x, double y, double z) => $"[{N(20 + x)},{N(Y0 + 30 + y)},{N(z)}]";
             Do(link, "draw_sap_object", $$"""{"kind":"solid","name":"SO1","points":[{{c(0, 0, 0)}},{{c(1, 0, 0)}},{{c(0, 1, 0)}},{{c(1, 1, 0)}},{{c(0, 0, 1)}},{{c(1, 0, 1)}},{{c(0, 1, 1)}},{{c(1, 1, 1)}}]}""");
+        }
+        if (real is not null)
+        {
+            if (link.SaveIntoOpenedFile() is var into && into?.StartsWith("Saved", StringComparison.Ordinal) != true) throw new Exception("the start model: " + into?.Replace("; ", "\n"));
+            return link;
         }
         try { link.SaveAsProgramFile(file); } catch (Exception ex) { throw new Exception("the start model: " + ex.Message.Replace("; ", "\n")); }
         return link;
