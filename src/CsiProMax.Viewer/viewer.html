@@ -2484,7 +2484,8 @@ function readRatios() {
     // A stress check of a beam with no tendon was not made: ETABS lists it as 0 with no combination, which is no ratio (Ahmed's PC, 2026-12-24).
     const by = f.map(x => /^dc(tens|comp)(top|bot)$/.test(norm(x)) ? col(f, "Cmb" + x.slice(2)) : -1), made = (r, i) => by[i] < 0 || String(r[by[i]] ?? "").trim() !== "";
     const unmade = f.map((x, i) => by[i] >= 0 && !t.rows.some(r => made(r, i)));
-    const numeric = f.map((x, i) => { if (skip.has(i) || /combo|elev/.test(norm(x))) return false; let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; } return m > 0 && n >= m * 0.6; });
+    const numeric = f.map((x, i) => { if (skip.has(i) || /combo|elev|^global[xyz]$/.test(norm(x))) return false; // where a check stands is no result of it: the joints' X was drawn as the punching check (F54, 2027-01-02)
+      let n = 0, m = 0; for (const r of t.rows.slice(0, 300)) { const v = r[i]; if (v === "" || v === undefined) continue; m++; if (isNum(v)) n++; } return m > 0 && n >= m * 0.6; });
     const overall = f.findIndex(x => norm(x) === "overallratio"), isR = i => (numeric[i] || known[i]) && (overall >= 0 ? i === overall : isRatioField(f[i])), detail = designDetail(t.name);
     let fam = fams.get(k); if (!fam) fams.set(k, fam = {key: k, name: famInfo[k], items: new Map(), fields: [], tables: [], from: new Set()});
     fam.tables.push(t.name); fam.from.add(t.from ? (t.from === "api" ? "the API's summary" : t.from.replace(/^file: /, "exported file ")) : "design tables");
@@ -2569,6 +2570,8 @@ function designShows(fam) {
   const out = [], put = (id, name, a, more) => { if (a.length) out.push({id, name: `${name} (${a.join(", ")}${more && more.b && more.b.length ? "; " + more.b.join(", ") : ""})`, a, ...more, b: more && more.b && more.b.length ? more.b : null}); };
   const main = own(designFields.main[fam.key]), ratio = {ratio: true, max: true};
   if (main.length) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true, a: main});
+  // Punching with every joint not calculated has no ratio at all: it is offered all the same, and each joint says N/C as ETABS writes it (Design/Slab-punching-view). // ETABS itself
+  else if (fam.key === "punching") out.push({id: "dc", name: "Demand/capacity ratio", ratio: true, a: ["Ratio"]});
   // A composite wall (AISC 360-22) has a ratio for each check; a concrete one has none for shear, so nothing is offered there.
   if (fam.key === "spandrel" && F.some(f => f.ratio)) out.push({id: "dc", name: "Demand/capacity ratio", ratio: true});
   if (fam.key === "pier") put("pr", "Axial ratio", own(D.axialRatio), ratio);
@@ -2633,7 +2636,8 @@ function buildDesignView() {
   const k = show.area && unit === "m" && program !== "sap2000" ? 1e6 : 1, suffix = k !== 1 ? program === "etabs" ? " (mm2)" : " (mm²)" : "";
   const byObj = new Map(), labels = [], fa = show.a || null, fb = show.b || null, has = r => valOf(r, fa) !== undefined || (fb && valOf(r, fb) !== undefined);
   // What the table says in words where it has no number ("O/S", "Not Required"), shown as it is.
-  const said = rows => { for (const f of [].concat(fa || [])) for (const r of rows) { const i = r.fields.indexOf(f), x = i < 0 ? "" : String(r.raw[i] ?? "").trim(); if (x && !isNum(x) && !/^none$/i.test(x)) return x; } return ""; };
+  const said = rows => { for (const f of [].concat(fa || [])) for (const r of rows) { const i = r.fields.indexOf(f), x = i < 0 ? "" : String(r.raw[i] ?? "").trim(); if (x && !isNum(x) && !/^none$/i.test(x)) return x; }
+    return fam.key === "punching" && show.id === "dc" ? "N/C" : ""; };
   for (const it of fam.list) {
     if (!it.objs.length) {
       // A slab strip's stations and a punching check, at the points their own table gives; the largest is drawn first, so it is never the one left out.
@@ -2984,8 +2988,8 @@ function sapDesignForm(key) {
     <label><input type="radio" name="sdK" value="in"> Design Input</label><select id="sdI">${opts(ins, inNow ? now : undefined)}</select></div></fieldset>`, [["OK", d => {
       const out = q(d, "[name=sdK][value=out]").checked, pick = q(d, out ? "#sdO" : "#sdI").value, above = out && q(d, "#sdA").checked && !q(d, "#sdA").disabled, v = +q(d, "#sdV").value; if (above && (q(d, "#sdV").value.trim() === "" || !isFinite(v))) { formError(d, "Give the ratio above which values are shown."); return false; }
       res.dabove = above ? v : null; res.dvalues = pick !== "dc:nov"; const chosen = out && q(d, "#sdS").checked && !q(d, "#sdS").disabled; showDesign(key, pick === "dc:nov" ? "dc" : pick); if (chosen && dview && dview.show.shown) { for (const o of dview.show.shown) sel.add(o.id); selChanged(); } }], ["Cancel"]], {width: 440});
-  const picked = {out: q(d, "#sdO").selectedIndex, in: q(d, "#sdI").selectedIndex}; // the list that is off stands empty, and has its choice again when it is on
-  const grey = () => { const out = q(d, "[name=sdK][value=out]").checked; if (q(d, "#sdO").selectedIndex >= 0) picked.out = q(d, "#sdO").selectedIndex; if (q(d, "#sdI").selectedIndex >= 0) picked.in = q(d, "#sdI").selectedIndex; if (out && q(d, "#sdO").selectedIndex < 0) q(d, "#sdO").selectedIndex = Math.max(0, picked.out); const s = out && (lists ? (lists.find(x => "sap:" + x[0] === q(d, "#sdO").value) || [])[2] || {} : {}), ok = out && s.ratio && !s.bare; q(d, "#sdO").disabled = !out; q(d, "#sdI").disabled = out; for (const id of ["#sdA", "#sdS"]) { const on = ok && (id === "#sdA" || q(d, "#sdA").checked); q(d, id).disabled = !on; q(d, id).closest("label").classList.toggle("off", !on); } q(d, "#sdO").selectedIndex = out ? Math.max(0, picked.out) : -1; q(d, "#sdI").selectedIndex = out ? -1 : Math.max(0, picked.in); q(d, "#sdV").disabled = !ok || !q(d, "#sdA").checked; };
+  const picked = {out: q(d, "#sdO").selectedIndex, in: q(d, "#sdI").selectedIndex}; // Design Output stands empty while it is off, and has its choice again when it is on; Design Input shows its choice all the time (Steel-Design-Results, -input-list; F61)
+  const grey = () => { const out = q(d, "[name=sdK][value=out]").checked; if (q(d, "#sdO").selectedIndex >= 0) picked.out = q(d, "#sdO").selectedIndex; if (q(d, "#sdI").selectedIndex >= 0) picked.in = q(d, "#sdI").selectedIndex; if (out && q(d, "#sdO").selectedIndex < 0) q(d, "#sdO").selectedIndex = Math.max(0, picked.out); const s = out && (lists ? (lists.find(x => "sap:" + x[0] === q(d, "#sdO").value) || [])[2] || {} : {}), ok = out && s.ratio && !s.bare; q(d, "#sdO").disabled = !out; q(d, "#sdI").disabled = out; for (const id of ["#sdA", "#sdS"]) { const on = ok && (id === "#sdA" || q(d, "#sdA").checked); q(d, id).disabled = !on; q(d, id).closest("label").classList.toggle("off", !on); } q(d, "#sdO").selectedIndex = out ? Math.max(0, picked.out) : -1; q(d, "#sdI").selectedIndex = Math.max(0, picked.in); q(d, "#sdV").disabled = !ok || !q(d, "#sdA").checked; };
   q(d, `[name=sdK][value=${inNow ? "in" : "out"}]`).checked = true; if (!ins.length) q(d, "[name=sdK][value=in]").disabled = true; if (res.dabove != null) { q(d, "#sdA").checked = true; q(d, "#sdV").value = res.dabove; } d.querySelectorAll("input,select").forEach(x => x.addEventListener("change", grey)); grey(); return d;
 }
 // A Design Input shown on the members: the value the design used (its section, framing type, factors), as written.
@@ -8340,7 +8344,7 @@ function act(name) {
     case "theme:light": case "theme:dark": return setTheme(name === "theme:dark");
     case "bg": bg = bg === "black" ? "white" : "black"; try { localStorage.setItem(bgKey(), bg); } catch (e) {} colourDirty = true; if (P) buildTree(); syncTools(); return draw();
     case "plot": if (p) setMode(p, p.mode === "plot" ? "3d" : "plot"); return;
-    case "tables": if (etnOn() && P) return etrChooseTables(); if (program === "sap2000" && P) return etrChooseTables(); return showTables($("dock").hidden);
+    case "tables": if ((etnOn() || program === "sap2000") && P) return etrOpenTables(); return showTables($("dock").hidden);
     case "anim": res.anim = !res.anim && swings(); syncResults(); return draw();
     case "selAll": for (const o of frames.concat(areas)) if (!p || !p.vis || p.vis[o.id]) sel.add(o.id); for (const o of p ? overlaysIn(p) : []) selO.add(o[0] + "|" + o[1]); return selChanged();
     case "selNone": if (sel.size || selJ.size || selO.size) prevSel = {f: [...sel], j: [...selJ], o: [...selO]}; sel.clear(); selJ.clear(); return selChanged();
@@ -10145,7 +10149,8 @@ const etrStoryTypes = [
   ["Story stiffness", "Story Stiffness", "storystiffness", "StiffX", "StiffY", "Stiffness"],
 ];
 let etrStory = null;
-function etrStoryData(S) {
+const etrSix = v => Math.abs(v) >= 1e6 || v && Math.abs(v) < 1e-3 ? fmt(v) : String(+v.toFixed(6));
+function etrStoryRead(S) {
   // The two lines (Global X, Global Y): one point per story, top and bottom where ETABS gives both (story forces).
   const ty = etrStoryTypes.find(t => t[0] === S.type), U = etrUnits(); if (!ty) return null;
   const t = (casePart(S.case).by === "Step" && !ty[6] && withSteps(ty[2]).find(stepTable)) || Object.values(P.tables).find(x => norm(x.name) === ty[2] && x.rows && x.rows.length);
@@ -10174,8 +10179,27 @@ function etrStoryData(S) {
     if (di >= 0) { const dir = String(r[di]).toUpperCase(); if (/^X/.test(dir)) put(0, r, xi); else if (/^Y/.test(dir)) put(1, r, yi); }
     else { put(0, r, xi); put(1, r, yi); }
   }
+  // ETABS's tables leave a story out where the movement is next to nothing; its plot has every story from the Base up (RS1P, Dead, displays-0102/b11-1, F56,
+  // 2027-01-02). The largest joint movement there is what its own rows hold (121 of 121 in RS1P), the largest change over the height the same for drifts. // ETABS itself
+  if (/^(Max story (displ|drifts)|Diaph CM displ|Diaph drifts)$/.test(ty[0]) && out.some(s => s.pts.length)) {
+    const m = /^Max/.test(ty[0]) ? disp.get(S.case) : null, drift = ty[0] === "Max story drifts", at = new Map(), flat = q0 => `${q0[0].toFixed(3)},${q0[1].toFixed(3)}`;
+    if (m && m.size) m.forEach((d, n) => { const q0 = pointXyz.get(String(n)); if (!q0) return; const s = stories.find(x => Math.abs(q0[2] - x.elevation) <= tol()); if (!s) return; if (!at.has(s.name)) at.set(s.name, new Map()); at.get(s.name).set(flat(q0), d); });
+    res0.lacks = [];
+    stories.forEach((s, i) => { if (!inRange(s.elevation)) return;
+      for (const k of [0, 1]) { if (out[k].pts.some(p0 => Math.abs(p0.z - s.elevation) < tol())) continue;
+        const here = at.get(s.name), under = i ? at.get(stories[i - 1].name) : null, h = i ? s.elevation - stories[i - 1].elevation : 0; let v;
+        if (!i) v = 0; else if (here && !drift) { v = 0; here.forEach(d => v = Math.max(v, Math.abs(d[k]))); }
+        else if (here && under && h > 0) here.forEach((d, n) => { const u = under.get(n); if (u) v = Math.max(v || 0, Math.abs(d[k] - u[k]) / h); });
+        if (v === undefined) res0.lacks.push(`${s.name} ${"XY"[k]}`); else out[k].pts.push({z: s.elevation, v, s: s.name}); } });
+  }
   out.forEach(s => s.pts.sort((a, b) => a.z - b.z || (a.bot ? -1 : 1)));
   return res0;
+}
+// Displacements read in mm or in, as ETABS shows them for a model in m or ft: in metres every figure of the axis read 0.00 (F56). // ETABS itself
+function etrStoryData(S) {
+  const data = etrStoryRead(S), f = {m: [1000, "mm"], cm: [10, "mm"], ft: [12, "in"]}[unit];
+  if (data && f && /^Displacement, /.test(data.axis)) { data.axis = "Displacement, " + f[1]; data.series.forEach(s => s.pts.forEach(p0 => p0.v *= f[0])); }
+  return data;
 }
 function etrStoryResponse() {
   const st = stories.map(s => s.name), combos = allCombos();
@@ -10220,7 +10244,7 @@ function etrStoryResponse() {
     (data ? data.series : []).forEach((s, k) => { g.strokeStyle = g.fillStyle = col0(k ? S.cy : S.cx); g.lineWidth = 1.6; g.beginPath(); s.pts.forEach((q0, i) => i ? g.lineTo(X(q0.v), Y(q0.z)) : g.moveTo(X(q0.v), Y(q0.z))); g.stroke();
       s.pts.forEach(q0 => { g.beginPath(); g.arc(X(q0.v), Y(q0.z), 3, 0, 7); g.fill(); if (!mx || q0.v > mx.v) mx = q0; if (!mn || q0.v < mn.v) mn = q0; }); });
     if (S.legend !== "None" && data) { g.font = "11px Segoe UI, sans-serif"; g.textAlign = "left"; data.series.forEach((s, k) => { g.fillStyle = col0(k ? S.cy : S.cx); g.fillRect(L + 8, Tm + 8 + k * 14, 10, 3); g.fillStyle = "#000"; g.fillText(s.name, L + 22, Tm + 10 + k * 14); }); }
-    q(d, "#srMM").textContent = mx ? `Max: (${fmt(mx.v)}, ${mx.s}); Min: (${fmt(mn.v)}, ${mn.s})` : "Max: (0, " + (sts[0] || {name: ""}).name + "); Min: (0, " + (sts[0] || {name: ""}).name + ")";
+    q(d, "#srMM").textContent = mx ? `Max: (${etrSix(mx.v)}, ${mx.s});  Min: (${etrSix(mn.v)}, ${mn.s})${data.lacks && data.lacks.length ? `. Not in the results: ${data.lacks.join(", ")}` : ""}` : "Max: (0, " + (sts[0] || {name: ""}).name + "); Min: (0, " + (sts[0] || {name: ""}).name + ")";
   };
   d.querySelectorAll("[data-tb]").forEach(b => b.onclick = () => {
     const k = b.dataset.tb, c = q(d, "#srC");
@@ -11763,7 +11787,7 @@ const rwPushover = () => rwPush();
 // The tree's MODEL DEFINITION branches are ETABS's own (pictured); the ANALYSIS RESULTS and DESIGN RESULTS branch
 // names are UNVERIFIED until the capture thread's after-analysis pictures arrive.
 const etrTreeRules = [
-  ["MODEL DEFINITION", "System Data", "Control Data", /^(program control|project information|units|preferences - (?!dimensions))/],
+  ["MODEL DEFINITION", "System Data", "Control Data", /^(program control|project information|units)/],
   ["MODEL DEFINITION", "System Data", "Towers, Stories and Grids", /tower|stor(y|ies) definitions|grid|^story/],
   ["MODEL DEFINITION", "Property Definitions", "Material Properties", /^material/],
   ["MODEL DEFINITION", "Property Definitions", "Frame Section Properties", /^frame (section|property)|section designer|frame sections/],
@@ -11789,7 +11813,7 @@ const etrTreeRules = [
   ["MODEL DEFINITION", "Load Case Definitions", "Auto Construction Sequence Definition", /^auto construction sequence/],
   ["MODEL DEFINITION", "Load Case Definitions", "Load Combination Definitions", /^load combination|combination definitions/],
   ["MODEL DEFINITION", "Connectivity Data", "Bays", /bays$/],
-  ["MODEL DEFINITION", "Connectivity Data", "Object Connectivity", /connectivity|curve data|^objects and elements/],
+  ["MODEL DEFINITION", "Connectivity Data", "Object Connectivity", /connectivity|^joint coordinates|curve data|^objects and elements/],
   // Item Assignments before Load Assignments, as pictured for Frame and Area (Show Tables 6, Choose Tables - Frame Item
   // Assignments hinge rows); Joint follows them (its two are not pictured together).
   ["MODEL DEFINITION", "Joint Assignments", "Joint Item Assignments", /^joint assignments/],
@@ -11800,7 +11824,7 @@ const etrTreeRules = [
   ["MODEL DEFINITION", "Area Assignments", "Area Load Assignments", /^(area|shell) load/],
   ["MODEL DEFINITION", "Link Assignments", "Link Item Assignments", /^link assignments/],
   ["MODEL DEFINITION", "Options and Preferences Data", "Analysis Options", /^analysis options|degrees of freedom|p-delta/],
-  ["MODEL DEFINITION", "Options and Preferences Data", "Dimensions and Graphics Preferences", /preferences - dimensions|graphics/],
+  ["MODEL DEFINITION", "Options and Preferences Data", "Dimensions and Graphics Preferences", /^preferences - |graphics/],
   ["MODEL DEFINITION", "Miscellaneous Data", "Miscellaneous", /^$/],
   ["DESIGN DATA", "Design Definition Data", "Design Preferences", /design preferences/],
   ["DESIGN DATA", "Design Definition Data", "Design Overwrites", /design overwrites/],
@@ -11834,12 +11858,36 @@ const etrLeafOrder = [
 const etrLeafRank = n => { const i = etrLeafOrder.findIndex(o => typeof o === "string" ? o === n : o.test(n)); return i < 0 ? etrLeafOrder.length : i; };
 function etrTablePlace(name, t) {
   const n = String(name).toLowerCase(), result = !!(P.tables[name] && P.tables[name].from !== "input");
+  const where = etrTreeRules.find(r => r[1] === "Connectivity Data" && r[3].test(n)); if (where) return where; // a run gives these too, and they are no results
   for (const r of etrTreeRules) { const isRes = /RESULTS/.test(r[0]); if (isRes !== result && !(r[0] === "DESIGN DATA" && !result)) continue; if (r[3].test(n)) return r; }
   return result ? ["ANALYSIS RESULTS", "Other Output", "Other Results"] : ["MODEL DEFINITION", "Miscellaneous Data", "Miscellaneous"];
 }
 let etrPicked = new Set(), etrShown = [], etrPatSel = null, etrCaseSel = null, etrFormatFile = null;
 const etrFmt = {}; // per table: field order, visible, alignment, repeat at split, force split after, filter and sort
 function etrAllTables() { if (!tables || !Object.keys(tables).length) fillTables(); return tables; }
+// Show Tables lists every table of the model beside the results, as the program does (its Connectivity Data and Options and Preferences Data were
+// missing: F57, 2027-01-02): the ones Edit > Interactive Database has, the rows of each read when it is shown. Without them the list is as before.
+let etrOwn = new Map();
+function etrShowTables() {
+  const all = etrAllTables(); if (!etrOwn.size) return all;
+  const out = {}; for (const [n, t] of Object.entries(all)) if (!t.made) out[n] = t;
+  for (const [n, t] of etrOwn) if (!out[n]) out[n] = t;
+  return out;
+}
+async function etrOpenTables() {
+  etrOwn = new Map();
+  const j = window.cpmLive ? await hmPost({tool: "model_tables", args: program === "sap2000" ? {own: true} : {}}).catch(() => null) : null;
+  if (j && j.ok && j.result) for (const t of [...(j.result.tables || []), ...(j.result.others || [])]) if (t.rows > 0) etrOwn.set(t.name, {name: t.name, fields: [], rows: new Array(t.rows), unread: true, group: "Model definition"});
+  return etrChooseTables();
+}
+async function etrReadOwn(names, again) {
+  const own = names.filter(n => etrOwn.has(n) && (again || etrOwn.get(n).unread)); if (!own.length) return true;
+  const j = await hmPost({tool: "model_tables", args: {rows: own, ...(program === "sap2000" ? {own: true} : {})}}).catch(() => null);
+  if (!j || !j.ok) { hmSay("The tables could not be read: " + ((j && j.error) || "no answer"), true); return false; }
+  const got = new Map((j.result.tables || []).map(t => [t.name, t]));
+  for (const n of own) { const t = got.get(n); if (t) etrOwn.set(n, {name: n, fields: t.fields, units: t.units, rows: t.rows, group: "Model definition"}); else etrOwn.delete(n); }
+  return true;
+}
 // ed: Edit > Interactive Database's Choose Tables for Interactive Editing (pictures Interactive Database/Choose Tables
 // for Interactive Editing, Choose Tables Edit menu): the model's editable tables, Selection Only, Show All Fields,
 // Expose All Input Tables (tables with no rows shown too), Show Named Set..., and OK opens Interactive Database Editing.
@@ -11851,7 +11899,7 @@ function etrChooseTables(ed, rw) {
   // SAFE 20.1 (picture Display/Choose Tables for Display): only the tables the model uses, no "Show if Used in Model",
   // and each top branch with its count, "(0 of 53 tables selected)".
   const PK = rw ? new Set() : ed ? eteIdbPicked : etrPicked, sapT = !ed && program === "sap2000", safeT = !ed && program === "safe";
-  const all = rw ? Object.fromEntries(rw.names.map(n => [n, {name: n, rows: [0]}])) : ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrAllTables(), names = Object.keys(all).sort();
+  const all = rw ? Object.fromEntries(rw.names.map(n => [n, {name: n, rows: [0]}])) : ed ? Object.fromEntries(ed.names.map(n => [n, {name: n, rows: new Array(ed.counts.get(n) || 0)}])) : etrShowTables(), names = Object.keys(all).sort();
   const pats = (P.model.load_patterns || []).map(p => typeof p === "string" ? p : p.name).filter(Boolean);
   const cases = [...new Set(Object.values(P.tables).flatMap(t => tableCases(t).map(c => casePart(c).base)))].sort();
   if (!etrPatSel) etrPatSel = new Set(pats); if (!etrCaseSel) etrCaseSel = new Set(cases);
@@ -11929,7 +11977,7 @@ function etrChooseTables(ed, rw) {
   else if (!ed) { q(d, "#ctFF").onclick = pickFile;
   q(d, "[data-m=edit]").onclick = e => popMenu(e.target, [["Select Load Patterns...", pickPats], ["Set Table Formats File...", pickFile]]); }
   q(d, "#ctCa").onclick = () => d.close();
-  q(d, "#ctOK").onclick = () => { const list = names.filter(n => PK.has(n)); d.close(); if (rw) return rw.done(list, pats.every(p => etrPatSel.has(p)) ? null : pats.filter(p => etrPatSel.has(p))); if (ed) return eteIdbEditor(list, {selOnly: q(d, "#ctSel").checked, allFields: q(d, "#ctAll").checked}); etrShown = list; etrUnf = q(d, "#ctUnf").checked; etrTableViewer(list, {selOnly: q(d, "#ctSel").checked, unformatted: q(d, "#ctUnf").checked}); };
+  q(d, "#ctOK").onclick = async () => { const list = names.filter(n => PK.has(n)); d.close(); if (rw) return rw.done(list, pats.every(p => etrPatSel.has(p)) ? null : pats.filter(p => etrPatSel.has(p))); if (ed) return eteIdbEditor(list, {selOnly: q(d, "#ctSel").checked, allFields: q(d, "#ctAll").checked}); etrShown = list; etrUnf = q(d, "#ctUnf").checked; if (await etrReadOwn(list)) etrTableViewer(list, {selOnly: q(d, "#ctSel").checked, unformatted: q(d, "#ctUnf").checked}); };
   counts(); tree();
   return d;
 }
@@ -11995,7 +12043,7 @@ function etrRowsOf(t, opt) {
 }
 function etrTableViewer(list, opt) {
   if (!list.length) return;
-  let all = etrAllTables(), cur = list[0], rows = [], at = 0, wide = false;
+  let all = etrShowTables(), cur = list[0], rows = [], at = 0, wide = false;
   const prn = {landscape: false, filterAfter: false, links: false};
   const d = dialog(cur, `<div class="etrTV"><div class="etrMenu"><button data-m="file">File</button><button data-m="edit">Edit</button><button data-m="ffs">Format-Filter-Sort</button><button data-m="select" id="tvSelM">Select</button><button data-m="opts">Options</button></div>
     <div class="etrTVh"><div><span>Units:&nbsp; As Noted</span><span id="tvHid"></span><span id="tvSort"></span><div id="tvFilt"></div></div><select id="tvPick">${opts(list, cur)}</select></div>
@@ -12029,7 +12077,7 @@ function etrTableViewer(list, opt) {
   q(d, "#tvN").onchange = () => go((parseInt(q(d, "#tvN").value, 10) || 1) - 1);
   q(d, "#tvPick").onchange = () => { cur = q(d, "#tvPick").value; at = 0; show(); };
   q(d, "#tvDone").onclick = () => d.close();
-  const add = () => { d.close(); etrChooseTables(); };
+  const add = () => { d.close(); etrOpenTables(); };
   q(d, "#tvAdd").onclick = add;
   const text = names => names.map(n => { const t = all[n], f = etrFormatOf(t), cols = f.order.filter(i => f.visible[i] && !etoGuidHidden(t.fields[i])), rs = etrRowsOf(t, opt); return `TABLE:  "${n}"${prn.filterAfter && f.filterType !== "None" ? "\n" + q(d, "#tvFilt").textContent : ""}\n` + [cols.map(i => t.fields[i]).join("\t"), ...rs.map(r => cols.map(i => r[i] ?? "").join("\t"))].join("\n"); }).join("\n\n");
   const save = (body, name, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([body], {type})); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
@@ -12070,9 +12118,11 @@ function etrTableViewer(list, opt) {
   d.addEventListener("keydown", e => { if (e.ctrlKey && e.key.toLowerCase() === "m") { e.preventDefault(); menus.edit()[3][1](); } if (e.ctrlKey && e.key.toLowerCase() === "w") { e.preventDefault(); e.stopPropagation(); menus.edit()[0][1](); } });
   show();
   // The model changed under it (an edit, Undo, the chat): the table shows what it says now, at the same record.
-  const stop = cpmOnModel(w => {
+  const stop = cpmOnModel(async w => {
     if (!d.isConnected) return stop();
-    all = etrAllTables(); if (w.kind === "change" && !w.shape && !w.tables.size && !w.model.size) return;
+    if (w.kind === "change" && !w.shape && !w.tables.size && !w.model.size) return;
+    if (etrOwn.size && !await etrReadOwn(list, true) || !d.isConnected) return;
+    all = etrShowTables();
     const top = q(d, "#tvG").scrollTop, have = list.filter(n => all[n]);
     if (!have.length) return d.close();
     if (have.length !== list.length) { list = have; if (!all[cur]) cur = list[0]; q(d, "#tvPick").innerHTML = opts(list, cur); }
@@ -12139,7 +12189,7 @@ const dialogs = {
   shells() { if (!shellRes.size && shellLacks.length) return hmSay(shellLacks[0], true); if (etrOn()) return etrShells(); if (program === "sap2000") return sapShellForm(); openShells(); },
   strips() { return etrStripForces(); },
   storyPlot() { if (etrOn()) return etrStoryResponse(); openStoryPlot(); },
-  energy() { if (etrOn()) return etrEnergyDialog(); dialogs.forces(); },
+  energy() { if (etrOn() || program === "sap2000") return etrEnergyDialog(); dialogs.forces(); }, // SAP2000 has its own form there, and got the frame forces (F51, 2027-01-02)
   coverage() {
     const rows = coverage();
     dialog("Results Coverage", `<p class="kv" style="max-width:640px">Every kind of result and design the CSI programs show, where it is in this Viewer, and whether this pack holds it. A kind this pack does not hold was not run or not kept in the program: run it there and make the pack again.</p>
@@ -17211,7 +17261,8 @@ async function etgAct(s) {
       });
       return dl;
     }
-    case "info": if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etrOn() && kind === "slab") return etgSlabDisplay(); if (etrOn() && kind === "shell") return etgShellDisplay(); if (program === "sap2000" && kind === "shell") return sapShellDesignForm(); return act("des:" + fam);
+    case "info": if (etrOn() && kind === "punching" && etgHas("punching")) return showDesign("punching", "dc"); // the program draws it at once, it has no form
+      if (etnOn() && kind === "shear_wall") return etgWallDisplay(); if (etrOn() && kind === "slab") return etgSlabDisplay(); if (etrOn() && kind === "shell") return etgShellDisplay(); if (program === "sap2000" && kind === "shell") return sapShellDesignForm(); return act("des:" + fam);
     case "interactive": case "beam": return act("des:" + fam);
     case "verify": { const t = famResults(); const rows = t.flatMap(x => (x.rows || []).map(r => Object.fromEntries((x.fields || []).map((f, i) => [f, r[i]])))); const diff = rows.filter(r => r.DesignSect && r.AnalysisSect && r.DesignSect !== r.AnalysisSect);
       return box(diff.length ? `${diff.length} members have a design section different from their analysis section.` : "All members have the same analysis and design sections."); }
@@ -27446,7 +27497,10 @@ function etaShowLoads(kind) {
     shell: [["unif", "Uniform  Load Values", /uniform(?!loadset)/], ["temp", "Temperature Values", /temp/, "temperature"], ["g33", "Temperature Gradient 3-3 values", /temp/, "gradient"], ["wind", "Wind Pressure", /windpressure|windcoef/], ["nonu", "Non-Uniform Load", /nonuniform/], ["cont", "Show Contours in Plan View for Floor", /uniform|nonuniform/]],
   }[program === "safe" && kind === "frame" ? "safeFrame" : kind];
   const dirs = ["Gravity", "X", "Y", "Z", "Local-1", "Local-2", "Local-3", "X Projected", "Y Projected", "Gravity Projected"];
-  const rowsOf = (t, pat) => { const c = patCol(t.fields); return t.rows.filter(r => c < 0 || String(r[c]) === pat); };
+  const rowsOf = (t, pat) => { const c = patCol(t.fields), wind = /openstructurewind/.test(norm(t.name)) ? ["IsLoaded", "IceThick", "CoeffType"].map(x => col(t.fields, x)) : null;
+    // The program lists every frame here with its defaults; a frame that has only those has nothing assigned, and the program greys the line (Show Frame Loads 1 no loads; F59, 2027-01-02).
+    const plain = r => wind && wind.every(i => i >= 0) && /^yes$/i.test(r[wind[0]]) && !(+r[wind[1]] > 0) && /^program/i.test(r[wind[2]]);
+    return t.rows.filter(r => (c < 0 || String(r[c]) === pat) && !plain(r)); };
   const word = (t, r, w) => { if (!w) return true; const s = t.fields.map((f, i) => norm(f) + "=" + norm(r[i])).join("|"); return w === "force" ? !/moment/.test(s) : w === "moment" ? /moment/.test(s) : w === "temperature" ? !/gradient/.test(s) : w === "gradient22" ? /gradient22/.test(s) : w === "gradient33" || w === "gradient" ? /gradient33/.test(s) : true; };
   const tablesFor = (ty, pat) => list.filter(t => ty[2].test(norm(t.name)) && rowsOf(t, pat).some(r => word(t, r, ty[3])));
   const title = "Show " + {joint: "Joint", frame: "Frame", shell: "Shell"}[kind] + " Loads";

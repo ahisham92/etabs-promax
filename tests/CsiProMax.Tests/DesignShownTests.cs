@@ -145,6 +145,25 @@ static class DesignShownTests
             finally { File.Delete(file); }
         });
 
+        // ETABS 23.2's own row of a joint whose punching was not calculated has no ratio at all: the joints' X was drawn as the result of the check (F54, 2027-01-02). ETABS writes N/C there (Design/Slab-punching-view).
+        yield return ("design shown: punching that was not calculated says N/C at the joint and never draws where the joint stands (F54, 2027-01-02)", () =>
+        {
+            const string name = "Concrete Slab Design - Punching Shear Data";
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, new JsonObject { [name] = Table(name, "Story|Point|GlobalX|GlobalY|ReinfType|Status|Ratio|Combo|Depth|Perimeter|Location", "Story1|1|0|0|None|Not Calculated|||||", "Story1|2|6|0|None|Not Calculated|||||") }.ToJsonString());
+            try
+            {
+                var js = Viewer(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"))) + """
+                    readRatios();
+                    const fam = design[0], shows = designShows(fam); res.mode = "design"; res.dfam = fam.key; res.dshow = shows[0].id; buildDesignView();
+                    console.log(`${fam.key} ${shows.map(s => s.id)} ${fam.fields.map(f => f.name)}: ` + dview.labels.map(l => `${l.text}@${l.at}`).join(" "));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("punching dc : N/C@0,0,3 N/C@6,0,3", said.Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
         // SAP2000 26.3's own tables of the model DM designed for each combination alone, and the numbers of its form's Tabular Data of columns 2 and 12 (error 39, 2027-01-02).
         yield return ("design shown: every combination of a concrete column, designed one at a time, is the list SAP2000's own form has (error 39, 2027-01-02)", () =>
         {
