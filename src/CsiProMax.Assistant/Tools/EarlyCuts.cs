@@ -166,6 +166,8 @@ internal static class EarlyCuts
                         var e = solved.Members.Frames[k].Frame;
                         foreach (var (j, corner) in new[] { (e.I, 0), (e.J, 1) }) if (here.Contains(j)) sum.Add((false, Place(frameAt, frames, k), corner, Arm(j), null));
                     }
+                    // both ends in the group and cut in between: whether the joints between count has not been seen
+                    if (joints.SelectMany(j => framesOf[j]).Distinct().Count(k => solved.Members.Frames[k].Frame is var e && On(e.I) && On(e.J)) > 1 && here.Overlaps(JointsAt(a[0], a[1], a[2])) && here.Overlaps(JointsAt(b[0], b[1], b[2]))) known = false;
                     // ends at the group's joints that no piece reaches: the member is not what the files hold
                     if (JointsAt(a[0], a[1], a[2]).Concat(JointsAt(b[0], b[1], b[2])).Any(j => here.Contains(j) && !framesOf[j].Any(k => On(solved.Members.Frames[k].Frame.I) && On(solved.Members.Frames[k].Frame.J)))) known = false;
                 }
@@ -176,11 +178,18 @@ internal static class EarlyCuts
                     var set = corners.Select(c => c!.Value).ToHashSet();
                     if (!set.Overlaps(here) && !joints.Exists(j => OnArea(area, P(j)))) continue;
                     if (ShellsIn(area) is not { Count: > 0 } pieces) { known = false; break; }
+                    // the mesh's joints along an edge whose two ends are in the group count as well (CUA of ETABS 23.2's W78t, a wall cut in three by four, 2027-01-02:
+                    // without them its F1 was -2,896 N, not -15,795). Of an area with three corners or more in the group, or in SAP2000, that has not been seen.
+                    double[] Corner(int i) => area.Corners[i % area.Corners.Count] is var q ? [q.X, q.Y, q.Z] : [];
+                    var edges = Enumerable.Range(0, corners.Count).Where(i => here.Contains(corners[i]!.Value) && here.Contains(corners[(i + 1) % corners.Count]!.Value)).ToList();
+                    var between = pieces.SelectMany(k => solved.Members.Shells[k].Joints).Distinct().Where(j => !here.Contains(j) && edges.Exists(i => Away(P(j), Corner(i), Corner(i + 1)) <= near)).ToHashSet();
+                    if (pieces.Count > 1 && corners.Count(c => here.Contains(c!.Value)) > 2 || between.Count > 0 && !etabs) { known = false; break; }
+                    between.UnionWith(here);
                     foreach (var k in pieces)
                     {
                         var js = solved.Members.Shells[k].Joints;
-                        for (var c = 0; c < js.Length; c++) if (here.Contains(js[c])) sum.Add((true, Place(shellAt, shells, k), c, Arm(js[c]), null));
-                        for (var c = 0; c < js.Length; c++) if (here.Contains(js[c]) != here.Contains(js[(c + 1) % js.Length])) sides.Add(here.Contains(js[c]) ? (js[(c + 1) % js.Length], js[c]) : (js[c], js[(c + 1) % js.Length]));
+                        for (var c = 0; c < js.Length; c++) if (between.Contains(js[c])) sum.Add((true, Place(shellAt, shells, k), c, Arm(js[c]), null));
+                        for (var c = 0; c < js.Length; c++) if (between.Contains(js[c]) != between.Contains(js[(c + 1) % js.Length])) sides.Add(between.Contains(js[c]) ? (js[(c + 1) % js.Length], js[c]) : (js[c], js[(c + 1) % js.Length]));
                     }
                 }
                 else { known = false; break; }
