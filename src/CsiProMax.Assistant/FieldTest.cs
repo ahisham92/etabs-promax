@@ -872,15 +872,15 @@ public static class FieldTest
         });
 
         var kept = new JsonObject { ["id"] = "cpm-engine-check", ["text"] = "field test: kept through the change" };
-        ctx.Step(steps + "a change to the model removes the pack at once, and its comments are kept beside the model", () =>
+        ctx.Step(steps + "a change to the model takes its results off it, and the pack and its comments stay until the model is saved or run again", () =>
         {
             Packs.PackLife.Replace(Packs.PackLife.CommentsFile(pack), System.Text.Encoding.UTF8.GetBytes(new JsonObject { ["model"] = "cpm-engine-run", ["comments"] = new JsonArray(kept.DeepClone()) }.ToJsonString()));
             var edit = HandModel.Handle(model, JsonDocument.Parse("""{"tool":"define_load_pattern","args":{"name":"CPM-ENGINE","type":"Other"}}""").RootElement);
             FieldContext.Expect(edit["ok"]?.GetValue<bool>() == true, "the edit was refused: " + edit["error"]);
             var removed = EngineRun.Changed(model);
-            FieldContext.Expect(!File.Exists(pack), "the pack is still there after the change: " + removed.ToJsonString());
+            FieldContext.Expect(File.Exists(pack) && removed["kept"]?.GetValue<bool>() == false, "the results are still the changed model's, or their file is gone: " + removed.ToJsonString());
             FieldContext.Expect(Packs.PackLife.Comments(pack).Any(c => c?["id"]?.GetValue<string>() == "cpm-engine-check"), "the comment was lost");
-            return removed["said"]?.GetValue<string>() ?? "removed";
+            return removed["said"]?.GetValue<string>() ?? "put aside";
         });
 
         ctx.Step(steps + "Run again after the change analyses again, and the pack comes back with the comments", () =>

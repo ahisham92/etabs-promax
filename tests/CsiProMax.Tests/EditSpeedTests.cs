@@ -147,6 +147,9 @@ static class EditSpeedTests
             Check(Now() == (true, false), "and undone, the results are the model's again");
             e.GoSteps(true, 3);
             Check(Now() == (true, true), "all undone");
+            foreach (var t in new[] { "Concrete Beam Overwrites - ACI 318-19", "Concrete Column Overwrites - Eurocode 2-2004", "Concrete Shell Overwrites - Eurocode 2-2004", "Shear Wall Pier Design Overwrites - ACI 318-19", "Overwrites - Steel Design - AISC 360-16", "Composite Beam Design Overwrites - AISC 360-16" })
+                Check(AnalysisInput.IsDesign(t), t + " is the design's own");
+            Check(!AnalysisInput.IsDesign("Slab Property Overwrites") && !AnalysisInput.IsDesign("Concrete Material Data"), "what the analysis reads is not");
             Invoke(e, "define_load_pattern", new { name = "MORE", type = "Live" });
             Check(!Now().Kept, "a new load pattern keeps the results");
         });
