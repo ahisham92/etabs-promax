@@ -532,6 +532,23 @@ static class EditCarryTests
 
     public static IEnumerable<(string Name, Action Body)> All()
     {
+        // Found by the random edits on PR 1426 (2027-01-02): every floor of the top story came back without its diaphragm.
+        yield return ("sap2000: a floor moved above the highest story keeps that story's diaphragm in the .s2k", () =>
+        {
+            var m = OfflineEtabs.Load(Path.Combine(AppContext.BaseDirectory, "samples", "sap2000-test-frame.s2k"));
+            m.Target = "sap2000";
+            var link = new OfflineEtabs(m);
+            using var move = JsonDocument.Parse("""{"objects":["F2@Story2"],"dz":12345.678}""");
+            HandModel.Tools["move_objects"].Invoke(move.RootElement, link);
+            static int Floors(StructuralModel x)
+            {
+                using var none = JsonDocument.Parse("{}");
+                using var all = JsonDocument.Parse(HandModel.Tools["structure_definitions"].Invoke(none.RootElement, new OfflineEtabs(x)).ToString()!);
+                return all.RootElement.GetProperty("diaphragms")[0].GetProperty("floors").GetInt32();
+            }
+            var (here, back) = (Floors(link.Model), Floors(S2kReader.Read(S2kWriter.Write(link.Model).Text, "moved").Model));
+            if (here != 6 || back != here) throw new Exception($"{here} floors in D1, {back} read back");
+        });
         yield return ("edit carry: every Engine edit reaches ETABS, SAP2000 and SAFE through their text files, but for the known gaps", () =>
         {
             if (Environment.GetEnvironmentVariable("CPM_SCHEMAS") is { Length: > 0 } sf) { File.WriteAllLines(sf, HandModel.Tools.Values.Where(t => t.Ask != Ask.Never).OrderBy(t => t.Name).Select(t => t.Name + " " + System.Text.RegularExpressions.Regex.Replace(t.Schema, "\\s+", " "))); return; }
