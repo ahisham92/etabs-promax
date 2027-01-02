@@ -348,6 +348,8 @@ public sealed partial class EdbEdits
         c[CaseInitial].Number = 0;
         c[CaseModal].Number = ModalCaseIndex();
         c[46].Field("CaseKind")!.Number = CaseKindPatternAccel;
+        // The case copied may be a model's own with another way of combining (CQC3 in an ETABS 22.0 verification model, 2027-01-02).
+        if (c[20].Items is [{ Class: "ControlDisplacement", Items: { } applied }, ..]) applied[ApplicationModes].Number = applied[ApplicationDirections].Number = 1;
         var bytes = Doubles(eccentricity);
         Across(c, CaseEccentricity, 4, bytes);
         if (damping != Damping(record)) SetCaseModalDamping(name, damping);

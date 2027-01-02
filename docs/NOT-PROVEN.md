@@ -245,6 +245,8 @@ built one after another in one file by `Safe20UnprovenTests` (set `CPM_SAFE_UNPR
 
 | What | Built from | What a save would show |
 | --- | --- | --- |
+| Every change saved into SAFE 20.0, 20.3, 21.1, 21.2 and 22.0 to 22.6 (2027-01-02; 20.3 since 2026-12-30) | SAFE 20.1's own steps for 20.0 to 21.2 and 22.7's for 22, on the file's own records; a record in a format the file does not keep stops the save. 20.0 is read from four of CSI's own examples and 20.3 from a real model; there is no file of 21 or of 22.0 to 22.6 here, so they are read by the versions beside them, and only when the whole file fits byte for byte. 144 drawings and edits, each saved into a file of 20.0 and of 20.3 and read back; 21 tried on a 20.3 file under 21.1's number. No SAFE has opened one | One of each version's own files, a beam and a slab added in the Engine, saved and opened in that SAFE |
+| The first beam or column of a SAFE 22 or 23 file that has none (2027-01-02) | ETABS 23.2's own new model, whose frame record SAFE 23.1 keeps too | A SAFE 23.1 file with a slab only, a beam drawn in the Engine, opened in SAFE 23.1 |
 | The first column of a file that has none (SAFE 20.1, 20.3 and 22.7; refused until 2026-12-31) | One of the file's beams made a column by what differs between SAFE's own beams and columns (20.1 and 22.7), or with no beam a column of SAFE 20.1's own example; its joints from the file's own. SAFE's columns taken out of its example and one put back is SAFE's record but for what a run fills in. No SAFE has opened one | A SAFE file with a slab and no column (`column-0.FDB`), then the same with one column drawn below the slab (`column-1.FDB`). A SAFE 20.3 or 22.7 file with no beam either is still refused |
 | The first support of a file that has none, as a wall drawn from the base gives (SAFE and ETABS; refused until 2026-12-31) | One of the file's own free joints with the support record, which is the same in every save held (SAFE 20.1, 22.7, 23.1, ETABS 23.2). No program has opened one | A file with a slab and no support (`wall-0.FDB`), then the same with one wall drawn from the base up to the slab (`wall-1.FDB`) |
 | A column drawn between two points, a column on the plan point of one over several stories, a sloping wall deleted | ETABS's saves (R41, M03, S02) | The same drawn in SAFE |
@@ -1036,3 +1038,22 @@ not been tried yet, nor another code, nor a section to be checked (PMMRatio). A 
 Since 2027-01-02 a change is written into the file's own version, each record in the format that version's own files have (Seeds/formats-sap2000.txt, learnt from CSI's example files). What is
 written reads back here with the same tables. SAP2000 itself has not opened one yet, so every such save says so. Assumed: a record no file of that old a version has is written in the oldest format
 seen; a frame's hinges in a file before 25.1 are placed one by one; a field the old version has not got is left out only when it holds what SAP2000 26.3 writes by itself, else the save names it.
+
+## ETABS's design forms: what is not in its results
+
+Not had, and shown as "-": the capacities in the interactive steel form (tension, compression, bending and shear, F102 of the full test of 0.5.3). ETABS 23.2 gives them in none of its tables, in no API
+call and not in the model it saves after the design (looked through record by record, 2027-01-02: it holds the ratios, the forces and the equation's name). They would have to be worked out by every steel code's rules.
+The course of a ratio along the member, and the blue points of the combinations' forces in the interaction window, are not in them either.
+
+Built, not seen in a Run yet (2027-01-02):
+- Every combination of a concrete column after a Run with ETABS (F92).
+- The Interaction button (F104): read from the run copy ETABS saved after its design, all ten points the picture shows are equal to its own window. Seen for one section with its bars worked out (ACI 318-19);
+  not for a section to be checked, a round one or another code. The run's own save, and the time it takes, have not been seen. A saved model over 40 MB is not read, and the Run says so.
+- Acceptable Designs of a member with an auto select list (F103): ETABS designs the run copy with each section of the list, and its own summary table gives the ratios. SetAutoSelectNull and SetDesignSection
+  have not been tried in ETABS. A member is left with its chosen section only when its own section does not give its ratio again or the table names another section. The order of the list is the auto select list's, and
+  a composite beam is taken as acceptable up to a ratio of 1. A list that would take over 30 s, or members times sections over 3,000, is left out, and the Run says so; so is a Run that keeps the program open.
+
+## Plane elements in the check before a Run and in a drawn section cut
+
+SAP2000 26.3 analysed RS27, whose Plane elements stand in X-Z with joints nothing holds along Y, without a word, so the check no longer stops there (F114). Plane elements in a slanted plane were not tried and are still named.
+A drawn section cut through a Plane element puts the forces of its third and fourth joints at the joints that keep the element in balance, not as SAP2000's table names them; SAP2000's own window of such a cut was not seen.

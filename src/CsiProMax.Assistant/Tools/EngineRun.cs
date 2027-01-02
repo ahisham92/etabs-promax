@@ -818,7 +818,8 @@ public static class EngineRun
                 helpers = Packs.PackHelpers.Open(program, window.ModelPath, need);
                 lock (Gate) Lines.Add($"The model is large: {helpers.Asked} more hidden {program.Name} window{(helpers.Asked == 1 ? "" : "s")} on copies of it will read results beside this one.");
             }
-            var (connections, surfaces) = (false, false);
+            var (connections, surfaces, columnsToo, lists) = (false, false, false, false);
+            var savedCopy = ""; // the run copy as it was saved for the connections, with every result in it
             if (kinds.Count > 0)
             {
                 mon.Begin("design", string.Join(", ", kinds.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name)));
@@ -852,7 +853,8 @@ public static class EngineRun
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
                     connections = Designed(designed, "connection");
-                    surfaces = program.Key == CsiProgram.Sap2000.Key && Designed(designed, "concrete");
+                    surfaces = columnsToo = program.Key != CsiProgram.Safe.Key && Designed(designed, "concrete");
+                    lists = program.Key == CsiProgram.Etabs.Key && (Designed(designed, "steel") || Designed(designed, "composite"));
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     nothing.AddRange(none.Select(k => Kinds[program.Key].First(x => x.Kind == k).Name));
                     lock (Gate)
@@ -1183,21 +1185,25 @@ public static class EngineRun
                     window.Link.Save();
                     // The program answers before the file is whole: waited for, or the run said "no connection" of a file that had them all (2026-12-31).
                     var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), ConnectionWait(copy), () => _cancel).Count;
+                    if (held > 0) savedCopy = copy;
                     if (_cancel) { }
                     else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); Trace(folder, Lines[^1]); _short.Add("Not read: Steel Connection Design"); } }
-            // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
-            if (surfaces && !_cancel)
+            // The interaction surfaces of the concrete columns are in the model SAP2000 and ETABS save and nowhere else, as the connections are (ETABS's: F104, 2027-01-02).
+            if (surfaces && !_cancel && (program.Key == CsiProgram.Sap2000.Key || built.Tables.Any(t => t.StartsWith("Concrete Column", StringComparison.OrdinalIgnoreCase))))
                 try
                 {
                     Say("Saving the run copy to read the columns' interaction surfaces");
                     var copy = CsiTools.ModelFileOf(window.Link.Info().File, program);
-                    var before = File.GetLastWriteTimeUtc(copy);
-                    StartNote(copy);
-                    window.Link.Save();
-                    Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
+                    // Saved a moment ago for the connections, and whole: not saved again.
+                    var before = savedCopy == copy ? DateTime.MinValue : File.GetLastWriteTimeUtc(copy);
+                    if (savedCopy != copy) { StartNote(copy); window.Link.Save(); }
+                    // An ETABS file is unpacked whole to be read, about ten times its size: a very large one is left (low memory, Ahmed 2027-01-02). // ETABS itself
+                    if (program.Key == CsiProgram.Etabs.Key && new FileInfo(copy).Length > 40_000_000)
+                        lock (Gate) Lines.Add($"The columns' interaction surfaces were not read: the saved model is {new FileInfo(copy).Length / 1e6:0} MB, too large to unpack beside the results.");
+                    else Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); Trace(folder, Lines[^1]); } }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
@@ -1211,24 +1217,46 @@ public static class EngineRun
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
-            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02): designed one at a time in the run copy, so
+            var shownMeanwhile = false;
+            void ShowMeanwhile()
+            {
+                shownMeanwhile = true;
+                if (built.Content["tables"] is not JsonObject all || all.Sum(t => (long)((t.Value?["rows"] as JsonArray)?.Count ?? 0)) >= 200_000) return;
+                var now = (JsonObject)built.Content.DeepClone();
+                lock (Gate) { _first = now; _more = null; }
+            }
+            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02) and ETABS's (F92): designed one at a time in the run copy, so
             // after all else is read and saved. The results are shown meanwhile; a large model's were shown before.
-            if (surfaces && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)) is { } columns)
+            if (columnsToo && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && (t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)
+                || t.Name.StartsWith("Concrete Column Design Summary", StringComparison.OrdinalIgnoreCase))) is { } columns)
                 try
                 {
-                    if (built.Content["tables"] is JsonObject whole2 && whole2.Sum(t => (long)((t.Value?["rows"] as JsonArray)?.Count ?? 0)) < 200_000)
-                    {
-                        var now = (JsonObject)built.Content.DeepClone();
-                        lock (Gate) { _first = now; _more = null; }
-                    }
+                    ShowMeanwhile();
                     Say("Reading the concrete columns' design for each combination; the results are shown");
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     var said = new List<string>();
-                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(60), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
+                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(program.Key == CsiProgram.Sap2000.Key ? 60 : 30), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
                     lock (Gate) Lines.AddRange(said);
                     Trace(folder, $"the concrete columns' design for each combination: {clock.Elapsed.TotalSeconds:0.0} s. {string.Join(" ", said)}");
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The concrete columns' design for each combination could not be read, so their design information lists the governing ones: " + ex.Message); Trace(folder, Lines[^1]); }
+            // The other sections of the steel members' auto select lists, designed by ETABS one after another: last, as it changes the run copy's design sections.
+            if (lists && !_cancel && !keepOpen && !CheckLoss)
+                try
+                {
+                    if (!shownMeanwhile) ShowMeanwhile();
+                    Say("Reading the designs of the auto select lists' sections; the results are shown");
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var said = new List<string>();
+                    if (Etabs.AutoListDesigns.Read(window.Link, TimeSpan.FromSeconds(30), () => _cancel, said) is { } more)
+                    {
+                        if (built.Content["details"] is not JsonObject with) built.Content["details"] = with = new JsonObject();
+                        foreach (var (key, table) in more.ToList()) { more.Remove(key); with[key] = table; }
+                    }
+                    lock (Gate) Lines.AddRange(said);
+                    Trace(folder, $"the designs of the auto select lists' sections: {clock.Elapsed.TotalSeconds:0.0} s. {string.Join(" ", said)}");
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The designs of the auto select lists' sections could not be read, so Acceptable Designs lists the chosen one: " + ex.Message); Trace(folder, Lines[^1]); }
             // Packed once, when everything is in it: packed before the checks too, S1's was made twice, about 12 s each (2027-01-02).
             built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }
