@@ -304,6 +304,15 @@ static class ViewColoursTests
             foreach (var part in new[] { "etrOn() && res.mode === \"deformed\" || res.mode === \"contour\" && program === \"sap2000\" || opt.amesh", "Joint Displacements (Including Internal Mesh Joints)", "plain = res.cubic === false, parts = plain ? 1", "meshWanted(), meshEdged()", "etrScaleSync(d, \"deformed\")", "etrScaleSync(d, \"forces\")" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: a SAP2000 member held at both ends sags between three stations by w L^4 / 384 EI", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            var a = html.IndexOf("function loadedCurve(", StringComparison.Ordinal); var b = html.IndexOf("\n}", a, StringComparison.Ordinal); Check(a >= 0 && b > a, "viewer.html lost loadedCurve");
+            // w = 12, L = 6, EI = 1000: the ends hold 36, the middle has 18, and the shear goes from -36 to 36. The moments alone, on straight lines, bent it upwards (a12-uz, 2027-01-02).
+            var js = "const program = \"sap2000\";\n" + html[a..(b + 2)] + "\nconst z = [0, 0, 0], r = (s, M3, V2) => ({s, M3, V2, M2: 0, V3: 0}); console.log(loadedCurve({e2: [0, 0, 1], e3: [0, 1, 0]}, [[0, z], [6, z]], [r(0, -36, -36), r(3, 18, 0), r(6, -36, 36)], [1000, 1000], 8)[4][1][2].toFixed(4));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(Math.Abs(double.Parse(said.Trim(), System.Globalization.CultureInfo.InvariantCulture) + 12 * 1296 / 384e3) < 0.001, "sag: " + said);
+        });
+
         yield return ("views: each section goes to the page with its own flange, web and gap, so the page guesses none of them", () =>
         {
             var m = Templates.ConcreteFrame("Shapes", [6], [4], 1, 3);
