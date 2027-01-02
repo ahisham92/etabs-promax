@@ -2514,6 +2514,8 @@ function guessGrids() {
 const allLines = () => grids.Y.concat(grids.X);
 // Every elevation there is to look at: the grid lines and the developed elevations (Draw > Draw Developed Elevation
 // Definition), each shown unrolled (devUnroll).
+// The elevation a window shows, found again after a change: the user's own one at an ordinate too, which fell back to the first grid line (line 807, 2027-01-02).
+const keptLine = k => elevLines().concat(typeof etvUserElev === "undefined" ? [] : etvUserElev()).find(g => g.label + g.dir === k);
 const elevLines = () => allLines().concat(typeof edx === "undefined" ? [] : devLines());
 // ---- design results: every kind the programs give (steel, concrete, composite, shear wall pier and spandrel, slab),
 // read from their design tables as they are. Nothing is designed here. ----
@@ -6764,7 +6766,7 @@ function newPane(mode, n) {
 function refreshPanes() {
   for (const p of panes) {
     if (!stories.some(s => s.name === p.story)) p.story = topStory();
-    if (p.line) { const k = p.line.label + p.line.dir; const was = p.line; p.line = elevLines().find(g => g.label + g.dir === k) || allLines()[0] || null; if (was.devel && p.line && !p.line.devel) p.cam = fitCam(p, {...p.cam, ...planeCam(p)}); }
+    if (p.line) { const k = p.line.label + p.line.dir; const was = p.line; p.line = keptLine(k) || allLines()[0] || null; if (was.devel && p.line && !p.line.devel) p.cam = fitCam(p, {...p.cam, ...planeCam(p)}); }
     p.sig = ""; p.vis = null; p.auxSig = ""; p.diagSig = null; p.pickOk = false;
   }
 }
@@ -6779,7 +6781,7 @@ function buildPanes(before) {
     if (was) {
       p.mode = was.mode; p.cam = was.cam; if (was.view) p.view = was.view; if (was.show) { p.show = was.show; p.showOld = true; }
       if (stories.some(s => s.name === was.story)) p.story = was.story;
-      p.line = elevLines().find(g => g.label + g.dir === was.line) || p.line;
+      p.line = keptLine(was.line) || p.line;
     }
     paneWindow(p, host);
     if (!was) requestAnimationFrame(() => { fit(p, false); draw(); });
@@ -18994,7 +18996,8 @@ const sapNamedSets = [["Tables...", "Named Sets - Database Tables 1 - General|Na
   ["Joint TH Response Spectra...", "Named Sets - Response Spectrum 1 - General|Named Sets - Response Spectrum 2 - Joints|Named Sets - Response Spectrum 3 - Damping|Named Sets - Response Spectrum 4 - User Freq/Periods"],
   ["Plot Function Traces...", "Named Sets - Plot Function Traces 1 - General|Named Sets - Plot Function Traces 2 - Vertical Functions"]];
 // The words SAP2000's own field list gives for these, picked from a list in the table form.
-const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep"], ModalHist: ["Envelopes", "StepByStep"], NLStatic: ["Last Step", "StepByStep"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "PSD"], Multistep: ["Envelopes", "StepByStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
+// "LastStep" is the word of SAP2000's own table: a set with "Last Step" never went into the .sdb and nothing said so (line 981, 2027-01-02).
+const sapNamedWords = {SortOrder: ["Elem, Cases", "Cases, Elem"], DirectHist: ["Envelopes", "StepByStep", "LastStep"], ModalHist: ["Envelopes", "StepByStep", "LastStep"], NLStatic: ["LastStep", "StepByStep", "Envelopes"], Combo: ["Envelopes", "Correspondence", "MultiValued"], Steady: ["Envelopes", "Frequencies"], PSD: ["RMS", "PSD"], Multistep: ["Envelopes", "StepByStep", "LastStep"], SSType: ["Magnitude", "Phased"], SteadyOpt: ["Phases", "Magnitude", "All"],
   SelectType: ["Table", "LoadPattern", "LoadCase", "Combo", "GenDispl", "SectionCut", "VWNamedSet", "RSNamedSet", "PFNamedSet"], ValueType: ["Relative", "Absolute"], LineType: ["Solid", "Dashed", "Dotted"], OrdType: ["SD", "SV", "PSV", "SA", "PSA"], PlotType: ["Force-Displ", "ATC40", "FEMA356", "FEMA440EL", "ASCE4113NSP"]};
 function hmDefineMenu() {
   const dt = label => { const x = defTables.find(t => t[0] === label); return x ? only(x[2] || ["etabs"], [program === "sap2000" && x[3] || x[0], "m:dt:" + x[1].join("|")]) : 0; };
