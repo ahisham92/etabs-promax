@@ -93,7 +93,7 @@ public static class CaseTools
             """{"type":"object","properties":{"run":{"type":"array","items":{"type":"string"}},"not_run":{"type":"array","items":{"type":"string"}},"all":{"type":"boolean"}}}""",
             Ask.Changes, SetCasesToRun, a => "Set the load cases to run"),
         new("modify_undeformed_geometry",
-            "SAP2000's Analyze > Modify Undeformed Geometry. how target (Target Displacement): moves every joint by scale times what is left between its target and where load case 'case' (with 'stage' of a staged case) takes it, so the loaded structure comes to the target; run again and repeat until it is close. The target is the original geometry, as in SAP2000's form. " +
+            "Analyze > Modify Undeformed Geometry, in an etabs or sap2000 model. In an etabs model (2027-01-02): how target takes scale times the displacements of load case 'case' off the original place of every joint; how mode adds the mode's shape, its largest displacement along 'direction' made 'max_displacement'; each of 'displacements' names its joint label@story; what stands on a joint moved by more than 0.1 mm gets a new label, as ETABS gives it; there is no stage, directions or joints. In a sap2000 model: how target (Target Displacement): moves every joint by scale times what is left between its target and where load case 'case' (with 'stage' of a staged case) takes it, so the loaded structure comes to the target; run again and repeat until it is close. The target is the original geometry, as in SAP2000's form. " +
             "how mode (Scaled Mode Shape): the original geometry in the shape of 'mode' of the modal case, its largest displacement along 'direction' made 'max_displacement'. how reinstate: Reinstate Original Undeformed Geometry. how state only answers what the geometry was changed by. directions (X, Y, Z; all when left out) and joints (Apply to Selected Joints Only) limit what moves. " +
             "displacements are the program's own results of that case or mode from its Joint Displacements table, never worked out or guessed: [joint, U1, U2, U3] for every joint, in the model's length unit. The joints move, so the results no longer hold: run the analysis again.",
             """{"type":"object","required":["how"],"properties":{"how":{"type":"string","enum":["target","mode","reinstate","state"]},"case":{"type":"string"},"stage":{"type":"string"},"scale":{"type":"number"},"mode":{"type":"integer"},"max_displacement":{"type":"number"},"direction":{"type":"string","enum":["X","Y","Z","Resultant"]},"directions":{"type":"array","items":{"type":"string","enum":["X","Y","Z"]}},"joints":{"type":"array","items":{"type":"string"}},"displacements":{"type":"array","items":{"type":"array"}}}}""",
@@ -708,6 +708,7 @@ public static class CaseTools
     private static JsonNode ModifyUndeformed(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
+        if (link.Model.Target == ProgramOptions.Etabs) return ModifyUndeformedEtabs(a, link);
         if (link.Model.Target != ProgramOptions.Sap2000) throw new ToolInputException("This form is SAP2000's: the model is for " + link.Model.Target + "."); // SAP2000 itself
         var how = a.Need("how").ToLowerInvariant();
         if (how == "state") return Core(() => new JsonObject { ["type"] = S2k.SapUndeformed.State(link.Model) });
@@ -732,6 +733,33 @@ public static class CaseTools
                 _ => throw new ArgumentException("how is target, mode or reinstate."),
             };
             return (done.Model, (JsonNode)new JsonObject { ["joints_moved"] = done.Joints, ["largest_move"] = done.Largest, ["left_to_target_before"] = how == "target" ? done.Left : null });
+        }));
+    }
+
+    /// <summary>ETABS's form (23.2's own saves and pictures, forms-054 2027-01-02): the joints go by label and story.</summary>
+    private static JsonNode ModifyUndeformedEtabs(JsonElement a, OfflineEtabs link)
+    {
+        var how = a.Need("how").ToLowerInvariant();
+        if (how == "state") return Core(() => new JsonObject { ["type"] = UndeformedGeometry.State(link.Model), ["case"] = link.Model.Undeformed is { } g ? g.Kind == 2 ? g.ModeCase : g.Case : null, ["scale"] = link.Model.Undeformed?.Factor, ["mode"] = link.Model.Undeformed?.Mode, ["max_displacement"] = link.Model.Undeformed?.Largest });
+        var u = new Dictionary<(string, string), double[]>();
+        if (how != "reinstate" && a.TryGetProperty("displacements", out var list) && list.ValueKind == JsonValueKind.Array)
+            foreach (var r in list.EnumerateArray())
+            {
+                if (r.ValueKind != JsonValueKind.Array || r.GetArrayLength() != 4 || Enumerable.Range(1, 3).Any(i => r[i].ValueKind != JsonValueKind.Number)) throw new ToolInputException("Each of 'displacements' is [joint, U1, U2, U3].");
+                var name = r[0].ToString();
+                if (name.IndexOf('@') is > 0 and var at) u[(name[..at], name[(at + 1)..])] = [r[1].GetDouble(), r[2].GetDouble(), r[3].GetDouble()];
+            }
+        if (how != "reinstate" && u.Count == 0) throw new ToolInputException("Run the analysis first: the geometry is changed by the displacements the program worked out, each joint by its label@story.");
+        return link.Edit(m => Core(() =>
+        {
+            var done = how switch
+            {
+                "target" => UndeformedGeometry.ToTarget(m, a.Need("case"), a.Number("scale", 1), u),
+                "mode" => UndeformedGeometry.ToMode(m, a.Need("case"), (int)a.Number("mode", 1), a.Number("max_displacement", 0), a.Text("direction", "Resultant"), u),
+                "reinstate" => UndeformedGeometry.Reinstate(m),
+                _ => throw new ArgumentException("how is target, mode or reinstate."),
+            };
+            return (JsonNode)new JsonObject { ["joints_moved"] = done.Joints, ["largest_move"] = done.Largest };
         }));
     }
 

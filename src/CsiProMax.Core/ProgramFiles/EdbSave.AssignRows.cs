@@ -229,6 +229,12 @@ public static partial class EdbSave
                     var on = !row.ContainsKey("Constraint");
                     Do($"{label}: auto edge constraint {(on ? "Yes" : "No")}", e => e.SetAreaEdgeConstraint(U(), on));
                 }
+                else if (table == WallHingeBars.Table)
+                {
+                    if (now.Areas.Find(x => x.Label == a.Label)?.Kind != AreaKind.Wall) { No($"{label}: wall hinge reinforcement (it is not a wall)"); continue; }
+                    if (row.GetValueOrDefault("WallDesignType") == "Spandrel") { No($"{label}: wall hinge reinforcement as a spandrel's layout"); continue; }
+                    Do($"{label}: wall hinge reinforcement {row.GetValueOrDefault("ReinfOption") ?? "From Current Design"}", e => e.SetWallHingeBars(U(), row));
+                }
                 else if (table == EdbModel.AreaRibTable)
                 {
                     Value(row, "X", out var x); Value(row, "Y", out var y);
