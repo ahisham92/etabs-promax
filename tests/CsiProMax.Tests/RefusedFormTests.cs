@@ -315,6 +315,12 @@ static class RefusedFormTests
                     // The mode is far larger along Y, where ETABS moves nothing.
                     displacements = Moves(shaken, 0.01).Cast<object[]>().Select(r => new[] { r[0], r[1], 15.0, 0.1 }).ToArray() });
                 Alike(ug, At("UG1.EDB"), "mode shape with a floor, a wall and a link");
+                // The run's own Dead of UG0 along X, as its table rounds it (values of 2 and 3 thousandths of a millimetre), is the shape ETABS scaled.
+                double[] dead = [-0.003, -0.003, 0.002, 0.003, 0.002, 0.002, -0.002, -0.002], theirs = [-12, -10.101546, 7.8543933, 10.067282, 8.3013969, 6.6538555, -7.0227665, -8.1468395];
+                var ran = EdbSave.Open(At("UG0.EDB"));
+                string[] plan = [.. shaken.Undeformed!.Joints.Select(j => ran.Points.First(p => Math.Abs(p.X - j.Original[0]) < 1 && Math.Abs(p.Y - j.Original[1]) < 1).Name + "@" + j.Story)];
+                var asRun = Opened(Made(At("UG0.EDB"), "d.EDB", new { how = "mode", @case = "Modal", mode = 1, shape_case = "Dead", max_displacement = 12.0, direction = "X", displacements = plan.Select((n, i) => new object[] { n, dead[i], 0.0, -0.1 }) })).Undeformed!;
+                Check(asRun is { Kind: 2, Case: "Dead", ModeCase: "Modal", Mode: 1 } && asRun.Joints.Select((j, i) => Math.Abs(j.Now[0] - j.Original[0] - theirs[i]) <= 12 * 0.0005 / 0.0025 && j.Now[1] == j.Original[1]).All(x => x), "Dead's shape is not ETABS's: " + string.Join(" ", asRun.Joints.Select(j => j.Now[0] - j.Original[0])));
                 var other = Walls(ug).Zip(Walls(At("UG1.EDB"))).Where(w => !Near(w.First, w.Second)).ToList();
                 Check(other.Count == 0 && Walls(ug).Count == Walls(At("UG1.EDB")).Count, "floor, wall or link: " + string.Join("; ", other.Take(3)));
                 static bool Near(string a, string b) => a == b || double.TryParse(a, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-12 * Math.Abs(x);
