@@ -391,6 +391,27 @@ static class RefusedFormTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("refused saves: a frame's wave parameters with a load discretization of 0 are SAP2000's own default, as its save has them", () =>
+        {
+            if (BlankFiles.For("sap2000") is not { } blank) return;
+            var folder = Directory.CreateTempSubdirectory("cpm-wv").FullName;
+            try
+            {
+                string At(string n) => Path.Combine(folder, n);
+                File.WriteAllBytes(At("0.sdb"), blank);
+                const string Table = "Overwrites - Auto Wave Loads - Frame";
+                var m = SdbSave.Open(At("0.sdb"));
+                var link = new OfflineEtabs(m);
+                link.AddFrame(0, 0, 3, 5, 0, 3, m.FrameSections[0].Name);
+                m = link.Model;
+                (m.LineAssigns[0].Tables ??= [])[Table] = [new() { ["LoadByWave"] = "Yes", ["LoadDisc"] = "0", ["MarineGrow"] = "0.05", ["Flooded"] = "No", ["LoadByWind"] = "Yes" }];
+                var s = SdbSave.Save(At("0.sdb"), m, At("1.sdb"));
+                Check(s.Written && s.Refused.Count == 0, string.Join("; ", s.Refused));
+                var row = SdbSave.Tables(SdbSave.Open(At("1.sdb"))).First(t => t.Key.Equals(Table, StringComparison.OrdinalIgnoreCase)).Value[0];
+                Check(row["LoadDisc"] == "-1" && row["MarineGrow"] == "0.05", "the wave parameters: " + string.Join(" ", row));
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("refused saves: a hinge property made force controlled with its old rows beside the new ones, and one made symmetric", () =>
         {
             if (BlankFiles.For("sap2000") is not { } blank) return;
