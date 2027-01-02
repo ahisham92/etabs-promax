@@ -144,14 +144,18 @@ internal static class AutoSave
         }
     }
 
-    /// <summary>The window is closing: changes not saved stay in the recovery file for the next start; none, and it goes.</summary>
-    internal static void Stop(OfflineEtabs model)
+    /// <summary>The window is closing: changes not saved stay in the recovery file for the next start; none, and it goes.
+    /// <paramref name="keptAside"/>: the engineer chose not to save them, so the next start does not ask again; they are with the earlier copies.</summary>
+    internal static void Stop(OfflineEtabs model, bool keptAside = false)
     {
         _timer?.Stop();
         _watch?.Dispose();
-        Save(model);
+        if (keptAside) SetAside(model); else Save(model);
         _leaving.Wait(TimeSpan.FromSeconds(20)); // the model that was left is still being written
     }
+
+    /// <summary>Changes the engineer chose not to save: with the earlier copies, and no longer asked about.</summary>
+    internal static void SetAside(OfflineEtabs model) { Leave(model.ForSave, model.FilePath); Clear(); }
 
     /// <summary>Copies the model to the recovery file when it changed since the last copy; removes the copy once it is saved.</summary>
     internal static void Save(OfflineEtabs model)

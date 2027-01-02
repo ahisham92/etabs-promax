@@ -160,6 +160,11 @@ static class StartPageTests
                 Check(Earlier().Length == 0, "a model with nothing unsaved was kept");
                 window.Recover(Small("sap2000"), Path.Combine(folder, "Tower A.sdb")); window.Replace(new(), ""); AutoSave.WaitForLeft();
                 Check(Earlier() is [var kept] && Path.GetFileName(kept).StartsWith("Tower A ") && ModelFile.Load(kept) is { Target: "sap2000", Grids.Count: 6 } && !window.Unsaved, "the model left was not kept: " + string.Join(", ", Earlier()));
+                // Closing: No to "Save current changes?" leaves nothing to ask about at the next start, and the work is still in the earlier copies.
+                window.Recover(Small("etabs"), Path.Combine(folder, "Tower B.EDB")); AutoSave.Save(window); Check(File.Exists(AutoSave.CopyFile), "no recovery copy");
+                AutoSave.SetAside(window); AutoSave.WaitForLeft();
+                Check(!File.Exists(AutoSave.CopyFile) && Earlier().Any(f => Path.GetFileName(f).StartsWith("Tower B ")), "after No the changes are asked about again, or gone: " + string.Join(", ", Earlier()));
+                AutoSave.Save(window); Check(File.Exists(AutoSave.CopyFile), "closed with no answer (Windows shuts down): the changes are not kept for the next start");
             }
             finally { CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
         });
