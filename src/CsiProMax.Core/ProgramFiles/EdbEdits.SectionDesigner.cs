@@ -766,6 +766,15 @@ public sealed partial class EdbEdits
         }
         else points[^1] = (length, points.Last(p => p.mark is MarkSupport or MarkStripSupport).mark);
 
+        // A station holds all its checks, some 130 kB: strips over a very wide grid with a fine mesh came to 74,000 of them and 10 GB (fault
+        // F24, 2027-01-02). A strip takes no more than the file has room for, and the save says that they stand further apart.
+        var most = List(ObjectsSection, StripList, "strips").Where(x => x != self).Sum(x => StripStationsOf(x.Items!).Count()) switch { < 2000 => 400, < 6000 => 100, _ => 25 };
+        if (length / spacing > most)
+        {
+            var apart = $"a strip {N(length)} long with {most} stations, further apart than the floor mesh of {N(spacing)}";
+            NotProven(apart); NotProvenInEtabs(apart);
+            spacing = length / most;
+        }
         var stations = new List<(double d, int mark)> { points[0] };
         for (var k = 1; k < points.Count; k++)
         {

@@ -30546,14 +30546,15 @@ function hmEtabsRebarSizes(now) {
   // Bar Area (in2) and Bar Diameter (in), ETABS's rebar area and section length display units (picture Rebar 1, Ahmed's
   // PC 2026-11-27); the rows are shown in them and stored back in the model's units.
   const u = hmU(), n = x => +(+x).toPrecision(6), DA = etDU("rebarArea"), DL = etDU("secLen");
-  let bars = now.map(b => [b.name, String(n(DA.show(b.area))), String(n(DL.show(b.diameter)))]);
+  // Each row keeps the bar it stands for, so a new Bar ID renames it in its place and a size not touched is not rounded.
+  let bars = now.map(b => Object.assign([b.name, String(n(DA.show(b.area))), String(n(DL.show(b.diameter)))], {of: b}));
   const d = dialog("Reinforcing Bar Sizes", `<div style="display:grid;grid-template-columns:1fr 170px;gap:12px"><fieldset style="margin:0"><legend>Current Bar Set</legend>
       <div style="height:230px;overflow:auto;border:1px solid #888;background:#fff"><table class="grid ly" id="rbG"><thead><tr><th style="width:24px"></th><th>Bar ID</th><th>Bar Area&nbsp; (${esc(DA.l)}2)</th><th>Bar Diameter&nbsp; (${esc(DL.l)})</th></tr></thead><tbody></tbody></table></div></fieldset>
     <div id="rbR"><fieldset style="margin:0"><legend>Click To:</legend><div style="display:flex;flex-direction:column;gap:6px"><button id="rbClr">Clear All Bars</button><button id="rbSort">Sort Bars By ID</button><button id="rbCom">Add Common Bar Set...</button></div></fieldset></div></div>`,
     [["OK", d => save(d), true], ["Cancel"]], {width: 640});
   dfInto(d, "#rbR");
   const body = q(d, "#rbG tbody");
-  const read = () => { bars = [...body.querySelectorAll("tr")].map(tr => [...tr.querySelectorAll("input")].map(i => i.value.trim())).filter(r => r.some(x => x !== "")); };
+  const read = () => { const of = bars.map(b => b.of); bars = [...body.querySelectorAll("tr")].map((tr, i) => Object.assign([...tr.querySelectorAll("input")].map(i => i.value.trim()), {of: of[i]})).filter(r => r.some(x => x !== "")); };
   const paint = () => {
     body.innerHTML = [...bars, ["", "", ""]].map((b, i) => `<tr><td style="background:#eee;text-align:center">${i < bars.length ? "" : "*"}</td>${b.map((x, k) => `<td><input ${k ? 'type="number" step="any" style="text-align:center"' : 'style="text-align:center"'} value="${esc(x)}"></td>`).join("")}</tr>`).join("");
     body.querySelectorAll("input").forEach(i => { i.onchange = () => { read(); paint(); }; i.onfocus = () => body.querySelectorAll("tr").forEach(tr => tr.firstChild.textContent = tr.contains(i) ? "\u25B6" : tr === body.lastChild ? "*" : ""); });
@@ -30567,8 +30568,12 @@ function hmEtabsRebarSizes(now) {
     read();
     const ids = new Set();
     for (const [id, a, di] of bars) { if (!id || !(+a > 0) || !(+di > 0)) { formError(d, "Each bar needs a Bar ID, an area above 0 and a diameter above 0."); return false; } if (ids.has(id)) { formError(d, "There is a bar " + id + " twice."); return false; } ids.add(id); }
-    for (const b of now) if (!ids.has(b.name)) { const j = await hmRun("define_rebar_size", {name: b.name, delete: true}, true); if (!j.ok) { formError(d, j.error); return false; } }
-    for (const [id, a0, di0] of bars) { const a = DA.back(+a0), di = DL.back(+di0), was = now.find(b => b.name === id); if (was && Math.abs(was.area - a) < 1e-9 * Math.max(1, +a) && Math.abs(was.diameter - di) < 1e-9 * Math.max(1, +di)) continue;
+    const renamed = r => r.of && r.of.name !== r[0] && !ids.has(r.of.name) && !now.some(b => b.name === r[0]);
+    for (const b of now) if (!ids.has(b.name) && !bars.some(r => r.of === b && renamed(r))) { const j = await hmRun("define_rebar_size", {name: b.name, delete: true}, true); if (!j.ok) { formError(d, j.error); return false; } }
+    for (const r of bars) { const [id, a0, di0] = r, was = renamed(r) ? r.of : now.find(b => b.name === id), kept = (x, text, show) => was && String(n(show(x))) === text ? x : null;
+      const a = was ? kept(was.area, a0, DA.show) ?? DA.back(+a0) : DA.back(+a0), di = was ? kept(was.diameter, di0, DL.show) ?? DL.back(+di0) : DL.back(+di0);
+      if (renamed(r)) { const j = await hmRun("define_rebar_size", {name: was.name, new_name: id, area: +a, diameter: +di}, true); if (!j.ok) { formError(d, j.error); return false; } continue; }
+      if (was && Math.abs(was.area - a) < 1e-9 * Math.max(1, +a) && Math.abs(was.diameter - di) < 1e-9 * Math.max(1, +di)) continue;
       const j = await hmRun("define_rebar_size", {name: id, area: +a, diameter: +di}, true); if (!j.ok) { formError(d, j.error); return false; } }
     hmSay("Reinforcing bar sizes set."); return true;
   }
@@ -45979,7 +45984,7 @@ Object.assign(etabsCaseForms, (function () {
         ]]},
 
       "Modal - Eigen": {title: "Load Case Data", type: "Modal", subtype: "Eigen", table: "Modal Case Definitions - Eigen", pic: "LC 5a Modal Eigen.jpg",
-        def: D({_SubType: "Eigen", MassSource: "MsSrc1", StiffType: "Nonlinear Case", NonlinCase: "None", _Advanced: "No", MaxModes: 12, MinModes: 1, FreqShift: 0, CutoffFreq: 0, ConvTol: 1e-9, AutoShift: "Yes",
+        def: D({_SubType: "Eigen", MassSource: "MsSrc1", StiffType: "Preset P-Delta", NonlinCase: "None", _Advanced: "No", MaxModes: 12, MinModes: 1, FreqShift: 0, CutoffFreq: 0, ConvTol: 1e-9, AutoShift: "Yes",
              loads: [{LoadType: "Load Pattern", LoadName: "Dead", TargetRatio: 99, StatCorr: "No"}]}),
         cols: [[
           generalSub(massOut, ["Eigen", "Ritz"], modalTo), pdelta,
@@ -46005,7 +46010,7 @@ Object.assign(etabsCaseForms, (function () {
         ]]},
 
       "Modal - Ritz": {title: "Load Case Data", type: "Modal", subtype: "Ritz", table: "Modal Case Definitions - Ritz", pic: "LC 5c Modal Ritz.jpg",
-        def: D({_SubType: "Ritz", MassSource: "MsSrc1", StiffType: "Nonlinear Case", NonlinCase: "None", MaxModes: 12, MinModes: 1,
+        def: D({_SubType: "Ritz", MassSource: "MsSrc1", StiffType: "Preset P-Delta", NonlinCase: "None", MaxModes: 12, MinModes: 1,
              loads: [{LoadType: "Load Pattern", LoadName: "Dead", MaxCycles: 0, TargetRatio: 99}]}),
         cols: [[
           generalSub(massOut, ["Eigen", "Ritz"], modalTo), pdelta,
@@ -46445,8 +46450,8 @@ function etabsCaseRows(st) {
 function etabsCaseModelArgs(st, name, was) {
   const type = etabsCaseModelType[st.form]; if (!type) return null;
   const v = st.v, accel = n => ({UX: "U1", UY: "U2", UZ: "U3", U1: "U1", U2: "U2", U3: "U3"})[n];
-  // SAFE's Modal - Eigen has loads only with Advanced ticked (Load Case Data - 10, "Advanced Load Data Does NOT Exist").
-  const loads = (program === "safe" && st.form === "Modal - Eigen" && v._Advanced !== "Yes" ? [] : st.lists.loads || []).flatMap(l => /^Accel/i.test(l.LoadType || (st.form === "Response Spectrum" ? "Acceleration" : "")) ? (accel(l.LoadName) ? [{accel: accel(l.LoadName), factor: +(l.LoadSF ?? l.TransAccSF ?? 1) || 0, function: l.Function || undefined, angle: +l.Angle || 0, arrival: +l.ArrivalTime || 0}] : [])
+  // ETABS's and SAFE's Modal - Eigen has loads only with Advanced ticked (Load Case Data - 10, "Advanced Load Data Does NOT Exist").
+  const loads = (st.form === "Modal - Eigen" && v._Advanced !== "Yes" ? [] : st.lists.loads || []).flatMap(l => /^Accel/i.test(l.LoadType || (st.form === "Response Spectrum" ? "Acceleration" : "")) ? (accel(l.LoadName) ? [{accel: accel(l.LoadName), factor: +(l.LoadSF ?? l.TransAccSF ?? 1) || 0, function: l.Function || undefined, angle: +l.Angle || 0, arrival: +l.ArrivalTime || 0}] : [])
     : /^Load/i.test(l.LoadType || "Load Pattern") && l.LoadName ? [{pattern: l.LoadName, factor: +(l.LoadSF ?? 1) || 0}] : []);
   const dt = st.vt[etabsDampModal] || {};
   return {name, was, type, loads, initial_case: (/^Continue/i.test(v.InitialCond || "") || program === "safe" && v.StiffType === "Nonlinear Case") && v.NonlinCase && v.NonlinCase !== "None" ? v.NonlinCase : undefined,

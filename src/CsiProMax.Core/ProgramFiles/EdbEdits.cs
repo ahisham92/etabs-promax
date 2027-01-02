@@ -1745,11 +1745,12 @@ public sealed partial class EdbEdits
         // A joint with no restraint yet gets a copy of another joint's record (the record holds only the flags and code).
         if (restraint.Class is null && (joints.Select(j => j.Items![JRestraint]).FirstOrDefault(r => Is(r, "JointRestraint", 1)) ?? restraintRecord) is { } other)
             record.Items[JRestraint] = restraint = Fresh(other);
-        // No joint of the model has one (a floor ETABS exported to SAFE): the record holds only the flags and code set below.
-        else if (restraint.Class is null && IsSafe20)
+        // No joint of the model has one (a floor ETABS exported to SAFE, a model made with no supports): the record holds only the flags
+        // and code set below.
+        else if (restraint.Class is null)
         {
             var made = Blank("JointRestraint", 1);
-            made.Items![0].Number = 1; // 1 on each of SAFE 20.1's own
+            made.Items![0].Number = 1; // 1 on each of the programs' own
             made.Items[2].Items = [.. Enumerable.Range(0, 6).Select(_ => new Value { Kind = Kind.Byte })];
             restraint = record.Items[JRestraint] = Named(made, restraint.Name);
         }
@@ -4160,6 +4161,11 @@ public sealed partial class EdbEdits
     {
         switch (option)
         {
+            // The other items of the same form, at the places EdbModel.OptionRows reads them from (Model-C and b8).
+            case "MaxFontSize" or "MinFontSize" or "MinPLineThick" or "AutoZoomStep" or "ShrinkFactor":
+                var item = At(1, "/7/DimensionData@2/" + option switch { "MaxFontSize" => 14, "MinFontSize" => 15, "MinPLineThick" => 11, "AutoZoomStep" => 13, _ => 16 });
+                item.Number = int.TryParse(value, out var whole) && whole is > 0 and <= 100 ? whole : throw Refused($"the graphics preference {option} {value}");
+                break;
             case "crosshairs":
                 At(1, "/29/MiscOptions@6/17").Number = value switch { "yes" => 1, "no" => 0, _ => throw Refused($"crosshairs {value}; give yes or no") };
                 break;

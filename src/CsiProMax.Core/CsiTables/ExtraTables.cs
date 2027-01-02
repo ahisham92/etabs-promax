@@ -28,6 +28,14 @@ public static class ExtraTables
         var rows = new Dictionary<string, List<Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (t, r) in ProgramTables.MaterialRows(m)) rows[t] = r;
         foreach (var (t, r) in AssignTables.Rows(m)) rows[t] = r;
+        // What the two pressure forms give an area is kept as its loads (SurfaceLoads, 2027-01-02) and shown as the same rows.
+        foreach (var a in m.AreaAssigns)
+            foreach (var (t, own) in SurfaceLoads.Rows(m, a))
+                foreach (var r in own)
+                {
+                    if (!rows.TryGetValue(t, out var all)) rows[t] = all = [];
+                    all.Add(new(r) { ["Label"] = a.Label, ["Story"] = a.Story });
+                }
         foreach (var (t, r) in m.DefinitionTables ?? []) rows[t] = r;
         var tables = new List<ModelTable>();
         foreach (var (name, keys, fields) in Catalogue())

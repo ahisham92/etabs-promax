@@ -455,6 +455,14 @@ public static class PropertyTools
         if (hingeLines is not null && m0.Target == "sap2000" && hingeLines.Any(x => x.TrimStart().StartsWith("AUTOHINGETYPE", StringComparison.OrdinalIgnoreCase)))
             throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), so these lines are not its own: give 'hinges' (M3 on a concrete beam is saved as ASCE 41-17's), its own hinge table in 'tables', or a user defined hinge (HINGEPROP).");
         var tables = AssignRows(a);
+        // A composite beam's or column's and a joist's overwrites are kept in the design the frame has: one designed another way was refused
+        // at the save, with no word of what to do (the form test, 2027-01-02).
+        if (m0.Target == ProgramOptions.Etabs)
+            foreach (var (words, design) in new[] { ("Composite Beam Design Overwrites - ", "Composite Beam Design"), ("Composite Column Design Overwrites - ", "Composite Column Design"), ("Steel Joist Design Overwrites - ", "Steel Joist Design") })
+                if (tables?.Any(t => t.Value.Count > 0 && t.Key.StartsWith(words, StringComparison.OrdinalIgnoreCase)) == true)
+                    foreach (var (label, story) in objects)
+                        if (m0.LineOn(label, story) is { } line && (DesignChoices.ProcedureOf(line) ?? (ObjectIds(m0).GetValueOrDefault(new(EdbObjectIds.Kind.Frame, label, story))?.Guid is { Length: > 0 } guid ? EdbModel.WorkedOut(guid, line.Section)?.Procedure : null)) is { } has && has != design)
+                            throw new ToolInputException($"{label} at {story} has {has}, so {design} has no overwrites for it: give it that design first in Design > Overwrite Frame Design Procedure.");
         var unique = UniqueName(a, m0, objects, EdbObjectIds.Kind.Frame);
         Dictionary<string, double>? fixity = Has(a, "partial_fixity") ? Values(a, "partial_fixity", true).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value, StringComparer.Ordinal) : null;
         var reverse = a.Text("reverse", "").Trim().ToLowerInvariant();

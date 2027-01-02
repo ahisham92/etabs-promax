@@ -266,6 +266,34 @@ static class RefusedFormTests
             Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns.First(a => !had.Contains(a.Label)).Label}}@{{at.Story}}"],"opening":true}""");
             Save("a slab drawn round a point and one made an opening");
         }));
+        // The forms the form test found refused (2027-01-02), and a strip over a very wide grid (F24).
+        yield return ("form test: ETABS's first restraint, modes, graphics, bar sizes, a link with no direction, overwrites and a wide strip", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            var top = link().Model.Stories[^1].Name; var steel = link().Model.FrameSections.First(s => s.Name.Contains("SteelBm", StringComparison.OrdinalIgnoreCase) || s.Name.Contains("Steel", StringComparison.OrdinalIgnoreCase)).Name;
+            Do("add_beams", $$"""{"lines":[[0,0,6000,0]],"section":"{{steel}}","stories":["{{top}}"]}""");
+            Save("a beam");
+            var b = link().Model.LineAssigns[^1]; var joint = link().Model.Line(b.Label)!.PointI;
+            Do("assign_joint_data", $$"""{"objects":["{{joint}}@{{top}}"],"restraint":["UX"]}""");
+            Save("the model's first restraint");
+            Check(Fails("assign_frame_data", $$$"""{"objects":["{{{b.Label}}}@{{{top}}}"],"tables":{"Composite Beam Design Overwrites - AISC 360-16":[{"BeamFy":"390"}]}}""").Contains("give it that design first"), "a beam not designed as composite");
+            Do("define_load_case", """{"name":"Modal","was":"Modal","type":"Modal - Eigen","loads":[],"max_modes":13,"min_modes":1,"eigen_shift":0,"eigen_cutoff":0,"eigen_tolerance":1e-9}""");
+            Do("define_table_rows", """{"table":"Modal Case Definitions - Eigen","name":"Modal","rows":[{"MassSource":"MsSrc1","StiffType":"Preset P-Delta","NonlinCase":"None","MaxModes":"13","MinModes":"1","FreqShift":"0","CutoffFreq":"0","ConvTol":"1e-9","AutoShift":"Yes","DesignType":"Program Determined","LoadName":"Dead","TargetRatio":"99","StatCorr":"No"}]}""");
+            Save("13 modes");
+            Do("set_program_form", """{"table":"Preferences - Graphics","values":{"MaxFontSize":"9","ShrinkFactor":"60"}}""");
+            Save("graphics preferences");
+            List<string> Bars() => DefineTables.RebarSizes(link().Model).ConvertAll(x => x.Name);
+            var (bars, one) = (Bars(), DefineTables.RebarSizes(link().Model)[0]);
+            Do("define_rebar_size", $$"""{"name":"{{one.Name}}","new_name":"CPM7","area":{{E2k(one.Area)}},"diameter":{{E2k(one.Diameter)}}}""");
+            Save("a bar size renamed");
+            Check(Bars().SequenceEqual(bars.Skip(1).Prepend("CPM7")), "the bar keeps its place: " + string.Join(" ", Bars()));
+            Do("define_rebar_size", """{"name":"CPM7","delete":true}""");
+            Save("a bar size deleted before the end");
+            Check(Bars().SequenceEqual(bars.Skip(1)), "the others stay: " + string.Join(" ", Bars()));
+            Do("define_table_rows", """{"table":"Link Property Definitions - Linear","name":"CPM-L","rows":[{"Mass":"0","Weight":"0","DefLength":"300","DefArea":"90000","StiffDFact":"1","U1Status":"Inactive","U2Status":"Inactive","U3Status":"Inactive","R1Status":"Inactive","R2Status":"Inactive","R3Status":"Inactive"}]}""");
+            Save("a link with no direction");
+            Do("define_strip", $$"""{"name":"CPM-S","story":"{{top}}","layer":"A","points":[[0,0],[1000000,0]],"width_left":1000,"width_right":1000}""");
+            Save("a strip 1 km long");
+        }));
         yield return ("menu sweep: the form pages of block C", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));

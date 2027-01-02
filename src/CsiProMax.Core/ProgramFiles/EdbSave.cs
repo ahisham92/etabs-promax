@@ -2937,18 +2937,27 @@ public static partial class EdbSave
         var wasBars = Lines(was).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal)).ToHashSet();
         // SAFE keeps a bar's area in single precision (0.200000002980232 in2 for #4), whose last digits a change of units
         // does not give back: the same size to a millionth is the same size (a new SAFE model in kN, m, 2026-12-23).
+        // One that stands in the place of another has its new name: nothing that names it by its place moves (the form test, 2027-01-02).
+        var (oldBars, newBars) = (DefineTables.RebarSizes(was).ConvertAll(b => b.Name), DefineTables.RebarSizes(now).ConvertAll(b => b.Name));
+        var renamedBars = oldBars.Count != newBars.Count ? [] : Enumerable.Range(0, oldBars.Count).Where(i => !newBars.Contains(oldBars[i]) && !oldBars.Contains(newBars[i])).ToDictionary(i => newBars[i], i => oldBars[i]);
+        foreach (var (to, from) in renamedBars) Do($"rebar size {from}: named {to}", e => e.RenameRebarSize(from, to));
         foreach (var line in Lines(now).Keys.Where(l => l.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && !wasBars.Contains(l) && !wasBars.Any(w => SameBar(l, w))))
         {
             var t = E2kText.Tokenize(line);
             var barName = t.Count > 1 ? t[1].Trim('"') : "";
             if (Number(t, "AREA") is not { } area || Number(t, "DIA") is not { } dia) { No($"rebar size {barName}"); continue; }
-            if (wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1])) { Do($"rebar size {barName}: area {N(area)}, diameter {N(dia)}{NotProvenMark}", e => e.SetRebarSize(barName, area, dia)); continue; }
+            if (renamedBars.TryGetValue(barName, out var before) && wasBars.FirstOrDefault(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1].Trim('"') == before) is { } had
+                && SameBar(line, had.Replace(E2kText.Quote(before), E2kText.Quote(barName)))) continue; // the name alone
+            if (renamedBars.ContainsKey(barName) || wasBars.Any(w => E2kText.Tokenize(w) is { Count: > 1 } wt && wt[1] == t[1])) { Do($"rebar size {barName}: area {N(area)}, diameter {N(dia)}{NotProvenMark}", e => e.SetRebarSize(barName, area, dia)); continue; }
             Do($"add rebar size {barName}", e => e.AddRebarSize(barName, area, dia));
         }
         var nowBars = NamesOf(Lines(now).Keys, "REBARDEFINITION");
         foreach (var line in wasBars.Where(l => !Lines(now).ContainsKey(l) && !Lines(now).Keys.Any(n => n.StartsWith("REBARDEFINITION ", StringComparison.Ordinal) && SameBar(n, l))))
             if (E2kText.Tokenize(line) is { Count: > 1 } bt && !nowBars.Contains(E2kText.Unquote(bt[1])) && E2kText.Unquote(bt[1]) is var gone)
+            {
+                if (renamedBars.ContainsValue(gone)) continue;
                 LastDelete(now, "rebar size", gone, ["REBARDEFINITION"], e => e.DeleteRebarSize(gone), Do, No);
+            }
             else if (E2kText.Tokenize(line).Count < 2) No($"deleting or changing rebar size ({line})"); // a changed one is written above
 
         // P-Delta (Define > P-Delta Options): none, non-iterative from the mass, or iterative from patterns with a tolerance.
@@ -3988,6 +3997,11 @@ public static partial class EdbSave
             case "LOAD CASE DEFINITIONS - LINEAR STATIC":
                 return d.Type == "Linear Static" && d.InitialCase is null && Txt("StiffType", "Preset P-Delta") && Txt("LoadType", "Load Pattern")
                     && d.Loads.Any(l => l.Kind == "pattern" && Txt("LoadName", l.Name) && Num("LoadSF", l.Factor));
+            // The modes' numbers are on the case's own line, written with it; the rest of the form's row has only what the line means.
+            case "MODAL CASE DEFINITIONS - EIGEN":
+                return d.Type == "Modal - Eigen" && Txt("Group", "None") && (Txt("StiffType", "P-Delta") || Txt("StiffType", "Preset P-Delta")) && Txt("LoadType", "") // without Advanced its load's name, ratio and correction say nothing
+                    && new[] { ("MaxModes", "MAXMODES"), ("MinModes", "MINMODES"), ("FreqShift", "EIGENSHIFTFREQ"), ("CutoffFreq", "EIGENCUTOFF"), ("ConvTol", "EIGENTOL") }
+                        .All(x => lc.Lines.Select(l => Number(l, x.Item2)).FirstOrDefault(v => v is not null) is not { } v || Num(x.Item1, v));
             case "LOAD CASE DEFINITIONS - RESPONSE SPECTRUM":
                 return d.Type == "Response Spectrum" && Txt("ModalCase", d.ModalCase) && Txt("ModalCombo", d.ModalCombo) && Txt("DirCombo", d.DirCombo) && Num("EccenRatio", d.Eccentricity)
                     && d.Loads.Any(l => l.Kind == "accel" && Txt("LoadName", l.Name) && Txt("Function", l.Function ?? "") && Num("TransAccSF", l.Factor) && Num("Angle", l.Angle));
@@ -4162,7 +4176,7 @@ public static partial class EdbSave
                 continue;
             }
             if (safe20 && table.Equals(CrackingTable, StringComparison.OrdinalIgnoreCase)) continue; // Safe20CrackingPlan says each row
-            if (table is SapfireTable or RecoveryTable || !safe20 && table is CrackingTable or HingeModelTable) continue; // RunOptionPlan writes or names each item
+            if (table is SapfireTable or RecoveryTable || !safe20 && table is CrackingTable or HingeModelTable or GraphicsTable) continue; // RunOptionPlan writes or names each item
             if (table == ToleranceTable) { gone = Unmatched(NoInclination(was), NoInclination(now)); added = Unmatched(NoInclination(now), NoInclination(was)); if (gone.Count + added.Count == 0) continue; }
             fromText ??= CsiProMax.CsiTables.EtabsTableRows.Of(target);
             var said1 = fromText.FirstOrDefault(kv => kv.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];

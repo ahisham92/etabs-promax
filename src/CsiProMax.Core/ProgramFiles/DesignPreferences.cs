@@ -161,6 +161,24 @@ public static partial class EdbModel
         _ => EdbEdits.StoryNames(model),
     };
 
+    /// <summary>A bar size leaves its place in the list: the preferences that name a later bar by its place name it one lower. One that
+    /// names this bar keeps the delete from being made.</summary>
+    internal static void BarPlaceLeaves(StructuralModel m, string name, int at)
+    {
+        var words = Preferences.Values.SelectMany(x => x).Where(p => p.How == Pref.BarPlace).Select(p => p.Word).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string Moved(string word, string value) => !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var place) || place < at ? value
+            : place > at ? (place - 1).ToString(CultureInfo.InvariantCulture) : throw new ArgumentException($"The concrete frame design preferences use bar size {name} ({word}): pick another there first.");
+        foreach (var lines in m.Passthrough.Select(s => s.Lines))
+            for (var i = 0; i < lines.Count; i++)
+                if (words.Any(w => lines[i].Contains(w, StringComparison.Ordinal)) && E2kText.Tokenize(lines[i]) is var t)
+                {
+                    for (var k = 0; k + 1 < t.Count; k++) if (words.Contains(t[k])) t[k + 1] = Moved(t[k], t[k + 1]);
+                    lines[i] = "  " + E2kText.Line([.. t]);
+                }
+        foreach (var row in m.Kept?.GetValueOrDefault(PreferencesKept) ?? [])
+            foreach (var w in words) if (row.TryGetValue(w, out var v)) row[w] = Moved(w, v);
+    }
+
     /// <summary>The words of a design's items as the file holds them, for the code it designs by.</summary>
     internal static List<(string Word, string Value)> PreferenceWords(ProgramModel model, string kind) => PreferenceWords(model.Section(8), how => PreferenceNames(model, how), kind);
 
