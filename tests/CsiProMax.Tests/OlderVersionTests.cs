@@ -72,6 +72,15 @@ static class OlderVersionTests
                     Check(up.Items![1].Bytes.SequenceEqual(made[20..]), "the newest's bytes");
                     Check(Written(SapOlderRecords.Down(up, layouts, 2001)).SequenceEqual(old), "back as it was");
                 }
+            // Up to 25.1.0 an object has 4 end settings, and a solid's table a row for each and one more; a real 20.1 solid's record ends with a 1 and its place.
+            Value Solid() => layouts.ReadRecord(Convert.FromHexString(SdbEdits.SolidRecordS02), SdbEdits.ProvenVersion);
+            var solids = SapOlderRecords.Down(new Value { Kind = RecordLayouts.Kind.List, Items = [Solid(), Solid()] }, layouts, 2001);
+            var second = Written(solids.Items![1]);
+            Check(second.AsSpan().EndsWith((byte[])[1, .. I(4), 1, 1, 1, 1, 1, .. I(5), .. I(6), .. new byte[120 + 83], .. I(1), .. I(2)]), "a new solid in a 20.1 file");
+            Check(Written(SapOlderRecords.Down(Solid(), layouts, 2511)).AsSpan().IndexOf((byte[])[.. I(11), .. I(6)]) > 0, "today's table from 25.1.1 on");
+            var link = layouts.ReadRecord(Convert.FromHexString(SdbEdits.LinkRecordP19a), SdbEdits.ProvenVersion);
+            var older = SapOlderRecords.Down(link, layouts, 2001);
+            Check(older.Items![10].Items!.Count == 4 && SdbEdits.IsPlainLink(older), "a 20.1 link is read as a link");
             // SAP2000 26.3 stops at a hinge's results without their last three numbers.
             Value Nothing() => new() { Kind = RecordLayouts.Kind.List };
             var results = new Value { Kind = RecordLayouts.Kind.Record, Class = "S_FrameHingeResult", Format = 3, Items = [Nothing(), Nothing(), Nothing(), Nothing(), new() { Kind = RecordLayouts.Kind.Raw, Bytes = new byte[28] }] };

@@ -58,6 +58,8 @@ namespace CsiProMax.ProgramFiles;
 /// <item><c>(...)</c> groups fields, <c>t*k</c> repeats a field k times, <c>d:Height</c> names a field and <c>L(o):Stories</c> a list or group.</item>
 /// <item><c>x@S_HingeCurveData+432</c> is one block of bytes that ends that many bytes past the name of the next record of
 /// that class in it: a record made of others whose lists change its length.</item>
+/// <item><c>xT+83</c> is one block of bytes: a table of whole numbers (a mark, its rows and columns, its numbers) and 83 bytes after it. A solid has one
+/// with a row more than its end settings, 4 of them up to SAP2000 25.1.0 and 10 after that (2027-01-02).</item>
 /// </list>
 /// Text after <c>#</c> is a note. A record whose class and format have no line here is refused with its name: a
 /// file is never read or written in part.
@@ -262,6 +264,12 @@ public sealed partial class RecordLayouts
             if (t.StartsWith("x~", StringComparison.Ordinal) && t.LastIndexOf('+') is > 2 and var after)
             {
                 fields.Add(new Field(Kind.RawPastRecord, t[2..after], Size: int.Parse(t[(after + 1)..], CultureInfo.InvariantCulture), Pad: 1));
+                continue;
+            }
+            // xT+83: a table of whole numbers and 83 bytes after it.
+            if (t.StartsWith("xT+", StringComparison.Ordinal))
+            {
+                fields.Add(new Field(Kind.RawPastRecord, "", Size: int.Parse(t[3..], CultureInfo.InvariantCulture), Pad: 2));
                 continue;
             }
             var colon = t.IndexOf(':');

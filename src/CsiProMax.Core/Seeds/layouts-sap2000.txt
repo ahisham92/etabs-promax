@@ -181,8 +181,8 @@ S_CableData@1: i b i d d d d d
 S_CurveData@1: d*7
 TYPoint@1: d d d
 S_AREAOBJECTS@8: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 o:RebarRatio x8 o:Hinge   # SAP2000 26: the area hinge assignment at the end
-S_SOLIDOBJECTS@1: s:Name s:Guid L(i):Joints i:Property i L(d):Weights L(d):Centre x28 i o o M(d) M(d) b L(b) L(b) L(b) x220/356 -i:EdgeConstraint -x26
-S_SOLIDOBJECTS@3: s:Name s:Guid L(i):Joints i:Property i L(d):Weights L(d):Centre x28 i o o M(d) M(d) b L(b) L(b) L(b) x356 i:EdgeConstraint x26   # SAP2000 26.3 (sap-kinds-am S02-S06, 2026-12-06): the solid list is the byte after the areas; EdgeConstraint -1 when on
+S_SOLIDOBJECTS@1: s:Name s:Guid L(i):Joints i:Property i L(d):Weights L(d):Centre x28 i o o M(d) M(d) b L(b) L(b) L(b) xT+83 A(i i) -i:EdgeConstraint -x26
+S_SOLIDOBJECTS@3: s:Name s:Guid L(i):Joints i:Property i L(d):Weights L(d):Centre x28 i o o M(d) M(d) b L(b) L(b) L(b) xT+83 i:EdgeConstraint x26   # SAP2000 26.3 (sap-kinds-am S02-S06, 2026-12-06): the solid list is the byte after the areas; EdgeConstraint -1 when on
 # Link objects (sap2000-objects part 3, SAP2000 26.3, 2026-12-04: four links of Quick Draw Link in 00_base3, a fifth FFIX-1
 # of each footing drawn in 02-04): the list is the first byte after the solids, the foundation assemblies' list the
 # second (02-04; 0 in every file before). A link from joint I to joint J keeps both and a 0, its property's place.
