@@ -1117,7 +1117,13 @@ public sealed class ComEtabs : ICsiLink, IDisposable
 
     private TableData ReadTableNow(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, string group = "")
     {
-        try { return ReadTableOnce(key, cases, combos, group); }
+        try
+        {
+            var read = ReadTableOnce(key, cases, combos, group);
+            // The same table that did not fail leaves SAP2000 with its own choice of load cases too (RM: the next one had no combination, 2027-01-02).
+            if (key.Contains("Energy", StringComparison.OrdinalIgnoreCase)) { _shown = null; if (_session is { } after) after.ShownFor = null; }
+            return read;
+        }
         catch
         {
             // A table that failed may have left the program with another selection: SAP2000 26 did not come back from "Element Nonlinear Energy By

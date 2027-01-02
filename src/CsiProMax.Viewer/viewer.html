@@ -4586,7 +4586,7 @@ void main(){
 }`;
 const SOLID_FS = `#version 300 es
 precision highp float; precision highp int;
-uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform float uAlphaW; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[15]; uniform vec3 uPickCol; uniform int uPickFill; uniform float uAmb; uniform float uCLine; uniform int uCFill; uniform int uSmooth; uniform float uEtrLit;
+uniform int uMode; uniform vec3 uLight; uniform vec3 uFwd; uniform float uAlpha; uniform float uAlphaW; uniform int uContour; uniform vec2 uRange; uniform int uNB; uniform vec3 uBands[15]; uniform vec3 uPickCol; uniform int uPickFill; uniform float uAmb; uniform float uCLine; uniform int uCFill; uniform int uSmooth; uniform float uEtrLit; uniform int uBare;
 in vec3 vNor; in vec3 vCol; in float vVal; in float vHas; flat in int vId; flat in int vFlag;
 out vec4 o;
 void main(){
@@ -4599,6 +4599,7 @@ void main(){
     // ETABS's lines stand in the full colour above them: unseen on its plans' fill, bright on the shaded one of a 3-D view and of Show Contours of the deformed shape (b5-lines, b9-uz); without Show Fill they are all there is.
     bool line = false; if (uCLine > 0.0) { float sb = t * float(uNB), k = floor(sb + 0.5); if (k >= 1.0 && k <= float(uNB - 1) && abs(sb - k) <= 0.6 * uCLine * fwidth(sb)) { c = uBands[int(k)]; l = 1.0; line = true; } }
     if (uCFill == 0 && !line) discard; }
+  else if (uContour == 1 && uBare == 1) discard;
   c *= l;
   if ((vFlag & 2) != 0 && uPickFill == 1 && mod(gl_FragCoord.x + gl_FragCoord.y, 8.0) < 4.0) c = uPickCol;
   if ((vFlag & 4) != 0) c = mix(c, vec3(1.0), 0.33);
@@ -4921,7 +4922,7 @@ function buildGeometry() {
   };
   // SAP2000 draws an extruded frame's edges whether Show Edges is ticked or not, all in one colour: Options > Colors > Display > Frame Edges, which each model keeps. It is blue in a new
   // model and black in the two whose pictures made us draw some shapes black (c-sap-shapes.sdb holds 0, EXTR.sdb blue; 2027-01-02).
-  const sapEdges = new FL(1024); let edgesIn = edges;
+  const sapEdges = new FL(1024), solidE = new FL(64); let edgesIn = edges; // solidE: the edges of SAP2000's solids, drawn in their own way on stresses
   const edge = (p, pi, q, qi, id) => { const edges = edgesIn; edges.need(10); const a = edges.a, n = edges.n; a[n] = p[0]; a[n + 1] = p[1]; a[n + 2] = p[2]; a[n + 3] = pi; a[n + 4] = id; a[n + 5] = q[0]; a[n + 6] = q[1]; a[n + 7] = q[2]; a[n + 8] = qi; a[n + 9] = id; edges.n = n + 10; };
   // A curved beam (Line Drawing Type, Modify/Show Frame Type) is drawn piece by piece along its curve.
   // SAP2000's View Type Offset: a frame drawn between its end length offsets.
@@ -4970,7 +4971,7 @@ function buildGeometry() {
   meshDrawn = meshWanted(); if (meshDrawn) meshIndex();
   // The slabs and walls of a delete or an undo of frames are the very same objects with other numbers: their faces and edges are kept as they
   // are and only numbered again. Nothing else may have changed that they are made of, and no shell results be drawn on them.
-  const whole = !devReal && !extrude && !split && !meshDrawn && !areas.some(a => a.draw || a.wstrip), stay = whole && JSON.stringify([program, extrudeA, opt.shrink, fine, look, points.length]);
+  const whole = !devReal && !extrude && !split && !meshDrawn && !areas.some(a => a.draw || a.wstrip || a.kind === "solid"), stay = whole && JSON.stringify([program, extrudeA, opt.shrink, fine, look, points.length]);
   const wasA = buildGeometry.areas; buildGeometry.areas = null;
   const kept1 = stay && wasA && wasA.stay === stay && wasA.points === points && wasA.slabT === slabT && wasA.solidA === solidA && wasA.edges === edges && !wide.n && !wasA.wide && wasA.list.length === areas.length && areas.length > 0 && wasA.list.every((a, i) => a === areas[i]);
   if (kept1) {
@@ -4979,6 +4980,7 @@ function buildGeometry() {
   }
   const mxyz = n => devReal && devReal.pointXyz.has(n) ? devReal.pointXyz.get(n) : pointXyz.has(n) ? pointXyz.get(n) : meshPts.get(n), midx = n => pointIdx.has(n) ? pointIdx.get(n) : meshIdx.has(n) ? meshIdx.get(n) : -1;
   for (const a0 of kept1 ? [] : areas) {
+    edgesIn = a0.kind === "solid" ? solidE : edges;
     // A curved wall is drawn as strips along its curve; a floor with curved edges by its outline along them (edxLoad).
     if (a0.wstrip) { edxWallStrips(a0, tri, edge, solidA); continue; }
     const a = a0.draw ? Object.assign(Object.create(a0), {pts: a0.draw, idx: a0.didx}) : a0;
@@ -5036,12 +5038,14 @@ function buildGeometry() {
     const aw = lookWidth(a);
     for (let i = 0; i < m; i++) { const j = (i + 1) % m; if (!mesh || t || !meshEdged()) edge(top[i], a.idx[i] ?? -1, top[j], a.idx[j] ?? -1, a.id); if (aw) seg(top[i], top[j], a.idx[i] ?? -1, a.idx[j] ?? -1, a.id, -aw, 0, wide); }
   }
+  edgesIn = edges;
   if (stay && areas.length) buildGeometry.areas = {stay, points, slabT, solidA, edges, nA: solidA.n, nE: edges.n, wide: wide.n, first: areas[0].id, list: areas};
   buildGeometry.kept = {solidF, solidA, edges, lines}; clearTimeout(buildGeometry.let); buildGeometry.let = setTimeout(() => { buildGeometry.kept = buildGeometry.areas = null; }, 60000);
   buildGeometry.was = {solidF: solidF.n, solidA: solidA.n, edges: edges.n, lines: lines.n};
   bufs.solidF = makeBuf(prog.solid, solidF.out(), SOLID_L, bufs.solidF);
   bufs.solidA = makeBuf(prog.solid, solidA.out(), SOLID_L, bufs.solidA);
   bufs.edges = makeBuf(prog.edge, edges.out(), EDGE_L, bufs.edges);
+  bufs.solidE = makeBuf(prog.edge, solidE.out(), EDGE_L, bufs.solidE);
   bufs.lines = makeLines(lines.out(), bufs.lines);
   bufs.sapE = makeBuf(prog.edge, sapEdges.out(), EDGE_L, bufs.sapE);
   bufs.bare = makeBuf(prog.line, bare.out(), LINE_L, bufs.bare);
@@ -5912,7 +5916,7 @@ function drawScene(p, M, R, dpr, mode) {
     const pr = prog.solid; setCommon(pr, M, R, dpr, mode);
     if (buf === bufs.solidF && pr.u.uPickFill) gl.uniform1i(pr.u.uPickFill, 1); gl.uniform3fv(pr.u.uLight, flat ? [0, 0, 0] : L); gl.uniform3fv(pr.u.uFwd, flat ? [0, 0, 0] : M.d); gl.uniform1f(pr.u.uAlpha, alpha); gl.uniform1f(pr.u.uAlphaW, wallAlpha ?? alpha); gl.uniform1f(pr.u.uAmb, flat ? +flat : Math.max(0.05, Math.min(1, etvAmbient(T.dark ? 0.38 : 0.46) - look.dark)));
     gl.uniform1i(pr.u.uContour, contourOn && !(noContour && areas.length) ? 1 : 0);
-    const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS ? eS.lines && !eS.arrows ? eS.lw : 0 : etrOn() && res.mode === "contour" ? 1 : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && (!eS.fill || eS.arrows) || sapAsolidOn() ? 0 : 1); if (pr.u.uEtrLit) gl.uniform1f(pr.u.uEtrLit, etrLit(M, res.mode === "shell" ? "shell" : "moved")); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
+    const eS = etrOn() && res.mode === "shell" && res.etrS; if (pr.u.uBare) gl.uniform1i(pr.u.uBare, sapElemShown() && !extrude ? 1 : 0); if (pr.u.uCLine) gl.uniform1f(pr.u.uCLine, eS ? eS.lines && !eS.arrows ? eS.lw : 0 : etrOn() && res.mode === "contour" ? 1 : 0); if (pr.u.uCFill) gl.uniform1i(pr.u.uCFill, eS && (!eS.fill || eS.arrows) || sapAsolidOn() ? 0 : 1); if (pr.u.uEtrLit) gl.uniform1f(pr.u.uEtrLit, etrLit(M, res.mode === "shell" ? "shell" : "moved")); if (pr.u.uSmooth) gl.uniform1i(pr.u.uSmooth, program === "sap2000" && sapR.smooth ? 1 : 0);
     if (contourOn) bandsIn(pr);
     drawBuf(gl.TRIANGLES, buf, p);
   };
@@ -5923,10 +5927,11 @@ function drawScene(p, M, R, dpr, mode) {
     if (colour) gl.uniform4f(pr.u.uColor, colour[0], colour[1], colour[2], 1);
     drawBuf(gl.TRIANGLES, buf, p);
   };
-  const thin = (buf, shade, colour, alpha) => {
+  const thin = (buf, shade, colour, alpha, bias) => {
+    if (buf === bufs.edges) thin(bufs.solidE, shade, colour, alpha);
     if (!buf || !buf.count) return;
     const pr = prog.edge; setCommon(pr, M, R, dpr, mode);
-    gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, 0.0009); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
+    gl.uniform1f(pr.u.uShade, shade); gl.uniform1f(pr.u.uBias, bias ?? 0.0009); gl.uniform1f(pr.u.uAlpha, alpha ?? 1);
     gl.uniform4f(pr.u.uColor, ...(colour ? [colour[0], colour[1], colour[2], 1] : [0, 0, 0, 0]));
     drawBuf(gl.LINES, buf, p);
   };
@@ -5964,7 +5969,12 @@ function drawScene(p, M, R, dpr, mode) {
   const facesSeen = see && !contourOn && !under && !ownAreas, overFaces = facesSeen && !extrude && !T.dark;
   if (sapFill) { const ink = sapFrameEdge(); thin(bufs.sapE, 1, T.dark && ink === "#000000" ? undefined : rgb(ink)); }
   // SAP2000's mesh over a contour is black and two dots wide (a1, a12).
-  if (opt.edges && contourOn && program === "sap2000" && !extrude) { const v = gl.getParameter(gl.VIEWPORT); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, [0, 0, 0]); } gl.viewport(...v); }
+  // Of solid stresses the solids' edges are red, one dot wide and hidden behind them; what has no stresses there is an outline only: areas dark red, solids red (a14-solids-s33, a14-planes-s22-near).
+  if (opt.edges && contourOn && program === "sap2000" && !extrude) {
+    const v = gl.getParameter(gl.VIEWPORT), solid = bufs.solidE, own = sapElemShown() === "solid", ink = own ? [0.5, 0, 0] : [0, 0, 0]; bufs.solidE = null;
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, ink); if (!own) thin(solid, 1, [1, 0, 0]); }
+    gl.viewport(...v); if (own) thin(solid, 1, [1, 0, 0], 1, 0.00002); bufs.solidE = solid;
+  }
   else if (sapLines) { const v = gl.getParameter(gl.VIEWPORT), ink = res.mode === "design" ? [1, 0, 0] : [0.5, 0, 0]; for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, ink); } gl.viewport(...v); }
   else if (opt.edges && !overFaces && !ownAreas) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : contourOn && meshEdged() ? 1 : 0.75, !extrude && !T.dark ? contourOn && meshEdged() ? [0.8, 0.8, 0.8] : [1, 1, 1] : undefined);
   if (facesSeen) {
@@ -6198,6 +6208,7 @@ function overlay(p, g, M, T, w, h) {
   else if (res.mode === "forces" && program === "sap2000") { if (p.diag && p.diag.ends) sapBar(g, T, w, h, ...p.diag.ends); }
   else if (rwArrowsShown(p).length) { const [lo, hi] = rwArrowEnds(rwArrowsShown(p)), nb = bandSet().length, st = (hi - lo) / nb, dec = Math.max(0, Math.min(6, Math.ceil(-Math.log10(st || 1)) + 1)); hScale(g, T, w, h, "", bandSet(), k => (lo + st * k).toFixed(dec)); }
   else if (dview && (dview.strips || /^etg:(mat|sec)$/.test(dview.show.id))) { }
+  else if (dview && dview.fam && dview.fam.key === "punching" && (dview.labels || []).every(l => l.text === "N/C")) { } // no joint checked: no scale, as ETABS draws it (Slab-punching-view) // ETABS itself
   else if (dview && (dview.show.ratio || dview.show.paint)) ratioScale(g, T, w, h);
   else if (dview && dview.ink) { /* one colour, no scale */ } else if (dview && dview.items !== 0) { const nb = bandSet().length, step = (dview.hi - dview.lo) / nb; hScale(g, T, w, h, dview.title, bandSet(), k => dview.hi <= dview.lo && (k || dview.none) ? undefined : dview.k !== 1 ? String(Math.round((dview.lo + step * k) * dview.k)) : fmt(dview.lo + step * k)); }
   else if ($("colour").value === "ratio" && ratio.size) ratioScale(g, T, w, h);
@@ -10075,7 +10086,7 @@ function etrShells() {
       <label><input type="checkbox" id="sL" ${S.lines ? "checked" : ""}>Show Lines</label><span data-en="lw" class="r">Line Width</span><input type="number" min="1" max="10" step="1" id="sW" data-en="lw" value="${S.lines ? S.lw : ""}">
       <label><input type="checkbox" id="sFl" ${S.fill ? "checked" : ""}>Show Fill</label><span class="r">Transparency</span><select id="sTr">${opts(["0.0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"], S.transp)}</select>
       <label><input type="checkbox" id="sV" ${S.values ? "checked" : ""}>Show Values</label><span></span><span></span>
-      <label data-en="ar"><input type="checkbox" id="sA" data-en="ar" ${S.arrows ? "checked" : ""}>Show Arrows</label></div></fieldset>
+      <label data-en="ar"><input type="checkbox" id="sA" data-en="ar" ${S.arrows ? "checked" : ""}><span id="sAw">Show Arrows</span></label></div></fieldset>
     <fieldset><legend>Contour Values</legend><div class="etrMM"><span>Min/Max Range</span><input type="number" step="any" id="sMin" value="${S.range[0]}"><input type="number" step="any" id="sMax" value="${S.range[1]}"><span id="sU">${esc(unitOf(S.type, S.comp))}</span></div>
       <div class="etrRow3"><span>Contour Averaging at Nodes</span><select id="sAv">${opts(["None", "By Objects", "By Selected Groups"], S.avg)}</select><button id="sG" data-en="gr">Groups...</button></div></fieldset>
     <fieldset><legend data-en="ss">Scaling</legend><div class="etrRow3"><label data-en="ss"><input type="radio" name="ss" value="auto" data-en="ss" ${S.scale !== "user" ? "checked" : ""}>Automatic</label><label data-en="ss"><input type="radio" name="ss" value="user" data-en="ss" ${S.scale === "user" ? "checked" : ""}>User Scale Factor</label><input type="number" step="any" id="sSF" data-en="sf" value="${S.scale === "user" ? S.sf : ""}"></div></fieldset></div>`,
@@ -10084,6 +10095,8 @@ function etrShells() {
   const sync = () => {
     const type = q(d, "#sT").value, comp = (q(d, "[name=comp]:checked") || {}).value || "";
     q(d, "#sF").disabled = type === "forces"; q(d, "#sU").textContent = unitOf(type, comp);
+    // The box names the two values its arrows show (b5-arrows-form); the force one by the same words, not pictured.
+    q(d, "#sAw").textContent = type === "forces" && /^[FM]M(ax|in)$/.test(comp) ? `Show ${comp[0]}max/${comp[0]}min as Arrows` : "Show Arrows";
     etrEnable(d, "lw", q(d, "#sL").checked); etrEnable(d, "ar", !!shellArrowFields(etrShellField(type, comp, type === "forces" ? "" : q(d, "#sF").value))); etrEnable(d, "gr", q(d, "#sAv").value === "By Selected Groups");
     const sc = q(d, "#sO").value !== "Display on Undeformed Shape"; etrEnable(d, "ss", sc); etrEnable(d, "sf", sc && q(d, "[name=ss]:checked").value === "user");
   };
@@ -10298,7 +10311,7 @@ function sapResTitle() {
   if (m === "forces" && sapR.what === "s") return `Stress ${sapR.stress} ${/^\d/.test(sapR.point) ? "Point " + sapR.point : sapR.point} Diagram (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
   if (m === "forces") return `${sapForceWords[res.comp] || compName()} Diagram (${k.base}${env})` + (step ? step + ";" : sapR.what === "k" ? "" : `\u00a0 [${/^[MT]/.test(res.comp) ? F + "-" + L : F}]`);
   if (res.comp === rwSoil) return `Soil Pressure\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : `\u00a0 [${F}/${L}²]`);
-  const s = shellFields.find(x => x.name === res.comp) || {}, elem = /^element(stresses|strains)(?:area)?(a?solid|plane)/.exec(norm(s.t || "")); if (elem) return `${s.f} ${elem[2] === "solid" ? elem[1] === "strains" ? "Strain " : "Stress " : ""}Contours\u00a0\u00a0 (${k.base}${env})${step ? step + ";" : ""}`;
+  const s = shellFields.find(x => x.name === res.comp) || {}, elem = sapElemOf(s); if (elem) return `${s.f} ${elem[2] === "solid" ? elem[1] === "strains" ? "Strain " : "Stress " : ""}Contours\u00a0\u00a0 (${k.base}${env})${step ? step + ";" : ""}`;
   const e = /^strain|strains/.test(norm(s.t || "")) || /strain/i.test(s.t || "");
   const own = sapShellName(res.comp), stressed = s.stress || /^S/.test(res.comp), strained = e || /^[EG]/.test(res.comp), lay = /^Layer /.test(own[1]), what = (lay ? "Layer " : "") + (stressed ? "Stress " : strained ? "Strain " : "Resultant ") + own[0], face = own[1] ? " - " + own[1].replace(/^Layer /, "") : "", un = sapNormOn() ? "" : stressed ? `${F}/${L}²` : strained ? "" : e ? "" : /^M/.test(res.comp) ? `${F}-${L}/${L}` : `${F}/${L}`;
   return `${what} Diagram${face}\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : un ? `\u00a0 [${un}]` : "");
@@ -10316,7 +10329,7 @@ function sapResHint() {
   if (!P || !res.case) return "";
   const n = v => sapVal(Math.abs(v) < 1e-12 ? 0 : v); if (res.mode === "shell" && res.case === etgShellCase) return "";
   return res.mode === "deformed" || res.mode === "contour" ? (res.mode === "contour" && contour ? `MIN=${n(contour.min)}, MAX=${n(contour.max)}, ` : "") + "Right Click on any joint for displacement values" : res.mode === "forces" ? sapR.what === "k" ? "" : "Right Click on any Frame Element for detailed diagram" : res.mode === "reactions" ? "Right Click on any Joint for reaction values"
-    : res.mode === "shell" && (sapNormOn() || etrByFace()) && contour ? `MIN=${n(contour.min)}, MAX=${n(contour.max)}, Right Click on any Area Element for detailed diagram` : res.mode === "shell" && shellSpread(res.case, res.comp) ? `MIN=${n(shellSpread(res.case, res.comp)[0])}, MAX=${n(shellSpread(res.case, res.comp)[1])}, Right Click on any Area Element for detailed diagram` : "";
+    : res.mode === "shell" && (sapNormOn() || etrByFace()) && contour ? `MIN=${n(contour.min)}, MAX=${n(contour.max)}${/^(plane|solid)$/.test(sapElemShown()) ? "" : ", Right Click on any Area Element for detailed diagram"}` : res.mode === "shell" && shellSpread(res.case, res.comp) ? `MIN=${n(shellSpread(res.case, res.comp)[0])}, MAX=${n(shellSpread(res.case, res.comp)[1])}${/^(plane|solid)$/.test(sapElemShown()) ? "" : ", Right Click on any Area Element for detailed diagram"}` : "";
 }
 // The scale: upright at the right of the window, the largest on top, the numbers at its left between the colours and the power of ten over them.
 function sapBar(g, T, w, h, lo, hi) {
@@ -10608,6 +10621,9 @@ function sapHover(p, x, y) {
 // The name the results use for a joint of the view (one of the model may go by its place alone).
 // Where the values stand: up and right of the place, to its left at the view's right edge and below it at the top, where they were cut off (F116 of the full test of 0.5.3, 2027-01-02).
 const sapTipAt = (s, w, h, wide) => [s[0] + 7 + w > wide && s[0] - 7 - w >= 0 ? s[0] - 7 - w : s[0] + 7, s[1] - 5 - h < 0 ? s[1] + 7 : s[1] - 5 - h];
+// The stresses shown are those of planes, asolids or solids: which, or "".
+const sapElemOf = s => /^element(stresses|strains)(?:area)?(a?solid|plane)/.exec(norm(s && s.t || ""));
+const sapElemShown = () => program !== "sap2000" || res.mode !== "shell" ? "" : (sapElemOf(shellFields.find(x => x.name === res.comp)) || [])[2] || "";
 // A right click on a joint while reactions are shown (a11-right-click): its three forces and three moments along its own axes, four decimals.
 function sapReactWindow(j) {
   const named = String(j).replace(/@Story\d+$/, ""); // the Engine's own "1@Story0" is SAP2000's "1"
@@ -12023,7 +12039,8 @@ const rwArrowEnds = list => contourEnds(Math.min(...list.map(a => a.v)), Math.ma
 // Show Arrows of a shell contour (2027-01-01): a principal value's direction on every element, from the angle beside it in the program's own table.
 function shellArrowFields(name) {
   const m = /^([FMVS])(Max|Min)(Top|Bot|Avg)?$/i.exec(name || ""), s = m && shellFields.find(x => x.name === name && x.f); if (!s) return null;
-  const t = P.tables[s.t], a = t ? col(t.fields, m[1] + "Angle" + (m[3] || ""), m[1] + "Angle") : -1; return a < 0 ? null : {t, v: col(t.fields, s.f), a, min: /min/i.test(m[2]), shear: /v/i.test(m[1])};
+  const t = P.tables[s.t], shear = /v/i.test(m[1]); // the directions come of the components: ETABS's own table, and so a Run's, has no column of the angle (RS1P, W78t, 2027-01-02)
+  return !t || (shear ? ["13", "23"] : ["11", "22", "12"]).some(k => col(t.fields, m[1] + k + (m[3] || "")) < 0) ? null : {t, v: col(t.fields, s.f), min: /min/i.test(m[2]), shear};
 }
 let shellArrowsKept = null;
 // SAP2000's Asolids take the same arrows, for SMax and SMin in the element's plane (the tick of 1404-asolid-form, 2027-01-02; the arrows themselves are not pictured). // SAP2000 itself
@@ -16227,7 +16244,7 @@ const etgOverWord = (k, label, table) => {
 };
 // The unit an item is shown in; stresses read MPa where they are N/mm², as in ETABS.
 const etgOverUnit = (dim, k) => { if (!dim) return null; const D = etDU(dim); return {...D, label: D.label.replace("N/mm²", "MPa").replace("lb/in²", "psi")}; };
-const etgOverShow = (it, v) => { if (v === "" || v == null) return ""; const n = Number(v); if (!Number.isFinite(n)) return String(v); const x = it.D ? Number(it.D.show(n)) : n; return String(Number(x.toPrecision(/^(Pnc|Pnt)$/.test(it.k) ? 8 : 6))); };
+const etgOverShow = (it, v) => { if (v === "" || v == null) return ""; const n = Number(v); if (!Number.isFinite(n)) return String(v); const x = it.D ? Number(it.D.show(n)) : n; if (it.places !== undefined && !it.user) return String(Number(x.toFixed(it.places))); return String(Number(x.toPrecision(/^(Pnc|Pnt)$/.test(it.k) ? 8 : 6))); };
 const etgYesNo = cs => cs && cs.length === 3 && cs[0] === etgPD && cs[1] === "Yes" ? [etgPD, "No", "Yes"] : cs;
 // The items of a table for the objects given (property_definitions' own objects), in the form's order. A composite beam's Fu and Plate Fy start at the steel's Fy, as
 // ETABS 23.2 shows them (F29: 344.74 for all three, the steel's own Fu being 448.16).
@@ -16261,6 +16278,8 @@ function etgOverItems(table, pd, objs) {
     if (/^Steel Joist/.test(table)) m.start = {LLRat: "360", LLRF: "1"}[k]; // as ETABS's form opens (Steel-Joist-Overwrites)
     const it = make(k, null, m);
     if (steel && k === "FrameType" && !it.user) it.own = it.v = etgPD;
+    // ETABS writes its own deflection limits with one decimal (16.7 mm) and a composite column's own length ratios with four (0.8857): Steel-Overwrites-2, Composite-Column-Overwrites.
+    if (steel && /^(DL|SDLandLL|LL|Total|Camber)Abs$/.test(k)) it.places = 1; else if (/^Composite Column/.test(table) && /^Unbraced Length Ratio/.test(it.label)) it.places = 4;
     it.d = k === "DesignSect" ? /^Composite Column/.test(table) ? "Current Design Section" : etgOverBase + (steel || /^Steel Joist/.test(table) ? (steel ? " " : "") + "Program determined value means it is taken from the analysis section." : "") : etgOverDesc[k];
     items.push(it);
   }
@@ -19949,7 +19968,7 @@ async function etaGeometryForm() {
       <div ${grid} class="ugA"><span>Load Case</span><select id="ugC">${opts(cases, cases[0])}</select><span></span><span class="ugSl">Step</span><select id="ugS" class="ugSl"></select><span class="ugSl"></span><span>Scale Factor for Displacements</span><input id="ugF" value="1"><span></span></div>
       ${radio("mode", "Scaled Mode Shape -- Modify Original Geometry Based on the Shape of this Mode", offM, [!modal.length && "No modal or buckling load case results are available for setting a scaled mode shape.", isT && "The target displacement option is active. Reinstate original geometry to set a scaled mode shape."])}
       <div ${grid} class="ugB"><span>Load Case</span><select id="ugM">${opts(modal, modal[0])}</select><span></span><span>Mode</span><select id="ugN"></select><span></span><span>Maximum Displacement</span><input id="ugX" value=""><span>${esc(mu)}</span>
-        <span>Direction</span><span style="grid-column:2/4">${["X", "Y", "Z", "Resultant"].map(x => `<label style="margin-right:14px"><input type="radio" name="ugW" value="${x}" ${x === "Resultant" ? "checked" : ""}> ${x}</label>`).join("")}</span></div>
+        <span>Direction</span><span style="grid-column:2/4;white-space:nowrap">${["X", "Y", "Z", "Resultant"].map(x => `<label style="margin-right:14px"><input type="radio" name="ugW" value="${x}" ${x === "Resultant" ? "checked" : ""}> ${x}</label>`).join("")}</span></div>
       ${radio("reinstate", "Reinstate Original Undeformed Geometry", state === "None")}</fieldset>`,
     [["OK", async d => {
       const how = (q(d, "[name=ug]:checked") || {}).value; if (!how) return true;

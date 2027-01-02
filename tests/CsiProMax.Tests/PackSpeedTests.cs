@@ -19,10 +19,16 @@ static class PackSpeedTests
     sealed class CombinationsLink() : TesterBugTests.Forward(new MemoryEtabs())
     {
         public int Asked;
+        /// <summary>Combinations asked for without a load case give nothing of theirs: none (false) or the rows of the modal case (true).</summary>
+        public bool? Stale;
         public override IReadOnlyList<TableName> Tables() => [new("Element Forces - Links", "Element Forces - Links", false, 0), new("Base Reactions", "Base Reactions", false, 0)];
         public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos)
         {
             Asked++;
+            if (Stale is { } modal && cases is not { Count: > 0 })
+                return key == "Base Reactions" ? new(["OutputCase", "StepType", "XCentroidFX"], modal ? [["Modal", "Mode", "3"]] : [])
+                    : new(["UniqueName", "OutputCase", "CaseType", "StepNumber", "FX"], modal ? [["1", "Modal", "LinModEigen", "1", "9"]] : []);
+            if (key == "Joint Design Reactions") return new(["UniqueName", "OutputCase", "CaseType", "FX"], [["1", "Dead", "LinStatic", "5"], ["1", "ADD", "Combination", "6"]]);
             if (key == "Base Reactions") return new(["OutputCase", "StepType", "XCentroidFX"], [["ADD", "", "15.3"], ["ENV", "Max", "0"]]);
             return new(["Link", "OutputCase", "StepType", "P"], [["K1", "ADD", "", "6"], ["K1", "ENV", "Max", "5"]]);
         }
@@ -70,6 +76,18 @@ static class PackSpeedTests
                 ["tables"] = new System.Text.Json.Nodes.JsonObject { ["Base Reactions"] = Pack.TableJson("Base Reactions", new TableData(["OutputCase", "StepType", "FX", "XCentroidFX"], [["Dead", "", "5", "1"], ["ADD", "", "6", ""], ["ENV", "Max", "5", ""]]), 100, [], null) } };
             JointTables.Combine(link, content, Path.GetTempPath(), defs);
             Check(content["tables"]!["Base Reactions"]!["rows"]!.ToJsonString() == "[[\"Dead\",\"\",\"5\",\"1\"],[\"ADD\",\"\",\"6\",\"15.3\"],[\"ENV\",\"Max\",\"5\",\"0\"]]" && content["manifest"]!["notes"]!.AsArray().Count == 0, content.ToJsonString());
+            // a program that answers combinations asked for alone with the modal case's rows, or with none (F20 and F71 on the PC, 2027-01-02)
+            foreach (var modal in new[] { false, true })
+            {
+                link = new CombinationsLink() { Stale = modal };
+                content = new() { ["tables"] = new System.Text.Json.Nodes.JsonObject {
+                    ["Base Reactions"] = Pack.TableJson("Base Reactions", new TableData(["OutputCase", "StepType", "FX", "XCentroidFX"], [["Dead", "", "5", "1"], ["ADD", "", "6", ""], ["ENV", "Max", "5", ""]]), 100, [], null),
+                    ["Joint Design Reactions"] = Pack.TableJson("Joint Design Reactions", new TableData(["UniqueName", "OutputCase", "CaseType", "StepNumber", "FX"], [["1", "Dead", "LinStatic", "", "5"], ["1", "Modal", "LinModEigen", "1", "9"]]), 100, [], null) } };
+                said = JointTables.Combine(link, content, Path.GetTempPath(), defs);
+                Check(content["tables"]!["Base Reactions"]!["rows"]!.ToJsonString() == "[[\"Dead\",\"\",\"5\",\"1\"],[\"ADD\",\"\",\"6\",\"15.3\"],[\"ENV\",\"Max\",\"5\",\"0\"]]", content.ToJsonString());
+                Check(content["tables"]!["Joint Design Reactions"]!["rows"]!.ToJsonString() == "[[\"1\",\"Dead\",\"LinStatic\",\"\",\"5\"],[\"1\",\"Modal\",\"LinModEigen\",\"1\",\"9\"],[\"1\",\"ADD\",\"Combination\",\"\",\"6\"]]"
+                    && said.Any(l => l.StartsWith("Not read: Joint Design Reactions for ENV")), content.ToJsonString() + string.Join("/", said));
+            }
             Equal("input", PackTables.Kind(new("Generated Panel Zone Properties", "Generated Panel Zone Properties", false, 0)), "the panel zones ETABS made");
         });
 

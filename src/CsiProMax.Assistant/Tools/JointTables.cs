@@ -91,6 +91,8 @@ internal static class JointTables
             var missing = new List<string>();
             var (asked, built) = (0, 0);
             string? silent = null;
+            TableData? whole = null;
+            var least = Least(given.Rows, of);
             foreach (var c in wanted)
             {
                 if (rows.Count > Combos.MostBuilt) { silent = $"over {Combos.MostBuilt:N0} rows"; missing.Add(c); continue; }
@@ -114,10 +116,13 @@ internal static class JointTables
                 if (silent is null)
                     try
                     {
-                        var own = link.ReadTable(name, [], [c]);
-                        if (own.Rows.Count > 0 && own.Fields.SequenceEqual(given.Fields))
+                        var own = Only(link.ReadTable(name, [], [c]), [c]);
+                        // all of them at once beside a load case, as the program's own form asks: read once for the rest
+                        if (own.Rows.Count == 0) own = Only(whole ??= link.ReadTable(name, [least], wanted), [c]);
+                        if (own.Rows.Count > 0)
                         {
-                            foreach (var r in own.Rows) rows.Add((JsonNode)new JsonArray([.. r.Select(x => (JsonNode)x)]));
+                            int[] from = [.. given.Fields.Select(f => Field(own.Fields, f))]; // a combination alone may come without the columns of the steps
+                            foreach (var r in own.Rows) rows.Add((JsonNode)new JsonArray([.. from.Select(i => (JsonNode)(i < 0 ? "" : r[i]))]));
                             asked++;
                             continue;
                         }
@@ -129,15 +134,28 @@ internal static class JointTables
             if (missing.Count > 0) said.Add($"Not read: {name} for {string.Join(", ", missing.Take(8))}{(missing.Count > 8 ? $" and {missing.Count - 8} more" : "")} ({silent ?? "it gave no rows"}).");
         }
         Others(link, tables, defs, said, say);
-        Centroids(link, content, tables, defs, say);
+        Centroids(link, content, tables, defs, said, say);
         return said;
     }
+
+    /// <summary>
+    /// The rows of these combinations alone. ETABS 23.2 asked for one combination and no load case answered "Joint Design Reactions" with the 192 rows of the
+    /// modal case chosen before it, which were then put in a second time as the combination's (design-engine, 0.5.4's test, 2027-01-02, fault F20).
+    /// </summary>
+    internal static TableData Only(TableData read, IReadOnlyCollection<string> combos)
+    {
+        var at = Field(read.Fields, "OutputCase");
+        return at < 0 ? new(read.Fields, []) : read.Rows.All(r => combos.Contains(r[at])) ? read : new(read.Fields, [.. read.Rows.Where(r => combos.Contains(r[at]))]);
+    }
+
+    /// <summary>The load case with the fewest rows: asked for beside the combinations, so that the program's choice of load cases is never an empty one.</summary>
+    private static string Least(IEnumerable<string[]> rows, int of) => rows.GroupBy(r => r[of]).MinBy(g => g.Count())!.Key;
 
     /// <summary>
     /// Where the base reactions of a combination act, which is no sum of its load cases': the program's own, put in the blank columns of the built rows
     /// when the combinations are few (0.5.3's test, 2027-01-02, fault F71). A large model's hundreds stay blank, with their note.
     /// </summary>
-    private static void Centroids(ICsiLink link, JsonObject content, JsonObject tables, IReadOnlyDictionary<string, Combos.Def> defs, Action<string>? say)
+    private static void Centroids(ICsiLink link, JsonObject content, JsonObject tables, IReadOnlyDictionary<string, Combos.Def> defs, List<string> said, Action<string>? say)
     {
         if (defs.Count > 100) return;
         foreach (var name in tables.Select(t => t.Key).Where(n => ResultTools.Norm(n) == "basereactions").ToList())
@@ -151,11 +169,19 @@ internal static class JointTables
             var blank = rows.Select(r => r!.AsArray()).Where(r => defs.ContainsKey(r[of]?.ToString() ?? "") && where.All(i => string.IsNullOrEmpty(r[i]?.ToString()))).ToList();
             if (blank.Count == 0 || link.Tables().FirstOrDefault(t => t.Name == name) is not { } listed) continue;
             TableData own;
-            try { say?.Invoke($"Reading where the base reactions of the combinations act"); own = Pack.ReadTableFor(link, listed, [], [.. defs.Keys]); }
-            catch (EtabsException) { return; } // they stay blank, and the note says so
+            var loadCase = rows.Select(r => r!.AsArray().Select(x => x?.ToString() ?? "").ToArray()).Where(r => !defs.ContainsKey(r[of])).ToList();
+            try
+            {
+                say?.Invoke($"Reading where the base reactions of the combinations act");
+                own = Only(Pack.ReadTableFor(link, listed, [], [.. defs.Keys]), [.. defs.Keys]);
+                // SAP2000 26.3 gave none of them after "Element Nonlinear Energy By Group", and nothing said so (RM, 0.5.4's test, 2027-01-02)
+                if (own.Rows.Count == 0 && loadCase.Count > 0) own = Only(Pack.ReadTableFor(link, listed, [Least(loadCase, of)], [.. defs.Keys]), [.. defs.Keys]);
+            }
+            catch (EtabsException ex) { said.Add($"Not read: where the base reactions of the combinations act ({ex.Message})."); return; }
             int[] from = [.. fields.Select(f => Field(own.Fields, f))];
-            if (where.Concat(keys).Any(i => from[i] < 0)) continue;
-            var theirs = own.Rows.GroupBy(r => Key(i => r[from[i]])).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
+            // a column of the steps the program leaves out when no combination has one is blank in our rows too
+            if (own.Rows.Count == 0 || where.Any(i => from[i] < 0)) { said.Add($"Not read: where the base reactions of the combinations act ({link.Program.Name} gave {(own.Rows.Count == 0 ? "no rows" : "no such columns")})."); continue; }
+            var theirs = own.Rows.GroupBy(r => Key(i => from[i] < 0 ? "" : r[from[i]])).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single(), StringComparer.Ordinal);
             var filled = 0;
             foreach (var r in blank)
                 if (theirs.TryGetValue(Key(i => r[i]?.ToString() ?? ""), out var its))
@@ -163,6 +189,7 @@ internal static class JointTables
                     foreach (var i in where) r[i] = its[from[i]];
                     filled++;
                 }
+            if (filled < blank.Count) said.Add($"Not read: where the base reactions of {string.Join(", ", blank.Where(r => where.All(i => string.IsNullOrEmpty(r[i]?.ToString()))).Select(r => r[of]!.ToString()).Distinct().Take(8))} act ({link.Program.Name} gave no such rows).");
             if (filled == blank.Count && content["manifest"]?["notes"] is JsonArray notes)
                 for (var i = notes.Count - 1; i >= 0; i--)
                     if (notes[i]?.ToString() is { } n && n.StartsWith($"'{name}': ", StringComparison.Ordinal) && n.Contains("are where a resultant acts", StringComparison.Ordinal)) notes.RemoveAt(i);
@@ -277,7 +304,8 @@ internal static class JointTables
             if (made.Rows is null || silent is not null) continue;
             try
             {
-                var asked = link.ReadTable(name, [], [made.Name]);
+                var asked = Only(link.ReadTable(name, [], [made.Name]), [made.Name]);
+                if (asked.Rows.Count == 0) asked = Only(link.ReadTable(name, [cases[check]], [made.Name]), [made.Name]);
                 if (asked.Rows.Count == 0) { said.Add($"{name} of the combinations ({kind}) is not proven: {link.Program.Name} gave no rows for {made.Name}."); continue; }
                 var off = Differs(name, asked, made.Rows);
                 kinds[kind] = off is null;
