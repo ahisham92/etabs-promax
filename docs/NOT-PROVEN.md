@@ -1094,3 +1094,7 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - Underground Concrete's Riser added to an open model equals SAP2000 26.3's own save (S9ug) in joints, areas and loads. In that save the self weight pattern SELF stands in DEAD's place; the Engine keeps the model's own DEAD beside it. The other types added to a model, and any type placed away from the origin in a new model, were not compared.
 - Edit Grid: a line that is moved takes the joints on it along, and joints between two lines move in proportion. SAP2000's own rule for the joints between the lines was not seen.
 - The "+" beside a section list defines one of the plain shapes by its sizes. Solid Models' "+" gives SAP2000's Solid Property Data, and a material by the "+" in it.
+
+## SAP2000: deleting what a staged case names (2027-01-02)
+
+- A frame, area, solid, link, cable, tendon or group that is deleted takes its operations in staged cases with it. A stage left with no operation stays, with its duration. SAP2000's own save after such a delete was not seen.
