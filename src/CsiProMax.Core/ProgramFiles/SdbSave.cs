@@ -707,7 +707,10 @@ public static partial class SdbSave
         var (keptBack, placedBack) = SapPlaces.Split(SapKept.TakeOut(read), read);
         var recordsBack = SapRecords.Split(keptBack, read).Content;
         if ((now.GetValueOrDefault(FrameGeneral) ?? []).Exists(r => r.ContainsKey(DrawnColumn))) DrawnRows(back, read, null);
-        var differ = Differences(Once(Plain(WithoutAuto(Copy(read), coded))), Once(NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true))), addedPatterns);
+        var (inFile, inEngine) = (Once(Plain(WithoutAuto(Copy(read), coded))), Once(NewAsSaved(was, Plain(WithoutAuto(Copy(read), coded)), AsExported(WithoutAuto(read, coded), now, readBack: true))));
+        var differ = Differences(inFile, inEngine, addedPatterns);
+        // The last digit of a number worked out in the file's own units, inches here: 12513.07089 for 12513.07088 refused a footing (2027-01-02).
+        if (differ.Count > 0) { inEngine = Copy(inEngine); NumbersOfFile(inFile, inEngine); differ = Differences(inFile, inEngine, addedPatterns); }
         // From SAP2000's own tables (no Engine model), the read-back is checked on SAP2000's tables too.
         // Both sides in plain words, as in the first check: an advanced axes row says fields its choice does not use, and the same axes
         // were refused as different where an area of five corners brings a save here (Model-B, 2026-12-23).

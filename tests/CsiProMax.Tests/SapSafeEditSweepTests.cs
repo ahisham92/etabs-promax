@@ -375,6 +375,7 @@ static class SapSafeEditSweepTests
                         if (a.Version != b.Version || a.Version2 != b.Version2) throw new Exception($"the version went from {SafeVersions.Name(a)} to {SafeVersions.Name(b)}");
                         var edits = Edits("sap2000").ToList();
                         if (Environment.GetEnvironmentVariable("CPM_SWEEP_ONLY") is { Length: > 0 } only) edits = edits.Where(e => only.Split('|').Any(w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+                        if (Environment.GetEnvironmentVariable("CPM_SWEEP_TOGETHER") is { Length: > 0 } joined) { Together(start, edits, joined); return; }
                         var answers = new string?[edits.Count];
                         Parallel.For(0, edits.Count, k => answers[k] = Try(start, edits[k].Name, edits[k].Edit));
                         var refused = edits.Select((e, k) => (e.Name, Answer: answers[k])).Where(x => x.Answer is not null).ToList();
