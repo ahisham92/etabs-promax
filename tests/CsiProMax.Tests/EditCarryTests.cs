@@ -74,9 +74,11 @@ static class EditCarryTests
     {
         if (m.Target != "sap2000" || S2kWriter.Write(m).Numbers is not { Count: > 0 } numbers) return view;
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (label, story) in m.LineAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("frame|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n + "@" + story;
-        foreach (var (label, story) in m.AreaAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("area|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n + "@" + story;
-        return [.. view.Select(l => l.Contains('@') ? System.Text.RegularExpressions.Regex.Replace(l, @"\w+@\w+", x => names.GetValueOrDefault(x.Value, x.Value)) : l)];
+        foreach (var (label, story) in m.LineAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("frame|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n;
+        foreach (var (label, story) in m.AreaAssigns.Select(a => (a.Label, a.Story))) if (numbers.TryGetValue("area|" + S2kWriter.Name(label, story), out var n)) names[label + "@" + story] = n;
+        // An object is B1@Story1 in most lines, and Story1|B1 in a load's.
+        return [.. view.Select(l => System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(l, @"(\w+)@(\w+)", x => names.TryGetValue(x.Value, out var n) ? n + "@" + x.Groups[2].Value : x.Value),
+            @"(\w+)\|(\w+)(?=\|)", x => names.TryGetValue(x.Groups[2].Value + "@" + x.Groups[1].Value, out var n) ? x.Groups[1].Value + "|" + n : x.Value))];
     }
 
     /// <summary>What the read-only tools show of the model, a line per value.</summary>
