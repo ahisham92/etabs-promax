@@ -1782,7 +1782,7 @@ function engineWith(pack, keep) {
       if (!j.design_changed || engine.res !== res) return;
       const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
       if (!out.length) return;
-      engine.res = {...res, surfaces: null, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
+      engine.res = {...res, surfaces: null, details: null, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
       load({...(engine.base || P)}, true);
       if (typeof hmSay === "function") hmSay("The design settings changed: the analysis results stay, and the design's were removed. Run the design again to see them.");
     }).catch(gone);
@@ -1794,6 +1794,7 @@ function engineWith(pack, keep) {
   const ru = (engine.res.manifest || {}).units, mu = (pack.manifest || {}).units, rt = ru && mu ? convertTables(engine.res.tables || {}, ru, mu) : engine.res.tables || {};
   for (const [n, t] of Object.entries(rt)) if (engineKinds(t) || !out.tables[n]) out.tables[n] = t;
   if (engine.res.instabilities) out.instabilities = engine.res.instabilities;
+  if (engine.res.details) out.details = ru && mu ? convertTables(engine.res.details, ru, mu) : engine.res.details;
   if (engine.res.surfaces) out.surfaces = engine.res.surfaces; // the interaction surfaces of the Run's design (SAP2000's Interaction button stayed grey: RS2V, 2027-01-02)
   return out;
 }
@@ -2109,7 +2110,7 @@ async function readPack(file) {
     throw new Error("This file has comments only. Open the pack first, then this file.");
   }
   const files = await unzip(buffer), text = n => files[n] ? JSON.parse(new TextDecoder().decode(files[n])) : null;
-  const pack = {manifest: text("manifest.json") || {}, model: text("model.json"), checks: text("checks.json"), comments: text("comments.json") || [], tables: {}, instabilities: text("instabilities.json"), surfaces: text("surfaces.json")}, parts = [];
+  const pack = {manifest: text("manifest.json") || {}, model: text("model.json"), checks: text("checks.json"), comments: text("comments.json") || [], tables: {}, instabilities: text("instabilities.json"), surfaces: text("surfaces.json"), details: text("details.json")}, parts = [];
   if (!pack.model) throw new Error("This is not a CSI ProMax pack (it has no model).");
   for (const name of Object.keys(files)) if (name.startsWith("tables/")) { const t = text(name); if (t && t.name) { if (t.part) parts.push(t); else pack.tables[t.name] = t; } }
   // A long table is in the pack in parts (Pack.AddTable): the rest of its rows are joined to the first. Until 2027-01-01 the last part stood for the whole table.
@@ -2136,7 +2137,7 @@ function load(pack, keep, moved) {
   const selNames = keep && !still ? [...sel].map(objOf).filter(Boolean).map(o => o.type + ":" + o.name) : [], selJNames = keep && !still ? [...selJ] : [];
   if (window.cpmLive) pack = engineWith(pack, keep);
   if (!window.cpmLive && pack && pack.rawPack) pack = pack.rawPack;
-  if (!window.cpmLive && dispU && pack && pack.manifest && pack.manifest.units) pack = Object.assign({}, pack, {rawPack: pack, tables: convertTables(pack.tables || {}, pack.manifest.units, dispU)});
+  if (!window.cpmLive && dispU && pack && pack.manifest && pack.manifest.units) pack = Object.assign({}, pack, {rawPack: pack, tables: convertTables(pack.tables || {}, pack.manifest.units, dispU), details: pack.details && convertTables(pack.details, pack.manifest.units, dispU)});
   P = pack; P.comments = P.comments || []; P.tables = P.tables || {};
   const m = P.model, man = P.manifest || {};
   // In the Modeler the model is made for one program, chosen at New Model (Ahmed 2026-11-26): the page offers what it has.
@@ -2764,14 +2765,19 @@ function sapConcreteLabels(it, show, labels, said, bad) {
   return bad && !(column && it.rows.every(r => sapEuler(sapErr({...it, rows: [r]})))) ? 2 : column ? big(it.rows, ["PMMRatio"]) ?? 0.95 : -1;
 }
 // A right click on a designed member: "Steel Stress Check Information (AISC 360-16)", "Concrete Beam Design Information (ACI 318-19)" and the column's, with their list and
-// the sheets behind their buttons (SAP2000 26.3, pictures of 2026-12-31 and 2027-01-01). SAP2000 lists every combination at every station there; its tables hold the
-// governing one, so that is what the list has, and a value no table gives stands as "-" on the sheet: nothing is worked out here.
+// the sheets behind their buttons (SAP2000 26.3, pictures of 2026-12-31 and 2027-01-01). SAP2000 lists every combination at every station there, and so does a concrete
+// column's list after a Run; its tables hold the governing one, so that is what the others have, and a value no table gives stands as "-" on the sheet: nothing is worked out here.
 const sapVal = v => v === undefined || v === null || v === "" ? "-" : !isNum(v) ? String(v) : (x => x === 0 ? "0." : Math.abs(x) < 1e-3 ? x.toExponential(3).toUpperCase().replace(/E([+-])(\d)$/, "E$10$2") : Math.abs(x) >= 1e9 ? x.toExponential(3).toUpperCase() : (t => t.includes(".") ? t : t + ".")(String(+x.toFixed(3))))(+v);
+// A concrete column's rows of every design combination, as the Run had SAP2000 design them one at a time (SapColumnCombos; error 39, 2027-01-02); null without them.
+function sapEachCombo(it) {
+  const t = it.fam === "concrete" && P && P.details && Object.values(P.details).find(t => /column summary data/i.test(t.name)); if (!t) return null;
+  const f = t.fields.findIndex(x => norm(x) === "frame"), name = shortName(it.label), rows = t.rows.filter(r => shortName(r[f]) === name).map(r => ({fields: t.fields, raw: r})); return rows.length ? rows : null;
+}
 function sapDesignInfo(o) {
   const it = o && o.type === "f" && designOf(o).find(x => x.fam === res.dfam && frameFam(x.fam)) || o && designOf(o).find(x => x.fam === "concrete" && res.dfam === "concrete"); if (!it) return false;
   const fam = design.find(f => f.key === it.fam), code = designCode(fam), steel = it.fam !== "concrete", val = (r, ...names) => { for (const n of names) { const i = r.fields.findIndex(f => norm(f) === n); if (i >= 0 && String(r.raw[i] ?? "") !== "") return String(r.raw[i]); } return ""; };
   const first = (...n) => { for (const r of it.rows) { const v = val(r, ...n); if (v) return v; } return ""; }, type = first("designtype"), beam = it.rows.some(r => val(r, "ftoparea", "fbotarea", "astop")) || !it.rows.some(r => val(r, "pmmarea", "pmmratio")) && (/beam/i.test(type) || !type && o.kind === "beam"), at = r => val(r, "location", "station");
-  const fixed = (v, n) => String(v).slice(0, n).padStart(n), rows = it.rows.filter(r => steel ? val(r, "combo") : val(r, "pmmarea", "ftoparea", "fbotarea", "vrebar", "vmajrebar", "pmmratio")), pmm = it.rows.filter(r => val(r, "pratio", "mmajratio") && val(r, "combo")), list = steel && pmm.length ? pmm : rows;
+  const fixed = (v, n) => String(v).slice(0, n).padStart(n), every = beam ? null : sapEachCombo(it), rows = (every || it.rows).filter(r => steel ? val(r, "combo") : val(r, "pmmarea", "ftoparea", "fbotarea", "vrebar", "vmajrebar", "pmmratio")), pmm = it.rows.filter(r => val(r, "pratio", "mmajratio") && val(r, "combo")), list = steel && pmm.length ? pmm : rows;
   const shears = it.rows.find(r => val(r, "vmajorratio", "vmajratio")), head = steel ? ["COMBO     STATION /----MOMENT INTERACTION CHECK-----//-MAJ-SHR---MIN-SHR-/", "ID            LOC   RATIO   =    AXL + B-MAJ + B-MIN     RATIO     RATIO"] : beam ? ["COMBO     STATION        TOP     BOTTOM      SHEAR", "ID            LOC      STEEL      STEEL      STEEL"] : ["COMBO     STATION  LONGITUDINAL   MAJOR SHEAR   MINOR SHEAR", "ID            LOC REINFORCEMENT REINFORCEMENT REINFORCEMENT"];
   const line = r => { const c = (val(r, "combo", "pmmcombo", "ftopcombo", "vmajcombo", "vcombo") || "").slice(0, 9).padEnd(9) + fixed(sapVal(at(r)), 8);
     if (steel) { const err = sapErr({...it, rows: [r]}), axial = +val(r, "pr", "p", "pu"); if (err && !/^section overstressed/i.test(err)) return c + " " + err; return c + fixed(sapVal(val(r, "totalratio", "ratio")), 8) + (axial > 0 ? "(T)" : "(C)") + " = " + fixed(sapVal(val(r, "pratio")), 7) + " +" + fixed(sapVal(val(r, "mmajratio")), 6) + " +" + fixed(sapVal(val(r, "mminratio")), 6) + fixed(sapVal(shears && val(shears, "vmajorratio", "vmajratio")), 10) + fixed(sapVal(shears && val(shears, "vminorratio", "vminratio")), 10); }
@@ -2784,11 +2790,11 @@ function sapDesignInfo(o) {
       <fieldset style="text-align:center"><legend>Display Details for Selected Item</legend><div style="display:grid;grid-template-columns:repeat(${Math.min(3, sheets.length)},auto);gap:5px;justify-content:center">${sheets.map(([l, w], i) => `<button type="button" data-sh="${i}" ${w === null ? 'disabled title="These results have no interaction surface of this section"' : ""}>${l}</button>`).join("")}</div></fieldset>
       <fieldset style="text-align:center"><legend>Display Complete Details</legend><button type="button" id="siT">Tabular Data</button></fieldset></div>
     <div style="display:flex;gap:16px;margin-top:10px;align-items:center" class="kv"><label><input type="radio" checked disabled> Strength</label><label><input type="radio" disabled> Deflection</label><div id="siW" style="position:absolute;right:14px;bottom:8px;width:150px;text-align:center;color:#000">Stylesheet: Default<br><button type="button" id="siF" style="margin-top:3px">Table Format File</button></div></div>`, [["OK"], ["Cancel"]], {width: steel || !beam ? 600 : 580, float: true});
-  const L = q(d, "#siL"); let most = 0; list.forEach((r, i) => { const n = x => Math.max(...["totalratio", "ratio", "pmmarea", "ftoparea", "fbotarea"].map(k => +val(x, k) || 0)); if (n(r) > n(list[most])) most = i; }); L.value = String(most);
+  const L = q(d, "#siL"); let most = 0; list.forEach((r, i) => { const n = x => Math.max(...["totalratio", "ratio", "pmmarea", "ftoparea", "fbotarea"].map(k => +val(x, k) || 0)); if (n(r) > n(list[most]) || every && n(r) === n(list[most])) most = i; }); L.value = String(most); // of equal ones SAP2000 opens on the last
   const open = i => sheets[i][1] === "Interaction" ? sapInteraction(sec, code, list[+L.value || 0], val) : sapDesignSheet(it, o, list[+L.value || 0], sheets[i][1], {code, beam, steel, sec, val, first, type, shears}); d.querySelectorAll("[data-sh]").forEach(b => { b.onclick = () => open(+b.dataset.sh); }); if (steel) L.ondblclick = () => open(0);
   d.append(q(d, "#siW")); d.querySelector("#siF").onclick = () => hmSay("The data is shown in the default format; another table format file is used by SAP2000 only.");
   q(d, "#siO").onclick = () => { sel.clear(); selJ.clear(); sel.add(o.id); selChanged(); d.close(); act("m:over:" + ({coldformed: "cold_formed"}[it.fam] || it.fam)); };
-  q(d, "#siT").onclick = () => dialog(`${word} Data\u00a0 ${code}`, `<div style="max-height:60vh;overflow:auto">${designHtml(o)}</div>`, [["OK"]], {width: 760});
+  q(d, "#siT").onclick = () => dialog(`${word} Data\u00a0 ${code}`, `<div style="max-height:60vh;overflow:auto">${every ? `<table class="grid"><tr>${every[0].fields.map(f => `<th>${esc(f)}</th>`).join("")}</tr>${every.map(r => `<tr>${r.raw.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>` : designHtml(o)}</div>`, [["OK"]], {width: every ? 1000 : 760});
   return true;
 }
 // The same in ETABS and SAFE: "Concrete Column Design Information (ACI 318-19)", with Story, Column and Section Name, the list, Overwrites, Interaction and Details (ETABS 23.2's
@@ -11454,7 +11460,7 @@ async function rwFromFile(file) {
     let took = read.filter(t => t.rows.length && rwResult(t)).map(rwNamed).map(t => rwnInUnits(t, u)); if (!took.length) return hmSay(`${file.name} has no result tables${read.length ? ` (${read.length} tables of the model itself)` : ""}. Tick tables under ANALYSIS RESULTS or DESIGN RESULTS in the program's Show Tables, then export them.`, true);
     if (cu && cu.length > 1 && !took.some(t => (t.units || []).some(Boolean))) { const m = convertTables(Object.fromEntries(took.map(t => [t.name, t])), {force: cu[0], length: cu[1]}, u); took = Object.values(m); }
     const got = Object.fromEntries(took.map(t => [t.name, {name: t.name, fields: t.fields, rows: t.rows, from: "file", file: file.name}]));
-    if (window.cpmLive) { const had = engine.res; engine.res = {...(had || {}), manifest: {...((had && had.manifest) || {}), units: u}, tables: {...((had && (had.manifest || {}).units ? convertTables(had.tables || {}, had.manifest.units, u) : had && had.tables) || {}), ...got}}; engine.from = file.name; load(engine.base || P, true); }
+    if (window.cpmLive) { const had = engine.res; engine.res = {...(had || {}), manifest: {...((had && had.manifest) || {}), units: u}, tables: {...((had && (had.manifest || {}).units ? convertTables(had.tables || {}, had.manifest.units, u) : had && had.tables) || {}), ...got}, details: had && had.details && (had.manifest || {}).units ? convertTables(had.details, had.manifest.units, u) : had && had.details}; engine.from = file.name; load(engine.base || P, true); }
     else { const base = P.rawPack || P; base.tables = {...(base.tables || {}), ...got}; load(base, true); }
     if (typeof buildTree === "function") buildTree(); syncTools(); draw();
     hmSay(`${took.length} result table${took.length === 1 ? "" : "s"} of ${file.name} ${took.length === 1 ? "is" : "are"} shown on the model: ${took.slice(0, 6).map(t => t.name).join(", ")}${took.length > 6 ? "..." : ""}.`);

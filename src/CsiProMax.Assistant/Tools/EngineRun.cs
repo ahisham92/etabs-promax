@@ -1051,6 +1051,24 @@ public static class EngineRun
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
+            // Every combination of the concrete columns' design information, as SAP2000's form lists them (error 39, Ahmed 2027-01-02): designed one at a time in the run copy, so
+            // after all else is read and saved. The results are shown meanwhile; a large model's were shown before.
+            if (surfaces && !_cancel && !CheckLoss && window.Link.Tables().FirstOrDefault(t => !t.Empty && t.Name.StartsWith("Concrete Design", StringComparison.OrdinalIgnoreCase) && t.Name.Contains("Column Summary Data", StringComparison.OrdinalIgnoreCase)) is { } columns)
+                try
+                {
+                    if (built.Content["tables"] is JsonObject whole2 && whole2.Sum(t => (long)((t.Value?["rows"] as JsonArray)?.Count ?? 0)) < 200_000)
+                    {
+                        var now = (JsonObject)built.Content.DeepClone();
+                        lock (Gate) { _first = now; _more = null; }
+                    }
+                    Say("Reading the concrete columns' design for each combination; the results are shown");
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
+                    var said = new List<string>();
+                    if (Sap2000.SapColumnCombos.Read(window.Link, columns, TimeSpan.FromSeconds(60), keepOpen, () => _cancel, said) is { } details) built.Content["details"] = details;
+                    lock (Gate) Lines.AddRange(said);
+                    Trace(folder, $"the concrete columns' design for each combination: {clock.Elapsed.TotalSeconds:0.0} s. {string.Join(" ", said)}");
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The concrete columns' design for each combination could not be read, so their design information lists the governing ones: " + ex.Message); Trace(folder, Lines[^1]); }
             // Packed once, when everything is in it: packed before the checks too, S1's was made twice, about 12 s each (2027-01-02).
             built = built with { Zip = Pack.ZipOf(built.Content) };
             try { Packs.PackLife.Write(packFile, pageFile, built.Zip, built.Content); }

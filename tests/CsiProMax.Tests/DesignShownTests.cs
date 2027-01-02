@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
+using CsiProMax.Assistant.Etabs;
 
 /// <summary>
 /// What the viewer shows of each design, from rows with ETABS 23.2's own field keys (its list of tables, Ahmed's PC). Until
@@ -8,6 +10,7 @@ using System.Text.Json.Nodes;
 static class DesignShownTests
 {
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
+    static void Equal(string want, string got, string what) => Check(want == got, $"{what}: {got}, not {want}");
 
     /// <summary>The viewer's own functions, with a small model: beam B1, column C1, a pier P1 of one wall, all on Story1.</summary>
     static string Viewer(string html)
@@ -142,6 +145,33 @@ static class DesignShownTests
             finally { File.Delete(file); }
         });
 
+        // SAP2000 26.3's own tables of the model DM designed for each combination alone, and the numbers of its form's Tabular Data of columns 2 and 12 (error 39, 2027-01-02).
+        yield return ("design shown: every combination of a concrete column, designed one at a time, is the list SAP2000's own form has (error 39, 2027-01-02)", () =>
+        {
+            var lines = File.ReadAllLines(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/sap-column-each-combination.txt")).Select(l => l.Split('|')).ToList();
+            var sap = new ColumnSap(lines);
+            var said = new List<string>();
+            var key = new TableName("k", "Concrete Design 1 - Column Summary Data - ACI 318-19", false);
+            JsonObject? Read(bool restore = false) { said.Clear(); return CsiProMax.Assistant.Sap2000.SapColumnCombos.Read(sap, key, TimeSpan.FromMinutes(5), restore, () => false, said); }
+            var got = Read();
+            Check(got is not null, string.Join(" ", said));
+            var t = got!["Concrete Details 1 - Column Summary Data - ACI 318-19"]!;
+            var f = t["fields"]!.AsArray().Select(x => x!.ToString()).ToList();
+            var rows = t["rows"]!.AsArray().Select(r => r!.AsArray().Select(v => v!.ToString()).ToArray()).ToList();
+            string V(string[] r, string n) => r[f.IndexOf(n)];
+            string Mm(string v) => (double.Parse(v, CultureInfo.InvariantCulture) * 1e6).ToString("0", CultureInfo.InvariantCulture);
+            string Form(string frame) => string.Join(" ", rows.Where(r => V(r, "Frame") == frame).Select(r => $"{V(r, "PMMCombo")[4..]}:{Mm(V(r, "PMMArea"))}/{Mm(V(r, "VMajRebar"))}/{Mm(V(r, "VMinRebar"))}"));
+            Equal("1:1600/333/333 1:1600/333/333 1:1600/333/333 2:1600/333/333 2:1600/333/333 2:1600/333/333 3:1600/1533/1384 3:1600/608/459 3:2421/1533/1384 4:1600/1533/1384 4:1600/588/439 4:2896/1533/1384 5:1600/1355/1302 5:1600/494/442 5:2554/1355/1302 6:1600/1355/1302 6:1600/474/421 6:2665/1355/1302", Form("2"), "column 2");
+            Equal("1:1600/333/333 1:1600/333/333 1:1600/333/333 2:1600/333/333 2:1600/333/333 2:1600/333/333 3:1600/1533/1385 3:1600/607/459 3:2390/1533/1385 4:1600/1533/1385 4:1600/589/441 4:2766/1533/1385 5:1600/1355/1302 5:1600/493/441 5:2525/1355/1302 6:1600/1355/1302 6:1600/475/423 6:2569/1355/1302", Form("12"), "column 12");
+            Check(rows.Any(r => V(r, "VMajCombo") == "DCON3 (Sp)") && !rows.Any(r => r.Any(v => v.Contains('~'))) && said.Count == 0, "the combinations keep their own names");
+            // Left open after the Run: as it was before.
+            sap = new ColumnSap(lines); Read(restore: true);
+            Check(sap.Api.Auto && sap.Api.Made.Count == 0 && sap.Api.On.Count == 6 && sap.Api.Designed == 7, $"SAP2000 is left with its own combinations: {sap.Api.Auto} {sap.Api.Made.Count} {sap.Api.On.Count} {sap.Api.Designed}");
+            // A column whose largest rows are not the governing ones is not listed, and it is said.
+            sap = new ColumnSap([.. lines.Select(l => l[0] == "DCON4" && l[1] == "2" && l[6] == "3" ? [.. l[..8], "0.0027", .. l[9..]] : l)]); got = Read();
+            Check(got!.First().Value!["rows"]!.AsArray().All(r => r![0]!.ToString() == "12") && said is [var left] && left.Contains("1 concrete column (2)"), string.Join(" ", said));
+        });
+
         // Rows made up on SAP2000 26.3's own field names (its list of tables): no model of ours has had a designed beam, joint or shell in SAP2000.
         yield return ("design shown: SAP2000's beams, columns, joints, aluminum, cold formed frames, shells and deflection checks, by its own field keys (2026-12-30)", () =>
         {
@@ -190,5 +220,42 @@ static class DesignShownTests
             }
             finally { File.Delete(file); }
         });
+    }
+
+    sealed class ColumnSap(List<string[]> lines) : TesterBugTests.Forward(new MemoryEtabs())
+    {
+        public ColumnSapApi Api { get; } = new();
+        public override object? Raw(string what, Func<dynamic, object?> work) => work(new ColumnSapApi.Model(Api));
+        public override TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) =>
+            new(lines[0][1..], [.. lines.Where(l => l[0] == Api.Shown).Select(l => l[1..].Select(v => Api.Shown != "all" && v.StartsWith("DCON", StringComparison.Ordinal) ? "CPM~" + v : v).ToArray())]);
+    }
+}
+
+/// <summary>SAP2000 with its column table for the combinations it is told to design for, as the PC saw it: steel of an earlier design is kept unless its results are deleted.</summary>
+public sealed class ColumnSapApi
+{
+    public bool Auto { get; set; } = true;
+    public int Designed { get; set; }
+    public Dictionary<string, List<string>> Made { get; } = [];
+    public HashSet<string> On { get; } = ["DCON1", "DCON2", "DCON3", "DCON4", "DCON5", "DCON6"];
+    public string Shown { get; private set; } = "all"; bool _clean;
+    static string[] Own => ["DCON1", "DCON2", "DCON3", "DCON4", "DCON5", "DCON6"];
+    public sealed class Model(ColumnSapApi sap) { public Design DesignConcrete { get; } = new(sap); public Combo RespCombo { get; } = new(sap); }
+    public sealed class Combo(ColumnSapApi sap)
+    {
+        public int Add(string name, int type) { sap.Made[name] = []; return 0; }
+        public int Delete(string name) { sap.On.Remove(name); return sap.Made.Remove(name) ? 0 : 1; }
+        public int SetCaseList(string name, ref int kind, string item, double factor) { sap.Made[name].Add(item); return 0; }
+        public int GetTypeOAPI(string Name, ref int ComboType) { ComboType = 0; return 0; }
+        public int GetCaseList(string Name, ref int NumberItems, ref int[] CNameType, ref string[] CName, ref double[] SF) { NumberItems = 1; CNameType = [0]; CName = ["DEAD"]; SF = [1.4]; return 0; }
+    }
+    public sealed class Design(ColumnSapApi sap)
+    {
+        public int GetComboStrength(ref int n, ref string[] names) { names = [.. sap.On]; n = names.Length; return 0; }
+        public int GetComboAutoGenerate(ref bool on) { on = sap.Auto; return 0; }
+        public int SetComboAutoGenerate(bool on) { sap.Auto = on; return 0; }
+        public int SetComboStrength(string name, bool on) { if (!sap.Made.ContainsKey(name) && !(sap.Auto && Own.Contains(name))) { sap.On.Remove(name); return 1; } if (on) sap.On.Add(name); else sap.On.Remove(name); return 0; }
+        public int DeleteResults() { sap._clean = true; return 0; }
+        public int StartDesign() { sap.Designed++; if (sap._clean) sap.Shown = sap.On.Count == 1 ? sap.On.First()[4..] : "all"; sap._clean = false; return 0; }
     }
 }

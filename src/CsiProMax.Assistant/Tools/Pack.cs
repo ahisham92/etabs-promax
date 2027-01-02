@@ -617,6 +617,7 @@ public static class Pack
             if (content["checks"] is JsonObject checks) Add(zip, "checks.json", checks);
             if (content["instabilities"] is JsonObject found) Add(zip, "instabilities.json", found);
             if (content["surfaces"] is JsonObject surfaces) Add(zip, "surfaces.json", surfaces);
+            if (content["details"] is JsonObject details) Add(zip, "details.json", details);
             Add(zip, "comments.json", content["comments"] as JsonArray ?? []);
             var n = 0;
             foreach (var (_, table) in content["tables"] as JsonObject ?? []) AddTable(zip, $"tables/{++n:000}", table!.AsObject());
@@ -1151,6 +1152,7 @@ public static class Pack
         };
         if (Text("instabilities.json") is { } found) content["instabilities"] = found;
         if (Text("surfaces.json") is { } surfaces) content["surfaces"] = surfaces;
+        if (Text("details.json") is { } details) content["details"] = details;
         var tables = new JsonObject();
         var parts = new List<JsonObject>();
         foreach (var entry in zip.Entries.Where(en => en.FullName.StartsWith("tables/", StringComparison.Ordinal)).OrderBy(en => en.FullName, StringComparer.Ordinal))
