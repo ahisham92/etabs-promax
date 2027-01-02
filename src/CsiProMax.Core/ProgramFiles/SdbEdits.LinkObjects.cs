@@ -228,7 +228,8 @@ public sealed partial class SdbEdits
     /// as table rows.</summary>
     public static bool IsPlainLink(Value link)
     {
-        if (link.Class != "S_NLLINKOBJECTS" || link.Format != 3 || link.Items is not { Count: > 16 } f) return false;
+        var format = link.FileFormat ?? link.Format;
+        if (link.Class != "S_NLLINKOBJECTS" || format is not (2 or 3) || link.Items is not { Count: > 16 } f) return false;
         if (f[2].Items is not [{ Number: > 0 }, { Number: > 0 }, { Number: 0 }]) return false;
         var copy = Clone(link);
         var seed = RecordReaderSeed();
@@ -241,6 +242,14 @@ public sealed partial class SdbEdits
         // The analysis leaves each link its number there, 1, 2, 3, ... (CK-run of CK-all, 2026-12-31; J3 of refusals-sap, 2027-01-01): the same link,
         // and no reason to leave it out of the tables. Only the 1 was known before, so a model that had run lost its second link and the rest.
         if (copy.Items[^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } run) run.Bytes.AsSpan(LinkAnalysed, 4).Clear();
+        // SAP2000 up to 26.2 writes format 2, without the last 8 bytes.
+        if (format == 2 && copy.Items![^1] is { Kind: RecordLayouts.Kind.Raw, Bytes.Length: 53 } older)
+        {
+            var bytes = (byte[])older.Bytes.Clone();
+            seed.Items![^1].Bytes.AsSpan(45).CopyTo(bytes.AsSpan(45));
+            copy.Items[^1] = new Value { Kind = older.Kind, Name = older.Name, Bytes = bytes };
+            copy = new Value { Kind = copy.Kind, Name = copy.Name, Class = copy.Class, Format = 3, Items = copy.Items };
+        }
         using var a = new MemoryStream();
         using var b = new MemoryStream();
         RecordReader.Write(copy, a);

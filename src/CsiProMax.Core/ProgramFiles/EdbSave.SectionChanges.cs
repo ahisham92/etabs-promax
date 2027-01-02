@@ -90,7 +90,7 @@ public static partial class EdbSave
             kind |= composites.Contains(f);
             // A drawn section with other shapes in it: drawn anew in the old one's place (2026-12-30).
             kind |= !safe && f.Shape == "SD Section" && old.Shape == f.Shape && SdDrawnShapes(now, f, out _) is not null && !SectionDesigner.Lines(was, f.Name).Select(l => string.Join(" ", l)).SequenceEqual(SectionDesigner.Lines(now, f.Name).Select(l => string.Join(" ", l)));
-            if (!kind && SectionLine(f) == SectionLine(old) || !kind && f.Shape == old.Shape && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
+            if (!kind && SectionLine(f) == SectionLine(old) || !kind && f.Shape == old.Shape && f.Material is { Length: > 0 } && SectionLine(f).Replace(f.Material, old.Material, StringComparison.Ordinal) == SectionLine(old)) continue;
             if (!kind && f.Shape == "SD Section" && old.Shape == "SD Section") continue;
             var passing = EdbEdits.Passing(f.Name);
             now.FrameSections[now.FrameSections.IndexOf(f)] = old;

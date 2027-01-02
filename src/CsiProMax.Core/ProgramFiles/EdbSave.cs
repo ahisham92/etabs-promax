@@ -1318,7 +1318,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^label [^ ]+ for area [^ ]+ on |^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^area .+: no opening any more$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^label [^ ]+ for area [^ ]+ on |^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
         // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
         + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
@@ -1327,7 +1327,7 @@ public static partial class EdbSave
          // A grid line moved, or its bubble's side and the line shown or hidden: the places in its record a new grid line's go
          // to, which SAFE keeps as ETABS does. No save of SAFE shows either changed.
          + @"|^move grid line |^grid line .+: bubble "
-        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: load size |^area .+ at .+: slab design overwrites, |^SAFE section |^frame section .+: (size|material) "
+        + @"|^project information |^comments and log$|^load case order |^(add|delete) dimension line |^joint .+: (load size|include in analysis mesh) |^area .+ at .+: slab design overwrites, |^SAFE section |^frame section .+: (size|material) "
         // The values of SAFE's own forms whose place is found from the nearest evidence (EdbSafeValues, 2026-12-23).
         + @"|^(point|line|area) spring .+: |^slab property .+: orthotropic |^load case .+: (floor cracking analysis$|Load Case Data, )|^beam .+: design overwrites, cover from the preferences$|^active degrees of freedom "
         // The run record's and the dimension record's items (EdbEdits.RunOptions.cs), rebar and tendon sizes changed, a strip moved.
@@ -1342,7 +1342,7 @@ public static partial class EdbSave
         + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
-        + @"|^frame .+: (auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        + @"|^frame .+: (nonprismatic parameters |auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         // Shell uniform load sets, grid systems with their place, and reference points and planes: SAFE's own forms have each
         // (Ehab's SAFE 20.1 pictures), and its records are ETABS's class and format (every-button run, Ahmed 2026-12-30).
         + @"|^(add )?shell uniform load set |^area .+: load set |^add (a |cartesian |cylindrical )?grid system |^grid system .+: (origin |stories )|^delete grid system |^(add|delete) (reference (plane|point)|general grid line) "
@@ -2625,10 +2625,15 @@ public static partial class EdbSave
                 // SAFE 20.1's always so, which keeps its loads.
                 // A wall too: AS1b's W7 (2026-12-23).
                 else if (fl is { Kind: AreaKind.Floor or AreaKind.Wall } && others == 1 && (fl.Kind == AreaKind.Wall || sharedPoints.Count > 0 || names.Safe20 || !bare)) { var olab = a.Label; Do($"{label}: made an opening", e => e.FloorToOpeningInPlace(unique, olab)); }
+                // An area with no section the file has (an opening made an area again, or one drawn so): its own record only says it is an opening.
+                else if (fl is { Kind: AreaKind.Null }) Do($"{label}: made an opening", e => e.NullAreaToOpening(unique));
                 else No($"{label}: made an opening ({(fl?.Kind == AreaKind.Floor ? sharedPoints.Count > 0 ? "its corners are other objects' too" : "not a flat four-corner floor of one story" : $"a {fl?.Kind}")})");
                 continue;
             }
-            if (a.Section != old.Section && a.Section is { Length: > 0 } section) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
+            // An opening made a floor or wall again: an area with no section on the same bay, given its section below if it has one.
+            var closed = SlabDefs.IsOpening(old) && !SlabDefs.IsOpening(a);
+            if (closed) Do($"{label}: no opening any more", e => e.OpeningToNullArea(unique));
+            if (a.Section != old.Section && a.Section is { Length: > 0 } section && !(closed && section == "None")) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
             if (a.Diaphragm != old.Diaphragm)
             {
                 if (a.Diaphragm is { Length: > 0 } d) Late($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
@@ -2660,6 +2665,7 @@ public static partial class EdbSave
             var isWall = now.Areas.Find(x => x.Label == a.Label)?.Kind == AreaKind.Wall;
             AreaWordSteps(label, unique, isWall, old.Extra, a.Extra, Do, Late, No, EdbModel.IsRigidMesh(a));
             string[] areaHandled = isWall ? [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"] : [.. AreaWordsWritten, .. AreaModifierKeys, "ANG", "SPRINGPROP"];
+            if (closed) areaHandled = [.. areaHandled, "OPENING"];
             if (!SameRest(old.Extra, a.Extra, "PIER", areaHandled)) No($"{label}: other assignments ({Rest(a.Extra, "PIER", areaHandled)})");
         }
 
@@ -3074,6 +3080,20 @@ public static partial class EdbSave
             }
         }
 
+        // Panel zone properties, by name (forms-054, 2027-01-02).
+        {
+            var (wasZones, nowZones) = (PanelZoneDefs.Of(was), PanelZoneDefs.Of(now));
+            static string Words(Dictionary<string, string> d) => string.Join(" ", d.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Key + " " + kv.Value));
+            foreach (var (name, words) in nowZones)
+            {
+                var old = wasZones.Find(z => z.Name == name).Words;
+                if (old is not null && Words(old) == Words(words)) continue;
+                if (PanelZoneDefs.Row(name, words) is { } row) Do($"{(old is null ? "add" : "change")} panel zone property {name}", e => e.SetPanelZone(name, row, PanelZoneDefs.NonlinearRows(name, words)));
+                else No($"panel zone property {name}");
+            }
+            foreach (var (name, _) in wasZones.Where(z => !nowZones.Exists(n => n.Name == z.Name))) Do($"delete panel zone property {name}", e => e.DeletePanelZone(name));
+        }
+
         // Walking vibrations, table sets and the auto construction case, by name, as ETABS 23.2 saved H17-H19 (batch H).
         {
             List<List<string>> Ordered(StructuralModel m, params string[] keys) =>
@@ -3097,13 +3117,14 @@ public static partial class EdbSave
                 var w = main.Count == 1 ? Pairs(main[0], 2) : null;
                 double Num(string k) => w is not null && w.TryGetValue(k, out var v) && E2kText.TryNumber(v, out var x) ? x : double.NaN;
                 string[] known = ["STORY", "USERMODALCASE", "RITZMODESPERSTEP", "MODALDAMPING", "PERSONWEIGHT", "PEAKLOADFACTOR", "WALKINGFREQUENCY", "FORWARDSPEED", "DURATIONOFIMPACT", "PEAKACCELTHRESHHOLDOPTION", "PEAKACCELTHRESHHOLD"];
-                if (w is null || w.Keys.Any(k => !known.Contains(k)) || !w.ContainsKey("STORY") || w.ContainsKey("RITZMODESPERSTEP") && Num("RITZMODESPERSTEP") != 2
+                if (w is null || w.Keys.Any(k => !known.Contains(k)) || !w.ContainsKey("STORY") || w.ContainsKey("RITZMODESPERSTEP") && !(Num("RITZMODESPERSTEP") is >= 1 and <= 1000 and var modes && modes == Math.Floor(modes))
                     || points.Count != lines.Count - 1 || points.Any(p => double.IsNaN(p.X + p.Y)) || new[] { "MODALDAMPING", "PERSONWEIGHT", "PEAKLOADFACTOR", "WALKINGFREQUENCY", "FORWARDSPEED", "DURATIONOFIMPACT" }.Any(k => double.IsNaN(Num(k))))
                 { No($"walking vibration {name}"); continue; }
                 var option = w.GetValueOrDefault("PEAKACCELTHRESHHOLDOPTION") ?? "Office";
                 var (story, modal, threshold) = (w["STORY"], w.GetValueOrDefault("USERMODALCASE"), option == "User" ? Num("PEAKACCELTHRESHHOLD") : 0);
+                var ritz = w.ContainsKey("RITZMODESPERSTEP") ? (int)Num("RITZMODESPERSTEP") : 2;
                 var (damping, weight, factor, frequency, speed, duration) = (Num("MODALDAMPING"), Num("PERSONWEIGHT"), Num("PEAKLOADFACTOR"), Num("WALKINGFREQUENCY"), Num("FORWARDSPEED"), Num("DURATIONOFIMPACT"));
-                void Add(EdbEdits e) => e.AddWalkingVibration(name, story, modal, damping, weight, factor, frequency, speed, duration, option, threshold, points);
+                void Add(EdbEdits e) => e.AddWalkingVibration(name, story, modal, damping, weight, factor, frequency, speed, duration, option, threshold, points, ritz);
                 Do($"{(old is null ? "add" : "change")} walking vibration {name}", old is null ? Add : e => e.ChangeNamed(EdbEdits.NamedKind.WalkingVibration, name, Add));
             }
             foreach (var name in wasWalk.Keys.Where(k => !nowWalk.ContainsKey(k))) Do($"delete walking vibration {name}", e => e.DeleteNamed(EdbEdits.NamedKind.WalkingVibration, name));
@@ -3573,7 +3594,7 @@ public static partial class EdbSave
         ColumnBarPlan(was, now, names, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 
         // Everything else the two models hold, compared as text: any other difference is named.
-        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
+        var covered = new HashSet<string>(StringComparer.Ordinal) { "FUNCTION", "PANELZONE", "SECTIONCUT", "FLOORVIBRATIONEXCITATIONSET", "PERFORMANCECHECKNEW", "PERFORMANCECHECKNEWDEMANDSET", "PERFORMANCECHECKNEWDEMANDSETLOAD", "STEELPREFERENCE", "WALKINGVIBRATION", "WALKINGVIBRATIONPOINT", "DBTABLESET", "DBTABLESETTABLEKEY", "DBTABLESETLOADPATTERN", "DBTABLESETLOADCASE", "DBTABLESETCOMBO", "AUTOCONSTRUCTIONCASE", "REBARDEFINITION", "TENDONSECTION", "TENDON", "TENDONHL", "TENDONSP", "TENDONVP", "TENDONASSIGN", "TENDONLOAD", "LINKPROP", "LOADPATTERN", "COMBO", "LINEASSIGN", "AREAASSIGN", "POINTASSIGN", "LINELOAD", "SHELLUNIFORMLOAD", "SHELLUNIFORMLOADSET", "AREALOAD", "POINTLOAD",
             "MATERIAL", "FRAMESECTION", "BUILTUPISECTION", "CASTELLATEDSECTION", "CELLULARSECTION", "CUSTOMSTEELJOIST", "JOISTSECTION", "BRBSECTION", "CONCRETESECTION", "SHELLPROP", "STORY", "LOADCASE", "LINE", "AREA", "POINT", "GRID", "GENGRID", "GRIDSYSTEM", "PDELTA", "MASSSOURCE", "MASSSOURCELOAD" };
         // Developed elevations, dimension lines, reference geometry and link objects: written or named by their plan (Ehab 2026-12-07).
         // A link's ends: joints the file has, or ones this save adds, as a strip's (tonight's E2, 2026-12-14).

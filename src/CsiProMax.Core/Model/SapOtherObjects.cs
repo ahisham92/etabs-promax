@@ -364,6 +364,24 @@ public static class SapOtherObjects
         return name;
     }
 
+    /// <summary>Many solids at once, numbered on from the model's own (a template's hundreds: one Draw each reads them all again).
+    /// Each is its 8 corners in SAP2000's order.</summary>
+    internal static void AddSolids(StructuralModel m, IReadOnlyList<double[][]> solids, string property)
+    {
+        var n = Kept(m, Connectivity("solid")).Select(r => int.TryParse(r.GetValueOrDefault("Solid"), NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : 0).DefaultIfEmpty(0).Max();
+        m.Kept ??= new(StringComparer.OrdinalIgnoreCase);
+        List<Dictionary<string, string>> Of(string table) => m.Kept!.TryGetValue(KeptKey(table), out var rows) ? rows : m.Kept[KeptKey(table)] = [];
+        var (join, assign) = (Of(Connectivity("solid")), Of("SOLID PROPERTY ASSIGNMENTS"));
+        foreach (var s in solids)
+        {
+            var name = (++n).ToString(CultureInfo.InvariantCulture);
+            var row = new Dictionary<string, string>(StringComparer.Ordinal) { ["Solid"] = name };
+            for (var i = 0; i < 8; i++) row["Joint" + (i + 1).ToString(CultureInfo.InvariantCulture)] = Placeholder(s[i]);
+            join.Add(row);
+            assign.Add(new(StringComparer.Ordinal) { ["Solid"] = name, ["SolidProp"] = property });
+        }
+    }
+
     /// <summary>
     /// SAP2000's Edit > Extrude > Extrude Areas to Solids, its Linear tab: a four-sided area's corners moved by (dx, dy, dz)
     /// <paramref name="number"/> times, one solid per step. Answers each solid's 8 corners in SAP2000's order (corner =

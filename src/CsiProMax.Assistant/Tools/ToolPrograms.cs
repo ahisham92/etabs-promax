@@ -262,6 +262,7 @@ public static class ToolPrograms
         new("add_template", "kind", "sap_shells", [Sap]),
         new("add_template", "kind", "sap_staircases", [Sap]),
         new("add_template", "kind", "sap_storage", [Sap]),
+        new("add_template", "kind", "sap_solid_models", [Sap]),
         new("new_model", "template", "steel_deck", [Etabs, Safe]),
         new("new_model", "start_from", null, [Sap]),
         new("assign_frame_data", "spring", null, [Etabs, Safe]),

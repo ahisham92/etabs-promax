@@ -1420,6 +1420,14 @@ public static partial class SdbSave
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
         Plain(file);
         Plain(engine);
+        // SAP2000 before 23 keeps no acceptance criteria with a material: the ones a new material starts with say nothing there (22.1, 2027-01-02).
+        const string acceptance = "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA";
+        if (!file.ContainsKey(acceptance) && file.ContainsKey("MATERIAL PROPERTIES 01 - GENERAL") && engine.TryGetValue(acceptance, out var limits))
+        {
+            bool Start(Dictionary<string, string> r, params double[] of) => new[] { "IOTens", "LSTens", "CPTens", "IOComp", "LSComp", "CPComp" }.Zip(of).All(x => Math.Abs(Math.Abs(D(r, x.First)) - x.Second) < 1e-12);
+            limits = [.. limits.Where(r => !Start(r, 0.01, 0.02, 0.05, 0.005, 0.01, 0.02) && !Start(r, 0.01, 0.02, 0.05, 0.003, 0.006, 0.015))];
+            if (limits.Count > 0) engine[acceptance] = limits; else engine.Remove(acceptance);
+        }
         // A link's or a frame's load says of each of its six parts whether it is there, as SAP2000's export does (C2f).
         foreach (var (table, on6, names) in new[] { ("LINK LOADS - DEFORMATION", "Link", SdbEdits.DeformationNames), ("LINK LOADS - TARGET FORCE", "Link", SdbEdits.TargetForceNames),
             ("FRAME LOADS - DEFORMATION", "Frame", SdbEdits.DeformationNames), ("FRAME LOADS - TARGET FORCE", "Frame", SdbEdits.TargetForceNames) })
@@ -3960,8 +3968,11 @@ public static partial class SdbSave
                 if (spare) e.WithSpareShell(t, Add); else Add();
                 // Its reinforcement for concrete shell design and its time-dependent size (2026-12-30).
                 // Twice: a cover and a user's own size have a place in the row only once the choice before them is in.
+                // One the Engine gives none has None and Default, whatever the section it is a copy of has (2513, a wall in CSI's own example, 2027-01-02).
+                const string design = "AREA SECTION PROPERTY DESIGN PARAMETERS";
+                var wanted = now.GetValueOrDefault(design)?.Exists(x => S(x, "Section") == name) == true ? now : new(now, now.Comparer) { [design] = [new(StringComparer.OrdinalIgnoreCase) { ["Section"] = name, ["RebarMat"] = "None", ["RebarOpt"] = "Default" }] };
                 for (var pass = 0; pass < 2; pass++)
-                    FillNew(e, now, name, "Section", t => t.ToUpperInvariant() is "AREA SECTION PROPERTY DESIGN PARAMETERS" or "AREA SECTION PROPERTY - TIME DEPENDENT", k => k is not ("Section" or "GUID"));
+                    FillNew(e, wanted, name, "Section", t => t.ToUpperInvariant() is "AREA SECTION PROPERTY DESIGN PARAMETERS" or "AREA SECTION PROPERTY - TIME DEPENDENT", k => k is not ("Section" or "GUID"));
                 AreaMods(e, name, r);
             });
         }
@@ -4594,6 +4605,24 @@ public static partial class SdbSave
             var b = T(now, "GRID LINES").Where(r => !newSystems.Contains(S(r, "CoordSys"))).GroupBy(Key).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
             // A system's bubble size and all-visible flag ride on its first line: compared without them.
             static string Line(Dictionary<string, string> r) => Row(r.Where(kv => kv.Key is not ("BubbleSize" or "AllVisible")).ToDictionary(kv => kv.Key, kv => kv.Value));
+            // A cylindrical GLOBAL (SAP2000's Solid Models arches, 2027-01-02): its lines, plan lines and elevations are made again when
+            // any of them, or its kind, is another.
+            if (new[] { a, b }.Any(t => t.Values.Any(DefineTables.IsGlobalRound)))
+            {
+                var (had, has) = (a.Where(kv => S(kv.Value, "CoordSys") == "GLOBAL").ToList(), b.Where(kv => S(kv.Value, "CoordSys") == "GLOBAL").ToList());
+                var alike = had.Count == has.Count && has.All(kv => a.TryGetValue(kv.Key, out var o) && Line(o) == Line(kv.Value));
+                foreach (var t in new[] { was, now }) foreach (var r in T(t, "COORDINATE SYSTEMS").Where(r => S(r, "Name") == "GLOBAL")) Handled("COORDINATE SYSTEMS", r);
+                if (!alike)
+                {
+                    foreach (var (k, r) in had) { a.Remove(k); Handled("GRID LINES", r); }
+                    foreach (var (k, r) in has) { b.Remove(k); Handled("GRID LINES", r); }
+                    var round = has.Exists(kv => DefineTables.IsGlobalRound(kv.Value));
+                    var lines = has.Select(kv => kv.Value).Select(r => new SdbEdits.SystemLine(S(r, "AxisDir") switch { "X" or "R" => 0, "Y" or "T" => 1, _ => 2 }, S(r, "GridID"), D(r, S(r, "AxisDir") == "T" ? "TAngle" : "XRYZCoord"), S(r, "LineType") is "" or "Primary",
+                        Color(S(r, "LineColor") is { Length: > 0 } c ? c : "Gray8Dark"), S(r, "Visible") != "No", S(r, "BubbleLoc") == "Start")).ToList();
+                    var size = has.Select(kv => S(kv.Value, "BubbleSize")).FirstOrDefault(v => v.Length > 0);
+                    Do($"the {lines.Count} grid lines of GLOBAL, {(round ? "cylindrical" : "Cartesian")}", e => { if (size is not null) e.SetGridBubbleSize("GLOBAL", double.Parse(size, CultureInfo.InvariantCulture)); e.GlobalGridLines(lines, round); });
+                }
+            }
             // A Z line at a new level, the rest of it the same (Define Stories in the Engine moves a story's level; SAP2000's
             // Grids form with Glue to Grid Lines off, sap-kind-fg F03): moved, not deleted and added.
             static string Moved(Dictionary<string, string> r) => Line(r.Where(kv => kv.Key != "XRYZCoord").ToDictionary(kv => kv.Key, kv => kv.Value));

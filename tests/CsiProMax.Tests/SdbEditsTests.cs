@@ -438,7 +438,13 @@ static class SdbEditsTests
             var col = List(Open(m.Write()), "FrameSections")[^1];
             Check(col.Field("Name")!.Text == "COL500" && col.Field("T3")!.Double == 0.5 && col.Field("J")!.Double == 0.008802083333333332 && col.Field("Color")!.Number == 255, "COL500");
             Check(col.Field("TimeDependent")!.Items![1].Double == 0.25, "notional size 0.25");
-            Refused(() => new SdbEdits(Open(Model())).AddFrameSection("W", "COL400", 0.3, 0.6), "wider", "a section wider than deep");
+            // Wider than deep: SAP2000 26.3's own section 2 deep and 2.5 wide (P14 and P15a to P15h, all 16 values to the bit, 2027-01-02).
+            var wide = SdbEdits.RectangleProperties(2, 2.5).ToDictionary(x => x.Field, x => x.Value);
+            Check(wide["J"] == 3.421354666666667 && wide["I33"] == 2.5 * 8 / 12 && wide["I22"] == 2 * 15.625 / 12, $"2 x 2.5: J {wide["J"]:R}");
+            m = Open(Model());
+            new SdbEdits(m).AddFrameSection("W", "COL400", 0.3, 0.6);
+            var w = List(Open(m.Write()), "FrameSections")[^1];
+            Check(w.Field("T3")!.Double == 0.3 && w.Field("T2")!.Double == 0.6 && w.Field("I22")!.Double > w.Field("I33")!.Double, "a section wider than deep");
         });
 
         yield return ("SDB edits: a load pattern brings its linear static case with its own place, and a line load is added from a file that has one", () =>
@@ -509,9 +515,10 @@ static class SdbEditsTests
         yield return ("SDB edits: other programs' files and other versions are refused", () =>
         {
             var m = Open(Model());
+            // 25.12: there is no file of that version. Those there is one of are saved in their own records since 2027-01-02.
             var data = (byte[])m.File.Data.Clone();
-            Encoding.ASCII.GetBytes("26.21".PadRight(16)).CopyTo(data, 35);
-            var older = new ProgramFile { Program = "SAP2000", Version = "26.3.0", Version2 = "26.21", Data = data };
+            Encoding.ASCII.GetBytes("25.12".PadRight(16)).CopyTo(data, 35);
+            var older = new ProgramFile { Program = "SAP2000", Version = "26.3.0", Version2 = "25.12", Data = data };
             Refused(() => new SdbEdits(ProgramModel.Open(ProgramFile.Read(older.Write()))), "26.22 only", "another format");
         });
 

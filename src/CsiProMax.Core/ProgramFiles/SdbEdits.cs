@@ -91,6 +91,8 @@ public sealed partial class SdbEdits
         Model = model;
         this.shapes = shapes;
         root = SapOlderRecords.Is(model.File.Program, model.Version) ? model.Raised() : model.Section(1);
+        // Until SAP2000 itself has opened a file saved this way, every change of an older one says so.
+        if (SapOlderRecords.Is(model.File.Program, model.Version)) NotProven($"kept in the file's own version, {SafeVersions.Name(model.File)}: SAP2000 has not opened a file the Engine changed in this version yet"); // SAP2000 itself
         // First of all, as every change of a section after this counts on them.
         if (mend) Mended = MendDesignSections();
     }
@@ -3571,7 +3573,7 @@ public sealed partial class SdbEdits
                 // Blocks with lists inside are read as raw ones: one of a fixed size, and one as long as its lists, which its maker fills.
                 Kind.RawWithLists => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] },
                 Kind.Block => new Value { Kind = Kind.Raw, Name = f.Name, Bytes = [] },
-                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table => new Value { Kind = f.Kind, Name = f.Name },
+                Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table or Kind.Present => new Value { Kind = f.Kind, Name = f.Name },
                 _ => throw NoTemplate($"a blank field of kind {f.Kind}"),
             });
         }

@@ -23,7 +23,7 @@ public sealed partial class EdbEdits
     /// <summary>A walking vibration definition (H17, H17b, H17c): story by its place from the top, a user modal case or
     /// the program's Ritz modes (2 a step, the only value saved), threshold User (4) with its value or Office (1).</summary>
     public void AddWalkingVibration(string name, string story, string? modalCase, double damping, double weight, double loadFactor, double frequency,
-        double speed, double duration, string thresholdOption, double threshold, IReadOnlyList<(double X, double Y)> points)
+        double speed, double duration, string thresholdOption, double threshold, IReadOnlyList<(double X, double Y)> points, int ritzModes = 2)
     {
         var items = Model.Section(LoadsSection).Items ?? throw NoTemplate("the load section");
         if (items.Count <= WalkingList || items[WalkingList].Kind != Kind.List) throw NoTemplate("the walking vibration list");
@@ -44,7 +44,8 @@ public sealed partial class EdbEdits
         f[4].Number = 65535; // Yellow, as ETABS gave H17 and H17b
         f[5].Number = 1;
         f[6].Number = place + 1;
-        f[7].Number = 2;
+        f[7].Number = ritzModes; // Ritz Modes per Step, the place the reader takes it from; ETABS's saves all held 2
+        if (modalCase is null && ritzModes != 2) NotProvenInEtabs($"{ritzModes} Ritz modes per step of walking vibration {name}");
         f[8].Items = points.Select(p => DoubleValue(p.X)).ToList();
         f[9].Items = points.Select(p => DoubleValue(p.Y)).ToList();
         SetDoubles(f, (10, weight), (11, loadFactor), (12, frequency), (13, speed), (14, duration), (16, option == 4 ? threshold : 0.5), (21, damping));
