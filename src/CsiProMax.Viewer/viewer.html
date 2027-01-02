@@ -12640,7 +12640,7 @@ const dialogs = {
   },
   about() {
     const man = (P && P.manifest) || {};
-    dialog("About " + $("app").textContent, `<p><b>${esc($("app").textContent)}</b></p><p class="kv" style="max-width:380px">Opens a CSI ProMax review pack with no CSI program on this computer. The model, the result tables and the design tables in a pack are the ones the CSI program produced; nothing is analysed here. Nothing is uploaded.</p>${P ? `<table class="list"><tr><td>Model</td><td>${esc(man.model || "")}</td></tr><tr><td>Program</td><td>${esc((man.program || "") + " " + (man.etabs || ""))}</td></tr><tr><td>Packed</td><td>${esc(man.created || "")}</td></tr><tr><td>By</td><td>${esc(man.by || "")}</td></tr></table>` : ""}`, [["OK"]], {width: 420});
+    dialog("About " + $("app").textContent, `<p><b>${esc($("app").textContent)}</b></p><p class="kv" style="max-width:380px">${window.cpmLive ? "Makes, opens and saves models of ETABS, SAP2000 and SAFE. The analysis and the design are the program's own. Nothing is uploaded." : "Opens a CSI ProMax review pack with no CSI program on this computer. The model, the result tables and the design tables in a pack are the ones the CSI program produced; nothing is analysed here. Nothing is uploaded."}</p>${P ? `<table class="list"><tr><td>Model</td><td>${esc(man.model || "")}</td></tr><tr><td>Program</td><td>${esc(window.cpmLive ? {etabs: "ETABS", sap2000: "SAP2000", safe: "SAFE"}[program] : (man.program || "") + " " + (man.etabs || ""))}</td></tr><tr><td>Packed</td><td>${esc(man.created || "")}</td></tr><tr><td>By</td><td>${esc(man.by || "")}</td></tr></table>` : ""}`, [["OK"]], {width: 420});
   },
 };
 // Each result form reads a first load case when none of its kind is read yet (resOpen).
@@ -15416,6 +15416,8 @@ function pdKind(names) {
 }
 async function hmPost(body) {
   if (program === "sap2000" && body.tool === "property_definitions" && ((body.args || {}).objects || []).length && !body.args.kind) { const k = pdKind(body.args.objects); if (k) body = {...body, args: {...body.args, kind: k}}; }
+  // New Labels' prefix and number for the frames and areas this command makes.
+  if (program === "sap2000" && body.tool && hm.sapLabels) { const l = Object.fromEntries(["frame", "area"].filter(k => (hm.sapLabels[k] || {}).set).map(k => [k, hm.sapLabels[k]])); if (Object.keys(l).length) body = {...body, labels: l}; }
   const r = await fetch("edit", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify(body), cache: "no-store"});
   if (!r.ok) return {ok: false, error: r.status === 404 ? "The Modeler is not answering. Is its window still open?" : "The Modeler refused the change (" + r.status + ")."};
   return r.json();
@@ -20284,8 +20286,8 @@ function sapSnap(key) {
   hmSay(`Snap to ${it[0]}: ${on ? "on" : "off"}.`);
 }
 // Draw > New Labels...: SAP2000's "New Label Initialization" form (picture 05b): Prefix, Next Number and Increment for
-// Joint, Frame/Cable, Area, Solid and Link. The Engine names the cables, solids and links it draws by them (as
-// prefix + number); its joints, frames and areas keep the Engine's own labels.
+// Joint, Frame/Cable, Area, Solid and Link. The Engine names what it draws by them (as prefix + number); only its joints
+// keep the Engine's own numbers.
 const sapLabelRows = [["joint", "Joint"], ["frame", "Frame/Cable"], ["area", "Area"], ["solid", "Solid"], ["link", "Link"]];
 function sapLabelsForm() {
   const L = hm.sapLabels || {}, row = ([k, label]) => { const v = L[k] || {}; return `<span>${label}</span><input data-k="${k}" data-f="prefix" value="${esc(v.prefix || "")}" style="width:80px"><input data-k="${k}" data-f="next" type="number" min="1" value="${v.next || 1}" style="width:80px"><input data-k="${k}" data-f="inc" type="number" min="1" value="${v.inc || 1}" style="width:80px">`; };
@@ -50509,9 +50511,10 @@ function sapDivideAreas() {
   sapEdGrey(d, "daO", {n: ["daN1", "daN2"], max: ["daM1", "daM2"], at: ["daG", "daF", "daJ"], frames: ["daX"], joints: ["daR"], gen: ["daS"]});
 }
 function sapDivideSolids() {
-  sapEdForm("Divide Selected Solids", `<fieldset><legend>Divide Parameters</legend>${[["2 and 4", 1], ["1 and 3", 2], ["5 and 6", 3]].map(([t, i]) => `<div style="display:grid;grid-template-columns:1fr 80px;gap:6px;margin:3px 0"><span>Number of Solids Between Faces ${t}</span><input id="dvS${i}" value="2"></div>`).join("")}</fieldset>`, d => {
+  sapEdForm("Divide Selected Solids", `<fieldset><legend>Divide Parameters</legend>${[["2 and 4", 1], ["1 and 3", 2], ["5 and 6", 3]].map(([t, i]) => `<div style="display:grid;grid-template-columns:1fr 80px;gap:6px;margin:3px 0"><span>Number of Solids Between Faces ${t}</span><input id="dvS${i}" value="2"></div>`).join("")}</fieldset>`, async (d, close) => {
     if (![1, 2, 3].map(i => fnum(d, "#dvS" + i)).every(n => Number.isInteger(n) && n >= 1)) { formError(d, "The numbers of solids are whole numbers from 1."); return; }
-    formError(d, "The Engine does not divide a solid yet (no save shows how SAP2000 numbers the new solids and joints), so nothing was divided.");
+    const names = sapXSelected("solid"); if (!names.length) { formError(d, "Select the solids first."); return; }
+    await eteApply(d, "divide_solids", {objects: names, between_2_and_4: fnum(d, "#dvS1"), between_1_and_3: fnum(d, "#dvS2"), between_5_and_6: fnum(d, "#dvS3")}, close, () => { sel.clear(); selChanged(); });
   }, 390, sapDivideSolids);
 }
 function sapExpandAreas() {
@@ -50535,12 +50538,13 @@ function sapMergeDuplicates() {
     <fieldset><legend>Other Assignments</legend>${sapEdOpt("mdK", "old", "Keep Assignments on Oldest Object", true)}${sapEdOpt("mdK", "new", "Keep Assignments on Most Recently Defined Object")}</fieldset>`, async (d, close) => {
     const at = o => (o.type === "f" ? [o.a, o.b] : o.pts || []).map(p => p.map(v => (+v).toFixed(4)).join(",")).sort().join("|"), groups = new Map(), keepNew = q(d, "[name=mdK]:checked").value === "new";
     for (const o of [...sel].map(objOf).filter(o => o && !o.other)) { const k = o.type + at(o); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
-    const gone = [...groups.values()].filter(g => g.length > 1).flatMap(g => { const s = g.slice().sort((a, b) => a.id - b.id); return keepNew ? s.slice(0, -1) : s.slice(1); });
-    if (!gone.length) { formError(d, "No two of the selected objects lie on the same points."); return; }
-    // Loads that would have to be added to the object that stays are not merged by the Engine: said, never dropped.
-    const loaded = gone.filter(o => loadTables(o.type === "f" ? "frame" : "shell").some(t => t.rows.some(r => r.some(c => String(c) === o.name || String(c) === o.name.replace(/@.*$/, "")))));
-    if (loaded.length) { formError(d, `${loaded.slice(0, 5).map(o => o.name).join(", ")} ${loaded.length === 1 ? "has" : "have"} loads, which the Engine does not add to the object that stays yet. Nothing was merged.`); return; }
-    await eteApply(d, "delete_objects", {frames: gone.filter(o => o.type === "f").map(o => o.name), areas: gone.filter(o => o.type === "a").map(o => o.name)}, close, () => { sel.clear(); selChanged(); });
+    const same = [...groups.values()].filter(g => g.length > 1).map(g => g.slice().sort((a, b) => keepNew ? b.id - a.id : a.id - b.id));
+    if (!same.length) { formError(d, "No two of the selected objects lie on the same points."); return; }
+    const on = [...d.querySelectorAll("[data-md]")].map(x => x.checked), of = t => same.filter(g => g[0].type === t).map(g => g.map(o => o.name));
+    const run = (t, merge) => eteApply(d, "merge_duplicates", {[t === "f" ? "frames" : "areas"]: of(t), merge}, false);
+    if (of("f").length && !await run("f", [on[2] && "point", on[3] && "distributed", on[4] && "mass"].filter(Boolean))) return;
+    if (of("a").length && !await run("a", on[5] ? ["mass"] : [])) return;
+    sel.clear(); selChanged(); if (close) d.close();
   }, 345, sapMergeDuplicates);
   q(d, "#mdA").onclick = () => { const b = [...d.querySelectorAll("[data-md]")], on = !b.every(x => x.checked); b.forEach(x => x.checked = on); };
 }

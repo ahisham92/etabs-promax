@@ -49,7 +49,7 @@ static class ToolProgramsTests
                 "auto_draw_cladding", "detailing_rules", "set_detailing_rules", "define_pdelta", "set_live_load_reduction", "define_spring", "add_dimension_lines", "delete_dimension_lines", "set_connection_preferences"];
             foreach (var t in etabsOnly) Check(!ToolPrograms.Has(ProgramOptions.Sap2000, t) && ToolPrograms.Has(ProgramOptions.Etabs, t), t + " is not hidden on SAP2000 only");
             foreach (var t in new[] { "define_constraint", "assign_joint_constraint", "define_lane", "define_vehicle", "define_vehicle_class", "define_moving_case",
-                "add_solids_between_areas", "convert_areas_to_solids", "extrude_areas_to_solids", "extrude_along_path", "switch_solid_faces", "set_cable_tendon_shape",
+                "add_solids_between_areas", "convert_areas_to_solids", "extrude_areas_to_solids", "extrude_along_path", "switch_solid_faces", "divide_solids", "merge_duplicates", "set_cable_tendon_shape",
                 "draw_sap_foundation", "sap_foundation_properties", "assign_sap_object_data" })
                 Check(!ToolPrograms.Has(ProgramOptions.Etabs, t) && ToolPrograms.Has(ProgramOptions.Sap2000, t), t + " is not SAP2000's own");
             // SAP2000 26.3 has curved frames and Quick Draw Area of its own (PC 2026-12-06): not hidden. Its links are drawn with

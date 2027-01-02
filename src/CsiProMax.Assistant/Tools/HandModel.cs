@@ -30,7 +30,11 @@ public static class HandModel
         if (link is not OfflineEtabs model)
             return Answer(false, "Modelling by hand is in the Modeler (no CSI program behind it). In ETABS, use ETABS's own commands.", null); // ETABS itself
         _of = model;
-        return Do(model, request);
+        (string, int, int)? Labels(string kind) => model.Model.Target == ProgramOptions.Sap2000 && request.TryGetProperty("labels", out var l) && l.ValueKind == JsonValueKind.Object && l.TryGetProperty(kind, out var k) && k.ValueKind == JsonValueKind.Object
+            ? (k.Text("prefix"), k.Whole("next", 1), k.Whole("inc", 1)) : null;
+        ModelEdit.NewLabels(Labels("frame"), Labels("area"));
+        try { return Do(model, request); }
+        finally { ModelEdit.NewLabels(null, null); }
     }
 
     /// <summary>
