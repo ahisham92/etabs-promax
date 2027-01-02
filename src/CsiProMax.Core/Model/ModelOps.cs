@@ -443,7 +443,7 @@ public static partial class ModelOps
         var curve = EtabsObjects.Curve(m, "line", o.Label, o.Story);
         var arc = curve is not null && curve.Type is SapCurve.CircularArc3rdPoint or SapCurve.PlanarRadius; // SAP2000's own
         // A spline or a Bezier curve becomes a multilinear curve, cut where ETABS cuts it.
-        var bents = curve is { Type: "Spline Curve" or "Bezier Curve", Points.Count: > 1 } ? EtabsObjects.Cut(curve, cuts, m.FromMetres(0.001)) : null;
+        var bents = curve is { Type: "Spline Curve" or "Bezier Curve", Points.Count: > 1 } ? EtabsObjects.Cut(curve, cuts, m.FromMetres(OwnM(m)), 0.3048 / OwnM(m)) : null;
         if (curve is not null && !arc && bents is null && curve.Type != "Circular Curve" && curve.Type != "Multilinear Curve")
             throw new ArgumentException($"{o} is a {curve.Type.ToLowerInvariant()}: change it to a circular or multilinear curve to divide it (Modify/Show Frame Type).");
         double[] Along(double t) => bents is not null ? bents[cuts.IndexOf(t)].Points[^1] : curve is null ? [i.X + (j.X - i.X) * t, i.Y + (j.Y - i.Y) * t] : EtabsObjects.At(curve, t);
@@ -507,6 +507,9 @@ public static partial class ModelOps
         Remove(m, o);
         return made;
     }
+
+    /// <summary>The metres in the length unit the model is kept in, also while the Engine shows it in another: ETABS draws a curve in its model's own.</summary>
+    static double OwnM(StructuralModel m) => ModelUnits.LengthM(m.OwnLength ?? m.Units.Length) is { } l && l > 0 ? l : 1;
 
     /// <summary>A load that lies on the whole length, so each part of a divided frame takes it as it is: a uniform one, or a
     /// temperature, which the program's text calls TEMP (Model-A's beam B1 could not be divided for it, 2026-12-24).</summary>

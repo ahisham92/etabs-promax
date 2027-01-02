@@ -31,6 +31,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// <summary>Goes up with every change, so a view of the model knows when to draw again.</summary>
     public int Revision { get; private set; }
 
+    /// <summary>Goes up when another file or a new model takes this one's place: the results held are then of a file that is no longer open (EngineRun.Changed).</summary>
+    public int Opens { get; private set; }
+
     public bool Unsaved { get; private set; }
 
     /// <summary>Where models go when no folder is given. Tests point it at a folder of their own.</summary>
@@ -41,7 +44,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     {
         // What this model still had to say (shown in other units, a change of the chat) comes before the step to the other one.
         if (_history is not null && !_replaced && (_shown || _seen != Revision)) NoteStep("Other change", false);
-        Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
+        Opens++; Model = model; Path = path; _selected.Clear(); Revision++; Unsaved = false; SavedUnits = null; _own = null; ChooseProgram = false; Workspace = null; StartFile = null; _replaced = true;
     }
 
     // ---- undo and redo: small steps beside a kept copy of the model (ModelHistory; Ahmed 2026-12-31) ----
@@ -245,6 +248,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var ownJson = SavedUnits is null ? ModelFile.ToJson(Model) : _own is { } k2 && k2.Revision == Revision ? k2.Json : null;
         Model = exact is not null ? ModelFile.FromJson(exact) : ModelUnits.Convert(Model, to);
         SavedUnits = ModelUnits.Same(to, own) ? null : new CsiProMax.Model.Units { Force = own.Force, Length = own.Length, Temperature = own.Temperature };
+        Model.OwnLength = SavedUnits?.Length;
         Revision++; Unsaved = unsaved; _shown = true;
         _own = SavedUnits is not null && ownJson is not null ? (ownJson, Revision) : null;
     }
@@ -256,7 +260,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     /// <summary>Puts back a model from before a change (the Modeler's undo and redo): it counts as a change, so it is saved again.</summary>
     public void Restore(StructuralModel model, string path)
     {
-        Model = Shown(model); Path = path; _selected.Clear();
+        Model = Shown(model); Model.OwnLength = SavedUnits?.Length; Path = path; _selected.Clear();
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
         Changed();
     }
@@ -283,7 +287,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         if (known is { Path.Length: > 0 } && model.OpenedFrom is { } was && string.Equals(was.Path, known.Path, StringComparison.OrdinalIgnoreCase)
             && was.WrittenUtc != known.WrittenUtc)
         { model.OpenedFrom = known; unsaved = true; }
-        Model = Shown(model); Unsaved = unsaved; Revision++;
+        Model = Shown(model); Model.OwnLength = SavedUnits?.Length; Unsaved = unsaved; Revision++;
         CsiProMax.Lateral.LateralLoads.Refresh(Model);
     }
 

@@ -1410,13 +1410,17 @@ public static class PropertyTools
                     // What the program itself worked out for the frame's design, for its overwrites form (from the .EDB last read).
                     if (own is LineAssign line && id?.Guid is { Length: > 0 } guid && m.Target == ProgramOptions.Etabs)
                         o["designed"] = new JsonObject(current.Where(t => t.Contains("Overwrites - ", StringComparison.Ordinal)).Select(t => KeyValuePair.Create(t, (JsonNode?)JsonSerializer.SerializeToNode(EdbModel.DesignedValues(guid, line, t)))).Where(x => ((JsonObject)x.Value!).Count > 0));
+                    string? chosen = m.Target == ProgramOptions.Etabs && own is LineAssign its ? DesignChoices.ProcedureOf(its) : null;
                     // Its automatic end offsets (shares of its length) and the rebar ratio of its design, as ETABS keeps them in that .EDB. // ETABS itself
-                    if (m.Target == ProgramOptions.Etabs && id?.Guid is { Length: > 0 } of && EdbModel.WorkedOut(of, (own as LineAssign)?.Section ?? (own as AreaAssign)?.Section) is var (endI, endJ, rebar))
+                    if (m.Target == ProgramOptions.Etabs && id?.Guid is { Length: > 0 } of && EdbModel.WorkedOut(of, (own as LineAssign)?.Section ?? (own as AreaAssign)?.Section) is var (endI, endJ, rebar, procedure, size))
                     {
                         var kept = new JsonObject { ["rebar_ratio"] = rebar };
                         if (endI is { } atI && endJ is { } atJ) (kept["offset_i"], kept["offset_j"]) = (atI, atJ);
+                        if (size is not null) kept["size"] = size; // of an auto select list, the size in use (COMP1's B19, 2027-01-02)
                         o["worked_out"] = kept;
+                        chosen ??= procedure;
                     }
+                    if (chosen is not null) o["procedure"] = chosen; // the user's, else the one the program gave it in that .EDB
                     o["joints"] = new JsonObject(EdbObjectIds.JointsOf(m, own).Distinct().Select(j => KeyValuePair.Create(j.Point + "@" + j.Story, (JsonNode?)(sap is not null ? SapJoint(j.Point, j.Story) : ids.GetValueOrDefault(new(EdbObjectIds.Kind.Joint, j.Point, j.Story))?.Name ?? ""))));
                 }
                 return o;

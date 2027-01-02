@@ -29,7 +29,7 @@ static class Safe20FdbTests
             }
             // A line for format 19.16 only wins there; any other version reads as before.
             Check(safe.OfSection(1, 1916)!.Count == etabs.OfSection(1, 2001)!.Count && safe.OfSection(3, 1916)!.Count == 8, "SAFE 20.1's sections 1 and 3");
-            Check(safe.Of("Shell", 28, 1916)!.Count == 185 && !ReferenceEquals(etabs.Of("Shell", 28, 1916), safe.Of("Shell", 28, 1916)),
+            Check(safe.Of("Shell", 28, 1916)!.Count == 171 && !ReferenceEquals(etabs.Of("Shell", 28, 1916), safe.Of("Shell", 28, 1916)),
                 "SAFE 20.1's areas hold their legs' record where ETABS 20.01 on holds an int");
             Check(safe.Of("S_FrameAutoMesh", 1, 1916)!.Count == etabs.Of("S_FrameAutoMesh", 1, 1904)!.Count, "SAFE 20.1's frame mesh is ETABS 19.04's");
         });

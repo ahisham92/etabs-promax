@@ -55,6 +55,11 @@ static class AssignTablesTests
             // ETABS 23.2's own forms (103-beam, -column, -brace and -wall-assignments-open.jpg).
             var said = string.Join(" ", Of("B2@L2", "offset_i", Long("B2")), Of("B2@L2", "offset_j", Long("B2")), Of("C2@L1", "offset_i", 4000), Of("C2@L1", "offset_j", 4000), Of("D1@L2", "offset_i", 1), Of("D1@L2", "offset_j", 1), Of("C2@L1", "rebar_ratio", 1), Of("W1@L2", "rebar_ratio", 1));
             Check(said == "200 200 0 600 0 0 0.023565 0.0025", said);
+            // and the design each goes to: by ETABS's own choice, or by the user's, which is a word of the frame's line
+            string Procedure(string name) => Run(link, "property_definitions", new { objects = new[] { name } })["objects"]![0]!["procedure"]?.GetValue<string>() ?? "none";
+            Check(Procedure("B2@L2") == "Concrete Frame Design" && Procedure("W1@L2") == "none", Procedure("B2@L2") + " " + Procedure("W1@L2"));
+            HandModel.Tools["set_program_form"].Invoke(JsonSerializer.SerializeToElement(new { design = "procedure", items = new Dictionary<string, string> { ["kept:B2@L2"] = "No Design" } }), link);
+            Check(Procedure("B2@L2") == "No Design", Procedure("B2@L2"));
             File.Delete(file);
         });
         yield return ("etabs: one end offset or a rigid zone factor alone keeps both ends' user lengths, as ETABS's own text does (0.4.115 every-option test)", () =>

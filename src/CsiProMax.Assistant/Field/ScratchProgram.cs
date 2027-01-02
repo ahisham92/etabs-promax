@@ -633,7 +633,7 @@ public static class ScratchDialogs
     }
 
     /// <summary>Gives the focus back to the engineer's window while the program starts and opens its file: its splash, its Start Page and its window came in front one
-    /// after the other (fault 13 of the test of 0.5.2, 2027-01-01). Only the focus: the program's windows are left as they are. <paramref name="its"/> says
+    /// after the other (fault 13 of the test of 0.5.2, 2027-01-01). Each is put behind the other windows, and none is hidden. <paramref name="its"/> says
     /// whether a process is the one being started.</summary>
     public static IDisposable? KeepFocus(Func<int, bool> its) => OperatingSystem.IsWindows() ? new Behind(its) : null;
 
@@ -691,6 +691,9 @@ public static class ScratchDialogs
                 if (!again && (_put >= _most || PointedAt((int)of))) return;
                 if (!again) { _put++; _lastPut = Environment.TickCount64; }
                 if (_main != IntPtr.Zero) Put();
+                // SAP2000's splash stands above every other window, also over the Analysis Monitor while that has the focus (the Run of S1 at the PC, 2027-01-02): it goes
+                // behind them. Only asked: a program that is busy loading does it when it gets to it, and is not waited for.
+                else SetWindowPos(front, 1 /* HWND_BOTTOM */, 0, 0, 0, 0, 0x4213);
                 if (SetForegroundWindow(_before) && GetForegroundWindow() == _before) return;
                 // Windows refuses it to a program that is not in front, also when it shares the input of the one that is. It takes it when the input of both is
                 // shared, the front window's and that of the one to come, and that one is brought up first (tried on the PC, 2 of 2, 2027-01-01).

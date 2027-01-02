@@ -12,8 +12,8 @@ namespace CsiProMax.Assistant.Tools;
 /// same for every other: on that model all 81,652 rows of a load case they were not learnt from, to 3E-11 of the largest. The largest and
 /// smallest principal stress, the von Mises stress and which point has the largest follow from the three as in its own rows.
 ///
-/// Every run learns them afresh and sets a load case they were not learnt from against the program, every value of it; one that
-/// differs, and the table is read from the program as before. Forces the learnt load cases had none of (a section never
+/// Every run learns them afresh and sets a load case they were not learnt from against the program, every value of it, or of a large model
+/// every value of the members with the largest forces of each section and others among the rest (2027-01-02); one that differs, and the table is read from the program as before. Forces the learnt load cases had none of (a section never
 /// twisted) are not guessed: a load case that has them is named instead. A load case with a largest and a smallest value only (a
 /// spectrum) is no sum of forces and is read from the program. A combination is built from its load cases' S11, S12 and S13 as every
 /// other result's is (<see cref="Combos"/>), and one of each kind is set against the program's own; where it has a largest and a
@@ -32,6 +32,9 @@ internal static class FrameStresses
     private const double None = 1e-8;
     /// <summary>The most load cases it is learnt from.</summary>
     private const int MostLearnt = 6;
+    /// <summary>Up to this many stations in a load case it is asked for whole, and how many members of a section are added to those with the largest forces.</summary>
+    internal static int WholeTo { get; set; } = 3000;
+    private const int Spread = 8;
 
     internal static bool Is(string table) => table.Equals(Pack.Stresses, StringComparison.OrdinalIgnoreCase);
 
@@ -48,8 +51,10 @@ internal static class FrameStresses
         /// <summary>What the forces and the moments are divided by, and the directions among the six that had any.</summary>
         public double Force = 1, Moment = 1;
         public double[][] Known = [];
-        /// <summary>The largest stress it was learnt from, and, where the program's table is rounded, the most of a force too small to tell that there was.</summary>
-        public double Largest, Rest;
+        /// <summary>The largest stress it was learnt from, and, where the program's table is rounded, the most there was of each
+        /// direction and how much a stress may be off for one of it (three times what rounding alone gives).</summary>
+        public double Largest;
+        public double[] Learnt = [], Doubt = [];
 
         public double[] Scaled(double[] f) => [f[0] / Force, f[1] / Force, f[2] / Force, f[3] / Moment, f[4] / Moment, f[5] / Moment];
 
@@ -58,10 +63,14 @@ internal static class FrameStresses
         {
             var f = Scaled(forces);
             var size = f.Sum(x => x * x);
-            if (Known.Length == 6 || size == 0) return true;
+            if (size == 0) return true;
+            // As much of it as it was learnt with is right within the table's digits; more only while that is under half of a stress's fourth digit.
+            for (var d = 0; d < Learnt.Length; d++)
+                if (Math.Abs(Dot(Known[d], f)) is var on && on > Learnt[d] && on * Doubt[d] > 5e-4 * At(forces).Max(p => p.Max(Math.Abs))) return false;
+            if (Known.Length == 6) return true;
             var rest = (double[])f.Clone();
             foreach (var d in Known) { var on = Dot(d, f); for (var k = 0; k < 6; k++) rest[k] -= on * d[k]; }
-            return rest.Sum(x => x * x) <= Math.Max(None * None * size, Rest * Rest);
+            return rest.Sum(x => x * x) <= None * None * size;
         }
 
         /// <summary>The six stresses of each point.</summary>
@@ -239,27 +248,57 @@ internal static class FrameStresses
         var combinations = defs is null ? [] : Combos.Whole(defs); // kept beside the load cases, and asked for as what they are
         single.RemoveAll(i => combinations.Contains(cases[i]));
         if (single.Count < 2) return "no two load cases to learn it from and check it on";
-        TableData Ask(string loadCase, bool combo)
+        // Of a large model a fair part of the members is asked for: whole load cases took 97 of the 215 s after S1's analysis (2027-01-02).
+        var partly = NumericResults.Load(folder, Call, next).Rows > WholeTo && Of(next).All(r => sections.ContainsKey(r.Frame));
+        var asked = new Dictionary<int, HashSet<string>>();
+        (TableData Table, HashSet<string>? Of) Ask(string loadCase, bool combo, HashSet<string>? some = null)
         {
             say?.Invoke($"Reading {name} for {loadCase}, to work out the others from the frame forces");
-            return combo ? link.ReadTable(key, [], [loadCase]) : link.ReadTable(key, [loadCase], []);
+            List<string> c = combo ? [] : [loadCase], k = combo ? [loadCase] : [];
+            if (partly && some is { Count: > 0 })
+            {
+                // Rows of a frame that was not asked for: the program gave them all, and all are used.
+                if (link.ReadTableOf(key, c, k, some) is { Rows.Count: > 0 } part) return (part, Field(part.Fields, "Frame") is >= 0 and var f && part.Rows.All(r => some.Contains(r[f])) ? some : null);
+                partly = false;
+            }
+            return (link.ReadTable(key, c, k), null);
         }
-        TableData? last = null;
-        while (true)
+        // The members to ask for: of each section those with the most of each force in these load cases, and others spread evenly among the rest.
+        HashSet<string>? Some(IEnumerable<int> of, HashSet<string>? not = null)
         {
-            var theirs = last = Ask(cases[next], false);
+            if (!partly) return null;
+            var rows = of.SelectMany(Of).Where(r => not?.Contains(r.Frame) != true).GroupBy(r => SectionOf(r.Frame), StringComparer.Ordinal);
+            var some = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var s in rows)
+            {
+                var frames = s.GroupBy(r => r.Frame, StringComparer.Ordinal).Select(g => (Frame: g.Key, Most: Enumerable.Range(0, 6).Select(k => g.Max(r => Math.Abs(r.Forces[k]))).ToArray())).ToList();
+                for (var k = 0; k < 6; k++) some.UnionWith(frames.OrderByDescending(f => f.Most[k]).Take(2).Select(f => f.Frame));
+                for (var n = 0; n < Spread; n++) some.Add(frames[(int)((n + 0.5) * frames.Count / Spread)].Frame);
+            }
+            return some;
+        }
+        // Those of a load case already learnt from that have a force none of the members asked for had: five of each section.
+        HashSet<string> Strange(int i) => Of(i).Where(r => made.TryGetValue(SectionOf(r.Frame), out var s) && !s.Knows(r.Forces)).Select(r => r.Frame).Distinct(StringComparer.Ordinal)
+            .GroupBy(SectionOf, StringComparer.Ordinal).SelectMany(g => g.Take(5)).ToHashSet(StringComparer.Ordinal);
+        TableData? last = null;
+        HashSet<string>? lastOf = null;
+        for (var times = 1; ; times++)
+        {
+            var (theirs, part) = Ask(cases[next], false, learnt.Contains(next) ? Strange(next) : Some([next]));
+            (last, lastOf) = (theirs, part);
+            if (part is null) asked.Remove(next); else if (!asked.TryGetValue(next, out var had)) asked[next] = part; else had.UnionWith(part);
             if (theirs.Rows.Count == 0) return $"it gave no rows for {cases[next]}";
             if (Needed.FirstOrDefault(f => Field(theirs.Fields, f) < 0) is { } missing) return $"its fields are not the ones known (no {missing})";
             if (fields.Count == 0) fields.AddRange(theirs.Fields);
             if (Take(theirs, Of(next), SectionOf, points, samples) is { } not) return not;
             digits.See(theirs);
-            learnt.Add(next);
+            if (!learnt.Contains(next)) learnt.Add(next);
             made.Clear();
             foreach (var (s, rows) in samples) made[s] = Fit(points[s], rows, digits);
             // The load case with the most stations of a force not learnt yet, while there is one and time for it.
             var (most, best) = (0, -1);
-            foreach (var i in single.Except(learnt)) if (Of(i).Count(r => made.TryGetValue(SectionOf(r.Frame), out var s) && !s.Knows(r.Forces)) is var n && n > most) (most, best) = (n, i);
-            if (best < 0 || learnt.Count >= MostLearnt || watch.Elapsed > ResultsCheck.SlowMost) break;
+            foreach (var i in single.Where(i => !learnt.Contains(i) || asked.TryGetValue(i, out var had) && !Strange(i).IsSubsetOf(had))) if (Of(i).Count(r => made.TryGetValue(SectionOf(r.Frame), out var s) && !s.Knows(r.Forces)) is var n && n > most) (most, best) = (n, i);
+            if (best < 0 || (learnt.Contains(best) ? times >= 2 * MostLearnt : learnt.Count >= MostLearnt) || watch.Elapsed > ResultsCheck.SlowMost) break;
             next = best;
         }
         // One it was not learnt from, every value of it: the one with the largest forces of those it can be made for.
@@ -272,10 +311,12 @@ internal static class FrameStresses
         if (every && single.Except(learnt).Any()) return "no load case is left to check it on";
         var proof = check ?? learnt[^1];
         if (every && Alike(made, samples, digits) is { } apartAt) return $"what the frame forces give is not the same for the load cases it was learnt from ({apartAt})";
-        var own = every ? last! : Ask(cases[proof], false);
-        if (Differs(own, Stresses(Of(proof), f => made.GetValueOrDefault(SectionOf(f))), digits, Largest) is { } off) return $"what the frame forces give is not the same for {cases[proof]} ({off})";
-        if (every) said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from every load case ({string.Join(", ", learnt.Select(i => cases[i]))}) and the same at each of their stations.");
-        else said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from {string.Join(", ", learnt.Select(i => cases[i]))}, checked on every value of {cases[proof]} ({own.Rows.Count:N0} rows).");
+        // Learnt from every load case, but not from every member: then other members of the last one.
+        var rest = every && asked.TryGetValue(proof, out var hadOf) ? Some([proof], hadOf) : null;
+        var (own, ownOf) = every && rest is not { Count: > 0 } ? (last!, lastOf) : Ask(cases[proof], false, rest ?? Some([proof]));
+        if (Differs(own, Only(Stresses(Of(proof), f => made.GetValueOrDefault(SectionOf(f))), ownOf), digits, Largest) is { } off) return $"what the frame forces give is not the same for {cases[proof]} ({off})";
+        if (every) said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from every load case ({string.Join(", ", learnt.Select(i => cases[i]))}) and the same at each of their stations{(ownOf is null ? "" : $", and on {Checked(ownOf)}")}.");
+        else said.Add($"{name}, made from the frame forces, is {link.Program.Name}'s own: learnt from {string.Join(", ", learnt.Select(i => cases[i]))}, checked on {Checked(ownOf)} of {cases[proof]} ({own.Rows.Count:N0} rows).");
 
         // Those that are no sum: the program's own rows, as many as there is time for.
         var kept = new JsonArray();
@@ -287,7 +328,7 @@ internal static class FrameStresses
             if (stopped || watch.Elapsed > ResultsCheck.SlowMost) { left.Add(cases[i]); continue; }
             try
             {
-                var rows = Ask(cases[i], combinations.Contains(cases[i]));
+                var rows = Ask(cases[i], combinations.Contains(cases[i])).Table; // shown as they are, so all of them
                 Directory.CreateDirectory(Path.Combine(folder, OwnFolder));
                 File.WriteAllLines(OwnFile(folder, i), rows.Rows.Prepend(rows.Fields.ToArray()).Select(r => string.Join('\t', r)));
                 kept.Add(i);
@@ -304,24 +345,26 @@ internal static class FrameStresses
             var could = defs!.Values.Where(d => d.Type == kind).Select(d => (Def: d, Parts: Leaves(d.Name, defs))).Where(d => d.Parts.Count > 0).OrderBy(d => d.Parts.Count > 1 ? d.Parts.Count : int.MaxValue).Take(20);
             string? why = null;
             var done = false;
-            foreach (var (def, _) in could)
+            foreach (var (def, leaves) in could)
             {
                 List<Stressed> rows;
                 try { rows = Combination(def.Name, defs, c => Stresses(folder, cases, kept.Select(k => k!.GetValue<int>()).ToHashSet(), c, f => made.GetValueOrDefault(SectionOf(f)))); }
                 catch (Combos.NotBuilt ex) { why = ex.Message; continue; }
-                TableData given;
-                try { given = Ask(def.Name, true); }
+                TableData given; HashSet<string>? of;
+                try { (given, of) = Ask(def.Name, true, Some(leaves.Select(l => cases.IndexOf(l)).Where(single.Contains).Take(3))); }
                 catch (EtabsException ex) { why = ex.Message; stopped = true; break; }
                 if (given.Rows.Count == 0) { why = $"it gave no rows for {def.Name}"; continue; }
-                var apart = Differs(given, rows, digits, Largest);
+                var apart = Differs(given, Only(rows, of), digits, Largest, Factors(def.Name, defs));
                 kinds[kind] = apart is null;
                 done = true;
-                said.Add(apart is null ? $"{name} of the combinations ({kind}) is {link.Program.Name}'s own, checked on every value of {def.Name} ({given.Rows.Count:N0} rows)." : $"{name} of the combinations ({kind}) is not given: {def.Name} is not the same as {link.Program.Name}'s ({apart}).");
+                said.Add(apart is null ? $"{name} of the combinations ({kind}) is {link.Program.Name}'s own, checked on {Checked(of)} of {def.Name} ({given.Rows.Count:N0} rows)." : $"{name} of the combinations ({kind}) is not given: {def.Name} is not the same as {link.Program.Name}'s ({apart}).");
                 break;
             }
             if (!done) said.Add($"{name} of the combinations ({kind}) is not proven: {why ?? "none could be built"}.");
         }
 
+        static List<Stressed> Only(List<Stressed> rows, HashSet<string>? of) => of is null ? rows : rows.Where(r => of.Contains(r.Frame)).ToList();
+        static string Checked(HashSet<string>? of) => of is null ? "every value" : $"every value of {of.Count} members (those with the largest forces of each section and others among the rest)";
         var numbers = made.Keys.Select((s, i) => (s, i)).ToDictionary(x => x.s, x => x.i, StringComparer.Ordinal);
         static JsonArray Of1(IEnumerable<double> v) => new(v.Select(x => (JsonNode)x).ToArray());
         var state = new JsonObject
@@ -330,7 +373,7 @@ internal static class FrameStresses
             ["case_types"] = new JsonObject(CaseTypes(link, content, cases).Select(t => KeyValuePair.Create(t.Key, (JsonNode?)t.Value))),
             ["sections"] = new JsonArray(made.Values.Select(s => (JsonNode)new JsonObject
             {
-                ["force"] = s.Force, ["moment"] = s.Moment, ["rest"] = s.Rest, ["known"] = new JsonArray(s.Known.Select(k => (JsonNode)Of1(k)).ToArray()),
+                ["force"] = s.Force, ["moment"] = s.Moment, ["learnt"] = Of1(s.Learnt), ["doubt"] = Of1(s.Doubt), ["known"] = new JsonArray(s.Known.Select(k => (JsonNode)Of1(k)).ToArray()),
                 ["points"] = new JsonArray(s.Points.Select(p => (JsonNode)new JsonArray(p.Name, p.X2, p.X3, p.Shear)).ToArray()),
                 ["sums"] = new JsonArray(s.Sums.Select(p => (JsonNode)new JsonArray(p.Select(c => (JsonNode)Of1(c)).ToArray())).ToArray()),
             }).ToArray()),
@@ -425,26 +468,14 @@ internal static class FrameStresses
         var size = u.Select(c => Math.Sqrt(c.Sum(x => x * x))).ToArray();
         var most = size.Max();
         var known = Enumerable.Range(0, 6).Where(k => size[k] > None * most && size[k] > 0).ToList();
+        s.Known = known.Select(k => v[k]).ToArray();
         if (digits.Rounded)
         {
-            // The rounding hides a stress smaller than itself: a force whose stress isn't known to a hundredth is left out, and how much
-            // of it there was is kept, so that a load case with more of it is never made without it.
-            var half = digits.Unit(s.Largest) / 2;
-            known.RemoveAll(d =>
-            {
-                var effect = 0.0;
-                for (var p = 0; p < points.Count; p++)
-                    for (var k = 0; k < 3; k++)
-                    {
-                        var on = 0.0;
-                        for (var i = 0; i < rows.Count; i++) on += u[d][i] * rows[i].Stresses[p][k];
-                        effect = Math.Max(effect, Math.Abs(on) / (size[d] * size[d]));
-                    }
-                return effect < 100 * half / size[d];
-            });
-            s.Rest = Enumerable.Range(0, rows.Count).Select(i => Math.Sqrt(Enumerable.Range(0, 6).Except(known).Sum(d => u[d][i] * u[d][i]))).Max() * (1 + 1e-9);
+            // Rounded stresses tell little of a force that is small in all of them, and yet each is part of theirs: on S1 a cross beam's -0.0296
+            // was the axial force alone (the PC's second try, 2027-01-02). So every force counts, and how sure its part is is kept with it.
+            s.Learnt = known.Select(k => u[k].Max(Math.Abs) * (1 + 1e-9)).ToArray();
+            s.Doubt = known.Select(k => 1.5 * digits.Unit(s.Largest) / size[k]).ToArray();
         }
-        s.Known = known.Select(k => v[k]).ToArray();
         s.Sums = points.Select((_, p) => Enumerable.Range(0, 3).Select(k =>
         {
             var sum = new double[6];
@@ -534,6 +565,10 @@ internal static class FrameStresses
         return all;
     }
 
+    /// <summary>A combination's factors on its load cases, added without their signs, those of the combinations in it times their own.</summary>
+    private static double Factors(string combo, IReadOnlyDictionary<string, Combos.Def> defs, int deep = 0) =>
+        deep < 20 && defs.TryGetValue(combo, out var d) ? d.Parts.Sum(p => Math.Abs(p.Factor) * (p.IsCombo ? Factors(p.Name, defs, deep + 1) : 1)) : 0;
+
     /// <summary>The kinds of combination in a combination, its own and those within it.</summary>
     private static HashSet<string> Kinds(string combo, IReadOnlyDictionary<string, Combos.Def> defs, int deep = 0)
     {
@@ -618,7 +653,9 @@ internal static class FrameStresses
     }
 
     /// <summary>Null when every row of the program's is made, none more, and each value is the same (to 1E-7 of the largest stress in that frame, or to the digits of a rounded table).</summary>
-    private static string? Differs(TableData theirs, List<Stressed> mine, Digits digits, Func<string, double> learnt)
+    /// <param name="parts">For a combination, its factors added without their signs: SAP2000 adds the rounded stresses of its load cases (S1's ULT, 1.2 and 1.7 of two
+    /// cases: -7.01 and -2.8 gave 22.81 where the stresses in full give 22.80, 2027-01-02), so each part's own rounding is in the sum.</param>
+    private static string? Differs(TableData theirs, List<Stressed> mine, Digits digits, Func<string, double> learnt, double parts = 0)
     {
         if (theirs.Rows.Count == 0) return "it gave no rows";
         if (Needed.FirstOrDefault(f => Field(theirs.Fields, f) < 0) is { } missing) return $"no field {missing}";
@@ -649,8 +686,10 @@ internal static class FrameStresses
             if (Math.Abs(Number(r[at["X2"]]) - Number(p.X2)) > 1e-9 || Math.Abs(Number(r[at["X3"]]) - Number(p.X3)) > 1e-9) return $"frame {frame}: point {p.Name} is not where it was";
             var near = Math.Max(1e-9, 1e-7 * largest[frame]);
             var most = digits.Rounded ? Math.Max(largest[frame], learnt(frame)) : 0;
+            // what the three worked out of S11, S12 and S13 can be off by: SVM counts a shear 1.732 times
+            var added = digits.Rounded ? parts * digits.Slack(most, most) : 0;
             for (var f = 0; f < 6; f++)
-                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
+                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most) + added * (f < 3 ? 1 : Math.Sqrt(3)))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
         }
         return null;
     }
@@ -680,7 +719,7 @@ internal static class FrameStresses
         static double[] V(JsonNode? n) => n!.AsArray().Select(x => x!.GetValue<double>()).ToArray();
         var sections = state["sections"]!.AsArray().Select(s => new Section
         {
-            Force = s!["force"]!.GetValue<double>(), Moment = s["moment"]!.GetValue<double>(), Rest = s["rest"]?.GetValue<double>() ?? 0, Known = s["known"]!.AsArray().Select(V).ToArray(),
+            Force = s!["force"]!.GetValue<double>(), Moment = s["moment"]!.GetValue<double>(), Learnt = s["learnt"] is JsonArray l ? V(l) : [], Doubt = s["doubt"] is JsonArray u ? V(u) : [], Known = s["known"]!.AsArray().Select(V).ToArray(),
             Points = s["points"]!.AsArray().Select(p => new Point(p![0]!.ToString(), p[1]!.ToString(), p[2]!.ToString(), p[3]!.GetValue<bool>())).ToList(),
             Sums = s["sums"]!.AsArray().Select(p => p!.AsArray().Select(V).ToArray()).ToArray(),
         }).ToList();

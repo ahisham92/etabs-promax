@@ -708,16 +708,36 @@ public static class SapOtherObjects
         var kept = Kept(m, "JOINT COORDINATES");
         if (kept.Count == 0 && m.Source is { Program: "sap2000", Original.Length: > 0 } src)
         {
-            if (jointsFor != src.Original)
-            {
-                var tables = CsiTableText.Parse(Unpack(src.Original));
-                jointsCache = Read(tables.FirstOrDefault(t => t.Key.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase)).Value ?? []);
-                jointsFor = src.Original;
-            }
+            ReadSource(src.Original);
             return new Dictionary<string, double[]>(jointsCache, StringComparer.OrdinalIgnoreCase);
         }
         return kept.Count > 0 ? Read(kept) : at;
     }
+
+    private static List<string> sprungCache = [];
+
+    /// <summary>The areas ("a|name") and frames ("f|name") that stand on springs, whose joints SAP2000 marks beside results (gap 102, 2027-01-02).</summary>
+    public static List<string> OnSprings(StructuralModel m)
+    {
+        var kept = Sprung(t => Kept(m, t));
+        if (kept.Count > 0 || m.Source is not { Program: "sap2000", Original.Length: > 0 } src) return kept;
+        ReadSource(src.Original);
+        return [.. sprungCache];
+    }
+
+    /// <summary>The joints and what stands on springs of the file as it was read, looked up once for a file.</summary>
+    private static void ReadSource(string original)
+    {
+        if (jointsFor == original) return;
+        var tables = CsiTableText.Parse(Unpack(original));
+        List<Dictionary<string, string>> Of(string table) => tables.FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
+        jointsCache = Read(Of("JOINT COORDINATES"));
+        sprungCache = Sprung(Of);
+        jointsFor = original;
+    }
+
+    private static List<string> Sprung(Func<string, List<Dictionary<string, string>>> rows) =>
+        new[] { ("AREA SPRING ASSIGNMENTS", "Area", "a|"), ("FRAME SPRING ASSIGNMENTS", "Frame", "f|") }.SelectMany(t => rows(t.Item1).Select(r => t.Item3 + r.GetValueOrDefault(t.Item2))).Distinct().ToList();
 
     private static Dictionary<string, double[]> Read(List<Dictionary<string, string>> rows)
     {

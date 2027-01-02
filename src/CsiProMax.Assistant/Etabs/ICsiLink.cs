@@ -47,6 +47,9 @@ public interface ICsiLink
     IReadOnlyList<TableName> Tables();
     TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos);
 
+    /// <summary>A results table for these frames only, by a group of them that is taken away again; null where the program can't be asked so.</summary>
+    TableData? ReadTableOf(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, IReadOnlyCollection<string> frames) => null;
+
     /// <summary>Runs code against ETABS's own model object (cSapModel, by name), on the thread that talks to ETABS.</summary>
     object? Raw(string what, Func<dynamic, object?> work);
 

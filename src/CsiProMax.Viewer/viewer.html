@@ -1771,13 +1771,13 @@ function engineWith(pack, keep) {
   if (keep && engine.res && engine.base && engine.base !== pack && !engine.unitsOnly) {
     // The live model moved on (a hand edit or the chat): its results no longer belong to it. Saved (File > Save), it is
     // still the model that ran, and its results stay (Ahmed 2026-11-28: the model stays locked with them).
-    const res = engine.res, gone = () => {
+    const res = engine.res, gone = opened => {
       if (engine.res !== res) return;
       engine.res = null; load(engine.base || P, true); buildTree();
-      if (typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
+      if (opened !== true && typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
     };
     enginePost({changed: true}).then(j => {
-      if (!(j && j.kept)) return gone();
+      if (!(j && j.kept)) return gone(!!(j && j.opened));
       // Kept through a change the analysis does not read (AnalysisInput.cs). A design made with other settings than the model has now goes.
       if (!j.design_changed || engine.res !== res) return;
       const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
@@ -2189,7 +2189,7 @@ function load(pack, keep, moved) {
   stories = (m.stories || []).slice().sort((a, b) => a.elevation - b.elevation);
   sizes = m.frame_sizes || {}; slabT = m.area_sizes || {};
   sectionMat = new Map(Object.entries(m.section_materials || {}));
-  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3], tower: s[4]}));
+  supports = (m.supports || []).map(s => ({p: [s[0], s[1], s[2]], kind: s[3], tower: s[4], held: s[5]}));
   // Each support is a joint: by its name where the model has the point, else by where it stands.
   for (const s of supports) { const n = pointAt.get(key(...s.p)); s.name = n === undefined ? "(" + s.p.map(v => +v.toFixed(3)).join(", ") + ")" : String(n); if (n === undefined) pointXyz.set(s.name, s.p); }
   supportOf = new Map(supports.map(s => [s.name, s]));
@@ -4944,6 +4944,58 @@ function gridSpan() {
 function gridsIn(p) { const all = grids, on = g => !p.noTowers.has(g.tower); return p.noTowers && p.noTowers.size ? {...all, X: all.X.filter(on), Y: all.Y.filter(on)} : all; }
 // Its dimension lines too, which run between its own grid lines.
 function onHiddenGrids(p, x, y) { const on = (list, v) => list.some(g => p.noTowers.has(g.tower) && Math.abs(g.at - v) <= tol() * 10); return on(grids.X, x) && on(grids.Y, y); }
+// The width of SAP2000's support symbols in the model's units. On the screen it is 24 to 45 dots and grows slowly as one zooms in (DM's elevation 24; RS2U in 3-D 28 whole, 45 close
+// to the slab; 26.3, 2027-01-02).
+function sapMark(p) { const dot = ((p.R && p.R.h) || 700) / (2 * p.cam.hh); return Math.min(45, Math.max(24, 26 * Math.pow(dot * size / 400, 0.27))) / dot; }
+// The lines of a held joint: two crossed rectangles for a fixed one, two crossed triangles for a pinned one, in the XZ and the YZ plane. Two crossed circles for one held upright alone: not seen.
+function sapHeld(q, kind, w) {
+  const at = (k, u, z) => { const v = [...q]; v[k] += u * w; v[2] -= z * w; return v; }, out = [];
+  for (const k of [0, 1]) {
+    const c = kind === "fixed" ? [at(k, -0.5, 0.25), at(k, 0.5, 0.25), at(k, 0.5, 0.72), at(k, -0.5, 0.72)] : kind === "pinned" ? [q, at(k, 0.5, 0.72), at(k, -0.5, 0.72)] : Array.from({length: 12}, (_, i) => at(k, 0.3 * Math.sin(i * Math.PI / 6), 0.3 - 0.3 * Math.cos(i * Math.PI / 6)));
+    c.forEach((v, i) => out.push([v, c[(i + 1) % c.length]]));
+  }
+  if (kind === "fixed") out.push([q, at(0, 0, 0.25)]);
+  return out;
+}
+// SAP2000's marks of the other joints, measured on its close-up pictures of RS2U (26.3, 2027-01-02). A joint held in some directions has a star through it: the two free axes and the
+// three diagonals. One held in turning alone has a post and two lines. A joint spring has a coil with a cap for each direction, the three movements green and below, the turnings red and
+// above. The joints of areas and frames on springs have a small link and a fixed joint under it, and only in a window with results. // SAP2000 itself
+function sapMarks(p, g, to, T) {
+  if (p.mode === "plan" || !opt.supports || res.mode === "reactions") return;
+  const w = sapMark(p), D = curDefK && disp.get(res.case), moved = q => { const i = D ? pointAt.get(key(...q)) : undefined, d = i === undefined ? null : D.get(String(i)); return d ? add(q, mul(d, curDefK)) : q; };
+  const shown = q => (p.mode !== "elev" || !p.line || onLine(q, p.line)) && etvInLimits({type: "f", a: q, b: q}, p);
+  const put = (q, list, ink) => { g.strokeStyle = ink; g.lineWidth = 1; g.beginPath(); for (const line of list) { const pts = line.map(to); if (pts.some(v => !v[3])) continue; pts.forEach((v, i) => i ? g.lineTo(v[0], v[1]) : g.moveTo(v[0], v[1])); } g.stroke(); };
+  const unit = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], diag = [[0, 1, 1], [1, 0, 1], [1, -1, 0]], red = "#ff0000";
+  g.save();
+  for (const sp of supports) {
+    if (sp.kind !== "other" || p.noTowers && p.noTowers.has(sp.tower) || !shown(sp.p)) continue;
+    const q = moved(sp.p), h = sp.held || "", on = (v, u) => add(q, mul(v, u * w)), list = [];
+    if (h && !h.slice(0, 3).includes("1")) {
+      const foot = (k, z, u) => [add(on(unit[k], -u), [0, 0, -z * w]), add(on(unit[k], u), [0, 0, -z * w])];
+      list.push([q, on(unit[2], -0.4)]); for (const k of [0, 1]) if (h[5] === "1" || h[k ? 3 : 4] === "1") list.push(foot(k, 0.4, 0.2), foot(k, 0.57, 0.39));
+    } else { unit.forEach((v, k) => { if (h[k] !== "1") list.push([on(v, -0.35), on(v, 0.35)]); }); for (const v of diag) list.push([on(v, -0.35), on(v, 0.35)]); }
+    put(q, list, T.support);
+  }
+  for (const pt of sprungJoints()) {
+    const q0 = [pt[1], pt[2], pt[3]]; if (!shown(q0)) continue;
+    const q = moved(q0), has = (shownWords.sprung || {})[assign.j[String(pt[0])].spr] || "111000", L = 0.52 * w, t = 0.13 * w;
+    for (let k = 0; k < 6; k++) {
+      if (has[k] !== "1") continue;
+      const a = mul(unit[k % 3], k < 3 ? -1 : 1), v = mul(diag[k % 3], k < 3 ? 1 : -1), on = (s, u) => add(add(q, mul(a, s * L)), mul(v, u * t));
+      put(q, [[q, on(0.32, 0), on(0.32, -0.9), on(0.65, 0.9), on(0.65, 0), on(1, 0)], [on(1, -1), on(1, 1)]], k < 3 ? T.support : red);
+    }
+  }
+  const under = sapResView() && shownWords.onSprings;
+  if (under) {
+    const seen = new Set(), names = new Set(under), bare = n => String(n).split("@")[0];
+    for (const q0 of frames.filter(f => names.has("f|" + bare(f.name))).flatMap(f => [f.a, f.b]).concat(areas.filter(a => names.has("a|" + bare(a.name))).flatMap(a => a.pts))) {
+      const k = key(...q0); if (seen.has(k) || !shown(q0)) continue; seen.add(k);
+      const q = moved(q0), on = (x, z) => add(q, [x * w, 0, z * w]);
+      put(q, [[on(-0.25, -0.12), on(0.25, -0.12), on(0.25, 0.12), on(-0.25, 0.12), on(-0.25, -0.12)], [on(-0.05, 0.12), on(-0.05, 0), on(0.05, 0), on(0.05, -0.12)]].concat(sapHeld(q, "fixed", w)), T.support);
+    }
+  }
+  g.restore();
+}
 function auxLines(p) {
   const grids = gridsIn(p);
   // Grid lines dashed, story levels solid, in the window's own plane. Returned with where the bubbles go.
@@ -4967,6 +5019,8 @@ function auxLines(p) {
     if (p.mode === "plan" && (zPlan === null || Math.abs(sp.p[2] - zPlan) > tol() * 10)) continue;
     if (p.mode === "plan" && program === "sap2000") { sym(sp.p, [[-9, 0], [9, 0], [0, -9], [0, 9]]); continue; } // a green cross
     if (p.mode === "plan") { sym(sp.p, [[-7, -7], [7, -7], [7, -7], [7, 7], [7, 7], [-7, 7], [-7, 7], [-7, -7]].concat(sp.kind === "fixed" ? [[-7, -7], [7, 7], [7, -7], [-7, 7]] : [])); continue; }
+    // SAP2000's own symbols outside plan stand in both directions; the partly held joints are drawn with the members, as they go with the deformed shape (sapMarks).
+    if (program === "sap2000") { if (sp.kind !== "other") for (const [a, b] of sapHeld(sp.p, sp.kind, sapMark(p))) seg(S, a, b, 0); continue; }
     if (sp.kind === "fixed") { const h = [[-8, 0], [8, 0]]; for (let x = -7; x <= 9; x += 4) h.push([x, 0], [x - 4, -5]); sym(sp.p, h); }
     else { const b = sp.kind === "roller" ? -13 : -10; sym(sp.p, [[0, 0], [-6, -10], [-6, -10], [6, -10], [6, -10], [0, 0], [-9, b], [9, b]]); }
   }
@@ -5184,14 +5238,14 @@ function showKeyOf() {
   const own = {}; for (const k in res) { const v = res[k]; if (k !== "anim" && k !== "scale") own[k] = v && typeof v === "object" && (v.size !== undefined || Object.keys(v).length > 40) ? numberOf(v) : v; }
   return JSON.stringify(own);
 }
-function dropShows(used) { for (const [k, x] of shows) if (!used || !used.has(k)) { if (x.ptsTex && gl && !glLost) gl.deleteTexture(x.ptsTex); shows.delete(k); } }
+function dropShows(used) { for (const [k, x] of shows) if (!used || !used.has(k)) { if (gl && !glLost) { if (x.ptsTex) gl.deleteTexture(x.ptsTex); if (x.bend && x.bend.buf) dropBuf(x.bend.buf); } shows.delete(k); } }
 function useShow(used) {
   const k = showKeyOf(), points = pointsDirty && gl && !glLost; if (used) used.add(k);
   if (colourDirty || points) dropShows(); // the model or its results changed: every window's is made again as it is drawn
   if (k !== showKey) {
-    if (!colourDirty && !points && showKey) { shows.set(showKey, {ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads}); ptsTex = gl && !glLost ? pointTexture() : null; }
+    if (!colourDirty && !points && showKey) { shows.set(showKey, {ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads, bend: {buf: bent.buf, on: bent.on, lines: bent.lines, top: bent.top, topOf: bent.topOf}}); Object.assign(bent, {buf: null, on: false, lines: null}); ptsTex = gl && !glLost ? pointTexture() : null; }
     const kept = shows.get(k); showKey = k;
-    if (kept) { if (ptsTex) gl.deleteTexture(ptsTex); ({ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads} = kept); shows.delete(k); return; }
+    if (kept) { if (ptsTex) gl.deleteTexture(ptsTex); ({ptsTex, contour, baseColour, legend, dview, loadMap, jointLoads} = kept); if (bent.buf) dropBuf(bent.buf); Object.assign(bent, kept.bend); shows.delete(k); return; } // the bent members too: a plain window beside a deformed shape made them straight (2027-01-02)
     buildColours(); if (gl && !glLost) uploadPoints();
     return;
   }
@@ -5412,11 +5466,11 @@ function drawScene(p, M, R, dpr, mode) {
   // The mesh on the ground is in the program's 3-D view only; SAP2000 has none.
   if (p.aux && opt.horizon && p.mode === "3d" && program !== "sap2000") { gl.depthMask(false); thick(p.aux.ground, 1, 1, T.ground, 1, 0); gl.depthMask(true); }
   if (opt.arch) archDraw(p, M);
-  const savedK = curDefK;
+  const savedK = curDefK, vwAreas = !!(p.diag && p.diag.areas), sapLines = !vwAreas && sapResView() && !contourOn && !extrude, ownAreas = vwAreas || sapLines;
   // The shape before loading, faint behind the deformed one.
   if (curDefK && res.ghost) { curDefK = 0; thick(bufs.lines, 1, 1, T.ghost, 1, 0); curDefK = savedK; }
   // In plan and elevation the floors and walls lie under the members, faint, so every beam stays readable.
-  const under = see && !contourOn && p.mode !== "3d";
+  const under = see && !contourOn && p.mode !== "3d" && !ownAreas;
   if (under) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, T.dark ? 0.42 : look.ink.floor ? 0.5 : 0.23); gl.depthMask(true); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); }
   // SAP2000 fills an extruded frame half see-through and unshaded (pictured 2026-12-31).
   const sapFill = extrude && program === "sap2000";
@@ -5424,27 +5478,33 @@ function drawScene(p, M, R, dpr, mode) {
   else if (extrude) solids(bufs.solidF, 1, true);
   const sTr = contourOn && etrOn() && res.mode === "shell" && res.etrS && +res.etrS.transp || (contourOn ? look.contourAlpha : 0);
   if (sTr > 0) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); solids(bufs.solidA, 1 - sTr); gl.depthMask(true); gl.disable(gl.BLEND); }
-  else if (!see || contourOn) solids(bufs.solidA, 1);
+  else if ((!see || contourOn) && !ownAreas) solids(bufs.solidA, 1);
   // Grid lines after the solids, so members hide them; they do not hide anything themselves.
-  if (p.aux) { gl.depthMask(false); if (opt.grid) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
+  if (p.aux) { gl.depthMask(false); if (opt.grid && !sapResView()) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); thick(p.aux.grid, lookWidths().grid || 1, 1, p.mode === "3d" && T.ground && !look.ink.grid ? (program === "sap2000" ? T.grid : program === "etabs" ? [0.72, 0.74, 0.75] : [0.62, 0.8, 0.96]) : T.grid, GRID_ALPHA, 0); if (opt.levels) thick(p.aux.level, 1, 1, T.level, GRID_ALPHA, 0); gl.disable(gl.BLEND); } if ((opt.supports && !(program === "sap2000" && res.mode === "reactions"))) thick(p.aux.sup, program === "sap2000" ? 1 : lookWidths().support || 1.4, 1, rgb(T.support), 1, 0.002); gl.depthMask(true); }
   // Members as thin lines (28 Nov): a beam or brace 2.2 times this width, a column 3 times (buildGeometry).
   const fw = p.mode === "3d" ? (T.dark ? 0.8 : 0.6) : 1;
   if (!extrude) thick(bent.on && curDefK ? bent.buf : bufs.lines, fw, 1); else thick(bufs.bare, fw, 1);
   // White edges are drawn once: over the see-through faces below, where those are drawn.
-  const overFaces = see && !contourOn && !under && !extrude && !T.dark;
+  const facesSeen = see && !contourOn && !under && !ownAreas, overFaces = facesSeen && !extrude && !T.dark;
   if (sapFill) { thin(bufs.sapEown, 1); thin(bufs.sapEblack, 1, T.dark ? undefined : [0, 0, 0]); }
   // SAP2000's mesh over a contour is black and two dots wide (a1, a12).
   if (opt.edges && contourOn && program === "sap2000" && !extrude) { const v = gl.getParameter(gl.VIEWPORT); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, [0, 0, 0]); } gl.viewport(...v); }
-  else if (opt.edges && !overFaces) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
-  if (see && !contourOn && !under) {
+  else if (sapLines) { const v = gl.getParameter(gl.VIEWPORT), ink = res.mode === "design" ? [1, 0, 0] : [0.5, 0, 0]; for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); thin(bufs.edges, 1, ink); } gl.viewport(...v); }
+  else if (opt.edges && !overFaces && !ownAreas) thin(bufs.edges, sapFill ? 1 : extrude ? T.edge : 0.75, !extrude && !T.dark ? [1, 1, 1] : undefined);
+  if (facesSeen) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     solids(bufs.solidA, look.alpha.floor ?? (T.dark ? 0.34 : 0.55), false, look.alpha.wall);
     gl.depthMask(true); gl.disable(gl.BLEND);
     // The program draws the floors' and walls' edges white over their see-through faces.
     if (opt.edges && !extrude && !T.dark) thin(bufs.edges, 1, [1, 1, 1]);
   }
-  if (opt.edges) thick(bufs.wide, 1, 0.8);
-  if (p.diag) {
+  if (opt.edges && !ownAreas) thick(bufs.wide, 1, 0.8);
+  if (p.diag && p.diag.areas) {
+    // SAP2000's virtual work of areas: each one the scale's full colour inside a black outline two dots wide.
+    const pr = prog.flat, v = gl.getParameter(gl.VIEWPORT); gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, M.vp);
+    if (p.diag.tris.count) { gl.uniform1f(pr.u.uBias, 0); gl.bindVertexArray(p.diag.tris.vao); gl.drawArrays(gl.TRIANGLES, 0, p.diag.tris.count); }
+    if (p.diag.outl.count) { gl.uniform1f(pr.u.uBias, 0.0009); gl.bindVertexArray(p.diag.outl.vao); for (const [x, y] of [[0, 0], [1, 0], [0, 1]]) { gl.viewport(v[0] + x, v[1] + y, v[2], v[3]); gl.drawArrays(gl.LINES, 0, p.diag.outl.count); } gl.viewport(...v); }
+  } else if (p.diag) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
     const pr = prog.flat; gl.useProgram(pr.p); gl.uniformMatrix4fv(pr.u.uVP, false, M.vp); gl.uniform1f(pr.u.uBias, 0.002);
     if (p.diag.tris.count) { gl.bindVertexArray(p.diag.tris.vao); gl.drawArrays(gl.TRIANGLES, 0, p.diag.tris.count); }
@@ -5477,15 +5537,15 @@ function drawPaneNow(p, n, vr, dpr, T, now) {
   if (!P) { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } return; }
   if (p.mode === "plot") { if (gl) { scissor(R); gl.clearColor(...T.canvas, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else { g.fillStyle = css(T.canvas); g.fillRect(0, 0, R.w, R.h); } drawPlot(p, g, T, R.w, R.h); return; }
   curDefK = devReal ? 0 : video ? video.k : deformK(p) * (res.anim && swings() ? program === "sap2000" ? sapSwing(now) : etrWalks() ? 1 : Math.sin(now / 420) : 1);
-  const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) : ""].join("|");
+  const auxSig = [p.mode, p.story, p.line ? p.line.dir + p.line.label : "", grids.X.length + grids.Y.length, (grids.G || []).map(g => g.label + g.a + g.b + g.end + g.vis).join(";"), supports.length, geometryStamp, P ? P.manifest.created : "", program === "sap2000" ? etvSig(p) + "|" + Math.round(8 * Math.log2(p.cam.hh)) + "|" + R.h : ""].join("|");
   if (gl) {
     visOf(p);
     if (p.auxSig !== auxSig) { const a = auxLines(p); p.auxInfo = a; p.aux = {grid: makeBuf(prog.line, a.grid, LINE_L, p.aux && p.aux.grid), level: makeBuf(prog.line, a.level, LINE_L, p.aux && p.aux.level), sup: makeBuf(prog.line, a.sup, LINE_L, p.aux && p.aux.sup), ground: makeBuf(prog.line, a.ground, LINE_L, p.aux && p.aux.ground)}; p.auxSig = auxSig; }
-    const dSig = res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
+    const vwA = sapEnergyAreas(), dSig = vwA ? ["vw", sapVwShown.now.fc, sapVwShown.now.dc, sapVwShown.now.type, numberOf(etrEnergy.by), (bandsOwn || []).join(), p.visSig, geometryStamp].join("|") : res.mode === "forces" || res.mode === "loads" && loadMap ? [res.mode, res.lt, res.lpat, res.case, res.comp, res.scale, res.userScale, res.fill, res.values, res.fContour, res.fExtrude && opt.extrude && opt.sections, (res.fRange || []).join(), sapR.opt, sapR.fEnv, sapR.what, sapR.plot, sapR.stress, sapR.point, (res.range || []).join(), p.visSig, p.mode === "3d" ? "3d" : M.d.map(v => v.toFixed(3)).join(), selVersion, hover].join("|") : "";
     if (dSig !== p.diagSig) {
-      const d = dSig ? diagram(p, M) : null;
+      const d = vwA ? sapEnergyDiag(p) : dSig ? diagram(p, M) : null;
       if (p.diag) { for (const b of [p.diag.tris, p.diag.outl]) { gl.deleteBuffer(b.b); gl.deleteVertexArray(b.vao); } }
-      p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels, ends: d.ends, along: d.along} : null;
+      p.diag = d ? {tris: makeBuf(prog.flat, d.tris, FLAT_L), outl: makeBuf(prog.flat, d.outl, FLAT_L), labels: d.labels, ends: d.ends, along: d.along, areas: d.areas} : null;
       p.diagSig = dSig;
     }
     const sig = p.fl || p.pop || printing ? "" : sceneSig(p, M, R, T);
@@ -5586,10 +5646,13 @@ function drawPicked(p, g, M, T) {
   }
   g.restore();
 }
+// SAP2000 draws no grid in a window that shows results or a design, and its areas there as outlines alone, dark red, two dots wide, and red beside a design
+// (DM, RS2U and RS6, 26.3, 2027-01-01). A contour has its own black mesh.
+const sapResView = () => program === "sap2000" && ["deformed", "contour", "forces", "shell", "reactions", "energy", "design"].includes(res.mode);
 function overlay(p, g, M, T, w, h) {
   const to = M.to, font = s => g.font = lookFont(s);
   g.lineJoin = "round"; g.setLineDash([]); drawPicked(p, g, M, T);
-  if (opt.grid && p.auxInfo) {
+  if (opt.grid && p.auxInfo && !sapResView()) {
     for (const b of p.auxInfo.bub) {
       const a = to(b.at), c = to(b.from), dx = a[0] - c[0], dy = a[1] - c[1], l = Math.hypot(dx, dy);
       if (l < 4) continue;
@@ -5607,10 +5670,11 @@ function overlay(p, g, M, T, w, h) {
     if (opt.levels) p.auxInfo.lev.forEach((s, i) => { if (i % every && i !== p.auxInfo.lev.length - 1) return; const q = to(s.at); if (gap < 28) { g.fillText(s.name, q[0] - 6, q[1]); return; } g.fillText(s.name, q[0] - 6, q[1] - 7); g.fillStyle = T.dark ? "#8f9aa1" : "#6b7880"; g.fillText(num(s.z) + (unit ? " " + unit : ""), q[0] - 6, q[1] + 7); g.fillStyle = T.text; });
   }
   if (opt.arch && p.mode === "plan") archTexts(p, g, M, w, h);
-  if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan") drawDims(g, to, T, p.auxInfo.bub);
+  if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan" && !sapResView()) drawDims(g, to, T, p.auxInfo.bub);
   if (p.mode === "plan" && !opt.extrude) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
   drawAssigns(p, g, to, T);
+  if (program === "sap2000") sapMarks(p, g, to, T);
   if (opt.bbox) { g.strokeStyle = T.dark ? "#8f9aa1" : "#9aa4aa"; g.lineWidth = 1; g.setLineDash([4, 3]); const c = [0, 1, 2, 3, 4, 5, 6, 7].map(i => to([i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]]));
     for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) if (c[i][3] && c[j][3]) { g.beginPath(); g.moveTo(c[i][0], c[i][1]); g.lineTo(c[j][0], c[j][1]); g.stroke(); } g.setLineDash([]); }
   if (opt.supports && !gl) drawSupports(p, g, to, T);
@@ -5849,7 +5913,7 @@ function drawAssigns(p, g, to, T) {
       if (held && !held.has(key(...at))) continue;
       if (p.mode === "plan" && (z === null || Math.abs(at[2] - z) > tol() * 10)) continue;
       if (p.mode === "elev" && p.line && !onLine(at, p.line)) continue;
-      if ((opt.supports || opt.jSprings) && s.spr) { const q = to(at); if (q[3]) { g.strokeStyle = T.support; g.lineWidth = 1.2; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 1; i <= 6; i++) g.lineTo(q[0] + (i % 2 ? 4 : -4), q[1] + i * 2.5); g.lineTo(q[0], q[1] + 17); g.stroke(); } }
+      if ((opt.supports || opt.jSprings) && s.spr && (program !== "sap2000" || p.mode === "plan")) { const q = to(at); if (q[3]) { g.strokeStyle = T.support; g.lineWidth = 1.2; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 1; i <= 6; i++) g.lineTo(q[0] + (i % 2 ? 4 : -4), q[1] + i * 2.5); g.lineTo(q[0], q[1] + 17); g.stroke(); } }
       if (opt.jAxes) arrows(at, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
       const list = jOn.map(it => asgText(it, o, s)).filter(Boolean).concat(opt.dia && s.dia ? [s.dia] : []);
       if (list.length) { const q = to(at); if (q[3] && !many) { g.textAlign = "left"; g.fillStyle = T.text; list.forEach((t, i) => g.fillText(t, q[0] + 5, q[1] - 6 - i * 11)); g.textAlign = "center"; } }
@@ -6589,11 +6653,12 @@ function rightClick(p, x, y, shift, cx, cy) {
 // laid out as their pictures of 2027-01-01 (FORMS336): ETABS has no loads for a combination and no deflection for a column.
 function stepRows(test, name, key, read) {
   // An envelope's rows are Max and Min; any other case has one row a station, two where the mesh cuts the frame. [the rows shown, the Min rows or null]
-  const max = [], min = [];
+  // SAP2000's views name a history's step ("LMH · Time 0.1") and a part of an envelope ("ENV · Absolute Max") after the case: the rows are under the case's own name (2027-01-02).
+  const max = [], min = [], part = program === "sap2000" ? casePart(key) : null, time = part && part.by === "Time" ? +part.n : null; if (part) key = time === null ? envOf(key).base : part.base;
   for (const t of tablesLike(test)) {
     const u = col(t.fields, "UniqueName", "Unique Name", "Frame", "Joint", "Label"), c = col(t.fields, "OutputCase", "Output Case", "Load Case/Combo"), st = col(t.fields, "StepType", "Step Type"), sn = col(t.fields, "StepNum", "Step Num", "StepNumber"); if (u < 0 || c < 0) continue;
     const nm = /joint/i.test(t.name) ? jointNamer(t, u) : r => String(r[u]);
-    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
+    for (const r of t.rows) if (String(r[c]) === key.split(" · Mode ")[0] && nm(r) === name && caseKey(t, r, c, st, sn) === key && (time === null || sn < 0 || Math.abs(parseFloat(r[sn]) - time) <= 1e-6 * Math.max(1, Math.abs(time)))) (st >= 0 && /min/i.test(r[st]) ? min : max).push(Object.assign(read(t, r), {step: sn >= 0 ? String(r[sn] ?? "") : "", own: r[u]}));
   }
   return [max, min.length ? min : null];
 }
@@ -9573,6 +9638,18 @@ function etrEnergyColour(o) {
   const v = etrEnergy.by.get(o.name); if (v === undefined) return null;
   const [a, b] = energyEnds(), bands = bandSet(), t = b > a ? (v - a) / (b - a) : 0.5; return bands[Math.max(0, Math.min(bands.length - 1, Math.floor(t * bands.length)))];
 }
+// SAP2000 draws an area's virtual work on the area made smaller about its own middle, by its Shrink Factor of 70%, ticked or not; its frames keep their length (RS2U, 2027-01-01).
+const sapEnergyAreas = () => program === "sap2000" && res.mode === "energy" && !!(etrEnergy && etrEnergy.by && sapVwShown.now) && areas.some(o => etrEnergy.by.has(o.name));
+function sapEnergyDiag(p) {
+  const tris = new FL(), outl = new FL();
+  for (const o of areas) {
+    const said = p.vis[o.id] && o.kind !== "opening" && etrEnergyColour(o), c = said && rgb(said); if (!c) continue;
+    const mid = mul(o.pts.reduce(add, [0, 0, 0]), 1 / o.pts.length), pts = o.pts.map(q => add(mid, mul(sub(q, mid), look.shrink || 0.7)));
+    for (const tr of areaTris(pts)) for (const k of tr) tris.push(...pts[k], c[0], c[1], c[2], 1);
+    pts.forEach((q, i) => outl.push(...q, 0, 0, 0, 1, ...pts[(i + 1) % pts.length], 0, 0, 0, 1));
+  }
+  return {areas: true, tris: tris.out(), outl: outl.out()};
+}
 function etrDrawEnergy(p, g, to, T) {
   if (!(res.mode === "energy" && etrEnergy && etrEnergy.by && etrEnergy.values)) return;
   g.font = "10px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -9616,7 +9693,7 @@ function sapLowest(k) {
 // The title alone stands on the window's tab: what is shown, its case, the step or the units.
 function sapResTitle() {
   const m = res.mode, k = casePart(res.case), part = envOf(res.case).part, u = (P.manifest && P.manifest.units) || {}, F = u.force || "", L = u.length || lu() || "";
-  if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (m === "shell" && res.case === etgShellCase && res.etgSh && res.etgSh.title) return res.etgSh.title; if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
+  if (m === "design" && dview && dview.sap) return dview.sap + (dview.code ? `  (${dview.code})` : ""); if (m === "shell" && res.case === etgShellCase && res.etgSh && res.etgSh.title) return res.etgSh.title; if (m === "energy" && sapVwShown.now) return `${sapVwShown.now.type} Virtual Work/Volume (${sapVwShown.now.fc}/${sapVwShown.now.dc})`; if (!res.case || !["deformed", "contour", "forces", "shell", "reactions"].includes(m) || m === "shell" && !shellRes.size) return "";
   const env = !k.by && envHas(m, k.base) ? m === "shell" ? " - " + (part === "Min" ? "Min" : "Max") : " - Max/Min" : "", step = k.by === "Time" ? ` - Step ${sapTimes(k.base).findIndex(x => x.n === k.n)}; Time ${/\./.test(k.n) ? k.n : k.n + "."}` : k.by ? ` - ${k.by} ${k.n}` : "";
   if (m === "deformed" || m === "contour") { const t = k.by === "Mode" ? sapPeriod(k) : ""; if (m === "contour") return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : ""} - Contours for ${{UX: "Ux", UY: "Uy", UZ: "Uz", UN: "Normal to Surface"}[res.comp] || "Resultant"}${L ? `\u00a0 [${L}]` : ""}`; return `Deformed Shape (${k.base}${env})${step ? step + (t ? "; " + t : "") : L ? ` [${L}]` : ""}`; }
   if (m === "reactions") return `Joint Reactions\u00a0\u00a0 (${k.base}${env})` + (step ? step + ";" : F ? `\u00a0 [${F}, ${F}-${L}]` : "");
@@ -10799,10 +10876,12 @@ function etfRead(f, key) {
   for (const [label, ...n] of k[2]) { const i = col(F, ...n); if (i >= 0) out.ids.push(narrow(label, i)); }
   const at = n => { const i = col(F, n); return i < 0 ? -1 : i; }, loc = at("Location"), st = at("Station"), jt = at("Joint"), el = at("ShellElm");
   if (/^(Beam|Column|Brace) Force$/.test(f.type) && st >= 0 || f.type === "Pier Force" && loc >= 0) {
-    // ETABS asks for a distance along the object, relative first; the table has the object's stations, and a place between two of them is in no table.
+    // ETABS asks for a distance along the object, relative first; the table has the object's stations.
     const pier = f.type === "Pier Force", u = at("UniqueName"), m = P.model || {}, one = left[0] && left[0][0], fr = !pier && one && u >= 0 && (m.frames || []).find(x => String(x[0]) === String(one[u])), sy = pier && (m.stories || []).find(x => x.name === f.id.Story);
     const place = a => pier ? /^top$/i.test(a[0][loc]) ? 1 : 0 : +a[0][st], far = pier ? 1 : left.reduce((a, b) => Math.max(a, place(b)), 0), L = pier ? sy && sy.height || 1 : fr ? Math.hypot(fr[7] - fr[4], fr[8] - fr[5], fr[9] - fr[6]) || far : far || 1, rel = (f.id.lt = f.id.lt || "Relative Distance") === "Relative Distance"; if (!isNum(f.id.st)) f.id.st = "0";
-    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far); left = left.filter(a => Math.abs(place(a) - want) < 1e-3 * (pier ? 1 : L)).slice(0, 1); out.long = L;
+    const all = left.map(place), want = Math.min(Math.max(+f.id.st * (pier ? rel ? 1 : 1 / L : rel ? L : 1), all.reduce((a, b) => Math.min(a, b), Infinity)), far), near = pier ? 1e-3 : all.reduce((a, b) => Math.min(a, Math.abs(b - want)), Infinity) + 1e-6 * L; out.long = L;
+    // Between two stations ETABS takes the nearest, and where two elements meet the one that begins there (B1 of RS1P at 0.1 and 0.13, 2027-01-02).
+    left = left.filter(a => Math.abs(place(a) - want) < near).slice(pier ? 0 : -1).slice(0, 1);
     if (!left.length && all.length) out.none = `ETABS's table has this ${f.type.split(" ")[0].toLowerCase()}'s forces at ${[...new Set(all)].sort((a, b) => a - b).map(x => +(rel && !pier ? x / L : pier && !rel ? x * L : x).toFixed(4)).join(", ")} only.`; // ETABS itself
     out.more.push(["Location Type", "lt", ["Relative Distance", "Absolute Distance"]], [rel ? "Relative Distance" : `Absolute Distance (${etrUnits().l})`, "st", null]);
   }
@@ -11003,8 +11082,10 @@ function sapOldPlot(c, p) {
   g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip(); for (const s of p.series) { g.beginPath(); s.pts.forEach((a, i) => i ? g.lineTo(x(a[0]), y(a[1])) : g.moveTo(x(a[0]), y(a[1]))); g.strokeStyle = s.ink; g.lineWidth = s.w || 1; g.setLineDash(s.dash || []); g.stroke(); g.setLineDash([]); } for (const m of p.marks || []) { g.fillStyle = m.ink; g.beginPath(); g.arc(x(m.x), y(m.y), m.r || 3, 0, 7); g.fill(); } g.restore();
   return e => { const b = c.getBoundingClientRect(), a = (e.clientX - b.left) / b.width * w, o = (e.clientY - b.top) / b.height * h; return a < L || a > L + pw || o < T || o > T + ph ? null : [X.lo + (a - L) / pw * (X.hi - X.lo), Y.lo + (T + ph - o) / ph * (Y.hi - Y.lo)]; };
 }
-// A File menu under the window's title, each item a name and what it does; null draws a line, an item without an act is greyed.
-function sapFileMenuRw(d, id, items) { const b = q(d, "#" + id), m = document.createElement("div"); m.style.cssText = "position:absolute;z-index:9;background:var(--panel,#fff);border:1px solid #999;padding:3px;min-width:210px;box-shadow:2px 2px 6px #0004"; m.hidden = true; m.innerHTML = items.map((x, i) => x ? `<button type="button" data-i="${i}" ${x[1] ? "" : "disabled"} style="display:block;width:100%;text-align:left;border:0;background:none;padding:3px 16px">${esc(x[0])}</button>` : "<hr>").join(""); b.after(m); b.onclick = () => m.hidden = !m.hidden; m.querySelectorAll("[data-i]").forEach(x => x.onclick = () => { m.hidden = true; items[+x.dataset.i][1](); }); d.addEventListener("mousedown", e => { if (!m.contains(e.target) && e.target !== b) m.hidden = true; }); }
+// A File menu under the window's title, each item a name and what it does; null draws a line, an item without an act is greyed. A third part is its keys, which work too; a fourth says if it is ticked.
+function sapFileMenuRw(d, id, items) { const b = q(d, "#" + id), m = document.createElement("div"); m.style.cssText = "position:absolute;z-index:9;background:var(--panel,#fff);border:1px solid #999;padding:3px;min-width:210px;box-shadow:2px 2px 6px #0004"; m.hidden = true; m.innerHTML = items.map((x, i) => x ? `<button type="button" data-i="${i}" ${x[1] ? "" : "disabled"} style="display:block;width:100%;text-align:left;border:0;background:none;padding:3px 16px">${x[3] ? `<span data-t="${i}" style="position:absolute;margin-left:-14px">${x[3]() ? "✓" : ""}</span>` : ""}${esc(x[0])}${x[2] ? `<span style="float:right;margin-left:24px">${x[2]}</span>` : ""}</button>` : "<hr>").join(""); b.after(m);
+  b.onclick = () => { m.hidden = !m.hidden; m.querySelectorAll("[data-t]").forEach(t => t.textContent = items[+t.dataset.t][3]() ? "✓" : ""); };
+  if (items.some(x => x && x[2])) d.addEventListener("keydown", e => { const k = (e.ctrlKey ? "Ctrl+" : "") + (e.shiftKey ? "Shift+" : "") + (e.key.length === 1 ? e.key.toUpperCase() : e.key), x = items.find(y => y && y[2] === k); if (x) { e.preventDefault(); e.stopPropagation(); m.hidden = true; x[1](); } }); m.querySelectorAll("[data-i]").forEach(x => x.onclick = () => { m.hidden = true; items[+x.dataset.i][1](); }); d.addEventListener("mousedown", e => { if (!m.contains(e.target) && e.target !== b) m.hidden = true; }); }
 const sapPicture = (c, name) => { const a = document.createElement("a"); a.href = c.toDataURL("image/png"); a.download = name + ".png"; a.click(); }, sapPaper = html => { const w0 = window.open(""); if (w0) { w0.document.write(html); w0.document.close(); w0.print(); } }, sapMenuBtn = (id, w) => `<button type="button" id="${id}" style="border:0;background:none;padding:2px 10px;min-width:0">${w}</button>`;
 // The rows of a hinge in SAP2000's Hinges Gen 02 to 04 tables in the words of rwnBackbone.
 function sapHingeRows(tables, hinge, dof) {
@@ -11017,11 +11098,11 @@ async function sapHingesRw(t) {
   const H = rwHingeData(t), at = H.at, U = etrUnits(), tables = {}, list = new Map(); let defs = {}; if (window.cpmLive) try { const u = hmU() || {}; if (u.f === U.f && u.l === U.l) defs = await etabsLoadRows() || {}; } catch { /* without the model's own tables the backbone is left out */ }
   for (const x of Object.values(P.tables)) if (/^Hinges Gen 0[1-4] /i.test(x.name)) tables[x.name] = x.rows.map(r => Object.fromEntries(x.fields.map((k, i) => [k, r[i]]))); if (!Object.keys(tables).length) for (const [k, x] of Object.entries(defs)) if (/^Hinges Gen 0[1-4] /i.test(k)) tables[k] = x.rows || [];
   for (const r of t.rows) { const k = H.key(r); if (!list.has(k)) { const g = at.g >= 0 && r[at.g] ? String(r[at.g]) : String(r[at.h] ?? k), a = at.h >= 0 ? String(r[at.h]) : ""; list.set(k, {k, g, o: String(r[at.o] ?? r[at.n] ?? ""), rd: at.d >= 0 ? r[at.d] : "", said: a && a !== g ? `${g} (${a})` : g}); } }
-  const all = [...list.values()], over = Object.entries(tables).find(([n]) => /^Hinges Gen 01 /i.test(n)), about = g => (over ? over[1].find(r => String(r.HingeName) === g) : null) || {}, chosen = new Set([...sel].map(id => (frames.find(o => o.id === id) || {}).name)), isSel = h => chosen.has(h.o) || chosen.has(runName("f", h.o)), cases = rwCases(t), word = {P: ["Axial Force P", "U1"], V2: ["Shear V2", "U2"], V3: ["Shear V3", "U3"], T: ["Torsion T", "R1"], M2: ["Moment M2", "R2"], M3: ["Moment M3", "R3"]};
+  const all = [...list.values()].sort((a, b) => a.g < b.g ? -1 : a.g > b.g ? 1 : 0), over = Object.entries(tables).find(([n]) => /^Hinges Gen 01 /i.test(n)), about = g => (over ? over[1].find(r => String(r.HingeName) === g) : null) || {}, chosen = new Set([...sel].map(id => (frames.find(o => o.id === id) || {}).name)), isSel = h => chosen.has(h.o) || chosen.has(runName("f", h.o)), cases = rwCases(t), word = {P: ["Axial Force P", "U1"], V2: ["Shear V2", "U2"], V3: ["Shear V3", "U3"], T: ["Torsion T", "R1"], M2: ["Moment M2", "R2"], M3: ["Moment M3", "R3"]};
   const S = sapHrKept.of === P ? sapHrKept : Object.assign(sapHrKept, {of: P, case: cases[0], at: 0, back: false, full: false, lr: false, tb: false, only: false, dof: "M3", ink: "#ff0000"}); if (!list.has(S.h) || chosen.size) S.h = (all.find(isSel) || all[0]).k; if (!cases.includes(S.case)) S.case = cases[0];
   const ro = (id, w) => `<input id="${id}" ${sapRo}width:${w}px">`, tk = (id, w, on, off) => `<label style="display:block;margin:3px 0${off ? ";opacity:.5" : ""}"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off ? "disabled" : ""}> ${w}</label>`, un = sapUnitName(hmU());
   const d = dialog("Hinge Results", `<div style="position:relative;margin:-4px 0 6px">${sapMenuBtn("hrF", "File")}${sapMenuBtn("hrS", "Select")}</div><div style="display:flex;gap:8px">${sapBox("Select Hinge", "width:200px", `<select id="hrL" style="width:100%"></select>${tk("hrO", "Show Hinges on Selected Frames Only", S.only && chosen.size, !chosen.size)}<button type="button" id="hrP" style="width:100%">Show Hinge Property Definition...</button>`)}${sapBox("Hinge Location and Behavior", "flex:1", `<div style="display:grid;grid-template-columns:110px 1fr;gap:5px"><span>Frame Object</span>${ro("hrA", 120)}<span>Relative Distance</span>${ro("hrB", 120)}<span>Hinge Behavior</span>${ro("hrC", 120)}</div>`)}${sapBox("Units", "width:96px", `<select id="hrU" style="width:84px">${opts([un], un)}</select>`)}</div>
-    ${sapBox("Hinge Results", "margin-top:6px", `<div style="display:flex;gap:10px"><div><canvas id="hrV" width="760" height="620" style="width:380px;height:310px;display:block"></canvas><div style="display:flex;gap:8px;align-items:center;justify-content:center">Mouse Pointer Location<span>Horiz</span>${ro("hrX", 74)}<span>Vert</span>${ro("hrY", 74)}</div></div><div style="width:178px"><b>Select Load Case</b><select id="hrK" style="width:100%;margin:4px 0">${opts(cases, S.case)}</select><div style="display:grid;grid-template-columns:74px 1fr;gap:4px;align-items:center"><span>Step</span><input id="hrN" type="number" min="0" style="width:90px"></div><b>Current Hinge Data</b><div style="display:grid;grid-template-columns:84px 1fr;gap:3px;align-items:center;margin:3px 0"><span>Hinge DOF</span><select id="hrD" style="width:88px"></select><span id="hr1"></span>${ro("hrQ", 88)}<span id="hr2"></span>${ro("hrR", 88)}<span id="hr3"></span>${ro("hrT", 88)}<span id="hr4"></span>${ro("hrW", 88)}<span>Hinge State</span>${ro("hrG", 88)}<span>Hinge Status</span>${ro("hrH", 88)}</div><div style="display:flex;justify-content:space-between"><b>Plot Control Parameters</b><input type="color" id="hrI" value="${S.ink}" style="width:18px;height:16px;padding:0"></div>${tk("hrE", "Show Hinge Backbone", S.back)}${tk("hrJ", "Scale for Full Backbone", S.full, !S.back)}${tk("hrM", "Add Left and Right Borders", S.lr)}${tk("hrZ", "Add Top and Bottom Borders", S.tb)}</div></div>`)}`, [["Done"]], {width: 650, float: true});
+    ${sapBox("Hinge Results", "margin-top:6px", `<div style="display:flex;gap:10px"><div><canvas id="hrV" width="760" height="620" style="width:380px;height:310px;display:block"></canvas><div style="display:flex;gap:8px;align-items:center;justify-content:center">Mouse Pointer Location<span>Horiz</span>${ro("hrX", 74)}<span>Vert</span>${ro("hrY", 74)}</div></div><div style="width:178px"><b>Select Load Case</b><select id="hrK" style="width:100%;margin:4px 0">${opts(cases, S.case)}</select><div style="display:grid;grid-template-columns:74px 1fr;gap:4px;align-items:center"><span>Step</span><input id="hrN" type="number" min="0" style="width:90px"></div><b>Current Hinge Data</b><div style="display:grid;grid-template-columns:84px 1fr;gap:3px;align-items:center;margin:3px 0"><span>Hinge DOF</span><select id="hrD" style="width:88px"></select><span id="hr1"></span>${ro("hrQ", 88)}<span id="hr2"></span>${ro("hrR", 88)}<span id="hr3"></span>${ro("hrT", 88)}<span id="hr4"></span>${ro("hrW", 88)}<span>Hinge State</span><span style="display:flex">${ro("hrG", 76)}<i id="hrG2" style="width:12px;border:1px solid #999"></i></span><span>Hinge Status</span><span style="display:flex">${ro("hrH", 76)}<i id="hrH2" style="width:12px;border:1px solid #999"></i></span></div><div style="display:flex;justify-content:space-between"><b>Plot Control Parameters</b><input type="color" id="hrI" value="${S.ink}" style="width:18px;height:16px;padding:0"></div>${tk("hrE", "Show Hinge Backbone", S.back)}${tk("hrJ", "Scale for Full Backbone", S.full, !S.back)}${tk("hrM", "Add Left and Right Borders", S.lr)}${tk("hrZ", "Add Top and Bottom Borders", S.tb)}</div></div>`)}`, [["Done"]], {width: 650, float: true});
   const el = i => q(d, "#" + i), le = v => String(v ?? "").replace(/^(\w+) to (?!<)/i, "$1 to <="); let steps = [], where = () => null;
   const dofs = h => { const got = Object.keys(word).filter(k => norm(about(h.g).DOFType || "").endsWith(norm(k))); if (got.length) return got; const any = Object.keys(word).filter(k => steps.some(([, r]) => Math.abs(H.dof(r, word[k][1])) > 0)); return any.length ? any : ["M3"]; };
   const show = () => {
@@ -11029,15 +11110,16 @@ async function sapHingesRw(t) {
     steps = t.rows.filter(r => H.key(r) === S.h && String(r[at.c]) === S.case).map(r => [H.step(r), r]).filter(x => isFinite(x[0])).sort((a, b) => a[0] - b[0]); S.at = Math.max(0, Math.min(steps.length - 1, S.at)); const D = dofs(h); if (!D.includes(S.dof)) S.dof = D[D.length - 1]; el("hrD").innerHTML = opts(D, S.dof);
     const [fw, dk] = word[S.dof], pts = steps.map(([, r]) => [H.dof(r, dk) || 0, H.val(r, S.dof) || 0]), turn = /^R/.test(dk), now = pts[S.at] || ["", ""], past = pts.slice(0, S.at + 1).map(p => p[0]), row = steps[S.at] ? steps[S.at][1] : null;
     el("hrA").value = h.o; el("hrB").value = h.rd; el("hrC").value = about(h.g).Behavior ? String(about(h.g).Behavior).replace(/^Deform.*/i, "Deformation Controlled").replace(/^Force.*/i, "Force Controlled") : ""; el("hrN").value = S.at; el("hrN").max = Math.max(0, steps.length - 1); el("hr1").textContent = S.dof; el("hr2").textContent = "Plastic " + dk; el("hr3").textContent = `Plastic ${dk} Max`; el("hr4").textContent = `Plastic ${dk} Min`;
-    el("hrQ").value = sapSix(now[1]); el("hrR").value = sapSix(now[0]); el("hrT").value = sapSix(Math.max(0, ...past)); el("hrW").value = sapSix(Math.min(0, ...past)); el("hrG").value = row ? le(row[at.st]) : ""; el("hrH").value = row ? le(row[at.ss]) : ""; el("hrJ").disabled = !S.back; el("hrJ").parentNode.style.opacity = S.back ? 1 : 0.5;
-    const rows = S.back ? sapHingeRows(tables, h.g, S.dof) : null, back = rows ? rwnBackbone(rows) : null, fu = /^[MT]/.test(S.dof) ? `${U.f}-${U.l}`.toLowerCase() : U.f.toLowerCase(), all0 = S.full && back ? pts.concat(back.line) : pts, range = (i, more) => { let a = Math.min(0, ...all0.map(p => p[i])), b = Math.max(0, ...all0.map(p => p[i])); if (a === b) { a = -1; b = 1; } const k = more ? (b - a) / 10 : 0; return [a - k, b + k]; };
+    el("hrQ").value = sapSix(now[1]); el("hrR").value = sapSix(now[0]); el("hrT").value = sapSix(Math.max(0, ...past)); el("hrW").value = sapSix(Math.min(0, ...past)); el("hrG").value = row ? le(row[at.st]) : ""; el("hrH").value = row ? le(row[at.ss]) : ""; el("hrG2").style.background = hingeInk[Math.max(0, ["A", "B", "C", "D", ">"].indexOf(el("hrG").value[0]))]; el("hrH2").style.background = hingeInk[Math.max(0, ["A", "I", "L", ">"].indexOf(el("hrH").value[0]))]; el("hrJ").disabled = !S.back; el("hrJ").parentNode.style.opacity = S.back ? 1 : 0.5;
+    const rows = S.back ? sapHingeRows(tables, h.g, S.dof) : null, back = rows ? rwnBackbone(rows) : null, fu = /^[MT]/.test(S.dof) ? `${U.f}-${U.l}`.toLowerCase() : U.f.toLowerCase(), all0 = S.full && back ? pts.concat(back.line) : pts, range = (i, more) => { let a = Math.min(0, ...all0.map(p => p[i])), b = Math.max(0, ...all0.map(p => p[i])); if (a === b) return more ? [-0.1, 0.1] : [-1, 1]; const k = more ? (b - a) / 10 : 0; return [a - k, b + k]; }; // all zero: 1 each way, and with borders 0.1 (RS2U, 2027-01-02)
     where = sapOldPlot(el("hrV"), {both: true, rx: range(0, S.lr), ry: range(1, S.tb), xl: turn ? "Plastic Rotation  (radians)" : `Plastic Displacement  (${U.l})`, yl: `${fw}  (${fu})`, series: [...(back ? [{pts: back.line, ink: S.ink}] : []), {pts, ink: "#0000ff", w: 1.5}], marks: row ? [{x: now[0], y: now[1], ink: "#a0a0a0"}] : []});
   };
-  el("hrL").onchange = e => { S.h = e.target.value; show(); }; el("hrK").onchange = e => { S.case = e.target.value; S.at = 0; show(); }; el("hrD").onchange = e => { S.dof = e.target.value; show(); }; el("hrN").onchange = e => { S.at = Math.round(+e.target.value) || 0; show(); }; el("hrI").onchange = e => { S.ink = e.target.value; show(); };
+  el("hrL").onchange = e => { S.h = e.target.value; S.at = 0; show(); }; el("hrK").onchange = e => { S.case = e.target.value; S.at = 0; show(); }; el("hrD").onchange = e => { S.dof = e.target.value; show(); }; el("hrN").onchange = e => { S.at = Math.round(+e.target.value) || 0; show(); }; el("hrI").onchange = e => { S.ink = e.target.value; show(); };
   for (const [i, k] of [["hrO", "only"], ["hrE", "back"], ["hrJ", "full"], ["hrM", "lr"], ["hrZ", "tb"]]) el(i).onchange = e => { S[k] = e.target.checked; if (k === "back" && S.back && !sapHingeRows(tables, list.get(S.h).g, S.dof)) formError(d, "The results and the model give no force-deformation table for this hinge, so its backbone cannot be drawn."); show(); };
   el("hrV").onmousemove = e => { const p = where(e); el("hrX").value = p ? +p[0].toPrecision(4) : ""; el("hrY").value = p ? +p[1].toPrecision(4) : ""; };
   el("hrP").onclick = () => { const g = list.get(S.h).g, own = Object.entries(tables).map(([n, r]) => [n, r.filter(x => String(x.HingeName) === g)]).filter(x => x[1].length); dialog("Hinge Property - " + g, own.length ? own.map(([n, r]) => { const f = Object.keys(r[0]).filter(k => k !== "HingeName"); return `<b>${esc(n)}</b><table class="list" style="margin-bottom:8px"><tr>${f.map(k => `<th>${esc(k)}</th>`).join("")}</tr>${r.map(x => `<tr>${f.map(k => `<td>${esc(String(x[k] ?? ""))}</td>`).join("")}</tr>`).join("")}</table>`; }).join("") : `<p>The results and the model give no table of this hinge's property.</p>`, [["OK"]], {width: 620, float: true}); };
-  sapFileMenuRw(d, "hrF", [["Print Graphics", () => sapPaper(`<img src="${el("hrV").toDataURL("image/png")}">`)], null, ["Display Tables", () => { const h = list.get(S.h), D = dofs(h), run = (i, k, f) => f(0, ...steps.slice(0, i + 1).map(x => H.dof(x[1], k) || 0)); rwShowTable({table: {title: "Hinge Results", heads: ["HingeName", "LoadCase", "Step", ...D.flatMap(k => [k, word[k][1] + "Pl", word[k][1] + "PlMax", word[k][1] + "PlMin", word[k][1] + "State", word[k][1] + "Status"])], rows: steps.map(([, r], i) => [h.g, S.case, i, ...D.flatMap(k => [H.val(r, k), H.dof(r, word[k][1]), run(i, word[k][1], Math.max), run(i, word[k][1], Math.min), le(r[at.st]), le(r[at.ss])])])}}); }], null, ["Capture Picture", () => sapPicture(el("hrV"), "Hinge Results")], null, ["Exit Form", () => d.close ? d.close() : d.remove()]]);
+  const paper = () => sapPaper(`<img style="${S.grey ? "filter:grayscale(1)" : ""}" src="${el("hrV").toDataURL("image/png")}">`);
+  sapFileMenuRw(d, "hrF", [["Print Setup for Graphics", paper, "Ctrl+P"], ["Use Color Printer", () => { S.grey = !S.grey; }, "", () => !S.grey], null, ["Print Graphics", paper, "Ctrl+G"], null, ["Display Tables", () => { const h = list.get(S.h), D = dofs(h), run = (i, k, f) => f(0, ...steps.slice(0, i + 1).map(x => H.dof(x[1], k) || 0)); rwShowTable({table: {title: "Hinge Results", heads: ["HingeName", "LoadCase", "Step", ...D.flatMap(k => [k, word[k][1] + "Pl", word[k][1] + "PlMax", word[k][1] + "PlMin", word[k][1] + "State", word[k][1] + "Status"])], rows: steps.map(([, r], i) => [h.g, S.case, i, ...D.flatMap(k => [H.val(r, k), H.dof(r, word[k][1]), run(i, word[k][1], Math.max), run(i, word[k][1], Math.min), le(r[at.st]), le(r[at.ss])])])}}); }, "Shift+F12"], null, ["Capture Picture", () => sapPicture(el("hrV"), "Hinge Results")], null, ["Exit Form", () => d.close ? d.close() : d.remove()]]);
   sapFileMenuRw(d, "hrS", [["Select Hinge", () => el("hrL").focus()]]); show(); return d;
 }
 // ---- SAP2000's plot functions: each kind with its own small form; a function = a table of the program's, the rows it takes and the column it reads. ----
@@ -12303,7 +12385,7 @@ function gridHtml(rows, live) {
     const me = "r" + (id++), ed = live && r.edit, u = r.unit ? ` <span class="pgu">(${esc(r.unit)})</span>` : "", shut = r.kids && (r.head ? r.open === false : !r.open);
     const val = ed ? (r.edit.type === "select"
       ? `<select data-ed="${esc(r.edit.key)}">${opts(r.edit.options, String(r.v))}</select>`
-      : `<input data-ed="${esc(r.edit.key)}" value="${esc(r.v)}" ${r.edit.type === "num" ? 'inputmode="decimal"' : ""}>`) : live && r.form ? `<span class="pgv">${esc(r.v)}</span><button class="pgf" data-form="${esc(r.form)}" aria-label="${esc(r.n)}...">...</button>` : `<span class="${r.grey ? "pgg" : ""}">${esc(r.v)}</span>`;
+      : `<input data-ed="${esc(r.edit.key)}" value="${esc(r.v)}" ${r.edit.type === "num" ? 'inputmode="decimal"' : ""}>`) : live && r.form ? `<span class="pgv">${esc(r.v)}</span><button class="pgf" data-form="${esc(r.form)}" aria-label="${esc(r.n)}...">...</button>` : `<span class="${r.grey ? "pgg" : ""}">${esc(r.said ?? r.v)}</span>`;
     const mark = `<td class="pgm">${r.kids ? `<button class="pgx${shut ? " shut" : ""}" data-x="${me}" aria-label="${shut ? "Open" : "Close"}">${shut ? "▸" : "▾"}</button>` : ""}</td>`, pad = 4 + Math.max(0, depth - 1) * 22;
     if (r.head) html += `<tr class="pgh" data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}">${mark}<td colspan="2">${esc(r.n)}</td></tr>`;
     else html += `<tr data-r="${me}" data-p="${parent || ""}" data-n="${esc(r.n)}" ${r.unit ? `data-u="${esc(r.unit)}"` : ""} class="${r.grey ? "pgoff " : ""}${r.ro ? "pgro" : ""}">${mark}<td class="pgn" style="padding-left:${pad}px" title="${esc(r.n)}">${esc(r.n)}${u}</td><td>${val}</td></tr>`;
@@ -12459,7 +12541,7 @@ function infoPolar(v) {
 }
 const infoRo = {ro: true}, infoPick = (key, options) => ({key, type: "select", options}), infoYesNo = key => infoPick(key, ["No", "Yes"]);
 function infoJointRows(o, now, ends, labels) {
-  const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link) return labels[i].replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
+  const D = infoLen(), link = o.other === "link", names = ends.map((q, i) => { if (link || program === "etabs") return String(labels[i] || "").replace(/@.*$/, ""); const j = (now && now.joints) || {}, n = labels[i]; return j[n] || (n in j ? "" : Object.keys(j).length ? "" : n); });
   const at = q => q.map(v => infoLenText(D.show(v))).join("; ") + (D.label ? " " + D.label : "");
   return pr("Joints", names.join("; "), names.map((n, i) => pr((o.type === "f" ? "End " + (i ? "J" : "I") : "Joint " + (i + 1)) + ": " + (link || o.type === "f" && program === "etabs" && n ? "Joint " : "") + n, at(ends[i]), null, null, infoRo)), null, {open: true});
 }
@@ -12504,13 +12586,15 @@ function infoFrameRows(o, L, now) {
   const labels = k => infoPick(k, ["None"].concat(((L.sd || {})[k + "s"] || []).map(x => x.name))), yes = b => b ? "Yes" : "No", user = now.offset_user ?? !!(now.offset_i || now.offset_j), eo = tb("End Length Offsets"), slab = infoTable(now, "Area Assignments - Slab Line Releases")[0] || {};
   // Automatic end offsets: ETABS's own, kept in its file as shares of the length (C2 of C1.EDB: 0 and 600); blank when the file has none.
   const endsOf = now.worked_out || {}, whole = o.curve ? o.curve.slice(1).reduce((t, q, i) => t + len(sub(q, o.curve[i])), 0) : o.a && o.b ? len(sub(o.b, o.a)) : 0, autoEnd = e => endsOf.offset_i !== undefined ? infoNum(DS.show(endsOf["offset_" + e] * whole)) : "";
+  // An auto select list is said with the size in use before it, "W18X46 (A-CompBm)": the one of the last design in the file, else the list's start.
+  const list = (L.pd.frame_sections || []).find(s => s.name === o.section) || {}, size = etabs && /^auto select/i.test(list.shape || "") ? endsOf.size || (list.extras || {}).StartSect : "", sized = size ? `${size} (${o.section})` : o.section;
   const card = String(now.cardinal || 10), cards = cardinals.map((t, i) => [String(i + 1), t.replace(/^(\d+) (.*)$/, "$1 - $2")]), wall = o.kind === "column", U = (n, v, more) => pr(n, v, null, null, {...infoRo, ...more});
   return infoHead("Assignments", [
-    pr("Section Property", o.section || "None", null, infoPick("section", sections.includes(o.section) ? sections : ["None"].concat(sections))),
+    pr("Section Property", o.section || "None", null, infoPick("section", (sections.includes(o.section) ? sections : ["None"].concat(sections)).map(s => s === o.section ? [s, sized] : s)), {said: sized}),
     // Neither of these two is in the pictures, whose frames have none: a frame that has one says so.
     conn && etabs ? pr("Moment Frame Beam Type", conn, null, null, {form: "fBeamConn"}) : null,
     infoModifiers(now, L.pd.frame_modifiers),
-    pr("End Releases", ri.length || rj.length ? "Yes" : "None", ends.map(k => pr(relName[k], startEnd(ri.includes(k), rj.includes(k)), [pr("Start", yes(ri.includes(k)), null, infoYesNo("reli:" + k)), pr("End", yes(rj.includes(k)), null, infoYesNo("relj:" + k)),
+    pr("End Releases", !(ri.length || rj.length) ? "None" : etabs ? ends.filter(k => ri.includes(k) || rj.includes(k)).map(k => k.replace(/^M([23])$/, "M$1$1")).join("; ") : "Yes", ends.map(k => pr(relName[k], startEnd(ri.includes(k), rj.includes(k)), [pr("Start", yes(ri.includes(k)), null, infoYesNo("reli:" + k)), pr("End", yes(rj.includes(k)), null, infoYesNo("relj:" + k)),
       ...fix.filter(([n]) => n.replace(/[ _]?(I|J|Start|End)$/i, "") === k).map(([n, v]) => U("Spring " + n, infoNum(v)))])), null, {form: "fReleases"}),
     etabs && o.kind === "beam" ? pr("Slab Line Releases", ["ShearL", "MomentL", "ShearR", "MomentR"].some(k => infoYes(slab[k])) ? "Yes" : "None", [["Left Vert. Disp. (Shear)", "ShearL"], ["Left Rotn. (Moment)", "MomentL"], ["Right Vert. Disp. (Shear)", "ShearR"], ["Right Rotn. (Moment)", "MomentR"]].map(([n, k]) => pr(n, yes(infoYes(slab[k])), null, infoYesNo("slr:" + k)))) : null,
     pr("End Length Offsets", user ? "User" : "Auto", [pr("Auto from Connectivity", yes(!user), null, null, {form: "fOffsets"}), ...["i", "j"].map(e => user ? pr("End " + e.toUpperCase(), infoNum(DS.show(now["offset_" + e] || 0)), null, {key: "offset_" + e, type: "num"}, {unit: DS.label}) : U("End " + e.toUpperCase(), autoEnd(e), {unit: DS.label})),
@@ -12555,11 +12639,11 @@ function infoOverwrites(o, L, now) {
   const col = o.kind === "column", tables = Object.keys(L.pd.assign_tables || {}).filter(t => /Overwrites - /.test(t)), of = re => tables.find(t => re.test(t) && (!/^Concrete (Beam|Column)/.test(t) || new RegExp(col ? "Column" : "Beam").test(t)));
   const sec = (L.pd.frame_sections || []).find(s => s.name === o.section) || {}, mat = ((L.defs.materials || []).find(m => m.name === sec.material) || {}).type || "", shape = String(sec.shape || sec.type || "");
   const had = Object.keys(now.designed || {})[0] || tables.find(t => infoTable(now, t).length && fams.some(f => f[1].test(t)));
-  const name = (fams.find(f => had && f[1].test(had)) || [])[0] || (/joist/i.test(shape) ? "Steel Joist Design" : /encased|filled/i.test(shape) ? "Composite Column Design" : /^concrete/i.test(mat) ? "Concrete Frame Design" : /^steel/i.test(mat) ? "Steel Frame Design" : "No Design");
+  const name = now.procedure || (ownColours.designed || {})[o.name] || (fams.find(f => had && f[1].test(had)) || [])[0] || (/joist/i.test(shape) ? "Steel Joist Design" : /encased|filled/i.test(shape) ? "Composite Column Design" : /^concrete/i.test(mat) ? "Concrete Frame Design" : /^steel/i.test(mat) ? "Steel Frame Design" : "No Design");
   const table = had || of((fams.find(f => f[0] === name) || [])[1] || /^$/), me = {...now, kindOf: o.kind}, items = table ? etgOverItems(table, L.pd, [me]) : [], was = items.map(x => [x.v, x.user]), st = {red: new Set(), picked: new Set(), cur: null}, tabs = /^Composite Beam/.test(table || "") ? etgOverTabs : null; let at = 0;
   items.forEach(x => { if (x.rowsOf) { const n = infoTable(now, x.rowsOf).length; x.v = String(n); x.user = n > 0; } });
   const html = `${etgOverCss}<div class="infOv ${tabs ? "etgComp" : ""}"><div style="min-width:0;height:100%;display:flex;flex-direction:column">${tabs ? `<div class="etgTabs">${tabs.map((t, i) => `<button type="button" data-ot="${i}" class="${i ? "" : "on"}">${esc(t)}</button>`).join("")}</div>` : ""}<div class="etgWrap" style="flex:1;min-height:0"></div></div><div class="etgDesc"></div></div>`;
-  return {tabs: [["Design", infoHead("Design", [pr("Design Procedure", name, null, null, {form: "@m:etg:procedure:"})])], ["Design Overwrites", table ? html : ""]],
+  return {tabs: [["Design", infoHead("Design", [pr("Design Procedure", name, null, null, {form: "@m:etg:procedure:"})])], ...(name === "Composite Beam Design" ? [] : [["Design Overwrites", table ? html : ""]])], // a composite beam's form has no such tab, designed or not (pictured 2027-01-02)
     save: () => { const list = items.filter(x => st.red.has(x)); return !list.length ? null : async () => { const row = {...(infoTable(now, table)[0] || {})}; for (const it of list) { if (it.put) it.put(row, it.v); else if (it.user) row[it.k] = it.v; else delete row[it.k]; }
       const j = await hmRun("assign_frame_data", {objects: [o.name], tables: {[table]: Object.values(row).some(x => x !== "") ? [row] : []}}, true); return j.ok ? null : j.error; }; },
     wire: d => { const w = d.querySelector(".infOv .etgWrap"); if (!w) return; const box = d.querySelector(".infOv .etgDesc"), pg = w.closest(".pgwrap"); pg.style.cssText += "border:0;background:none;overflow:hidden";
@@ -12988,7 +13072,7 @@ async function infoOpen(id, given) {
     extra.push(["Comments", notes.map(c => `<div class="card comment"><div class="who">${esc(c.by || "Reviewer")} · ${esc(String(c.at || "").replace("T", " ").slice(0, 16))}</div>${esc(c.text)}</div>`).join("") + `<div class="row"><textarea class="iText" placeholder="Write a review comment on ${esc(o.name)}"></textarea></div><button class="iAdd">Add comment</button>`]);
   }
   const deck = !!d && o.type === "a" && (d.shell_sections.find(s => s.name === o.section) || {}).kind === "deck";
-  const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
+  const w = infoDialog({title: infoTitle(o, deck, now && now.opening), width: sap ? extra.length > 1 ? 520 : 400 : over && over.tabs.length > 1 ? 938 : 500, desc: link ? infoDescLink : o.type === "f" && !sap ? infoDescFrame : null, save: over && over.save,
     id: sap ? [["Label", label], ["GUID", guid]] : [["Story", link ? infoLinkStory(o) : story], ["Label", link ? "N.A." : label], link ? ["Unique Name", live ? now.unique_name : o.name, window.cpmLive ? "unique" : ""] : ["Unique Name", live ? now.unique_name : o.name, "unique"], ["GUID", linkGuid || (live && now.guid) || guid]],
     tabs: [[sap ? "Location" : "Geometry", geo], ["Assignments", asg], ...(link ? [] : [["Loads", etabsLoads(loadGrid(loads))]]), ...(over ? over.tabs : o.type === "a" && live && now.opening && program === "etabs" ? [["Design", ""]] : [])], extra,
     form: (key, then) => infoForm(key, then, () => { if (o.id) sel.add(o.id); }, () => { const i = frames.findIndex(x => x.name === o.name), k = areas.findIndex(x => x.name === o.name); return given && k < 0 ? infoWindow(0, given) : infoWindow(o.type === "f" ? i + 1 : k + frames.length + 1); }),
@@ -18278,7 +18362,10 @@ const etcYes = ["Yes", "No"], etcCols = ["1 column", "2 columns"];
 // The lists as the 23.2 form drops them down (W30, 2026-12-23; the slip-critical ones are cut off after "Cl" in the picture).
 const etcBoltTypes = ["A307", "A325-N", "A325-X", "A490-N", "A490-X", "A325-SC Class A", "A325-SC Class B", "A490-SC Class A", "A490-SC Class B"], etcBoltSizes = ["1/2", "5/8", "3/4", "7/8", "1", "1 1/8", "1 1/4", "1 3/8", "1 1/2"];
 const etcAnchors = ["F1554 Gr 36", "F1554 Gr 55", "F1554 Gr 105"], etcHeads = ["Square", "Heavy Square", "Hex", "Heavy Hex"];
-const etcHoles = ["STD", "OVS"], etcWelds = ["E60XX", "E70XX", "E80XX", "E90XX", "E100XX", "E110XX"];
+const etcHoles = ["STD", "OVS"], etcWelds = ["E60XX", "E70XX", "E80XX", "E90XX", "E100XX", "E110XX", "E120XX"];
+// A metric model's bolt sizes, and its weld thickness: still a number of sixteenths, which ETABS shows as 25 mm for each (4 is 100; pictured 2027-01-02).
+const etcBoltMetric = ["M12", "M16", "M20", "M22", "M25", "M27", "M32", "M35", "M38"], etcIsWeld = label => /\[1\/16\]/.test(label);
+const etcWeldShow = v => etcUS() ? v : Math.round(Number(v) * 250) / 10, etcWeldFrom = n => etcUS() ? n : +(n / 25).toPrecision(14);
 const etcDesc = {
   "Consider Eccentricity": "Consider eccentricity in the design when computing the strength of the bolt group.",
   "Number of Bolt Column, N": "Number of vertical bolt lines", "Bolt Column Gap, g": "Gap between vertical bolt lines", "Plate Thickness, T": "Thickness of the plate.",
@@ -18301,7 +18388,7 @@ const etcTabs = {
 };
 const etcItem = label => label.replace(/ \(in\)$/, "");
 const etcIsLen = label => / \(in\)$/.test(label) && !/\[1\/16\]/.test(label);
-const etcShowLabel = label => etcIsLen(label) && !etcUS() ? label.replace(/ \(in\)$/, " (mm)") : label;
+const etcShowLabel = label => (etcIsLen(label) || etcIsWeld(label)) && !etcUS() ? label.replace(/ \(in\)$/, " (mm)") : label;
 const etcGroup = (tab, type) => type ? tab + "|" + type : tab;
 const etcSchedDef = {"Default Mode": "Auto", Horizontal: "10", Partial: "30"};
 // The preview of each type, redrawn to the measures of ETABS 23.2's own (pictures Design/70 to 83; Ahmed 2026-12-26, every
@@ -18446,9 +18533,9 @@ async function etcPrefs() {
     q(d, "#etcPL").textContent = "Preview - " + etcTabs[tab].types[type][0];
     q(d, "#etcP").innerHTML = etcPreview(tab, type);
     q(d, "#etcB").innerHTML = rows.map((r, i) => {
-      const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : v;
+      const k = grp + "|" + etcItem(r.label), v = val(grp, r), shown = etcIsLen(r.label) ? String(etcToShow(v)) : etcIsWeld(r.label) ? String(etcWeldShow(v)) : v;
       const cls = r.grey ? "gy" : (cur[k] ?? "") !== (start[k] ?? "") ? "r" : k in cur && !etcSame(r.label, cur[k], etcDef(r)) ? "k" : "b";
-      const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list;
+      const list = r.list === "mat:S" ? mats("S") : r.list === "mat:C" ? mats("C") : r.list === etcBoltSizes && !etcUS() ? etcBoltMetric : r.list;
       const cell = r.grey ? esc(shown) : list && [etcYes, etcCols, etcBoltTypes, etcHoles, etcAnchors, etcHeads].includes(list) ? `<select data-i="${i}">${opts(list.includes(v) ? list : [...list, v], v)}</select>` : `<input data-i="${i}" value="${esc(shown)}" ${list ? `list="etcL${i}"` : ""}>${list ? `<datalist id="etcL${i}">${list.map(x => `<option value="${esc(x)}">`).join("")}</datalist>` : ""}`;
       return `<tr data-r="${i}" class="${picked.has(k) || i === at ? "on" : ""}"><td>${i === at ? "&#9654; " : ""}${String(i + 1).padStart(2, "0")}</td><td class="${cls}">${esc(etcShowLabel(r.label))}</td><td class="${cls}">${cell}</td></tr>`;
     }).join("");
@@ -18461,7 +18548,7 @@ async function etcPrefs() {
     d.querySelectorAll("#etcB [data-i]").forEach(x => x.onchange = () => {
       const r = rows[+x.dataset.i], k = grp + "|" + etcItem(r.label);
       let v = x.value.trim();
-      if (etcIsLen(r.label) || /Number of Bolts|Weld Thickness/.test(r.label)) { const n = Number(v); if (!v || !isFinite(n) || n < 0) { formError(d, etcItem(r.label) + " is a number, not negative."); x.value = etcIsLen(r.label) ? etcToShow(val(grp, r)) : val(grp, r); return; } v = String(etcIsLen(r.label) ? etcFromShow(n) : n); }
+      if (etcIsLen(r.label) || /Number of Bolts|Weld Thickness/.test(r.label)) { const n = Number(v); if (!v || !isFinite(n) || n < 0) { formError(d, etcItem(r.label) + " is a number, not negative."); x.value = etcIsLen(r.label) ? etcToShow(val(grp, r)) : etcIsWeld(r.label) ? etcWeldShow(val(grp, r)) : val(grp, r); return; } v = String(etcIsLen(r.label) ? etcFromShow(n) : etcIsWeld(r.label) ? etcWeldFrom(n) : n); }
       formError(d, ""); cur[k] = v; paint();
     });
   };
@@ -23163,14 +23250,15 @@ function eteChamfer() {
     await eteReplace(d, pairs, close);
   });
 }
-function eteUnion(polys) {
+function eteUnion(polys, straight) {
   // The outline of floors that touch edge to edge: the edges only one of them has, chained into one loop.
   const k = p => p[0].toFixed(6) + "," + p[1].toFixed(6), edges = new Map();
   for (const pg of polys) { const split = eteAddEdgePoints(pg, polys.flat()); for (let i = 0; i < split.length; i++) { const a = split[i], b = split[(i + 1) % split.length], key2 = [k(a), k(b)].sort().join("|"); if (edges.has(key2)) edges.delete(key2); else edges.set(key2, [a, b]); } }
   const list = [...edges.values()]; if (!list.length) return null;
   const loop = [list[0][0], list[0][1]]; list.shift();
   while (list.length) { const end = k(loop[loop.length - 1]), i = list.findIndex(e => k(e[0]) === end || k(e[1]) === end); if (i < 0) return null; const e = list.splice(i, 1)[0]; const nxt = k(e[0]) === end ? e[1] : e[0]; if (k(nxt) === k(loop[0])) { if (list.length) return null; break; } loop.push(nxt); }
-  // Corners on a straight run are dropped.
+  // Corners on a straight run are dropped, but not in ETABS, whose Merge Shells keeps them (MERGE1, 2027-01-02: F1 and F2 give six corners).
+  if (straight) return loop;
   return loop.filter((p, i) => { const a = loop[(i + loop.length - 1) % loop.length], b = loop[(i + 1) % loop.length]; return Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) > 1e-9; });
 }
 const eteStoryOf = o => o.name.includes("@") ? o.name.slice(o.name.lastIndexOf("@") + 1) : "";
@@ -23179,7 +23267,7 @@ function eteMergedAreas(floors) {
   const groups = []; for (const o of floors) { const k = eteStoryOf(o) + "|" + o.section, g = groups.find(x => x.k === k); if (g) g.list.push(o); else groups.push({k, list: [o]}); }
   return groups.flatMap(g => {
     const parts = g.list.map(o => [[o], o.pts.map(p => [p[0], p[1]])]);
-    for (let again = true; again;) { again = false; for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length && !again; j++) { const u = eteUnion([parts[i][1], parts[j][1]]); if (u) { parts[i] = [[...parts[i][0], ...parts[j][0]], u]; parts.splice(j, 1); again = true; } } }
+    for (let again = true; again;) { again = false; for (let i = 0; i < parts.length && !again; i++) for (let j = i + 1; j < parts.length && !again; j++) { const u = eteUnion([parts[i][1], parts[j][1]], true); if (u) { parts[i] = [[...parts[i][0], ...parts[j][0]], u]; parts.splice(j, 1); again = true; } } }
     return parts;
   }).filter(p => p[0].length > 1);
 }
@@ -23201,7 +23289,7 @@ function eteMergeForm(fl) {
   const d = dialog("Merge Shells", `<div style="display:flex;gap:4px;margin-bottom:4px"><button data-z="1.25" title="Zoom In">&#128269;+</button><button data-z="0.8" title="Zoom Out">&#128269;&minus;</button><button data-z="0" title="Restore Full View">&#9635;</button></div>
     <canvas id="mgC" width="800" height="300" style="display:block;background:#fff;width:800px;height:300px"></canvas>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 10px"><fieldset><legend>Story/Elevation and Shell Section Property to Display</legend><div class="g2"><span>Story/Elevation</span><select id="mgS">${opts(levels.map(s => [s, label(s)]), levels[0])}</select><span id="mgPl">Shell Section Property</span><select id="mgP"></select></div></fieldset>
-      <fieldset><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label><input type="checkbox" id="mgJ" checked> Show Joint ID</label><label class="dis"><input type="checkbox" disabled> Hide Common Edges</label><label><input type="checkbox" id="mgN" checked> Show Shell ID</label><label><input type="checkbox" id="mgF" checked> Fill Shells</label></div></fieldset>
+      <fieldset><legend>Display Options</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label><input type="checkbox" id="mgJ" checked> Show Joint ID</label><label><input type="checkbox" id="mgH"> Hide Common Edges</label><label><input type="checkbox" id="mgN" checked> Show Shell ID</label><label><input type="checkbox" id="mgF" checked> Fill Shells</label></div></fieldset>
       <fieldset><legend>Use Assignments from this Area for Merged Area(s)</legend><div class="g2"><span>Apply Assignments from</span><select id="mgA"></select></div></fieldset>
       <fieldset><legend>View:</legend><div style="display:grid;grid-template-columns:1fr 1fr"><label><input type="radio" name="mgV" value="" checked> Selected Floor Areas</label><label><input type="radio" name="mgV" value="1"> Areas Created by Merging</label></div></fieldset></div>
     <div style="display:grid;grid-template-columns:1fr 150px;gap:0 10px"><fieldset><legend>Click to:</legend><div style="display:grid;grid-template-columns:3fr 2fr;gap:0 10px"><fieldset><legend>View Selected Floor Shell Areas</legend><div style="height:120px;overflow:auto;background:#a0a0a0"><table id="mgT1" class="mgT"></table></div></fieldset><fieldset><legend>Preview Merged Area(s)</legend><div style="height:120px;overflow:auto;background:#a0a0a0"><table id="mgT2" class="mgT"></table></div></fieldset></div></fieldset><div id="mgOk"></div></div>`,
@@ -23214,8 +23302,11 @@ function eteMergeForm(fl) {
     const X = p => cv.width / 2 + view.x + (p[0] - (x0 + x1) / 2) * k, Y = p => cv.height / 2 + view.y - (p[1] - (y0 + y1) / 2) * k;
     const shape = (pts, line, w, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p))); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } g.strokeStyle = line; g.lineWidth = w; g.stroke(); };
     const mid = pts => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length], fill = q(d, "#mgF").checked;
-    g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; list.forEach((o, i) => shape(o.pts, "#222", 1, fill ? !merged && i === at && list.length > 1 ? "#d6dde8" : "#dedede" : ""));
-    if (merged) made().forEach((a, i) => shape(a[1], i === pick ? "#1414e0" : "#7070d0", i === pick ? 2.5 : 1.5));
+    g.font = "11px Segoe UI, sans-serif"; g.textAlign = "center"; list.forEach(o => shape(o.pts, "#222", 1, fill ? "#dedede" : ""));
+    // Hide Common Edges: an edge two floors share is drawn over in white, as ETABS's picture shows it.
+    if (q(d, "#mgH").checked && !merged) { const key = (a, b) => [a, b].map(p => p[0].toFixed(5) + "," + p[1].toFixed(5)).sort().join("|"), seen = new Set(); for (const o of list) o.pts.forEach((p, i) => { const n = o.pts[(i + 1) % o.pts.length], e = key(p, n); if (seen.has(e)) { g.beginPath(); g.moveTo(X(p), Y(p)); g.lineTo(X(n), Y(n)); g.strokeStyle = "#fff"; g.lineWidth = 2; g.stroke(); } seen.add(e); }); }
+    // Areas Created by Merging: each as one grey area with its number.
+    if (merged) made().forEach(a => shape(a[1], "#222", 1, fill ? "#dedede" : "#fff"));
     g.fillStyle = "#4040c0"; if (q(d, "#mgN").checked) (merged ? made().map((a, i) => [String(i + 1), a[1]]) : list.map(o => [plain(o), o.pts])).forEach(([n, pts]) => { const c = mid(pts); g.fillText(n, X(c), Y(c)); });
     g.fillStyle = "#222"; const joints = new Map(); for (const p of all) joints.set(p[0].toFixed(5) + "," + p[1].toFixed(5), p); const names = new Map(); for (const [n, p] of pointXyz) if (Math.abs(p[2] - list[0].pts[0][2]) < tol() * 10) names.set(p[0].toFixed(5) + "," + p[1].toFixed(5), n);
     for (const [key, p] of joints) { g.fillRect(X(p) - 2, Y(p) - 2, 4, 4); if (q(d, "#mgJ").checked && names.has(key)) g.fillText(String(names.get(key)).replace(/@.*$/, ""), X(p) + 5, Y(p) + 12); }
@@ -23228,8 +23319,8 @@ function eteMergeForm(fl) {
     const a = m[pick]; q(d, "#mgA").disabled = !a; q(d, "#mgA").innerHTML = a ? opts(a[0].map(o => [o.name, plain(o)]), from.get(a).name) : ""; draw();
   };
   const look = on => { merged = on; d.querySelectorAll("[name=mgV]").forEach(r => r.checked = !!r.value === on); tables(); };
-  const sections = () => { const s = [...new Set(fl.filter(o => eteStoryOf(o) === story()).map(o => o.section))]; q(d, "#mgP").innerHTML = opts(s.map(x => [x, x || "None"]), s[0]); q(d, "#mgP").disabled = s.length < 2; q(d, "#mgPl").classList.toggle("dis", s.length < 2); at = pick = 0; tables(); };
-  q(d, "#mgS").onchange = sections; q(d, "#mgP").onchange = () => { at = pick = 0; tables(); }; ["#mgJ", "#mgN", "#mgF"].forEach(s => q(d, s).onchange = draw);
+  const sections = () => { const s = [...new Set(fl.filter(o => eteStoryOf(o) === story()).map(o => o.section))]; q(d, "#mgP").innerHTML = opts(s.map(x => [x, x || "None"]), s[0]); at = pick = 0; tables(); };
+  q(d, "#mgS").onchange = sections; q(d, "#mgP").onchange = () => { at = pick = 0; tables(); }; ["#mgJ", "#mgH", "#mgN", "#mgF"].forEach(s => q(d, s).onchange = draw);
   q(d, "#mgA").onchange = () => { const a = made()[pick]; from.set(a, a[0].find(o => o.name === q(d, "#mgA").value)); }; d.querySelectorAll("[name=mgV]").forEach(r => r.onchange = () => look(!!r.value));
   d.querySelectorAll("[data-z]").forEach(b => b.onclick = () => { if (+b.dataset.z) view.k *= +b.dataset.z; else { view.k = 1; view.x = view.y = 0; } draw(); });
   const cv = q(d, "#mgC"); cv.onwheel = e => { e.preventDefault(); view.k *= e.deltaY < 0 ? 1.15 : 1 / 1.15; draw(); }; cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); cv.onpointermove = m => { view.x += m.movementX; view.y += m.movementY; draw(); }; }; cv.onpointerup = () => { cv.onpointermove = null; };
@@ -30579,10 +30670,14 @@ function matCurvePoints(type, V, val, user, psi) {
 // can take up: their volume ratio times the area under the rebar's own curve; ETABS adds it up point by point and goes straight between
 // two points. s: {D, B, cover, tieArea, spacing} and round: {bars, barArea, spiral}, tied: {n3, n2}; bar: {fy, pts}. // ETABS itself
 // A tied core's strength is Mander's chart, read at every 0.02 of the smaller (rows) and larger pressure over f'c, as the gain in
-// hundredths of f'c; straight between. Each value is what ETABS's own peaks give; the others are matMander's.
-const matChart = [[0, 4], [0, 13, 20], [0, 0, 25]];
+// hundredths of f'c; straight between. Each value is what ETABS's own peaks give: whole numbers that give all 40 of them to the last digit it shows, also the two that stand
+// out of Mander's surface (33 and 67), as ETABS has them (gap 84, 22 more columns, 2027-01-02). Past 0.20 held both ways ETABS's table falls:
+// 97, then 21, 25, 27 and 33, and back to 114 and 118 from 0.26, the only whole numbers that give the columns read there (V17, W1, X1 to X3, X5), so a column tied to 0.22 or
+// 0.24 has a lower curve in ETABS than one with fewer ties. From 0.30 on it gives its value at 0.28 (X4). The others are matMander's. Below the diagonal, where "smaller" is the larger one, ETABS's table has the larger one's diagonal value. // ETABS itself
+const matChart = [[0, 4, 10, 14, 15, 19], [0, 13, 20, 22, 25, 29], [0, 0, 25, 30, 34, 38, 40, 43, 45, 48, 49, 50], [0, 0, 0, 33, 42, 45, 48, 51, 53, 55, 57, 59], [0, 0, 0, 0, 47, 52, 55, 59, 62, 64, 66, 68], [0, 0, 0, 0, 0, 58, 63, 65, 69, 71, 74, 75],
+  [0, 0, 0, 0, 0, 0, 66, 67, 74, 77, 80, 82, 84, 85], [0, 0, 0, 0, 0, 0, 0, 74, 80, 82, 84, 87, 89, 92], [0, 0, 0, 0, 0, 0, 0, 0, 84, 87, 91, 93], [0, 0, 0, 0, 0, 0, 0, 0, 0, 91, 95, 96], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 97, 21], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 27], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 33, 114], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 118], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 123, 127], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 130]];
 // Where no peak of ETABS is read, the chart's own source: the five-parameter failure surface of William and Warnke with the constants Mander has of Elwi and Murray, rounded to
-// the chart's hundredths. With two equal pressures it is Mander's formula to the last digit; with two unequal ones it is up to 1.6 hundredths of f'c from the two places read.
+// the chart's hundredths. With two equal pressures it is Mander's formula to the last digit; of the 62 places read it is within 2 hundredths of f'c at 58, 3 at two, and V17's corner is its own.
 function matMander(a, b) {
   const over = k => { // how far the octahedral shear at k times f'c is above the surface's
     const o = -(a + b + k) / 3, t = Math.sqrt((a - b) ** 2 + (b - k) ** 2 + (k - a) ** 2) / 3, c = (-a - o) / (Math.SQRT2 * t), T = 0.069232 - 0.661091 * o - 0.04935 * o * o, C = 0.122965 - 1.150502 * o - 0.315545 * o * o, D = 4 * (C * C - T * T) * c * c;
@@ -30591,7 +30686,7 @@ function matMander(a, b) {
   let lo = 0.99 + b, hi = 6; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (over(m) > 0) hi = m; else lo = m; } return Math.round((lo - 1) * 100);
 }
 function matChartAt(a, b) {
-  const i = Math.floor(a / 0.02), j = Math.floor(b / 0.02), p = a / 0.02 - i, t = b / 0.02 - j, v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? matMander(Math.min(m, n) * 0.02, Math.max(m, n) * 0.02);
+  const [[i, p], [j, t]] = [a, b].map(x => x >= 0.3 ? [14, 0] : [Math.floor(x / 0.02), x / 0.02 % 1]), v = (m, n) => (matChart[Math.min(m, n)] || [])[n] ?? matMander(Math.min(m, n) * 0.02, n * 0.02);
   const q = [[i, j, (1 - p) * (1 - t)], [i + 1, j, p * (1 - t)], [i, j + 1, (1 - p) * t], [i + 1, j + 1, p * t]].map(([m, n, w]) => [v(m, n), w]);
   return q.reduce((x, y) => x + y[0] * y[1], 0) / 100;
 }
@@ -30816,20 +30911,20 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
     const g = t => t / (n("A") + n("Beta") * t);
     if (item === matTimeItems[0]) return on(t => g(t) * fc, 0.001);
     if (item === matTimeItems[1]) return on(t => Math.sqrt(g(t)) * E, 0.001);
-    // Seen equal: moist cured and loaded at 7 days, in 40% humidity or more. The rest is ACI 209R-92's own: the age at loading (2.5.1: 1.25 t^-0.118 moist, 1.13 t^-0.094 steam
-    // cured, over its value at 7 days and at 1 to 3, where ETABS's is 1), steam's 55 days (2.5.2), and humidities and sand outside those (2.5.4, 2.6.4). // ETABS itself
+    // ETABS 23.2's own numbers (gap 85, 2027-01-02): the age at loading is 2.5.1 as written, 1.25 t^-0.118 past 7 days moist cured and 1.13 t^-0.094 past 3 days steam cured, and 1 up to
+    // there; humidity's factor is 1 up to 40% (2.5.4, 2.6.4) and the formula only above it, so both take a small step. Not seen: an age under 7 days, humidity over 80%, other sand. // ETABS itself
     const steam = v.CuringType === "Steam";
     if (item === matTimeItems[3]) {
       // The humidity factor is 1.40 - 0.0102 RH: 1.40 - 0.010 RH came out 1% above ETABS's three numbers (2027-01-01). Another curing, humidity or sand was not seen.
       const s = n("ShrinkStart"); if (!(h > 0)) return null;
-      const fa = n("FineAgg"), u = 780e-6 * (rh > 80 ? 3 - 0.03 * rh : 1.4 - 0.0102 * Math.max(40, rh)) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (fa > 50 ? 0.9 + 0.002 * fa : 0.3 + 0.014 * fa) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
+      const fa = n("FineAgg"), u = 780e-6 * (rh > 80 ? 3 - 0.03 * rh : rh > 40 ? 1.4 - 0.0102 * rh : 1) * 1.2 * Math.exp(-0.00472 * h / 2) * (0.89 + 0.041 * n("SlumpIn")) * (fa > 50 ? 0.9 + 0.002 * fa : 0.3 + 0.014 * fa) * (0.75 + 0.00036 * n("CementCont")) * (0.95 + 0.008 * n("AirContent"));
       return on(t => t > s ? u * (t - s) / ((steam ? 55 : 35) + t - s) : 0);
     }
     if (item !== matTimeItems[2] || !(t0 > 0) || !(h > 0)) return null;
-    const k = 2.35 * (steam ? t0 <= 3 ? 1 : P(t0 / 3, -0.094) : P(t0 / 7, -0.118)) * (rh < 40 ? 1 : 1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
+    const k = 2.35 * (steam ? t0 <= 3 ? 1 : 1.13 * P(t0, -0.094) : t0 <= 7 ? 1 : 1.25 * P(t0, -0.118)) * (rh <= 40 ? 1 : 1.27 - 0.0067 * rh) * 2 / 3 * (1 + 1.13 * Math.exp(-0.0213 * h / 2)) * (0.82 + 0.067 * n("SlumpIn")) * (0.88 + 0.0024 * n("FineAgg")) * Math.max(1, 0.46 + 0.09 * n("AirContent"));
     return on(t => t > t0 ? k * P(t - t0, 0.6) / (10 + P(t - t0, 0.6)) : 0);
   }
-  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete goes by its code's own factors, not seen in ETABS: EN 1992-1-1 11.3.3
+  // The six below: ETABS's own largest values of all four curves (P6, 2027-01-01). A lightweight concrete goes by its code's own factors, seen in ETABS for creep and shrinkage in both grades (2027-01-02): EN 1992-1-1 11.3.3
   // and MC2010 5.1.9.4: creep times (density / 2200)^2, 1.3 more in the low grades; shrinkage 1.5 times in the low grades, 1.2 in the others. The other codes have none.
   const light = v.LtwtGrade ? {low: /lower|^LC ?8\b/i.test(v.LtwtGrade), d: P((n("LtwtDensity") || 2200) / 2200, 2)} : null, lc = light ? light.d * (light.low ? 1.3 : 1) : 1, ls = light ? light.low ? 1.5 : 1.2 : 1;
   const x = rh / 100, s = n("ShrinkStart") || 0, at2 = matTimeItems.indexOf(item), cem = v.CementType, exp = Math.exp, rt = Math.sqrt;
@@ -30846,8 +30941,8 @@ function matTimeCurve(code, item, v, fc, E, h, t0, from, to) {
       return on(t => t > t0 ? k * P((t - t0) / (bh + t - t0), 0.3) : 0);
     }
     const kh = h <= 100 ? 1 : h < 200 ? 1 - 0.0015 * (h - 100) : h < 300 ? 0.85 - 0.001 * (h - 200) : h < 500 ? 0.75 - 0.00025 * (h - 300) : 0.7;
-    const dry = ls * 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
-    return on(t => t > s ? dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t))) : 0);
+    const dry = 0.85 * (220 + 110 * c[2]) * exp(-c[3] * fm / 10) * 1e-6 * 1.55 * (1 - x * x * x) * kh, own = 2.5 * Math.max(0, fc - 10) * 1e-6;
+    return on(t => t > s ? ls * (dry * (t - s) / (t - s + 0.04 * rt(h * h * h)) + own * (1 - exp(-0.2 * rt(t)))) : 0); // a light concrete's factor on the whole, as ETABS has it
   }
   if (code === "CEB-FIP 2010") { // fib Model Code 2010, 5.1.9.1, 5.1.9.3 and 5.1.9.4
     const fm = fc + 8, b = grown(mc[0]), a = rt(35 / fm);
@@ -42034,6 +42129,9 @@ async function hmRunCases() {
   // SAP2000's named sets of cases to run, in the model as SAP2000 keeps them (its table NAMED SETS - RUN ANALYSIS, a save of 2026-12-31): a row a case.
   const runTable = "Named Sets - Run Analysis"; let runRows = sap ? await etlRows(runTable) : [];
   const sets = () => { const all = {}; runRows.forEach(r => { const on = all[r.RANamedSet] = all[r.RANamedSet] || []; if (r.Action === "Run") on.push(r.LoadCase); }); return all; };
+  // A set keeps the form's two choices too, said on its first case's row (NSET1, 2027-01-02).
+  const setWords = () => { const m = q(d, "[name=rcM]:checked").value, s = Math.max(0, parseInt(q(d, "#rcMs").value) || 0); return {MonitorOpt: m === "never" ? "Never Show" : m === "after" && s ? `Show After ${s} Seconds` : "Always Show", ShowMsgOpt: {errors: "Only if Errors", warnings: "If Errors or Warnings", always: "Always"}[q(d, "[name=rcS]:checked").value]}; };
+  const showWords = n => { const r = runRows.find(x => x.RANamedSet === n && x.MonitorOpt) || {}, s = /After (\d+)/.exec(r.MonitorOpt || ""), set = (name, v) => { const x = q(d, `[name=${name}][value=${v}]`); if (x) { x.checked = true; if (x.onchange) x.onchange(); } }; if (!r.MonitorOpt) return; q(d, "#rcMs").value = s ? s[1] : ""; set("rcM", s ? "after" : /never/i.test(r.MonitorOpt) ? "never" : "always"); set("rcS", /warn/i.test(r.ShowMsgOpt) ? "warnings" : /^always/i.test(r.ShowMsgOpt) ? "always" : "errors"); };
   const putSet = async (n, rows) => { const err = await sapXRun("define_table_rows", {table: runTable, name: n, rows}); if (!err) { runRows = await etlRows(runTable); count(); } return err; };
   if (sap) {
     // Its list as pictured: the headings above a grey box, the actions on white, no lines between the rows.
@@ -42042,8 +42140,8 @@ async function hmRunCases() {
     q(d, "#rcNow").style.fontWeight = "400"; q(d, "#rcNow").classList.add("primary");
     const f = document.createElement("div"); f.id = "rcOk"; q(d, "#rcNow").parentElement.appendChild(f); dfInto(d, "#rcOk", true);
     q(d, "#rcShow").onclick = async () => { const c = list.find(x => x.sel), a = await hmAnalysis(), own = c && a.load_cases.find(x => x.name === c.name), xd = (await hmRun("extra_definitions", {}, true)).result || {}; if (own) hmSapCase(own, a, xd, () => {}); else if (c) hmSapCases(); };
-    q(d, "#rcSave").onclick = () => dialog("Save Named Set", `<div class="gu" style="grid-template-columns:70px 1fr"><span>Name</span><input id="rnN"></div>`, [["OK", x => { const n = q(x, "#rnN").value.trim(); if (!n) return formError(x, "Give the set a name."), false; putSet(n, list.map(c => ({LoadCase: c.name, Action: c.run ? "Run" : "Do Not Run"}))).then(err => { if (err) return formError(x, err); x.close(); hmSay(`${n}: saved in the model.`); }); return false; }], ["Cancel"]], {width: 320});
-    q(d, "#rcSet").onclick = () => { const all = sets(), x = dialog("Show Named Set", `<select id="rnL" size="8" style="width:100%">${opts(Object.keys(all), Object.keys(all)[0])}</select><div style="text-align:right;margin-top:6px"><button type="button" id="rnD">Delete</button></div>`, [["OK", y => { const on = all[q(y, "#rnL").value]; if (on) { list.forEach(c => { c.run = on.includes(c.name); }); paint(); } }], ["Cancel"]], {width: 320}); q(x, "#rnD").onclick = async () => { const err = await putSet(q(x, "#rnL").value, []); if (err) return formError(x, err); x.close(); }; };
+    q(d, "#rcSave").onclick = () => dialog("Save Named Set", `<div class="gu" style="grid-template-columns:70px 1fr"><span>Name</span><input id="rnN"></div>`, [["OK", x => { const n = q(x, "#rnN").value.trim(); if (!n) return formError(x, "Give the set a name."), false; putSet(n, list.map((c, i) => ({LoadCase: c.name, Action: c.run ? "Run" : "Do Not Run", ...i ? {} : setWords()}))).then(err => { if (err) return formError(x, err); x.close(); hmSay(`${n}: saved in the model.`); }); return false; }], ["Cancel"]], {width: 320});
+    q(d, "#rcSet").onclick = () => { const all = sets(), x = dialog("Show Named Set", `<select id="rnL" size="8" style="width:100%">${opts(Object.keys(all), Object.keys(all)[0])}</select><div style="text-align:right;margin-top:6px"><button type="button" id="rnD">Delete</button></div>`, [["OK", y => { const n = q(y, "#rnL").value, on = all[n]; if (on) { list.forEach(c => { c.run = on.includes(c.name); }); showWords(n); paint(); } }], ["Cancel"]], {width: 320}); q(x, "#rnD").onclick = async () => { const err = await putSet(q(x, "#rnL").value, []); if (err) return formError(x, err); x.close(); }; };
     const after = () => { const on = q(d, "[name=rcM]:checked").value === "after", x = q(d, "#rcMs"); x.disabled = !on; if (!on) x.value = ""; else if (x.value === "") x.value = 4; }; d.querySelectorAll("[name=rcM]").forEach(x => x.onchange = after); after();
   }
   const paint = () => { body.innerHTML = rows() + (sap ? '<tr class="fill"><td></td><td></td><td></td><td></td></tr>' : ""); count(); };
@@ -50562,7 +50660,7 @@ function sapFmtTest(op, v, x) {
   x = x == null ? "" : String(x); if (/^IsN/.test(op)) return (x === "") === (op === "IsNull");
   const cmp = (a, b) => isNum(a) && isNum(b) ? a - b : a.localeCompare(b, "en", {sensitivity: "base"}), not = /^Not/.test(op);
   if (/Like$/.test(op)) return not !== new RegExp("^" + v.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*").replace(/[_?]/g, ".") + "$", "i").test(x);
-  if (/Between$/.test(op)) { const p = sapFmtPair(v); return !p || not !== (cmp(x, p[0]) >= 0 && cmp(x, p[1]) <= 0); }
+  if (/Between$/.test(op)) { const p = sapFmtPair(v); return !p || (not ? cmp(x, p[0]) < 0 || cmp(x, p[1]) > 0 : cmp(x, p[0]) > 0 && cmp(x, p[1]) < 0); } // the two values themselves are left out: SAP2000 makes it "U1 > 50 And U1 < 200" (RS2U, 2027-01-02)
   const d = cmp(x, v); return op === "=" ? d === 0 : op === "<>" ? d !== 0 : op === ">" ? d > 0 : op === "<" ? d < 0 : op === ">=" ? d >= 0 : d <= 0;
 }
 // A format as a named report kept it before 2026-12-31: one filter with "contains", one sort.
@@ -50588,8 +50686,8 @@ function sapWriterRows(t, f) {
   return {name: t.name, fields: keep.map(i => t.fields[i]), units: keep.map(i => t.units[i] || ""), rows: rows.map(r => keep.map(i => r[i])),
     heads: keep.map(i => of(f.heads, i) || t.fields[i]), cols: keep.map(i => ({w: of(f.widths, i), align: of(f.align, i), dec: of(f.decimals, i), dig: of(f.digits, i), key: has(f.keys, i), keyed: !!f.keys, end: has(f.parts, i)}))};
 }
-// The filter in words, as SAP2000 says it over a table: Z <= 0.001.
-const sapWriterSaid = (f, t) => { f = sapFmtNow(f); const w = f.mode === "Advanced" ? f.where || "" : sapFmtRows(f).map(x => `${x.field} ${x.op}${/Null$/.test(x.op) ? "" : " " + sapFmtShown(x.value, t && t.units[t.fields.indexOf(x.field)])}`).join(" And "); return w && `Filter: ${w}`; };
+// The filter in words, as SAP2000 says it over a table: Joint = 'LT0' AND U1 > 50 And U1 < 200 (RS2U, 2027-01-02).
+const sapWriterSaid = (f, t) => { f = sapFmtNow(f); const w = f.mode === "Advanced" ? f.where || "" : sapFmtRows(f).map(x => { const c = t ? t.fields.indexOf(x.field) : -1, q_ = v => c >= 0 && !t.units[c] && sapFmtWordy(t, c) ? `'${v}'` : v, v = sapFmtShown(x.value ?? "", c >= 0 && t.units[c]), p = x.op === "Between" && sapFmtPair(v); return p ? `${x.field} > ${q_(p[0])} And ${x.field} < ${q_(p[1])}` : `${x.field} ${x.op}${/Null$/.test(x.op) ? "" : " " + q_(v)}`; }).join(" AND "); return w && `Filter: ${w}`; };
 // A value with a unit is a real number, to the right and with its point ("3.", "1.5"); the rest stands in the middle (SF1d.rtf).
 // A column with a format has its own decimals, and an exponent where they leave fewer digits than the format asks for (5 and 3 without one).
 const sapWriterCell = (v, unit, c) => { const t = v == null ? "" : String(v), own = c && c.dec != null; if (!(unit || own) || !isNum(t) || typeof etrUnf !== "undefined" && etrUnf) return t; const n = +t, a = Math.abs(n), dec = own ? c.dec : 5, dig = own ? c.dig : 3; if (own && !dig && a < 1e8) return n.toFixed(dec); return a && (a < 10 ** (dig - 1 - dec) || a >= 1e8) ? n.toExponential(3).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E") : (s => s.includes(".") ? s.replace(/0+$/, "") : s + ".")(n.toFixed(dec)); };

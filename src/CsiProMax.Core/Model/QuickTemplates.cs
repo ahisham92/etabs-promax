@@ -545,7 +545,7 @@ public static class QuickTemplates
                         for (var i = 0; i + 1 < spans.Length; i++)
                         {
                             var b = alongX ? m.AddBeam(spans[i], c, spans[i + 1], c, story, secBm) : m.AddBeam(c, spans[i], c, spans[i + 1], story, secBm);
-                            PropertyDefs.SetReleases(b, ["M2", "M3"], ["M2", "M3"]);
+                            PropertyDefs.SetReleases(b, ["T", "M2", "M3"], ["M2", "M3"]);
                         }
                     }
                 }
@@ -562,7 +562,7 @@ public static class QuickTemplates
         {
             if (moment && t.MomentBeams is { Count: > 0 } row) AssignTables.Set(b, new Dictionary<string, List<Dictionary<string, string>>> { [MomentBeam.Table] = [new(row)] });
         }
-        void Gravity(LineAssign b) { if (b.Section == gravBm && gravBm != latBm) PropertyDefs.SetReleases(b, ["M2", "M3"], ["M2", "M3"]); }
+        void Gravity(LineAssign b) { if (b.Section == gravBm && gravBm != latBm) PropertyDefs.SetReleases(b, ["T", "M2", "M3"], ["M2", "M3"]); }
     }
 
     // ---- staggered truss ----

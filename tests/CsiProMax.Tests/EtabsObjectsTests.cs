@@ -100,13 +100,13 @@ $ AREA CURVE DATA
         yield return ("etabs objects: a spline or Bezier beam divided is cut and drawn as ETABS 23.2 does it (CUR-T5, CUR-3, CUR-BEZ and CUR-UNEVEN, 2027-01-01)", () =>
         {
             // ETABS's own Divide Frames of one beam, as its .e2k gives the parts (2 and 3 equal parts). Each value is a point's X and Y; Z is 6000 throughout.
-            static string Differs(string type, double[][] through, double[][][] own, int apart = 0)
+            static string Differs(string type, double[][] through, double[][][] own, int apart = 0, double foot = 304.8, double within = 0.2)
             {
                 var c = new CurveData { Label = "B17", Story = "Story2", Type = type, Points = [.. through.Select(p => new[] { p[0], p[1], 6000 })] };
-                var ours = EtabsObjects.Cut(c, [.. Enumerable.Range(1, own.Length - 1).Select(k => (double)k / own.Length)], 1);
+                var ours = EtabsObjects.Cut(c, [.. Enumerable.Range(1, own.Length - 1).Select(k => (double)k / own.Length)], 1, foot);
                 Check(ours.Count == own.Length && ours.All(o => o.Type == "Multilinear Curve" && o.Points.All(p => p[2] == 6000)), "the parts are multilinear curves in the plane");
                 // Every point of ETABS's has one of ours, and the joints between the parts are the same.
-                var left = own.SelectMany((part, k) => part.Where(p => !ours[k].Points.Any(q => Math.Abs(q[0] - p[0]) < 0.2 && Math.Abs(q[1] - p[1]) < 0.2))).ToList();
+                var left = own.SelectMany((part, k) => part.Where(p => !ours[k].Points.Any(q => Math.Abs(q[0] - p[0]) < within && Math.Abs(q[1] - p[1]) < within))).ToList();
                 var more = ours.Sum(o => o.Points.Count) - own.Sum(o => o.Length);
                 return left.Count == apart && (apart > 0 || more == 0) ? "" : $"{left.Count} of ETABS's points are not ours, {more} more: {string.Join(" ", left.Select(p => $"{p[0]},{p[1]}"))}";
             }
@@ -117,9 +117,13 @@ $ AREA CURVE DATA
             // Two points of its first span stand half a step further along than ETABS's.
             var uneven = Differs("Spline Curve", [[20000, 4000], [20700, 4600], [23000, 4300], [24000, 4000]], [[[20000, 4000], [20171.688, 4269.4375], [20381.312, 4489.5625], [20676.812, 4597.375], [20700, 4600], [21050.812, 4599.4375], [21422.625, 4563.5], [21831.25, 4506.25], [21933.979, 4489.849]], [[21933.979, 4489.849], [22162.375, 4452.0625], [22478.938, 4396.125], [22828.062, 4331.6875], [23000, 4300], [23324.25, 4228.75], [23643.75, 4131.25], [23931.625, 4023.125], [24000, 4000]]], 2);
             Check(two + three + bezier + uneven == "", $"in two: {two}; in three: {three}; Bezier: {bezier}; uneven: {uneven}");
-            // In metres the same curve, a thousandth of it.
-            var metres = EtabsObjects.Cut(new CurveData { Type = "Spline Curve", Points = [.. even.Select(p => new[] { p[0] / 1000, p[1] / 1000, 6 })] }, [0.5], 0.001);
-            Check(Math.Abs(metres[0].Points[^1][0] - 22.140365) < 2e-5 && metres[1].Points.Count == 9, "a model in metres");
+            // A model in kip and ft, drawn in feet (CURFT1 and CURFT2, 2027-01-02).
+            double[][] feet = [[65.616797900263, 13.123359580053], [68.897637795276, 14.763779527559], [75.459317585302, 14.763779527559], [78.740157480315, 13.123359580053]];
+            var ft = Differs("Spline Curve", feet, [[[65.6168, 13.12336], [66.875, 14], [68.9375, 14.8125], [70.4375, 14.9375], [70.50137, 14.939703]], [[70.50137, 14.939703], [72.25, 15], [74, 14.9375], [75.5, 14.8125], [77.5625, 14], [78.74016, 13.12336]]], 0, 1, 1e-5) + Differs("Spline Curve", feet, [[[65.6168, 13.12336], [66.875, 14], [68.9375, 14.8125], [69.52085, 14.861113]], [[69.52085, 14.861113], [70.4375, 14.9375], [72.25, 15], [74, 14.9375], [74.98179, 14.855684]], [[74.98179, 14.855684], [75.5, 14.8125], [77.5625, 14], [78.74016, 13.12336]]], 0, 1, 1e-5);
+            Check(ft == "", "in feet: " + ft);
+            // A model in mm shown in metres: the same curve, a thousandth of it.
+            var metres = EtabsObjects.Cut(new CurveData { Type = "Spline Curve", Points = [.. even.Select(p => new[] { p[0] / 1000, p[1] / 1000, 6 })] }, [0.5], 0.001, 304.8);
+            Check(Math.Abs(metres[0].Points[^1][0] - 22.140365) < 2e-5 && metres[1].Points.Count == 9, "a model in mm shown in metres");
         });
         yield return ("etabs objects: a point spring made from Assign > Joint > Springs has one nonlinear option, not one named for U2", () =>
         {

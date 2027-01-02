@@ -64,25 +64,18 @@ public static class SafeKept
     static readonly string[] OwnTables = [StructureExtras.SpringTable("point"), StructureExtras.SpringTable("line"), StructureExtras.SpringTable("area")];
     public static bool Own(string table) => OwnTables.Contains(table, StringComparer.OrdinalIgnoreCase);
     /// <summary>
-    /// SAFE's Assign > Shell > Rib Locations, whose place in its file no save shows. Its rows stay on the object (Assign.Tables), are
-    /// kept beside the .FDB and go into the .f2k (2026-12-24).
+    /// SAFE's Assign > Shell > Rib Locations. Kept beside the .FDB until 0.5.2; since 0.5.3 in the area's own record, in the two numbers where
+    /// ETABS 23.2 keeps them (the same 57 bytes in both programs' record, all 0 in every SAFE file seen), said as not proven. A file kept before is still read.
     /// </summary>
     public const string RibTable = "Area Assignments - Slab Rib Locations";
     static bool OnObjects(string table) => table.Equals(RibTable, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The slabs' rib locations, for the .f2k.</summary>
     static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> ObjectRows(StructuralModel m)
     {
         if (m.Target != ProgramOptions.Safe) yield break;
         foreach (var a in m.AreaAssigns)
             if (a.Tables?.GetValueOrDefault(RibTable) is [var row, ..]) yield return (RibTable, a.Label + "@" + a.Story, row);
-    }
-
-    /// <summary>A SAFE object's rows without the ones kept here: what a save has to find a place for in the file itself.</summary>
-    public static Dictionary<string, List<Dictionary<string, string>>>? WithoutKept(StructuralModel m, Dictionary<string, List<Dictionary<string, string>>>? tables)
-    {
-        if (m.Target != ProgramOptions.Safe || tables is null || !tables.Keys.Any(OnObjects)) return tables;
-        var rest = tables.Where(t => !OnObjects(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
-        return rest.Count > 0 ? rest : null;
     }
 
     static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> OwnRows(StructuralModel m) => m.Target == ProgramOptions.Safe ? SpringRows(m) : [];
@@ -114,7 +107,7 @@ public static class SafeKept
     }
 
     /// <summary>Every row under its whole table name, the springs' own tables with them.</summary>
-    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> All(StructuralModel m) => Of(m).Select(x => (Prefix + x.Table, x.Name, x.Row)).Concat(OwnRows(m)).Concat(ObjectRows(m)).Concat(PreferenceRows(m));
+    public static IEnumerable<(string Table, string Name, Dictionary<string, string> Row)> All(StructuralModel m) => Of(m).Select(x => (Prefix + x.Table, x.Name, x.Row)).Concat(OwnRows(m)).Concat(PreferenceRows(m));
 
     /// <summary>The rows as the .FDB itself holds them, in its own units; none when there is nothing to compare.</summary>
     static List<ProgramFiles.EdbSafeValues.Row> InFile(StructuralModel m, string fdb)
@@ -297,13 +290,13 @@ public static class SafeKept
     {
         var rows = Beside(m, fdb);
         // A beam section's bar materials and covers are written into the .FDB with the section; they stay here for the .f2k, unsaid.
-        var all = rows.Where(x => !Own(x.Table) && !OnObjects(x.Table) && !IsPreference(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
+        var all = rows.Where(x => !Own(x.Table) && !IsPreference(x.Table)).Select(x => x with { Table = x.Table[Prefix.Length..] }).Where(x => !x.Row.Keys.All(k => k is "Name" or "Longitudinal Rebar Material" or "Shear Rebar Material" or "Cover Top" or "Cover Bottom")).Select(x => x.Table switch
         {
             Modeling => "Advanced Modeling Options", LineSprings => $"{x.Name}'s elasto-plastic values", Slabs => $"{x.Name}'s orthotropic thicknesses", CrackedCase => $"{x.Name}'s floor cracking analysis",
             CaseMore => $"load case {x.Name}'s {string.Join(", ", x.Row.Keys.Where(k => k != "Name").Select(k => k.ToLowerInvariant()))}", Hyperstatic => $"{x.Name}'s restraint points",
             BeamOverwrites => $"{x.Name}'s beam design overwrites", TendonSections => $"{x.Name}'s colour",
             _ => x.Row.ContainsKey(Drop[0]) || x.Row.ContainsKey(Drop[4]) ? $"{x.Name}'s drop panel and column capital" : $"{x.Name}'s design flange",
-        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row))).Concat(rows.Where(x => OnObjects(x.Table)).Select(x => x.Name + "'s rib locations"))
+        }).Concat(rows.Where(x => Own(x.Table)).Select(x => OwnSaid(x.Name, x.Row)))
             .Concat(rows.Where(x => IsPreference(x.Table)).Select(x => $"{x.Table[SlabPreferences.Length..]}'s slab design preferences {string.Join(", ", x.Row.Select(kv => kv.Key + " " + kv.Value))}")).Where(s => s.Length > 0).ToList();
         return all.Count == 0 ? "" : $". Not in SAFE's own file: {string.Join("; ", all.Take(6))}{(all.Count > 6 ? $" and {all.Count - 6} more" : "")}. No save of SAFE shows where it keeps {(all.Count == 1 ? "this" : "these")}: the Engine keeps {(all.Count == 1 ? "it" : "them")} beside the file and writes {(all.Count == 1 ? "it" : "them")} into the .f2k (not proven), so set {(all.Count == 1 ? "it" : "them")} in SAFE before you rely on {(all.Count == 1 ? "it" : "them")}";
     }
@@ -341,9 +334,7 @@ public static class SafeKept
         var was = m.DefinitionTables;
         List<Dictionary<string, string>> Rest(string table, List<Dictionary<string, string>> rows) => NoPlace(m, table) is { Count: > 0 } keys ? rows.Select(r => r.Where(kv => !keys.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)).Where(r => r.Count > 0).ToList() : rows;
         m.DefinitionTables = was?.Where(t => !Has(t.Key) && !Own(t.Key)).Select(t => (t.Key, Value: Rest(t.Key, t.Value))).Where(t => t.Value.Count > 0 || !IsPreference(t.Key)).ToDictionary(t => t.Key, t => t.Value, StringComparer.OrdinalIgnoreCase);
-        var held = m.LineAssigns.Cast<Assign>().Concat(m.AreaAssigns).Where(a => a.Tables?.Keys.Any(OnObjects) == true).Select(a => (a, a.Tables)).ToList();
-        foreach (var (a, tables) in held) a.Tables = WithoutKept(m, tables);
-        try { return ModelFile.Stamp(m); } finally { m.DefinitionTables = was; foreach (var (a, tables) in held) a.Tables = tables; }
+        try { return ModelFile.Stamp(m); } finally { m.DefinitionTables = was; }
     }
 
     /// <summary>True when the file beside the .FDB says something else than the model, both in the same units.</summary>
@@ -369,7 +360,7 @@ public static class SafeKept
     public static string Read(StructuralModel m, string fdb)
     {
         if (!File.Exists(FileFor(fdb))) return "";
-        var moving = 0;
+        var (moving, ribs) = (0, 0);
         try
         {
             var file = Load(fdb);
@@ -407,6 +398,7 @@ public static class SafeKept
                 {
                     if (m.AreaAssigns.Find(a => a.Label + "@" + a.Story == k.Name) is not { } on || on.Tables?.ContainsKey(k.Table) == true) continue;
                     AssignTables.Set(on, new Dictionary<string, List<Dictionary<string, string>>> { [k.Table] = [k.Row] });
+                    ribs++;
                     continue;
                 }
                 if (Own(k.Table))
@@ -426,7 +418,10 @@ public static class SafeKept
         var stay = Of(m).Select(x => x.Row).ToHashSet();
         foreach (var (t, rows) in gone) { rows.RemoveAll(r => !stay.Contains(r)); if (rows.Count == 0) m.DefinitionTables!.Remove(t); }
         if (m.DefinitionTables is { Count: 0 }) m.DefinitionTables = null;
-        return moving == 0 ? "" : $"The floor meshing option of {moving} frame{(moving == 1 ? "" : "s")}, kept beside {Path.GetFileName(fdb)} until now, goes into the file itself at the next save.";
+        List<string> into = [];
+        if (moving > 0) into.Add($"The floor meshing option of {moving} frame{(moving == 1 ? "" : "s")}");
+        if (ribs > 0) into.Add($"{(into.Count > 0 ? "the" : "The")} rib locations of {ribs} slab{(ribs == 1 ? "" : "s")}");
+        return into.Count == 0 ? "" : $"{string.Join(" and ", into)}, kept beside {Path.GetFileName(fdb)} until now, {(into.Count > 1 || ribs > 0 ? "go" : "goes")} into the file itself at the next save.";
     }
 
     /// <summary>
@@ -456,7 +451,7 @@ public static class SafeKept
             {
                 foreach (var f in new[] { "Longitudinal Rebar Material", "Shear Rebar Material" }) if (row.TryGetValue(f, out var v) && material.TryGetValue(v, out var to)) row[f] = to;
                 if (row.TryGetValue("Column Drop Panel Slab Property", out var drop) && slab.TryGetValue(drop, out var dropTo)) row["Column Drop Panel Slab Property"] = dropTo;
-                if (Own(table) || OnObjects(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
+                if (Own(table) || Tables[table[Prefix.Length..]][0] is not { Length: > 0 } key) continue;
                 var map = table[Prefix.Length..] switch { Slabs => slab, CrackedCase or CaseMore or Hyperstatic => lc, BeamOverwrites => beam, LineSprings => new(), _ => frame };
                 if (!map.TryGetValue(name, out var next) || row.GetValueOrDefault(key) != name) continue;
                 // A form that moved the row itself (Move) has put it under its new name already.

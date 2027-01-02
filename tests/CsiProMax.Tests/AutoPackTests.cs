@@ -163,6 +163,15 @@ static class AutoPackTests
                 b.Locked = false;
                 Check(AutoPack.Once(b, ref beforeB, window: "b") is not null && !File.Exists(pack), "with the window that had results closed, unlocking takes the pack away");
 
+                // A model opened without its results (the program's own result files are not beside it) keeps its pack; saved after a change, it goes.
+                a.Locked = true; AutoPack.Forget("a"); AutoPack.Forget("b"); beforeA = null; beforeB = null;
+                Check(AutoPack.Once(a, ref beforeA, window: "a") is not null && File.Exists(pack), "the pack is there again");
+                AutoPack.Forget("a");
+                File.WriteAllText(file, ""); File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+                Check(AutoPack.Once(b, ref beforeB, window: "b") is null && File.Exists(pack), "opening a file never removes its results");
+                File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(5));
+                Check(AutoPack.Once(b, ref beforeB, window: "b") is not null && !File.Exists(pack), "saved since without results, they go");
+
                 // A pack made by hand is the engineer's: it stays.
                 File.WriteAllBytes(pack, Pack.Build(Analysed(file), [], [], [], null, null).Zip);
                 Check(AutoPack.Once(b, ref beforeB, window: "b") is null && File.Exists(pack), "a pack made by hand is never taken away");

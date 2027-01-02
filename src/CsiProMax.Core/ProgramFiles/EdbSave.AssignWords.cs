@@ -46,7 +46,6 @@ public static partial class EdbSave
         AssignRowsToText(m);
         foreach (var a in m.LineAssigns.Cast<Assign>().Concat(m.AreaAssigns))
         {
-            a.Tables = SafeKept.WithoutKept(m, a.Tables);
             foreach (var t in EdbModel.RecordTables) if (a.Tables?.ContainsKey(t) == true && EdbModel.MeaningOf(a, t).Count == 0) a.Tables.Remove(t);
             if (a.Tables is { Count: 0 }) a.Tables = null;
         }

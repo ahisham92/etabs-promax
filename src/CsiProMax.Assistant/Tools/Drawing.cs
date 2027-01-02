@@ -131,7 +131,13 @@ public static class Drawing
         }
         if (Try(() => e is OfflineEtabs o4 ? Colours(o4.Model) : null) is { Count: > 0 } colours) model["colours"] = colours;
         if (supports is { Count: > 0 })
-            model["supports"] = new JsonArray(supports.Take(MostSupports).Select(s => (JsonNode)(s.Tower is null ? new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint)) : new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint), s.Tower))).ToArray());
+            model["supports"] = new JsonArray(supports.Take(MostSupports).Select(s =>
+            {
+                var one = s.Tower is null ? new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint)) : new JsonArray(R(s.X), R(s.Y), R(s.Z), Kind(s.Restraint), s.Tower);
+                // A joint held in some directions only says which, U1 to R3: SAP2000's symbol goes by them (2027-01-02). // SAP2000 itself
+                if (s.Restraint.Length == 6 && Kind(s.Restraint) == "other") { if (s.Tower is null) one.Add((JsonNode?)null); one.Add(string.Concat(s.Restraint.Select(v => v ? '1' : '0'))); }
+                return (JsonNode)one;
+            }).ToArray());
     }
 
     /// <summary>What Set Display Options shows of the objects drawn over the model: {tendons: {name: {sec, strands, system, length, jack, points}}, rebar: {name: {size, material, bars, spacing, offset}},
@@ -143,6 +149,15 @@ public static class Drawing
         // SAP2000's own names of the joints: the Engine numbers them by their place in plan and story, which SAP2000 has not.
         if (m.Target == CsiProMax.Model.ProgramOptions.Sap2000 && CsiProMax.Model.SapOtherObjects.Joints(m) is { Count: > 0 } filed)
             all["joints"] = new JsonArray(filed.Select(j => (JsonNode)new JsonArray(j.Key, R(j.Value[0]), R(j.Value[1]), R(j.Value[2]))).ToArray());
+        // The directions of each joint spring, and the areas and frames that stand on springs: SAP2000 marks their joints (gap 102, 2027-01-02). // SAP2000 itself
+        if (m.Target == CsiProMax.Model.ProgramOptions.Sap2000)
+        {
+            var sprung = new JsonObject();
+            foreach (var d in CsiProMax.Model.PropertyDefs.Springs(m).Where(d => d.Kind == "point")) sprung[d.Name] = string.Concat(CsiProMax.Model.PropertyDefs.SpringKinds["point"].Keys.Select(k => d.Values.GetValueOrDefault(k) != 0 ? '1' : '0'));
+            if (sprung.Count > 0) all["sprung"] = sprung;
+            var on = CsiProMax.Model.SapOtherObjects.OnSprings(m);
+            if (on.Count > 0) all["onSprings"] = new JsonArray(on.Select(n => (JsonNode)n).ToArray());
+        }
         foreach (var t in CsiProMax.Model.SlabDefs.Tendons(m))
         {
             var o = new JsonObject { ["sec"] = t.Section, ["strands"] = t.Strands, ["system"] = t.Bonded ? "Bonded" : "Unbonded", ["length"] = R(t.Length) };

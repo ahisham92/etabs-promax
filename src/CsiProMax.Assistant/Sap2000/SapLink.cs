@@ -160,6 +160,7 @@ public sealed class SapLink : ICsiLink, IDisposable
     public void AddCombo(string name, IReadOnlyList<(string Case, double Factor)> cases) => Say(() => _inner.AddCombo(name, cases));
     public IReadOnlyList<TableName> Tables() => Say(_inner.Tables);
     public TableData ReadTable(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos) => Say(() => _inner.ReadTable(key, cases, combos));
+    public TableData? ReadTableOf(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, IReadOnlyCollection<string> frames) => Say(() => _inner.ReadTableOf(key, cases, combos, frames));
     public object? Raw(string what, Func<dynamic, object?> work) => Say(() => _inner.Raw(what, work));
     public void RunAnalysis() => Say(_inner.RunAnalysis);
     public void Save() => Say(_inner.Save);
