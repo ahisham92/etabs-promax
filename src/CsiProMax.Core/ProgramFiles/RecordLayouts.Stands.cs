@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>
@@ -88,5 +90,25 @@ public sealed partial class RecordLayouts
                 case Kind.Absent: yield return f.Items![0] with { Items = null }; break;
                 default: yield return f; break;
             }
+    }
+
+    static readonly Lazy<Dictionary<string, List<(int From, int To, int[] Formats)>>> formatsOf = new(() => SeedText("formats-etabs.txt").Split('\n').Select(l => l.Split('#')[0].Trim()).Where(l => l.Length > 0)
+        .ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(r =>
+        {
+            var (versions, numbers) = (r[..r.IndexOf('=')].Split('-'), r[(r.IndexOf('=') + 1)..].Split('/'));
+            return (int.Parse(versions[0], CultureInfo.InvariantCulture), int.Parse(versions[^1], CultureInfo.InvariantCulture), numbers.Select(n => int.Parse(n, CultureInfo.InvariantCulture)).ToArray());
+        }).ToList(), StringComparer.Ordinal));
+
+    /// <summary>The format numbers a file version writes a record with, as the files we have say (Seeds/formats-etabs.txt): its own, else the
+    /// last one an earlier version wrote, as every ETABS reads the records of the ones before it. None when no file tells. A number only
+    /// grows, so a record whose newest is 1 was always 1.</summary>
+    internal IReadOnlyList<int> FormatsIn(string cls, int version)
+    {
+        if (formatsOf.Value.TryGetValue(cls, out var runs))
+        {
+            if (runs.FirstOrDefault(r => r.From <= version && version <= r.To) is { Formats: { } here }) return here;
+            if (runs.LastOrDefault(r => r.To < version) is { Formats: { } below }) return below;
+        }
+        return Newest(cls) == 1 ? [1] : [];
     }
 }

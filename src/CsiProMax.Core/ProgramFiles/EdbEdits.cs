@@ -2919,7 +2919,7 @@ public sealed partial class EdbEdits
             ],
         };
         field.Items ??= [];
-        field.Items.Add(record);
+        field.Items.Add(Model.IsOlderEtabs ? Fitted(record) : record);
         Changed();
     }
 
@@ -4382,14 +4382,16 @@ public sealed partial class EdbEdits
         return v;
     }
 
-    static Value Named(Value record, string? name) => new() { Kind = record.Kind, Name = name, Class = record.Class, Format = record.Format, Items = record.Items };
+    static Value Named(Value record, string? name) => new() { Kind = record.Kind, Name = name, Class = record.Class, Format = record.Format, FileFormat = record.FileFormat, Items = record.Items };
 
     /// <summary>A record of a class and format with every field as the layout reads it, 0 or empty: only for records the
     /// series showed in full, whose fields other than the ones set were all 0 or empty.</summary>
     Value Blank(string cls, int format)
     {
-        var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
-        return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
+        // An older ETABS file's record is made with the places that version has (Ahmed 2027-01-02: saved in the version it has).
+        var own = Model.WrittenFormat(cls, format) ?? throw NoTemplate($"{cls} as this version keeps it");
+        var fields = Model.Layouts.Of(cls, own, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {own}");
+        return new Value { Kind = Kind.Record, Class = cls, Format = format, FileFormat = own == format ? null : own, Items = BlankFields(fields) };
     }
 
     /// <summary>A record as the program writes it when a definition is first made, from Seeds/defaults-etabs.txt (learnt
@@ -4407,6 +4409,7 @@ public sealed partial class EdbEdits
             var slot = -1;
             foreach (var step in path.Split('/'))
             {
+                if (v.Absent) break; // a default of a field this version has not
                 if (step.Contains('@'))
                 {
                     // A record inside the record: made blank where the field has none yet.
@@ -4414,7 +4417,7 @@ public sealed partial class EdbEdits
                     if (v.Class != at[0] && parent is not null)
                     {
                         var nested = Blank(at[0], int.Parse(at[1], CultureInfo.InvariantCulture));
-                        v = new Value { Kind = v.Kind, Name = v.Name, Class = nested.Class, Format = nested.Format, Items = nested.Items };
+                        v = new Value { Kind = v.Kind, Name = v.Name, Class = nested.Class, Format = nested.Format, FileFormat = nested.FileFormat, Items = nested.Items };
                         parent.Items![slot] = v;
                     }
                     continue;
@@ -4423,6 +4426,7 @@ public sealed partial class EdbEdits
                 if (i < 0 || v.Items is null || i >= v.Items.Count) throw NoTemplate($"the field {path} of {key}");
                 (parent, slot, v) = (v, i, v.Items[i]);
             }
+            if (v.Absent) continue;
             if (text.StartsWith('"')) SetText(v, text.Trim('"'));
             else if (v.Kind is Kind.Double) SetDouble(v, double.Parse(text, CultureInfo.InvariantCulture));
             else v.Number = long.Parse(text, CultureInfo.InvariantCulture);
@@ -4464,6 +4468,7 @@ public sealed partial class EdbEdits
                 // A block whose lists are all left out: each list is its 0 byte.
                 case Kind.RawWithLists: list.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] }); break;
                 case Kind.Absent: list.Add(RecordReader.NotThere(f.Items![0])); break;
+                case Kind.Aside: (list[^1].After ??= []).AddRange(BlankFields(f.Items!)); break;
                 case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
                 case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
                 case Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
@@ -4491,7 +4496,7 @@ public sealed partial class EdbEdits
     /// <summary>Whether this is a file of this ETABS that had no beam or column when it was opened (a blank one, or one of joints or
     /// areas alone): its first object is copied from ETABS's own new model, as the Engine's new model is from its start file
     /// (refused "nothing to copy" till Ahmed's ask of 2026-12-31).</summary>
-    bool Bare => bare ??= IsEtabsFile && Model.Version >= 2305 && Model.Section(ObjectsSection).Items is { } l && l.Count > FrameList && l[FrameList].Items is not { Count: > 0 };
+    bool Bare => bare ??= TakesSeeds && Model.Section(ObjectsSection).Items is { } l && l.Count > FrameList && l[FrameList].Items is not { Count: > 0 };
     bool? bare;
     readonly Dictionary<(int, int), List<Value>> firsts = [];
     const int FirstsStories = 3; // two stories and the base, in ETABS's own new model
@@ -4819,7 +4824,7 @@ public sealed partial class EdbEdits
         if (Model.Section(PropertiesSection).Field("Shells")?.Items?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
         var props = (from ?? Model).Section(PropertiesSection).Field("Shells")?.Items;
         // A deck's floor has no slab design record and a slab's has one (A1 and A2 of refused-3): in ETABS each is copied from its own kind.
-        bool Like(long index) => index > 0 && props?.ElementAtOrDefault((int)index - 1) is { } p && (!IsEtabsFile || Model.Version < 2305 || FloorType(p) == FloorType(want)) && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
+        bool Like(long index) => index > 0 && props?.ElementAtOrDefault((int)index - 1) is { } p && (!TakesSeeds || FloorType(p) == FloorType(want)) && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
             && p.Items?.ElementAtOrDefault(40)?.Number == want.Items?.ElementAtOrDefault(40)?.Number;
         var like = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[17].Number == 0 && Like(s.Items[SProperty].Number));
         if (like is null) return null;
@@ -4834,7 +4839,7 @@ public sealed partial class EdbEdits
 
     /// <summary>ETABS's own first floor of a slab, a deck or a plank, or its bay (Seeds/records-etabs.txt), for a file of this
     /// ETABS that has none to copy.</summary>
-    Value? SavedFloor(string record, string key) => IsEtabsFile && Model.Version >= 2305 ? Fresh(SeedRecord(record, key)) : null;
+    Value? SavedFloor(string record, string key) => TakesSeeds ? Fresh(SeedRecord(record, key)) : null;
 
     /// <summary>The first floor of its kind in a file: ETABS's own plain floor with this property (A1 to A5 of refused-3,
     /// 2026-12-31). A deck's has no slab design record, a slab's and a plank's have one.</summary>

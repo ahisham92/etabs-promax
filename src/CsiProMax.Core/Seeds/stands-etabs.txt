@@ -27,3 +27,6 @@ ShellProperty@8: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:Bend
 ShellProperty@9: s:Name s:Guid s:Notes i:Type i b i i d:MembraneThickness d:BendingThickness d d i:Color d d L(d):Modifiers b i (i i:LayerCount) L(o):Layers d d d d d b o:Deck d:SlabThickness d*5 i d d d -d -d b i d i i L(i) b i b o:TimeDependent b o:CompositeWall
 StressStrainCurve@5: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d d d d d i b s s d o:Acceptance b i -b -b -b
 StressStrainCurve@6: b s:Name i L(i) L(d):Strain L(d):Stress d o:Hysteresis d d d d d d i b s s d o:Acceptance b i b b b A(b)
+PointSpringProperty@4: s:Name s:Guid s:Notes i:Color b b Z(N(o):Links) Y(L(d):Stiffness i i:Option i:Soil i:Footing d:Period i d d d d i) -i   # files of ETABS 20.3 have 4 (Ahmed's PC 2027-01-02)
+AreaSpringProperty@6: s:Name s:Guid s:Notes i:Color b i b d:U1 d:U2 d:U3 i i i d d A(d i i) d d d d   # as SAFE 20.1's own save puts its values: the last four are 23.2's (EdbSafeValues.Spring)
+PunchResult@1: o b*202 -b*73 L(i) L(i) o o   # 73 fewer bytes of a joint's punching results, which of them is not known: read by nothing but the two lists after them (the joint's connected objects)

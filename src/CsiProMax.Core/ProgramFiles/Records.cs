@@ -77,6 +77,8 @@ public sealed class Value
 
     /// <summary>The number the file itself gives the record, when it is newer than any known and was read as <see cref="Format"/>.</summary>
     public int? FileFormat { get => Rare?.FileFormat; init { if (value is not null) Own().FileFormat = value; } }
+    /// <summary>Gives a record made here the number its file writes it with.</summary>
+    internal void WriteAs(int format) => Own().FileFormat = format;
 
     /// <summary>The fields of a record or group, the items of a list or table, the fields of a Z(...); null when the
     /// list, table or record is not there (the program wrote 0).</summary>
@@ -180,6 +182,9 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     /// <summary>The last byte of the design preferences record read last is 1: a D(...) after it is there.</summary>
     bool designed;
 
+    /// <summary>Takes every class and the format number the file has it in, when it is given.</summary>
+    internal HashSet<(string Class, int Format)>? Seen { get; init; }
+
     /// <summary>Section n (1-based, as the layouts number them) from start to end, by its Section line. The whole
     /// stretch must be read: a layout that stops short or runs past the end is refused.</summary>
     public Value ReadSection(int section, int start, int end)
@@ -272,7 +277,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
 
     RecordReader Copy()
     {
-        var copy = new RecordReader(data, layouts, version) { lastIf = lastIf, lastResults = lastResults, designed = designed };
+        var copy = new RecordReader(data, layouts, version) { Seen = Seen, lastIf = lastIf, lastResults = lastResults, designed = designed };
         if (owners.TryPeek(out var owner)) copy.owners.Push(owner);
         return copy;
     }
@@ -378,6 +383,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var fields = new List<Value>(layout.Count());
                 at = after + length + 4;
                 foreach (var inner in layout) at = Read(inner, at, fields, end);
+                Seen?.Add((guid, own ?? format));
                 if (layouts.Stands(GuidLayout(guid), format, version) is { } newest) (own, format) = (own ?? format, newest);
                 output.Add(new Value { Kind = f.Kind, Name = f.Name, Class = guid, Format = format, FileFormat = own, Items = fields });
                 return at;
@@ -473,6 +479,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 owners.Push((cls, format));
                 try { foreach (var inner in layout) at = Read(inner, at, fields, end); }
                 finally { owners.Pop(); }
+                Seen?.Add((cls, own ?? format));
                 // An older ETABS file's record, its fields now at ETABS 23.2's places (RecordLayouts.Stands).
                 if (layouts.Stands(cls, format, version) is { } newest && ReferenceEquals(layout, layouts.Of(cls, format, version))) (own, format) = (own ?? format, newest);
                 // The byte that says a design's results follow is the last of the concrete preferences; the steel ones keep it
@@ -814,13 +821,15 @@ public static class RecordCoverage
         catch (InvalidDataException) { return (false, reader.Reached); }
     }
 
-    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts)
+    public static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts) => Check(file, layouts, null);
+
+    internal static IReadOnlyList<SectionResult> Check(ProgramFile file, RecordLayouts layouts, HashSet<(string, int)>? seen)
     {
         // A file with no section table (SAP2000 up to at least 24, ETABS 16) is one section: all the data after the
         // three header texts (51 bytes), read by the layouts' Section@1 line.
         var starts = file.Sections ?? [51];
         var results = new List<SectionResult>();
-        var reader = new RecordReader(file.Data, layouts, FormatVersion(file));
+        var reader = new RecordReader(file.Data, layouts, FormatVersion(file)) { Seen = seen };
         for (var i = 0; i < starts.Length; i++)
         {
             var start = (int)starts[i];

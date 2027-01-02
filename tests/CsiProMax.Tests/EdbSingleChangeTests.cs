@@ -48,6 +48,7 @@ static class EdbSingleChangeTests
         if (own.Count < 2) throw new Exception("the model has no two load patterns with cases of their own");
         var (dead, live) = (own[0], own[1]);
         var report = Path.Combine(folder, "single-changes.txt");
+        var firstRefused = new List<string>();
         var ready = Environment.GetEnvironmentVariable("CPM_SINGLE_CHANGES_START") is { Length: > 0 } kept ? kept : null;
         var done = ready is not null && File.Exists(report) ? File.ReadLines(report).Select(l => l.Split('\t')).Where(l => l.Length > 2).Select(l => l[0] + "\t" + l[1]).ToHashSet(StringComparer.Ordinal) : [];
         if (ready is not null) File.Copy(ready, start, true);
@@ -55,11 +56,29 @@ static class EdbSingleChangeTests
         {
             foreach (var (tool, args) in Start(concrete, steel, dead, live)) Tool(engine, tool, args);
             var made = EdbSave.Save(source, engine.Model, start);
-            if (!made.Written || made.Refused.Count > 0) throw new Exception("the start is refused: " + string.Join(" | ", made.Refused));
             File.WriteAllText(report, "");
+            if (!made.Written || made.Refused.Count > 0)
+            {
+                // An older version's file has no place for some: each alone then, the one refused named and left out (2027-01-02).
+                File.Copy(source, start, true);
+                foreach (var (tool, args) in Start(concrete, steel, dead, live))
+                    try
+                    {
+                        engine = Engine(start);
+                        Tool(engine, tool, args);
+                        var r = EdbSave.Save(start, engine.Model, output);
+                        if (!r.Written || r.Refused.Count > 0) throw new Exception(r.Refused.Count > 0 ? string.Join(" | ", r.Refused) : "nothing was written");
+                        File.Move(output, start, true);
+                    }
+                    catch (Exception e)
+                    {
+                        firstRefused.Add("start " + tool);
+                        File.AppendAllText(report, $"start\t{tool} {string.Concat(JsonSerializer.Serialize(args).Take(60))}\tREFUSED\t{(e.Message.Length > 500 ? e.Message[..500] : e.Message).Replace('\n', ' ')}\n");
+                    }
+            }
         }
         // Then what the longer list changes (EdbSingleChangeMore), each saved alone: one that is refused is named and left out.
-        var refused = new List<string>();
+        var refused = new List<string>(firstRefused);
         // Saved in one go where every one is written, which a large model needs (half a minute a save); each alone otherwise, to name the one that is not.
         var atOnce = false;
         if (ready is null)
