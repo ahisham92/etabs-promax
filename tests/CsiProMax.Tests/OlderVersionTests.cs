@@ -40,6 +40,24 @@ static class OlderVersionTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // Saved in the file's own version (Ahmed 2027-01-02): each record new in a change is written with the number that version has.
+        yield return ("a record made for an older SAP2000 file has that version's own number and length (2027-01-02)", () =>
+        {
+            foreach (var (cls, version, format) in new[] { ("S_Hinge", 2001, 3), ("S_Hinge", 2511, 8), ("S_LINEOBJECTS", 2105, 3), ("S_AREAOBJECTS", 2105, 4), ("TYFCLoad", 2211, 1), ("TYFCLoad", 2301, 2), ("PATTERNARRAY", 2404, 1), ("PATTERNARRAY", 2514, 2), ("CONSTRAINTARRAY", 2001, 2) })
+                Check(SapOlderRecords.FormatOf(cls, version) == format, $"{cls} of {version}: {SapOlderRecords.FormatOf(cls, version)}");
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            Value Pattern(byte last) => new() { Kind = RecordLayouts.Kind.Record, Class = "PATTERNARRAY", Format = 2, Items =
+                [new() { Kind = RecordLayouts.Kind.Text, Bytes = Encoding.ASCII.GetBytes("JP") }, new() { Kind = RecordLayouts.Kind.Byte, Number = 1 }, new() { Kind = RecordLayouts.Kind.Double, Bytes = D(0) }, new() { Kind = RecordLayouts.Kind.Raw, Bytes = [0, 0, 0, 0, 0, last] }] };
+            Check(Written(SapOlderRecords.Down(Pattern(0), layouts, 2001)).SequenceEqual(Rec("PATTERNARRAY", 1, [2, .. Encoding.ASCII.GetBytes("JP"), 1, .. D(0), .. new byte[5]])), "a joint pattern of 20.1");
+            Check(Written(SapOlderRecords.Down(Pattern(1), layouts, 2622)).Length == Written(SapOlderRecords.Down(Pattern(0), layouts, 2001)).Length + 1, "a joint pattern of 26.3");
+            Check(Refused(() => SapOlderRecords.Down(Pattern(1), layouts, 2001), "has no place for"), "a setting 20.1 has no place for is named");
+        });
+        // Areas 1 and 4 deleted took the bar sizes of 1 and 4 square inches with them, as both have a column "Area" (a CSI example with joints by radius and angle, 2027-01-02).
+        yield return ("a bar size's or a section's Area is a size, not SAP2000's area of that number (2027-01-02)", () =>
+        {
+            foreach (var table in new[] { "REBAR SIZES", "CABLE SECTION DEFINITIONS", "TENDON SECTION DEFINITIONS", "FRAME SECTION PROPERTIES 01 - GENERAL" }) Check(!SdbSave.OfAreas(table), table);
+            foreach (var table in new[] { "CONNECTIVITY - AREA", "AREA SECTION ASSIGNMENTS", "AREA LOADS - UNIFORM", "JOINT LOADS - BY AREA" }) Check(SdbSave.OfAreas(table), table);
+        });
         // CSI's older examples opened and saved again by SAP2000 26.3 (2026-12-31): the two lists near the end of a steel overwrite are empty
         // there, and an aluminum or cold formed one can have braces. Sixteen such files were refused.
         yield return ("SAP2000 26.3's design overwrites are read with their lists empty or filled, and braces in any of them (2026-12-31)", () =>
