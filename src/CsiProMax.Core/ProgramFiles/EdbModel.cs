@@ -600,7 +600,8 @@ public static partial class EdbModel
                 string[] notional = f.Field("TimeDependent") is { Items: not null } td && td.Items[0].Number == 1 ? ["NOTIONALUSERVALUE", N(NotionalSize(td))] : [];
                 if (SafeShapeWords(f) is { } safe) { Line([.. words, .. safe, .. notional]); continue; } // a tee's too (Model-A, 2026-12-23)
                 // A concrete rectangle or circle an import named after itself is one of sizes to ETABS (OW39, 2026-12-31).
-                if (Text(f.Field("FileSection")) is { } fromFile && !(shape is 8 or 9 && !SafeFile && fromFile == f.Field("Name")!.Text && Text(f.Field("LibraryFile")) is null))
+                if (Text(f.Field("FileSection")) is { } fromFile && !(shape is 8 or 9 && !SafeFile && fromFile == f.Field("Name")!.Text && Text(f.Field("LibraryFile")) is null)
+                    && !(!SafeFile && ResizedFromFile(f, fromFile)))
                 {
                     words.AddRange(["SHAPE", Q(fromFile)]);
                     var library = Path.GetFileNameWithoutExtension((Text(f.Field("LibraryFile")) ?? "").Replace('\\', '/'));
@@ -694,6 +695,11 @@ public static partial class EdbModel
                 _ => ["D", N(t3), "B", N(t2)],
             };
         }
+
+        /// <summary>A catalogue section whose sizes were changed keeps the catalogue's name and no path of its file: ETABS writes it with its sizes, as a user's
+        /// (a 24 in tube that says HSS12X6X5/8, older-values, 2027-01-02). Written by the catalogue's name it came back as the catalogue's size.</summary>
+        bool ResizedFromFile(Value f, string fromFile) => fromFile != f.Field("Name")!.Text && Text(f.Field("LibraryFile")) is null && Text(f.Field("Library")) is not null
+            && f.Field("T3")!.Double > 0 && MaterialType(I(f, 6)) != 2;
 
         /// <summary>A section's notional size as the user's: the fourth value, 100 mm until changed; the second is the automatic one, 1 on an imported section (OW01, OW02 and OW39 in inches and feet, 2026-12-31).</summary>
         static double NotionalSize(Value time) => time.Items!.Count > 3 && time.Items[3].Kind == Kind.Double ? time.Items[3].Double : time.Items[1].Double;
@@ -1393,10 +1399,10 @@ public static partial class EdbModel
             Heading("STEEL DESIGN PREFERENCES");
             if (!program.StartsWith("ETABS", StringComparison.Ordinal)) // ETABS itself
             {
-                Line("STEELPREFERENCE", "CODE", Q(p[0].Field("Code")!.Text), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
+                Line("STEELPREFERENCE", "CODE", Q(CodeNow(p[0].Field("Code")!.Text)), "SRLIMIT", N(p[0].Field("SRLimit")!.Double));
                 return;
             }
-            PreferenceLinesOf("steel", "STEELPREFERENCE", p[0].Field("Code")!.Text); // DesignPreferences.cs
+            PreferenceLinesOf("steel", "STEELPREFERENCE", CodeNow(p[0].Field("Code")!.Text)); // DesignPreferences.cs
         }
 
         // ---- sections 1, 6 and 7: groups, functions, load patterns, mass source, load cases, combinations ----

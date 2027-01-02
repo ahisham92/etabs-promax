@@ -1607,6 +1607,10 @@ public static class S2kWriter
     private static string TableName(string table) =>
         table.StartsWith("TABLE:", StringComparison.Ordinal) && table.IndexOf('"') is var a and > 0 && table.IndexOf('"', a + 1) is var b && b > a ? table[(a + 1)..b] : "";
 
+    /// <summary>The Italian code's steel overwrites: SAP2000 26.3's text calls their factor C1 Psi and the option PsiC2C3Option (its own text of a 25.0
+    /// file, older-values, 2027-01-02); the Engine keeps them by the names of the other codes.</summary>
+    internal const string ItalianSteel = "OVERWRITES - STEEL DESIGN - ITALIAN NTC";
+
     /// <summary>A table's row lines, without its heading and the blank line after them.</summary>
     private static string RowsOf(string table)
     {
@@ -1617,6 +1621,7 @@ public static class S2kWriter
     private static void Add(List<string> tables, string name, IEnumerable<IReadOnlyList<(string, string)>> rows)
     {
         var list = rows.ToList();
+        if (name.StartsWith(ItalianSteel, StringComparison.OrdinalIgnoreCase)) list = [.. list.Select(r => (IReadOnlyList<(string, string)>)[.. r.Select(f => (f.Item1 == "C1" ? "Psi" : f.Item1 == "C1C2C3Option" ? "PsiC2C3Option" : f.Item1, f.Item2))])];
         if (list.Count > 0) tables.Add(CsiTableText.Table(name, list));
     }
 }

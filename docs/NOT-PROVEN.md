@@ -1099,7 +1099,6 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - Underground Concrete's Riser added to an open model equals SAP2000 26.3's own save (S9ug) in joints, areas and loads. In that save the self weight pattern SELF stands in DEAD's place; the Engine keeps the model's own DEAD beside it. The other types added to a model, and any type placed away from the origin in a new model, were not compared.
 - Edit Grid: a line that is moved takes the joints on it along, and joints between two lines move in proportion. SAP2000's own rule for the joints between the lines was not seen.
 - The "+" beside a section list defines one of the plain shapes by its sizes. Solid Models' "+" gives SAP2000's Solid Property Data, and a material by the "+" in it.
-- SAP2000 hinges with Takeda, pivot, concrete, BRB hardening or degrading hysteresis: written from ETABS's record of the same fields. To prove: SAP2000's own save of pc-captures/forms-054/HH.
 - A curved floor edge that is split: each half has its own curve through the middle of the arc (a spline or Bezier edge becomes two multilinear ones). ETABS's own Split Shell Edges on a curved edge was not seen. Also not seen in an ETABS save: a Bezier floor edge, a wall with another curve than a circular one, and a curved floor or wall edge made straight again.
 
 ## SAP2000's displays pictured on 2027-01-02
@@ -1113,6 +1112,7 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - **Update All Generated Hinge Properties**: SAP2000 acts at once without a form; here the line says that SAP2000 makes the generated hinges again as it takes the model in. Not held against a changed hinge.
 - **Asolid stresses as arrows**: the tick is as pictured, the arrows are drawn as ETABS draws its own, in the plane of the element; not seen in SAP2000.
 - **Interactive Design in ETABS** of steel, composite beams, composite columns and joists shows the first design output at once, as the concrete one is pictured; the others were not pictured.
+- Modify Undeformed Geometry, Scaled Mode Shape: in ETABS 23.2's own two saves (MG2 mode 2, UG1 mode 1 along X) the joints follow the deflected shape of Dead, the case in the form's other list, and not the mode's. The Engine does the same, as Ahmed decided (2027-01-02), and the form says so. Not seen: another case chosen in that list. SAP2000's form was not seen either: there the Engine takes the mode.
 
 ## SAP2000: deleting what a staged case names (2027-01-02)
 

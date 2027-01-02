@@ -27,6 +27,8 @@ public static partial class S2kReader
         var tables = CsiTableText.Parse(text);
         if (tables.Count == 0) throw new E2kFormatException("This is not a SAP2000 text file: it has no tables.");
         var notes = new List<string>();
+        foreach (var r in tables.Where(t => t.Key.StartsWith(S2kWriter.ItalianSteel, StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
+            foreach (var (theirs, ours) in new[] { ("Psi", "C1"), ("PsiC2C3Option", "C1C2C3Option") }) if (r.Remove(theirs, out var v)) r[ours] = v;
         var m = Tables(tables, title, notes, keep: true);
         m.Target = "sap2000";
         // Every table of the file is kept as it was, and what the writer makes of the model just read is the base the

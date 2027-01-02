@@ -96,9 +96,11 @@ public static partial class EdbModel
     /// which are laid out in 23.2's places from ETABS 20 on (a value the older one does not have is absent, 2026-12-30; composite beams and slabs F4, 2027-01-02). A composite
     /// column's is the same up to its 42nd value.</summary>
     static bool Whole(Value r) => (r.Class, r.Format) is ("SteelPreferences", >= 12 and <= 15) or ("ConcretePreferences", 13 or 14 or 15 or 16 or 18) or ("CompositePreferences", >= 19 and <= 26) or (CompositeColumn, >= 1 and <= 4)
-        or ("SteelJoistPreferences", 4) or ("WallPreferences", >= 7 and <= 11) or ("ConcreteSlabPreferences", >= 13 and <= 16) or ("S_ConcreteShellPreferences", 1);
+        or ("SteelJoistPreferences", 4) or ("WallPreferences", >= 7 and <= 11) or ("ConcreteSlabPreferences", >= 12 and <= 16) or ("S_ConcreteShellPreferences", 1);
 
-    internal static Value? PreferenceField(Value section8, Value record, Preference p) => record is { Class: CompositeColumn, Format: < 4 } && p.At is >= 42 and < InGroup ? null : PlaceOf(section8, record, p) is { Absent: false } v ? v : null;
+    internal static Value? PreferenceField(Value section8, Value record, Preference p) => record is { Class: CompositeColumn, Format: < 4 } && p.At is >= 42 and < InGroup
+        // Before ETABS 22 the walls' ACI 318-19 has no R and no critical story: ETABS 23.2 reads such a file with its own 5, not with the 7 that stands there (2027-01-02).
+        || p is { Word: "R" } && record is { Class: "WallPreferences", Items.Count: > 124 } && record.Items[124].Absent ? null : PlaceOf(section8, record, p) is { Absent: false } v ? v : null;
     const string CompositeColumn = "CompositeColumnPreferences";
 
     /// <summary>What the text does not give of an older version's file, said when it is opened so nothing is left out in silence
@@ -108,7 +110,9 @@ public static partial class EdbModel
         if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal)) return ""; // ETABS itself
         var other = DesignRecords.Select(d => (d.Name, Record: DesignRecord(model.Section(8), d.Record))).Where(d => d.Record is { } r && !Whole(r))
             .Select(d => $"{d.Name} ({d.Record!.Class} format {d.Record.Format})").ToList();
-        return other.Count == 0 ? "" : $"In the file but not shown by the Engine, and not in a text file it saves: the design preferences other than the code of {string.Join(", ", other)}.";
+        var said = new List<string>();
+        if (other.Count > 0) said.Add($"the design preferences other than the code of {string.Join(", ", other)}");
+        return said.Count == 0 ? "" : $"In the file but not shown by the Engine, and not in a text file it saves: {string.Join("; ", said)}.";
     }
 
     /// <summary>The last record held in a design's record. Not its last item: a composite column's is followed by numbers only
@@ -182,7 +186,11 @@ public static partial class EdbModel
     /// <summary>The words of a design's items as the file holds them, for the code it designs by.</summary>
     internal static List<(string Word, string Value)> PreferenceWords(ProgramModel model, string kind) => PreferenceWords(model.Section(8), how => PreferenceNames(model, how), kind);
 
-    static string PreferenceCode(Value section8, string kind) => kind is MasonryWalls or CompositeWalls ? PreferenceRecord(section8, kind)?.Items![1].Text ?? "" : DesignCodeOf(section8, kind)?.Text ?? "";
+    static string PreferenceCode(Value section8, string kind) => kind is MasonryWalls or CompositeWalls ? PreferenceRecord(section8, kind)?.Items![1].Text ?? "" : CodeNow(DesignCodeOf(section8, kind)?.Text ?? "");
+
+    /// <summary>A code by the name ETABS 23.2 has for it: an older file's Eurocode 3-2005 is its EN 1993-1-1:2005/A1:2014, as its own export of a 21.0 file
+    /// says (2027-01-02). The file keeps the name it has.</summary>
+    internal static string CodeNow(string code) => code == "Eurocode 3-2005" ? "EN 1993-1-1:2005/A1:2014" : code;
 
     static List<(string Word, string Value)> PreferenceWords(Value section8, Func<Pref, List<string>> names, string kind)
     {

@@ -49,7 +49,10 @@ public sealed class UndeformedGeometry
             u, d => [-factor * d[0], -factor * d[1], -factor * d[2]]);
     }
 
-    public static Done ToMode(StructuralModel m, string loadCase, int mode, double largest, string direction, IReadOnlyDictionary<(string Point, string Story), double[]> u)
+    /// <summary>Scaled Mode Shape. ETABS 23.2 takes the deflected shape of the case in the form's other list (<paramref name="shapeCase"/>, Dead in its own
+    /// saves MG2 and UG1), not the mode's, and makes its largest displacement the one asked: <paramref name="u"/> is that case's. Ahmed 2027-01-02: "Do
+    /// exactly as ETABS".</summary>
+    public static Done ToMode(StructuralModel m, string loadCase, int mode, double largest, string direction, IReadOnlyDictionary<(string Point, string Story), double[]> u, string? shapeCase = null)
     {
         if (!RunCases.List(m).Any(c => c.Name == loadCase)) throw new ArgumentException($"There is no load case '{loadCase}'.");
         if (mode < 1) throw new ArgumentException("The mode is a number from 1.");
@@ -58,10 +61,12 @@ public sealed class UndeformedGeometry
         if (way < 0) throw new ArgumentException("The direction is X, Y, Z or Resultant.");
         if (m.Undeformed is { Kind: 1 }) throw new ArgumentException("The geometry was changed to a target displacement. Reinstate the original geometry first.");
         var most = u.Values.Select(d => way == 3 ? Length(d) : Math.Abs(d[way])).DefaultIfEmpty(0).Max();
-        if (most <= 0) throw new ArgumentException($"Mode {mode} of {loadCase} has no displacement {(way == 3 ? "" : $"along {direction} ")}in the results.");
+        if (most <= 0) throw new ArgumentException($"{(shapeCase is { Length: > 0 } ? shapeCase : $"Mode {mode} of {loadCase}")} has no displacement {(way == 3 ? "" : $"along {direction} ")}in the results.");
+        if (shapeCase is { Length: > 0 } && !RunCases.List(m).Any(c => c.Name == shapeCase)) throw new ArgumentException($"There is no load case '{shapeCase}'.");
         var was = m.Undeformed;
-        return Change(m, new() { Kind = 2, Case = was?.Case is { Length: > 0 } other ? other : First(m, false), Factor = was?.Factor ?? 1, ModeCase = loadCase, Mode = mode, Largest = largest, Direction = way + 1 },
-            u, d => [d[0] * largest / most, d[1] * largest / most, d[2] * largest / most]);
+        return Change(m, new() { Kind = 2, Case = shapeCase is { Length: > 0 } ? shapeCase : was?.Case is { Length: > 0 } other ? other : First(m, false), Factor = was?.Factor ?? 1, ModeCase = loadCase, Mode = mode, Largest = largest, Direction = way + 1 },
+            // Along X, Y or Z ETABS moves the joints that way alone (UG1, mode 1 along X: 0 in Y, where the mode is largest, 2027-01-02).
+            u, d => [.. Enumerable.Range(0, 3).Select(i => way == 3 || way == i ? d[i] * largest / most : 0)]);
     }
 
     public static Done Reinstate(StructuralModel m)

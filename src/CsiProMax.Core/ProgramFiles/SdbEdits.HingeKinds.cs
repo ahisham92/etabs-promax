@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using Kind = CsiProMax.ProgramFiles.RecordLayouts.Kind;
 namespace CsiProMax.ProgramFiles;
 
 /// <summary>Hinge properties other than SAP2000's default Moment M3, from the saves of 2026-12-22 (Ahmed's PC,
@@ -25,7 +26,7 @@ public sealed partial class SdbEdits
         /// <summary>Past point E the hinge keeps its last slope (Extrapolated) in place of dropping to zero (V4b's CPM-HG2).</summary>
         public bool Extrapolated { get; init; }
         /// <summary>The hysteresis type's place in <see cref="Hystereses"/>: isotropic, kinematic (V4b's CPM-HG5) and five others, by ETABS's numbers for the
-        /// same record (K01-hinges; not proven in SAP2000, 2027-01-02).</summary>
+        /// same record (K01-hinges), and as SAP2000 26.3 saved each (HH0, Ahmed's PC 2027-01-02: every byte of the types' values the same).</summary>
         public int Hysteresis { get; init; }
         /// <summary>Each type's own values: pivot's alpha 1 and 2, beta 1 and 2 and eta; the concrete energy factor; BRB hardening's four a side; the
         /// degrading type's six a side; whether both sides are the same; the degrading stiffness and larger-smaller weights.</summary>
@@ -54,8 +55,43 @@ public sealed partial class SdbEdits
     // One whole number of each interaction surface says how the hinge was made: 2 and 3 by the window (P9, S10 FH6 to FH8), 4 by a table or the API.
     static readonly int[] HingeMadeBy = [3847, 4691, 5535, 5923];
 
+    // What an older version leaves in the parts such a hinge does not use (interaction surfaces, fibres, parametric values), the same in every one of
+    // the 16 seen (2 models, 2027-01-02). Only when all of it is there is it read as 26.3's own; any other value keeps the hinge left out and named.
+    public static readonly (int At, string Hex)[] OlderHingeOwn =
+    [
+        (1443, "0A"), (1527, "CDCCCCCCCC3C"), (1691, "0A"), (1775, "CDCCCCCCCC3C"), (1831, "99"), (1877, "99"), (1923, "99"), (1939, "8F"),
+        (1969, "99"), (2015, "99"), (2023, "9A99999999"), (2187, "0A"), (2271, "CDCCCCCCCC3C"), (2381, "46"), (2389, "63"), (2435, "CC"),
+        (2481, "46"), (2519, "0000000000"), (2575, "9C"), (2621, "9C"), (2667, "9C"), (2683, "0A"), (2713, "9C"), (2759, "9C"),
+        (2767, "CDCCCCCCCC3C"), (2823, "9B"), (2869, "9B"), (2915, "9B"), (2931, "8F"), (2961, "9B"), (3007, "9B"), (3015, "9A99999999"),
+        (3179, "0A"), (3263, "CDCCCCCCCC3C"), (3427, "0A"), (3511, "CDCCCCCCCC3C"), (3847, "04"), (3894, "00"), (4147, "99"), (4339, "9C"),
+        (4403, "9B"), (4691, "04"), (4738, "00"), (4991, "99"), (5183, "9C"), (5247, "9B"), (5535, "04"), (5751, "CC"),
+        (5835, "0000000000"), (5857, "0000"), (5881, "0000"), (5923, "04"), (6335, "00000000000049400000000000002440000000000000494000000000000024"), (6888, "000000000000494000000000000024"), (7353, "0000"),
+    ];
+
+    /// <summary>The bytes of a new Moment M3 hinge.</summary>
+    public static byte[] NewHingeBytes() => HingeM3Bytes();
+
+    /// <summary>A hinge property as 26.3 writes it. Format 2 (older versions, 2027-01-02) is the same 7410 bytes without two pieces: 24 at 465 and 344 at 7003,
+    /// filled here as in a new hinge. For reading only: the file keeps its own record.</summary>
+    public static Value WidenedHinge(Value h)
+    {
+        if (h.Items is not { Count: > 0 } items || items[^1] is not { Kind: Kind.Raw, Bytes.Length: 7410 - 24 - 344 } last) return h;
+        var (own, all) = (last.Bytes, HingeM3Bytes());
+        own.AsSpan(0, 465).CopyTo(all);
+        own.AsSpan(465, 7003 - 489).CopyTo(all.AsSpan(489));
+        own.AsSpan(7003 - 24).CopyTo(all.AsSpan(7003 + 344));
+        if (OlderHingeOwn.All(r => all.AsSpan(r.At, r.Hex.Length / 2).SequenceEqual(Convert.FromHexString(r.Hex))))
+        {
+            var now = HingeM3Bytes();
+            foreach (var (at, hex) in OlderHingeOwn) now.AsSpan(at, hex.Length / 2).CopyTo(all.AsSpan(at));
+        }
+        var wide = Clone(h);
+        wide.Items![^1].Bytes = all;
+        return wide;
+    }
+
     /// <summary>The Moment M3 fields of a hinge property, or null when its bytes are not a Moment M3 hinge's of those fields.</summary>
-    internal static HingeM3? ReadHingeM3(Value h)
+    public static HingeM3? ReadHingeM3(Value h)
     {
         if (h.Items?[^1].Bytes is not { Length: 7410 } b) return null;
         double At(int k) => BinaryPrimitives.ReadDoubleLittleEndian(b.AsSpan(k));
@@ -105,7 +141,6 @@ public sealed partial class SdbEdits
     void Check(string name, HingeM3 h)
     {
         if (h.Pivot.Append(h.Concrete).Concat(h.Brb).Concat(h.Degrading).Append(h.DegradingStiffness).Append(h.DegradingLargerSmaller).Any(v => !double.IsFinite(v))) throw Refused($"hinge property {name} with a hysteresis value that is not a number");
-        if (h.Hysteresis > 1) NotProven($"the {Hystereses[h.Hysteresis]} hysteresis of hinge property {name}");
         if (h.Force.Length != 9 || h.Displ.Length != 9 || h.Positive.Length != 3 || h.Negative.Length != 3) throw Refused($"hinge property {name} without its nine points and three acceptance values a side");
         if (h.Curvature && h.Direction is not (5 or 6)) throw Refused($"hinge property {name} of {h.DofType} by curvature");
         if (h.Symmetric && (h.NegForceSF is not null || h.NegDisplSF is not null)) throw Refused($"symmetric hinge property {name} with other scale factors on its negative side");

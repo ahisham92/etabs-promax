@@ -81,6 +81,8 @@ static class OlderVersionTests
             var link = layouts.ReadRecord(Convert.FromHexString(SdbEdits.LinkRecordP19a), SdbEdits.ProvenVersion);
             var older = SapOlderRecords.Down(link, layouts, 2001);
             Check(older.Items![10].Items!.Count == 4 && SdbEdits.IsPlainLink(older), "a 20.1 link is read as a link");
+            foreach (var mark in older.Items[10].Items!.Skip(1)) mark.Number = 0;
+            Check(SdbEdits.IsPlainLink(older), "a link whose marks are not all set is read as a link");
             // A new area of 26.0 has a concrete shell design with its own place, and one that has none (a file of 26.0 has both) keeps none.
             var layout = layouts.Of("S_AREAOBJECTS", 6, 2514)!.First(f => f.Kind == RecordLayouts.Kind.Aside).Items!;
             var design = SapOlderRecords.NewAreaDesign(layout);
@@ -93,6 +95,21 @@ static class OlderVersionTests
             Value Nothing() => new() { Kind = RecordLayouts.Kind.List };
             var results = new Value { Kind = RecordLayouts.Kind.Record, Class = "S_FrameHingeResult", Format = 3, Items = [Nothing(), Nothing(), Nothing(), Nothing(), new() { Kind = RecordLayouts.Kind.Raw, Bytes = new byte[28] }] };
             Check(Written(SapOlderRecords.Down(results, layouts, 2001)).SequenceEqual((byte[])[.. Mark("S_FrameHingeResult", 2), .. new byte[32], 1, .. I(3), .. new byte[24]]), "a new hinge's results");
+        });
+        // Links and hinges of CSI's own examples of 20 to 22 were left out when the file was opened (2027-01-02).
+        yield return ("older SAP2000: a hinge property without the two newer pieces is read, one with an unknown value is not (2027-01-02)", () =>
+        {
+            Value Hinge(byte[] b) => new() { Kind = RecordLayouts.Kind.Record, Class = "S_HingeProp", Format = 2, Items = [new() { Kind = RecordLayouts.Kind.Raw, Bytes = b }] };
+            var wide = SdbEdits.WidenedHinge(Hinge(new byte[7042])).Items![0].Bytes;
+            Check(wide.Length == 7410 && !wide[7003..7347].All(b => b == 0), "the missing pieces are a new hinge's");
+            // the newest's bytes, with an older file's own where that leaves its own
+            var all = SdbEdits.NewHingeBytes();
+            foreach (var (at, hex) in SdbEdits.OlderHingeOwn) Convert.FromHexString(hex).CopyTo(all, at);
+            byte[] old = [.. all[..465], .. all[489..7003], .. all[7347..]];
+            var kept = (byte[])old.Clone();
+            Check(SdbEdits.ReadHingeM3(SdbEdits.WidenedHinge(Hinge(old))) is { Direction: 6, Symmetric: true } && old.SequenceEqual(kept), "read, its own bytes as they were");
+            old[1443 - 24]++;
+            Check(SdbEdits.ReadHingeM3(SdbEdits.WidenedHinge(Hinge(old))) is null, "another value there keeps it left out");
         });
         // Areas 1 and 4 deleted took the bar sizes of 1 and 4 square inches with them, as both have a column "Area" (a CSI example with joints by radius and angle, 2027-01-02).
         yield return ("a bar size's or a section's Area is a size, not SAP2000's area of that number (2027-01-02)", () =>
@@ -291,6 +308,20 @@ static class OlderVersionTests
         });
 
         if (Environment.GetEnvironmentVariable("CPM_OLD_VERSIONS") is not { Length: > 0 } folder) yield break;
+        // What ETABS 23.2's own text of these files has (older-values, 2027-01-02), which ours left out or had wrong.
+        foreach (var (start, words) in new[]
+            {
+                ("12-AISC", new[] { "SHAPE \"Steel Tube\" D 24 B 6", "ADDLLIVELOAD 0.076388", "STUDPOSITION \"WEAK\"" }),
+                ("13-CSA", ["ADDLDEADLOAD 0.00019152", "FLOORWIDTH 24000", "%MINPCC 39", "COVERTOP 15", "INITCONCRAT 0.8"]),
+                ("17-SCI", ["COMPOSITE \"FORCECOMPOSITE\"", "STUDSTRENGTH 57200"]),
+                ("24-EC", ["CODE \"EN 1993-1-1:2005/A1:2014\"", "GAMMAM205 1.25", "COUNTRY \"CEN_DEFAULT\""]),
+            })
+            if (Directory.EnumerateFiles(folder, start + "*.EDB").Order(StringComparer.Ordinal).FirstOrDefault() is { } older)
+                yield return ($"older values: {Path.GetFileName(older)} gives the words of ETABS's own text", () =>
+                {
+                    var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(EdbModel.Read(ProgramFile.Read(older)), null, []), " +", " ");
+                    Check(words.All(w => text.Contains(w, StringComparison.Ordinal)), string.Join(", ", words.Where(w => !text.Contains(w, StringComparison.Ordinal))));
+                });
         // A frame's design overwrite written into the file of its own version, and the design preferences and every other overwrite as they were.
         foreach (var path in Directory.EnumerateFiles(folder, "*.sdb").Order(StringComparer.Ordinal))
             yield return ($"older versions: {Path.GetFileName(path)}, a frame's design overwrite is written in the file's own version and read back", () =>

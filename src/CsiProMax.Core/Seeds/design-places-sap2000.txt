@@ -674,7 +674,7 @@ words|Concrete|O|Chinese 2010|CornerCol|2=Yes
 words|Concrete|O|Chinese 2010|TransferObj|2=Yes
 words|Concrete|O|Eurocode 2-2004|CementType|1=Class R~2=Class N~3=Class S
 words|Concrete|O|Eurocode 2-2004|ExposureClass|1=X0~2=XC1~3=XC2
-words|Concrete|O|Eurocode 2-2004|FrameType|1=DC High~2=DC Medium~3=DC Low
+words|Concrete|O|Eurocode 2-2004|FrameType|1=DC High~2=DC Medium~3=DC Low~4=Secondary
 words|Concrete|O|Eurocode 2-2004|ShortOrLongTerm|1=Short Term~2=Long Term
 words|Concrete|O|Eurocode 2-2023|CementType|1=Class R~2=Class N~3=Class S
 words|Concrete|O|Eurocode 2-2023|ExposureClass|1=X0~2=XC1~3=XC2
@@ -1093,7 +1093,7 @@ list|Concrete|CSA-A233-14|FrameType|Ductile~Moderate~Conventional
 list|Concrete|CSA-A233-19|FrameType|Ductile~Moderate~Conventional
 list|Concrete|CSA-A233-94|FrameType|
 list|Concrete|EUROCODE 2-1992|FrameType|
-list|Concrete|Eurocode 2-2004|FrameType|DC High~DC Medium~DC Low
+list|Concrete|Eurocode 2-2004|FrameType|DC High~DC Medium~DC Low~Secondary
 list|Concrete|Eurocode 2-2023|FrameType|DC High~DC Medium~DC Low
 list|Concrete|Hong Kong CP 2004|FrameType|
 list|Concrete|Indian IS 456-2000|FrameType|Ductile~Ordinary~NonSway

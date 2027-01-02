@@ -311,8 +311,16 @@ static class RefusedFormTests
                 var plain = Opened(wall);
                 var shaken = Opened(At("UG1.EDB"));
                 Check(shaken.Undeformed is { Kind: 2, Largest: 12, Direction: 1, Joints.Count: 8 }, "UG1 is not read as asked");
-                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X", displacements = Moves(shaken, 0.01) });
+                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X",
+                    // The mode is far larger along Y, where ETABS moves nothing.
+                    displacements = Moves(shaken, 0.01).Cast<object[]>().Select(r => new[] { r[0], r[1], 15.0, 0.1 }).ToArray() });
                 Alike(ug, At("UG1.EDB"), "mode shape with a floor, a wall and a link");
+                // The run's own Dead of UG0 along X, as its table rounds it (values of 2 and 3 thousandths of a millimetre), is the shape ETABS scaled.
+                double[] dead = [-0.003, -0.003, 0.002, 0.003, 0.002, 0.002, -0.002, -0.002], theirs = [-12, -10.101546, 7.8543933, 10.067282, 8.3013969, 6.6538555, -7.0227665, -8.1468395];
+                var ran = EdbSave.Open(At("UG0.EDB"));
+                string[] plan = [.. shaken.Undeformed!.Joints.Select(j => ran.Points.First(p => Math.Abs(p.X - j.Original[0]) < 1 && Math.Abs(p.Y - j.Original[1]) < 1).Name + "@" + j.Story)];
+                var asRun = Opened(Made(At("UG0.EDB"), "d.EDB", new { how = "mode", @case = "Modal", mode = 1, shape_case = "Dead", max_displacement = 12.0, direction = "X", displacements = plan.Select((n, i) => new object[] { n, dead[i], 0.0, -0.1 }) })).Undeformed!;
+                Check(asRun is { Kind: 2, Case: "Dead", ModeCase: "Modal", Mode: 1 } && asRun.Joints.Select((j, i) => Math.Abs(j.Now[0] - j.Original[0] - theirs[i]) <= 12 * 0.0005 / 0.0025 && j.Now[1] == j.Original[1]).All(x => x), "Dead's shape is not ETABS's: " + string.Join(" ", asRun.Joints.Select(j => j.Now[0] - j.Original[0])));
                 var other = Walls(ug).Zip(Walls(At("UG1.EDB"))).Where(w => !Near(w.First, w.Second)).ToList();
                 Check(other.Count == 0 && Walls(ug).Count == Walls(At("UG1.EDB")).Count, "floor, wall or link: " + string.Join("; ", other.Take(3)));
                 static bool Near(string a, string b) => a == b || double.TryParse(a, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-12 * Math.Abs(x);
@@ -391,6 +399,27 @@ static class RefusedFormTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        yield return ("refused saves: a frame's wave parameters with a load discretization of 0 are SAP2000's own default, as its save has them", () =>
+        {
+            if (BlankFiles.For("sap2000") is not { } blank) return;
+            var folder = Directory.CreateTempSubdirectory("cpm-wv").FullName;
+            try
+            {
+                string At(string n) => Path.Combine(folder, n);
+                File.WriteAllBytes(At("0.sdb"), blank);
+                const string Table = "Overwrites - Auto Wave Loads - Frame";
+                var m = SdbSave.Open(At("0.sdb"));
+                var link = new OfflineEtabs(m);
+                link.AddFrame(0, 0, 3, 5, 0, 3, m.FrameSections[0].Name);
+                m = link.Model;
+                (m.LineAssigns[0].Tables ??= [])[Table] = [new() { ["LoadByWave"] = "Yes", ["LoadDisc"] = "0", ["MarineGrow"] = "0.05", ["Flooded"] = "No", ["LoadByWind"] = "Yes" }];
+                var s = SdbSave.Save(At("0.sdb"), m, At("1.sdb"));
+                Check(s.Written && s.Refused.Count == 0, string.Join("; ", s.Refused));
+                var row = SdbSave.Tables(SdbSave.Open(At("1.sdb"))).First(t => t.Key.Equals(Table, StringComparison.OrdinalIgnoreCase)).Value[0];
+                Check(row["LoadDisc"] == "-1" && row["MarineGrow"] == "0.05", "the wave parameters: " + string.Join(" ", row));
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("refused saves: a hinge property made force controlled with its old rows beside the new ones, and one made symmetric", () =>
         {
             if (BlankFiles.For("sap2000") is not { } blank) return;
@@ -421,7 +450,7 @@ static class RefusedFormTests
                 {
                     ("Takeda", "", ""), ("Pivot", General, "PivotAlpha1=8|PivotAlpha2=9|PivotBeta1=0.5|PivotBeta2=0.6|PivotEta=0.1"),
                     ("Concrete", "Hinges Def 15 - Hysteresis Parameters - Concrete", "EnrgyDegFac=0.3"),
-                    ("BRB Hardening", "Hinges Def 16 - Hysteresis Parameters - BRB Hardening", "IsSymmetric=No|TensHardFac=1.2|TensMaxPDef=20|TensAccPDef=40|TensProAcc=0.4|CompHardFac=1.3|CompMaxPDef=21|CompAccPDef=41|CompProAcc=0.45"),
+                    ("BRB Hardening", "Hinges Def 16 - Hysteresis Parameters - BRB Hardening", "IsSymmetric=No|TensHardFac=1.2|TensMaxPdef=20|TensAccPDef=40|TensProAcc=0.4|CompHardFac=1.3|CompMaxPDef=21|CompAccPDef=41|CompProAcc=0.45"),
                     ("Degrading", "Hinges Def 17 - Hysteresis Parameters - Degrading", "IsSymmetric=No|Tensf0=0.9|Tensf1=0.8|Tensf2=0.7|Tensx1=4|Tensx2=9|TensADWtFac=0.1|Compf0=0.95|Compf1=0.85|Compf2=0.75|Compx1=6|Compx2=11|CompADWtFac=0.2|StiffWtFac=0.3|LrgSmlWtFac=0.35"),
                     ("Isotropic", "", ""),
                 })
@@ -430,7 +459,7 @@ static class RefusedFormTests
                     var m = table.Length > 0 && table != General ? Saved(was, type + ".sdb", general, (table, row)) : Saved(was, type + ".sdb", general);
                     was = type + ".sdb";
                     Check(Of(m, General, "HysType") == type, $"{type}: read as {Of(m, General, "HysType")}");
-                    if (table.Length > 0) foreach (var (field, value) in Row(row)) Check(Of(m, table, field) == value, $"{type}: {field} {Of(m, table, field)}, not {value}");
+                    if (table.Length > 0) foreach (var (field, value) in Row(row)) Check(Of(m, table, field.Replace("Pdef", "PDef")) == value, $"{type}: {field} {Of(m, table, field)}, not {value}");
                 }
             }
             finally { Directory.Delete(folder, true); }

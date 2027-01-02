@@ -19922,7 +19922,7 @@ function sapGeometryRows() {
     if (/max|min/i.test(type)) continue; // an envelope is no one shape
     const name = String(r[c]); if (!by.has(name)) by.set(name, {mode: /mode/i.test(type), steps: new Map()});
     const s = by.get(name).steps; if (!s.has(step)) s.set(step, []);
-    s.get(step).push([nm(r), ...xyz.map(i => parseFloat(r[i]) || 0)]);
+    s.get(step).push([nm(r), ...xyz.map(i => parseFloat(r[i]) || 0)]); (by.unique = by.unique || {})[nm(r)] = String(r[u]);
   }
   return by;
 }
@@ -19957,6 +19957,12 @@ async function sapGeometryForm() {
 }
 // ETABS 23.2's own form of it (pictures and saves of 2027-01-02, forms-054): the two changes need the run's results, each says so in its note,
 // and one does not follow the other before the original geometry is back.
+// Scaled Mode Shape as ETABS 23.2 does it: the shape of the case in the other list, at its last step (Ahmed 2027-01-02, "Do exactly as ETABS"); the mode's own
+// only where the results have no other case.
+function etaModeShape(rows, other, modal, mode) {
+  const r = other && rows.get(other), steps = r ? [...r.steps.keys()] : [];
+  return steps.length ? {shape_case: other, shape_step: steps.length, displacements: r.steps.get(steps[steps.length - 1])} : {displacements: rows.get(modal).steps.get(mode)};
+}
 async function etaGeometryForm() {
   const rows = engine.res ? sapGeometryRows() : new Map(), known = new Set((((await hmAnalysis()) || {}).cases_to_run || []).map(c => c.name)), st = (await hmRun("modify_undeformed_geometry", {how: "state"}, true)).result || {}, state = st.type || "None";
   const cases = [...rows].filter(([n, r]) => !r.mode && known.has(n)).map(([n]) => n), modal = [...rows].filter(([n, r]) => r.mode && known.has(n)).map(([n]) => n), mu = modelU().length;
@@ -19966,7 +19972,7 @@ async function etaGeometryForm() {
   const d = dialog("Modify Undeformed Geometry", `<fieldset><legend>Current Undeformed Geometry Modification Type</legend><div style="padding:2px 14px">${now}</div></fieldset><fieldset><legend>Undeformed Geometry Modification Options</legend>
       ${radio("target", "Target Displacement -- Revise Original Joint Coordinates by Subtracting Displacements Obtained From this Case", offT, [!cases.length && "No static linear or nonlinear load case results are available for setting a target displacement.", isM && "The scaled mode shape option is active. Reinstate original geometry to set a target displacement."])}
       <div ${grid} class="ugA"><span>Load Case</span><select id="ugC">${opts(cases, cases[0])}</select><span></span><span class="ugSl">Step</span><select id="ugS" class="ugSl"></select><span class="ugSl"></span><span>Scale Factor for Displacements</span><input id="ugF" value="1"><span></span></div>
-      ${radio("mode", "Scaled Mode Shape -- Modify Original Geometry Based on the Shape of this Mode", offM, [!modal.length && "No modal or buckling load case results are available for setting a scaled mode shape.", isT && "The target displacement option is active. Reinstate original geometry to set a scaled mode shape."])}
+      ${radio("mode", "Scaled Mode Shape -- Modify Original Geometry Based on the Shape of this Mode", offM, [!modal.length && "No modal or buckling load case results are available for setting a scaled mode shape.", isT && "The target displacement option is active. Reinstate original geometry to set a scaled mode shape.", modal.length && !isT && cases.length && "As ETABS 23.2 does, the joints follow the deflected shape of the load case in the list above, not the shape of the mode."])}
       <div ${grid} class="ugB"><span>Load Case</span><select id="ugM">${opts(modal, modal[0])}</select><span></span><span>Mode</span><select id="ugN"></select><span></span><span>Maximum Displacement</span><input id="ugX" value=""><span>${esc(mu)}</span>
         <span>Direction</span><span style="grid-column:2/4;white-space:nowrap">${["X", "Y", "Z", "Resultant"].map(x => `<label style="margin-right:14px"><input type="radio" name="ugW" value="${x}" ${x === "Resultant" ? "checked" : ""}> ${x}</label>`).join("")}</span></div>
       ${radio("reinstate", "Reinstate Original Undeformed Geometry", state === "None")}</fieldset>`,
@@ -19974,7 +19980,7 @@ async function etaGeometryForm() {
       const how = (q(d, "[name=ug]:checked") || {}).value; if (!how) return true;
       const args = {how};
       if (how === "target") { const c = q(d, "#ugC").value, f = +q(d, "#ugF").value; if (!isFinite(f) || f === 0) { formError(d, "The scale factor is a number other than 0."); return false; } Object.assign(args, {case: c, scale: f, displacements: rows.get(c).steps.get(q(d, "#ugS").value)}); }
-      if (how === "mode") { const c = q(d, "#ugM").value, s = q(d, "#ugN").value, x = +q(d, "#ugX").value; if (!isFinite(x) || x === 0) { formError(d, "Give the maximum displacement."); return false; } Object.assign(args, {case: c, mode: +s, max_displacement: x, direction: q(d, "[name=ugW]:checked").value, displacements: rows.get(c).steps.get(s)}); }
+      if (how === "mode") { const c = q(d, "#ugM").value, s = q(d, "#ugN").value, x = +q(d, "#ugX").value; if (!isFinite(x) || x === 0) { formError(d, "Give the maximum displacement."); return false; } Object.assign(args, {case: c, mode: +s, max_displacement: x, direction: q(d, "[name=ugW]:checked").value, ...etaModeShape(rows, q(d, "#ugC").value, c, s), run: String(((engine.res || {}).manifest || {}).file || ""), unique_names: rows.unique || {}}); }
       const j = await hmRun("modify_undeformed_geometry", args, true); if (!j.ok) { formError(d, j.error); return false; }
       const r = j.result || {};
       if (engine.res) engineClear();
