@@ -202,6 +202,34 @@ static class DesignShownTests
             finally { File.Delete(file); }
         });
 
+        // The pier P1 and the spandrel S1 of ETABS 23.2's own tables of design-engine, and what its pictures 1872 to 1874 show for them (2027-01-02).
+        yield return ("design shown: ETABS's wall displays: a uniform pier's 0.25% of 3000 x 250 is the picture's 1875 mm², and a spandrel's bars stand above and below it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            string Cut(string from, string to) { int a = html.IndexOf(from, StringComparison.Ordinal), b = a < 0 ? -1 : html.IndexOf(to, a, StringComparison.Ordinal); Check(a >= 0 && b > a, from); return html[a..b]; }
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, "{}");
+            try
+            {
+                var js = "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, \"\"), isNum = v => v !== \"\" && v !== null && isFinite(v), etgAreaU = () => [1e3, \"mm²/m\", 1, \"mm²\"];\n" + Cut("const csiField = ", "\n") + "\n" + Cut("function etgWallVals(", "function etgWallView(") + """
+                    const row = (st, o) => ({st, fields: Object.keys(o), raw: Object.values(o)}), it = rows => ({list: [{objs: [1], rows}]});
+                    const pier = it([row("Top", {ReinfPcent: "0.25", PierLeg: "Top Leg 1", Length: "3000", Thickness: "250", ShearAv: "0.63"}), row("Bottom", {ReinfPcent: "0.25", PierLeg: "Bottom Leg 1", Length: "3000", Thickness: "250", ShearAv: "0.63"})]);
+                    const span = it([row("Left", {TopRebar: "101", BotRebar: "60", AVert: "0.75", AHorz: "0.75", ADiag: ""}), row("Right", {TopRebar: "101", BotRebar: "60", AVert: "0.75", AHorz: "0.75", ADiag: ""})]);
+                    for (const [f, i] of [[pier, 0], [pier, 1], [pier, 3], [span, 5], [span, 6], [span, 7]]) console.log(etgWallVals(f, i).map(x => x.slice(1).join("/")).join(" "));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("""
+                    Top/1875/ Bottom/1875/
+                    Top/0.0025/ Bottom/0.0025/
+                    Top/630.00/ Bottom/630.00/
+                    Left/101/60 Right/101/60
+                    Left/750.00/750.00 Right/750.00/750.00
+                    Left/0/
+                    """.ReplaceLineEndings("\n").Trim(), said.ReplaceLineEndings("\n").Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
         // Numbers of ETABS 23.2's own tables of the model design-engine; the form of the beam B9 was pictured with them (c7-steel-beam, F89 to F91, 2027-01-02).
         yield return ("design shown: ETABS's interactive steel and composite forms and the composite design data have its tables' values, and a dash where no table has one (F89 to F92)", () =>
         {
