@@ -223,6 +223,7 @@ public static partial class EdbSave
         ConnectionHeld(file, before, target);
         PipeWalls(target);
         Safe20CircleBars(before, target);
+        StartSections(file, before, target); // EdbSave.StartSections.cs
         SafeShapeRebar(before, target, safe20 || safe227); // EdbSave.SafeShapes.cs
         NonprismaticLines(before, target);
         OnceInGroups(target);
@@ -280,7 +281,7 @@ public static partial class EdbSave
         // goes first. Only a point that one beam alone uses is moved so.
         var pointMoves = new List<(string From, string To, double X, double Y, string Beam, string NewBeam)>();
         var columnMoves = new List<(string Column, string Brace, string From, string To, double X, double Y, string Story, string Unique)>();
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is "19.16" or "20.01" or "23.01")
+        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
             var usedNow = planned.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(planned.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
             var usedWas = before.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(before.Areas.SelectMany(a => a.PointNames)).GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
@@ -495,7 +496,7 @@ public static partial class EdbSave
         var fileModel = new Lazy<ProgramModel>(() => ProgramModel.Open(file));
         var madeHere = new MadeInSave();
         var (madeAnew, sectionsBack) = SectionStandIns(before, planned, safe20 || safe227);
-        var plan = Plan(before, planned, names with { Safe20 = safe20, Safe227 = safe227 }, refused, edits, autos, name => EdbEdits.HasOutline(fileModel.Value, name), madeHere);
+        var plan = Plan(before, planned, names with { Safe20 = safe20, Safe227 = safe227 }, refused, edits, autos, name => IsStartSection(name) || EdbEdits.HasOutline(fileModel.Value, name), madeHere);
         sectionsBack();
         SectionsInPlace(madeAnew, planned, plan, edits, refused);
         SectionChangePlan(before, planned, safe20 || safe227, madeAnew, file, plan, edits);
@@ -604,7 +605,7 @@ public static partial class EdbSave
         if (file.Program.StartsWith("SAFE", StringComparison.Ordinal))
         {
             // safe20: SAFE 20.1 (format 19.16), set at the top
-            foreach (var (what, _) in plan.Where(x => !(safe20 ? Safe20Writes(x.What) || Safe20Derived(x.What) || Safe20Unproven(x.What) : safe227 || SafeWrites(x.What) || SafeDerived(x.What))).ToList())
+            foreach (var (what, _) in plan.Where(x => !(safe20 ? SafeVersions.Unchecked(file) || Safe20Writes(x.What) || Safe20Derived(x.What) || Safe20Unproven(x.What) : safe227 || SafeWrites(x.What) || SafeDerived(x.What))).ToList())
                 refused.Add($"{what} is not written into {file.Program.Trim()}{(safe20 ? " 20.1" : "")}'s own file by the Engine yet");
         }
         SdRefusalsByName(before, target, refused); // a new section designer section named once, with why (EdbSave.Fsd.cs)
@@ -637,8 +638,8 @@ public static partial class EdbSave
             foreach (var p in target.PointAssigns) if (p.Restraint is { Length: > 0 } && names.Joints.TryGetValue((p.Point, p.Story), out var kept)) writer.SupportsKept.Add(kept);
         // SAFE 22.7 has no save of one model before and after it was unlocked, and two of its unlocked files keep the ~LLRF
         // pattern and the run marks this takes off (real-file fault hunt, 2026-12-23).
-        var safe203 = SafeVersions.Is203(file);
-        if (safe203 && resultsCleared) writer.SayNotProven("the old analysis results cleared as SAFE 20.1 clears them");
+        var notChecked = SafeVersions.Unchecked(file);
+        if (safe20 && notChecked && resultsCleared) writer.SayNotProven("the old analysis results cleared as SAFE 20.1 clears them");
         if (safe227 && resultsCleared) writer.SayNotProven("the old analysis results cleared as ETABS clears them (the cases marked not run, the run's own ~LLRF pattern and case taken off)");
         foreach (var r in inPlace) writer.SayNotProven(r.What); // no save of SAFE's own shows one
         foreach (var (what, step) in plan)
@@ -647,9 +648,9 @@ public static partial class EdbSave
             try
             {
                 writer.Run(what, step); // on the stories of the tower it names alone (EdbEdits.Towers.cs)
-                if (safe20 && writer.Unproven.Count == known && (safe203 || Safe20Unproven(what))) writer.SayNotProven(what);
+                if (safe20 && writer.Unproven.Count == known && (notChecked || Safe20Unproven(what))) writer.SayNotProven(what);
                 // A derived step is one no SAFE save shows (SafeDerived), so it is named too: a first modal case, a used pattern's loads.
-                if (safe227 && !SafeWrites(what)) writer.SayNotProven(what);
+                if (safe227 && (notChecked || shapes is not null || !SafeWrites(what))) writer.SayNotProven(what);
             }
             catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or NotSupportedException)
             {
@@ -663,9 +664,9 @@ public static partial class EdbSave
         var mended = writer.MendOutlines(ModelUnits.LengthM(before.Units.Length) ?? 1);
         edits.AddRange(mended.Select(name => $"outline of frame section {name} put right"));
         nothingPlanned &= mended.Count == 0;
-        if (!safe20) writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key),
+        writer.AutoNotional([.. NewDefinitionKeys(before, target).Where(d => !d.Value.Contains("NOTIONALUSERVALUE")).Select(d => d.Key),
             // A SAFE section made another shape, or a mirrored tee or L given other sizes, is a copy of the file's section of that shape, whose own notional size came with it (2026-12-23).
-            .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && (was.Shape != f.Shape || SafeShape(f.Shape))).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe227);
+            .. target.FrameSections.Where(f => safe227 && f.Get("NOTIONALUSERVALUE") is null && before.FrameSections.Find(w => w.Name == f.Name) is { } was && (was.Shape != f.Shape || SafeShape(f.Shape))).Select(f => "FRAMESECTION " + E2kText.Quote(f.Name))], safe20 || safe227);
         if (safe20 || safe227) StripEndsAlone(before, target, names, writer); // EdbSave.LoneJoints.cs
         RenameReusedPoints(before, target, writer);
         WallReverseLabels(wallReverses, target);
@@ -1318,7 +1319,7 @@ public static partial class EdbSave
     /// same record (Ahmed 2026-12-23, EdbEdits.Unproven.cs). The writer names each one, and the save tells the engineer.</summary>
     public static bool Safe20Unproven(string what) => Safe20UnprovenStep.IsMatch(what);
     static readonly System.Text.RegularExpressions.Regex Safe20UnprovenStep = new(
-        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^area .+: no opening any more$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^label [^ ]+ for area [^ ]+ on |^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
+        @"^(wall|slab) property .+ of [0-9]+ layers$|^wall property .+: automatic rigid zone (Yes|No)$|^add auto select list |^display colours: |^add linear link |^(add|change|delete) table set |^new column .+ \(brace\)$|^new area .+: made an opening$|^area .+: no opening any more$|^new area .+: wall [^(]+$|^label [0-9]+ new objects with the labels the relabel freed$|^add slab slab property |^label [^ ]+ for area [^ ]+ on |^section .+: bar sizes |^strip .+: widths|^wall property .+ (thickness|modelling type) "
         // A slab made another type or a membrane, and a deck given another type or other values: ETABS 23.2's own changes (GP5b), in
         // the same fields of SAFE 20.1's record (EdbEdits.ShellReshape.cs, 2026-12-23).
         + @"|^slab property .+ (slab type (Stiff|Mat|Footing|Ribbed|Waffle|Slab|Drop), .+|modelling type Membrane)$|^deck property .+ (changed \(.+\)|material .+|modifiers)$"
@@ -1659,6 +1660,7 @@ public static partial class EdbSave
         var sdDrawn = new HashSet<string>(StringComparer.Ordinal);
         var composites = new List<FrameSection>(); // after every new section too, as an encased one names the steel in it
         var lengthM = ModelUnits.LengthM(was.Units.Length) ?? 1;
+        StartSectionsPlan(was, Do);
         foreach (var f in now.FrameSections.Where(f => was.FrameSections.All(w => w.Name != f.Name)))
         {
             if (SafeShapePlan(was, now, f, outlined, Do, refused, names.Safe20 || names.Safe227)) continue;
@@ -1766,7 +1768,7 @@ public static partial class EdbSave
             var bars = DefineTables.Rebar(now, f.Name);
             // From a section the save keeps (a section renamed in the Engine reads as deleted plus added: CPM-B300 -> CPM-B350).
             // From a section ETABS computed (00-base, every-command test 2026-12-06: ConcBm has no outline to copy).
-            bool KeptSection(FrameSection w) => now.FrameSections.Any(n => n.Name == w.Name) && outlined(w.Name);
+            bool KeptSection(FrameSection w) => IsStartSection(w.Name) || now.FrameSections.Any(n => n.Name == w.Name) && outlined(w.Name);
             var kin = was.FrameSections.Where(w => Rect(w) && KeptSection(w) && w.Material == f.Material && DefineTables.Rebar(was, w.Name)?.GetValueOrDefault("TYPE") == bars?.GetValueOrDefault("TYPE")).ToList();
             var like = Like(kin, f, ["D", "B"]) ?? kin.LastOrDefault();
             // A material with no rectangle of its own yet (just added): a rectangle of another concrete, given this material.
@@ -1910,7 +1912,12 @@ public static partial class EdbSave
             Do($"convert frame section {sdConvert} to a section designer section", e => e.ConvertConcreteToSdSection(sdConvert));
             sdWritten.Add(E2kText.Quote(sdConvert));
         }
-        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => now.FrameSections.All(w => w.Name != f.Name))) Delete(was.LineAssigns.Exists(a => a.Section == f.Name) ? InUse + 4 : 4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
+        foreach (var s in was.FrameSections.Where(w => IsStartSection(w.Name)))
+        {
+            var gone = s.Name;
+            Do($"take out start section {gone}", e => e.DeleteFrameSection(gone));
+        }
+        foreach (var f in Enumerable.Reverse(was.FrameSections).Where(f => !IsStartSection(f.Name) && now.FrameSections.All(w => w.Name != f.Name))) Delete(was.LineAssigns.Exists(a => a.Section == f.Name) ? InUse + 4 : 4, $"delete frame section {f.Name}", e => e.DeleteFrameSection(f.Name));
 
         // Slab and wall properties: a new one of a kind the file has, with its own thickness.
         foreach (var sp in now.ShellSections.Where(x => was.ShellSections.All(w => w.Name != x.Name) && !IsWallAutoSelect(x)))
@@ -1974,7 +1981,7 @@ public static partial class EdbSave
             }
             // A wall of a modelling type no wall in the file has, from any wall there, given its type (SAFE 22.7; ETABS 23.2
             // since 2026-12-23, whose slabs and walls hold the type in the same field, H13 and E2).
-            if (!names.Safe20 && like is null && kind == "Wall" && sp.Thickness is { } wt && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"
+            if (like is null && kind == "Wall" && sp.Thickness is { } wt && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" or "Membrane"
                 && was.ShellSections.FirstOrDefault(w => w.IsWall && w.Thickness is not null && w.Get("MODELINGTYPE") is "ShellThin" or "ShellThick" && now.ShellSections.Any(n => n.Name == w.Name)) is { } anyWall)
             {
                 var (wallMaterial, wallType) = (sp.Material, sp.Get("MODELINGTYPE")!);
@@ -1983,6 +1990,20 @@ public static partial class EdbSave
                     e.AddWallProperty(sp.Name, anyWall.Name, sp.Thickness.Value);
                     e.SetWallModeling(sp.Name, wallType);
                     if (anyWall.Material != wallMaterial) e.SetSectionMaterial(sp.Name, wallMaterial, frame: false);
+                    e.SetShellPropertyModifiers(sp.Name, shellMods);
+                });
+                continue;
+            }
+            // No wall property at all to copy: a slab's, made a wall in place as the Engine makes one (EdbSave.SlabChanges.cs; a SAFE 20.3 model of slabs, 2027-01-02).
+            if (like is null && kind == "Wall" && sp.Thickness is { } madeWall && sp.Get("MODELINGTYPE") is "ShellThin" or "ShellThick"
+                && was.ShellSections.LastOrDefault(w => w.Get("PROPTYPE") == "Slab" && w.Get("SLABTYPE") == "Slab" && w.Thickness is not null && now.ShellSections.Any(n => n.Name == w.Name)) is { } slabLike)
+            {
+                var (wallMaterial, wallType) = (sp.Material, sp.Get("MODELINGTYPE")!);
+                Do($"add wall property {sp.Name} {N(madeWall)} from a slab's{NotProvenMark}", e =>
+                {
+                    e.AddSlabProperty(sp.Name, slabLike.Name, madeWall);
+                    e.SetSlabToWall(sp.Name, wallType, madeWall);
+                    if (slabLike.Material != wallMaterial) e.SetSectionMaterial(sp.Name, wallMaterial, frame: false);
                     e.SetShellPropertyModifiers(sp.Name, shellMods);
                 });
                 continue;
@@ -2917,9 +2938,9 @@ public static partial class EdbSave
                 var pattern = l.Pattern;
                 Do($"{label}: force in {pattern}", e => e.AddJointForce(unique, pattern, v[0], v[1], v[2], v[3], v[4], v[5]));
             }
-            // A joint load on a story deleted goes with the story's joints (S04).
+            // A joint load on a story deleted goes with the story's joints (S04). One on a joint that goes, with the joint (SAFE 23.1, 2027-01-02).
             var goneStories = was.Stories.Where(w => now.Stories.All(st => st.Name != w.Name)).Select(w => w.Name).ToHashSet(StringComparer.Ordinal);
-            foreach (var (key, n) in a) if (n > 0 && !removedJointLoads.Contains(key) && !goneStories.Contains(key.Split('|')[1]) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a joint load ({key})");
+            foreach (var (key, n) in a) if (n > 0 && !removedJointLoads.Contains(key) && !JointGone(key.Split('|')[0]) && !goneStories.Contains(key.Split('|')[1]) && !goneLoadPatterns.Any(g => key.Contains(g, StringComparison.Ordinal))) No($"deleting or changing a joint load ({key})");
         }
 
         // New rebar sizes (Define > Reinforcing Bar Sizes): a name, an area and a diameter.
@@ -3508,6 +3529,8 @@ public static partial class EdbSave
                 e.NewPointName = null;
                 // A strip's own joint is not a joint drawn alone (F14 of ETABS 23.2, 2026-12-31), unless the model says it is.
                 if (!now.PointAssigns.Exists(x => x.Point == point && x.Story == story && x.Extra.Exists(w => w.Contains("USERJOINT")))) e.SetSpecialJoint(made, false);
+                // On the base level a new joint gets a support, which a strip's own has only when the model says so (a strip of a SAFE 20.3 floor there, 2027-01-02).
+                if (k == 0 && now.Target == ProgramOptions.Safe && !now.PointAssigns.Exists(x => x.Point == point && x.Story == story && x.Restraint is { Length: > 0 })) e.RemoveRestraint(made);
                 return made;
             }
             if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;
@@ -3729,7 +3752,6 @@ public static partial class EdbSave
     {
         var found = new List<(string, string, string, string, string)>();
         var etabs = file.Program.StartsWith("ETABS", StringComparison.Ordinal); // ETABS itself
-        if (file.Program.StartsWith("SAFE", StringComparison.Ordinal) && file.Version.Trim() is not ("19.16" or "20.01" or "23.01")) return found;
         static bool Level(LineObject? l) => l is { Kind: LineKind.Beam, StoriesBelowI: 0 } && l.PointI != l.PointJ;
         foreach (var l in now.Lines.Where(Level))
         {

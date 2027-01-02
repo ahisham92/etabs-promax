@@ -40,6 +40,24 @@ static class OlderVersionTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        // Saved in the file's own version (Ahmed 2027-01-02): each record new in a change is written with the number that version has.
+        yield return ("a record made for an older SAP2000 file has that version's own number and length (2027-01-02)", () =>
+        {
+            foreach (var (cls, version, format) in new[] { ("S_Hinge", 2001, 3), ("S_Hinge", 2511, 8), ("S_LINEOBJECTS", 2105, 3), ("S_AREAOBJECTS", 2105, 4), ("TYFCLoad", 2211, 1), ("TYFCLoad", 2301, 2), ("PATTERNARRAY", 2404, 1), ("PATTERNARRAY", 2514, 2), ("CONSTRAINTARRAY", 2001, 2) })
+                Check(SapOlderRecords.FormatOf(cls, version) == format, $"{cls} of {version}: {SapOlderRecords.FormatOf(cls, version)}");
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            Value Pattern(byte last) => new() { Kind = RecordLayouts.Kind.Record, Class = "PATTERNARRAY", Format = 2, Items =
+                [new() { Kind = RecordLayouts.Kind.Text, Bytes = Encoding.ASCII.GetBytes("JP") }, new() { Kind = RecordLayouts.Kind.Byte, Number = 1 }, new() { Kind = RecordLayouts.Kind.Double, Bytes = D(0) }, new() { Kind = RecordLayouts.Kind.Raw, Bytes = [0, 0, 0, 0, 0, last] }] };
+            Check(Written(SapOlderRecords.Down(Pattern(0), layouts, 2001)).SequenceEqual(Rec("PATTERNARRAY", 1, [2, .. Encoding.ASCII.GetBytes("JP"), 1, .. D(0), .. new byte[5]])), "a joint pattern of 20.1");
+            Check(Written(SapOlderRecords.Down(Pattern(1), layouts, 2622)).Length == Written(SapOlderRecords.Down(Pattern(0), layouts, 2001)).Length + 1, "a joint pattern of 26.3");
+            Check(Refused(() => SapOlderRecords.Down(Pattern(1), layouts, 2001), "has no place for"), "a setting 20.1 has no place for is named");
+        });
+        // Areas 1 and 4 deleted took the bar sizes of 1 and 4 square inches with them, as both have a column "Area" (a CSI example with joints by radius and angle, 2027-01-02).
+        yield return ("a bar size's or a section's Area is a size, not SAP2000's area of that number (2027-01-02)", () =>
+        {
+            foreach (var table in new[] { "REBAR SIZES", "CABLE SECTION DEFINITIONS", "TENDON SECTION DEFINITIONS", "FRAME SECTION PROPERTIES 01 - GENERAL" }) Check(!SdbSave.OfAreas(table), table);
+            foreach (var table in new[] { "CONNECTIVITY - AREA", "AREA SECTION ASSIGNMENTS", "AREA LOADS - UNIFORM", "JOINT LOADS - BY AREA" }) Check(SdbSave.OfAreas(table), table);
+        });
         // CSI's older examples opened and saved again by SAP2000 26.3 (2026-12-31): the two lists near the end of a steel overwrite are empty
         // there, and an aluminum or cold formed one can have braces. Sixteen such files were refused.
         yield return ("SAP2000 26.3's design overwrites are read with their lists empty or filled, and braces in any of them (2026-12-31)", () =>
@@ -191,8 +209,10 @@ static class OlderVersionTests
             // SAP2000's older ones are written in their own records since 2027-01-02, and each such save says SAP2000 has not opened one yet (SdbEdits).
             foreach (var (first, second) in new[] { ("24.2.0", "24.04"), ("21.0.0", "21.0") })
                 Check(SafeVersions.NotWritten(Of("SAP2000", first, second)) is null, $"SAP2000 {first} is written in its own version");
-            foreach (var (program, first, second) in new[] { ("ETABS", "22.06", "22.4.0") }) // ETABS itself
-                Check(SafeVersions.Proven(Of(program, first, second)) && SafeVersions.NotWritten(Of(program, first, second)) is { } why && why.Contains(program + " 2", StringComparison.Ordinal), $"{program} {first} {second}");
+            // ETABS's older ones too, each in its own records (Ahmed 2027-01-02: "save to the version it is"). A version there is no file of is still refused.
+            Check(SafeVersions.Proven(Of("ETABS", "22.06", "22.4.0")) && SafeVersions.NotWritten(Of("ETABS", "22.06", "22.4.0")) is null, "ETABS 22.4 is written in its own version"); // ETABS itself
+            foreach (var (program, first, second) in new[] { ("ETABS", "22.10", "22.9.0"), ("SAP2000", "25.2.0", "25.12") }) // ETABS itself
+                Check(!SafeVersions.Proven(Of(program, first, second)) && SafeVersions.NotWritten(Of(program, first, second)) is { } why && why.Contains(program + " 2", StringComparison.Ordinal), $"{program} {first} {second}");
             Check(SafeVersions.Proven(Of("SAP2000", "24.1.0", "24.03")), "SAP2000 24.1 has files of its own since 2026-12-31");
             Check(!SafeVersions.Proven(Of("SAP2000", "25.2.0", "25.12")) && SafeVersions.NotProvenSaid(Of("SAP2000", "25.2.0", "25.12")).Contains("no file of this version", StringComparison.Ordinal), "SAP2000 25.2 is said to be proven");
         });
@@ -219,7 +239,7 @@ static class OlderVersionTests
                 var opened = ProgramModelOpen.ReadItself(path) ?? throw new Exception("not opened: " + Why(path));
                 // A model of one cable has its joints in SAP2000's own table only.
                 Check(opened.Model.Points.Count > 0 || file.Program.StartsWith("SAP2000", StringComparison.Ordinal) && SdbModel.S2k(file).Text.Contains("\"JOINT COORDINATES\"", StringComparison.Ordinal), "no joints");
-                Check(opened.Model.ProgramVersion.Split('.')[0] == SafeVersions.Name(file).Split('.')[0], opened.Model.ProgramVersion);
+                Check(opened.Model.ProgramVersion.Split('.')[0] == SafeVersions.Name(file).Split('.')[0] || opened.Model.ProgramVersion == file.Version.Trim(), opened.Model.ProgramVersion);
                 Check((SafeVersions.NotWritten(file) is not null) == opened.Notes[0].Contains("only read", StringComparison.Ordinal), opened.Notes[0]);
                 Check(File.ReadAllBytes(path).AsSpan().SequenceEqual(before), "the file was changed");
             });
@@ -272,9 +292,9 @@ static class OlderVersionTests
                     .Split('\n').Where(l => !l.StartsWith("$ File", StringComparison.Ordinal) && !l.StartsWith("File ", StringComparison.Ordinal)));
                 var hidden = ProgramFile.Read(path);
                 SafeVersions.SettleWithoutOwn(hidden);
-                // ETABS 20.0 and SAP2000 20 are the oldest; SAP2000 21.0 keeps its materials as no other version does.
+                // ETABS 20.0 and SAP2000 20 are the oldest, SAFE 23.1 the newest; SAP2000 21.0 keeps its materials as no other version does.
                 if (RecordCoverage.Check(hidden, RecordLayouts.For(hidden)).Any(r => !r.Same))
-                    Check(SafeVersions.Name(hidden) is var v && (v.StartsWith("20.0", StringComparison.Ordinal) || hidden.Program.StartsWith("SAP2000", StringComparison.Ordinal) && (v.StartsWith("20.", StringComparison.Ordinal) || v.StartsWith("21.0", StringComparison.Ordinal))), $"{hidden.Program} {v} is not read by its neighbours");
+                    Check(SafeVersions.Name(hidden) is var v && (v.StartsWith("20.0", StringComparison.Ordinal) || hidden.Program.StartsWith("SAFE", StringComparison.Ordinal) && v.StartsWith("23.1", StringComparison.Ordinal) || hidden.Program.StartsWith("SAP2000", StringComparison.Ordinal) && (v.StartsWith("20.", StringComparison.Ordinal) || v.StartsWith("21.0", StringComparison.Ordinal))), $"{hidden.Program} {v} is not read by its neighbours");
                 else
                     Check(Text(hidden) == Text(ProgramFile.Read(path)), $"read as {SafeVersions.Nearest(hidden)} and {hidden.ReadAlsoAs} it gives another model");
             });

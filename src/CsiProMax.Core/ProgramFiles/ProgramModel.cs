@@ -36,7 +36,7 @@ public sealed class ProgramModel
     internal static ProgramModel Open(ProgramFile file, RecordLayouts? layouts, bool towersAsFiled)
     {
         var model = new ProgramModel(file, layouts ?? For(file)) { TowersAsFiled = towersAsFiled };
-        var failed = RecordCoverage.Check(file, model.Layouts).Where(r => !r.Same).ToList();
+        var failed = RecordCoverage.Check(file, model.Layouts, model.IsOlderEtabs ? model.seen : null).Where(r => !r.Same).ToList();
         if (failed.Count > 0 && model.Layouts == RecordLayouts.OlderEtabs)
         {
             // A section holding something the newest places have no room for is changed as it is, by the file's own lines.
@@ -61,10 +61,40 @@ public sealed class ProgramModel
         && RecordCoverage.FormatVersion(file) is >= 1914 and < RecordLayouts.NewestEtabs ? RecordLayouts.OlderEtabs : RecordLayouts.For(file);
 
     readonly HashSet<int> ownPlaces = [];
+    readonly Dictionary<(string Class, int Format), int?> written = [];
+    readonly HashSet<(string Class, int Format)> seen = [];
+
+    /// <summary>Whether this is an older ETABS file, its records seen in ETABS 23.2's places.</summary>
+    internal bool IsOlderEtabs => Layouts == RecordLayouts.OlderEtabs;
+
+    /// <summary>The number this file writes a record of 23.2's format <paramref name="format"/> with: as it keeps its own ones, or as the files of its version
+    /// do; null when that record is not known to stand for 23.2's, so it is not made.</summary>
+    internal int? WrittenFormat(string cls, int format)
+    {
+        if (!IsOlderEtabs) return format;
+        if (written.TryGetValue((cls, format), out var done)) return done;
+        var own = seen.Where(k => k.Class == cls).Select(k => k.Format).ToList();
+        own.AddRange(Layouts.FormatsIn(cls, Version));
+        return written[(cls, format)] = own.Contains(format) ? format : own.Where(n => Layouts.Stands(cls, n, Version) == format).Select(n => (int?)n).FirstOrDefault();
+    }
+
+    /// <summary>Every record made or copied here gets its file's own number; one this version is not known to keep is refused by name.</summary>
+    void InOwnFormat(Value value)
+    {
+        if (value.Absent) return;
+        if (value.Class is { } cls && value.Items is not null && value.FileFormat is null && value.Kind is RecordLayouts.Kind.Record or RecordLayouts.Kind.RecordNoFlag)
+        {
+            if (WrittenFormat(cls!, value.Format) is not { } own) throw new InvalidDataException($"{File.Program.Trim()} {SafeVersions.Name(File)}'s file is not known to keep {cls} as it would be written ({value.Format}), so the change is not written");
+            // One made field by field for 23.2 has 23.2's fields, not this version's.
+            if (own != value.Format) throw new InvalidDataException($"{File.Program.Trim()} {SafeVersions.Name(File)}'s file keeps {cls} in another form than it is made in here, so the change is not written");
+        }
+        foreach (var v in value.Items ?? []) InOwnFormat(v);
+    }
+
     Value Read(int section, int start, int end)
     {
         if (Layouts == RecordLayouts.OlderEtabs && !ownPlaces.Contains(section))
-            try { return new RecordReader(File.Data, Layouts, Version).ReadSection(section, start, end); }
+            try { return new RecordReader(File.Data, Layouts, Version) { Seen = seen }.ReadSection(section, start, end); }
             catch (InvalidDataException) { ownPlaces.Add(section); }
         return new RecordReader(File.Data, Layouts == RecordLayouts.OlderEtabs ? RecordLayouts.For(File) : Layouts, Version).ReadSection(section, start, end);
     }
@@ -119,8 +149,9 @@ public sealed class ProgramModel
             newStarts[i - 1] = data.Position;
             if (taken[i - 1] is { } values)
             {
+                if (IsOlderEtabs && !ownPlaces.Contains(i)) InOwnFormat(values);
                 Turn(i, TowerRecords.Down);
-                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : raised ? SapOlderRecords.DownSection(values, Layouts, Version) : values, data);
+                RecordReader.Write(Safe227Records.Turned(File.Program, Version) ? Safe227Records.Down(i, values) : raised ? SapOlderRecords.DownSection(values, Layouts, Version) : values, data);
                 Turn(i, TowerRecords.Up);
             }
             else { var (start, end) = Bounds(i); data.Write(File.Data, start, end - start); }

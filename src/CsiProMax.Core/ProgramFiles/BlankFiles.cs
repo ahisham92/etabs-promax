@@ -68,10 +68,10 @@ public static class BlankFiles
     {
         if (!refused.Any(r => r.Contains("has nothing to copy for", StringComparison.Ordinal))) return null;
         var model = ProgramModel.Open(source);
-        var target = model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : model.File.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? "sap2000" : "etabs";
-        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && start.File.Program == model.File.Program
-            // An older SAP2000 file is changed with 26.3's records, and written in its own version's (SapOlderRecords).
-            && (start.Version == model.Version || start.Version == SdbEdits.ProvenVersion && SapOlderRecords.Is(model.File.Program, model.Version)) ? bytes : null;
+        var later = Safe227Records.Is(model.File.Program, model.Version); // SAFE 22 and 23 keep ETABS 23.2's records, and no such SAFE file ships (2027-01-02)
+        var target = later ? "etabs" : model.File.Program.StartsWith("SAFE", StringComparison.Ordinal) ? "safe" : model.File.Program.StartsWith("SAP2000", StringComparison.Ordinal) ? "sap2000" : "etabs";
+        // An older SAP2000 file is changed with 26.3's records, and written in its own version's (SapOlderRecords).
+        return Shipped(target) is { } bytes && ProgramModel.Open(ProgramFile.Read(bytes)) is var start && (later || start.File.Program == model.File.Program) && (later || start.Version == model.Version || start.Version == SdbEdits.ProvenVersion && SapOlderRecords.Is(model.File.Program, model.Version) || SafeVersions.Is20(start.File) && SafeVersions.Is20(model.File)) ? bytes : null;
     }
 
     /// <summary>

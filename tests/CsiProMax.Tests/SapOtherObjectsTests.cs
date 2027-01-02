@@ -17,6 +17,9 @@ static class SapOtherObjectsTests
 
     static string Sample(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "samples", name));
 
+    /// <summary>The frame sample as a model of the Engine's own.</summary>
+    static StructuralModel Plain() { var m = S2kReader.Read(Sample("sap2000-test-frame.s2k"), "Frame").Model; m.Source = null; return m; }
+
     /// <summary>The sample frame with a cable, a tendon, a solid and a link on its joints, and a few of their assignments.</summary>
     static string WithOthers()
     {
@@ -48,7 +51,7 @@ static class SapOtherObjectsTests
     }
 
     static JsonNode Run(OfflineEtabs link, string tool, object args) =>
-        PropertyTools.All.Single(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
+        PropertyTools.All.Concat(EditTools.All).Concat(CaseTools.All).First(x => x.Name == tool).Invoke(JsonDocument.Parse(JsonSerializer.Serialize(args)).RootElement, link);
 
     static List<Dictionary<string, string>> Rows(string text, string table) =>
         CsiTableText.Parse(text).FirstOrDefault(t => t.Key.Equals(table, StringComparison.OrdinalIgnoreCase)).Value ?? [];
@@ -338,6 +341,60 @@ static class SapOtherObjectsTests
             // Taking a table off: [] removes the object's rows and only its.
             Run(link, "assign_sap_object_data", new { kind = "cable", objects = new[] { "C1" }, tables = new Dictionary<string, object> { ["Cable Property Modifiers"] = Array.Empty<object>() } });
             Check(Rows(S2kWriter.Write(link.Model).Text, "CABLE PROPERTY MODIFIERS").Count == 0, "the modifiers came off");
+        });
+
+        yield return ("sap2000 Edit > Change Labels keeps a drawn section drawn: the text gives it back as General, and the next save was refused for its shapes", () =>
+        {
+            StructuralModel With(string shape) { var x = S2kReader.Read(WithOthers(), "Others").Model; x.FrameSections[0].Lines = [["MATERIAL", "\"" + x.FrameSections[0].Material + "\"", "SHAPE", "\"" + shape + "\""]]; return x; }
+            var (was, made) = (With("SD Section"), With("General"));
+            var name = was.FrameSections[0].Name;
+            SectionDesigner.Set(was, name, [["DESIGNTYPE", "\"STEEL\"", "ANGLE", "90"]]);
+            SectionDesigner.Carry(was, made);
+            Check(made.FrameSections[0].Shape == "SD Section" && SectionDesigner.Has(made, name), "the section is " + made.FrameSections[0].Shape);
+        });
+
+        yield return ("sap2000 Edit > Merge Duplicates: the loads ticked are added to the frame that stays, the others go with their frame", () =>
+        {
+            var link = new OfflineEtabs(Plain());
+            var f = Physical.Frames(link.Model).First(x => x.Kind == LineKind.Beam);
+            var pattern = link.Model.LoadPatterns[0].Name;
+            var keep = f.Label + "@" + f.Story;
+            link.Edit(m => { var l = m.Lines.First(x => x.Label == f.Label); m.Lines.Add(new LineObject { Label = "DUP", Kind = l.Kind, PointI = l.PointI, PointJ = l.PointJ, StoriesBelowI = l.StoriesBelowI }); m.LineAssigns.Add(new LineAssign { Label = "DUP", Story = f.Story, Section = f.Section }); return 0; });
+            Run(link, "assign_sap_loads", new { table = "Frame Loads - Distributed", objects = new[] { "DUP@" + f.Story }, pattern, option = "add", rows = new[] { new { CoordSys = "GLOBAL", Type = "Force", Dir = "Gravity", DistType = "RelDist", RelDistA = "0", RelDistB = "1", FOverLA = "9", FOverLB = "9" } } });
+            Run(link, "assign_sap_loads", new { table = "Frame Loads - Point", objects = new[] { "DUP@" + f.Story }, pattern, option = "add", rows = new[] { new { CoordSys = "GLOBAL", Type = "Force", Dir = "Gravity", DistType = "RelDist", RelDist = "0.5", Force = "4" } } });
+            var had = link.Model.LineLoads.Count(l => l.Object == f.Label);
+            Run(link, "merge_duplicates", new { frames = new[] { new[] { keep, "DUP@" + f.Story } }, merge = new[] { "distributed" } });
+            Check(!link.Model.LineAssigns.Exists(x => x.Label == "DUP") && !link.Model.LineLoads.Exists(l => l.Object == "DUP"), "the second frame is gone");
+            Check(link.Model.LineLoads.Count(l => l.Object == f.Label) == had + 1, "the distributed load alone is added: " + link.Model.LineLoads.Count(l => l.Object == f.Label) + " of " + had);
+        });
+
+        yield return ("sap2000 Edit > Edit Solids > Divide Solids: the pieces fill the solid, keep its property and groups, and a spring on face 1 stays on the pieces at face 1", () =>
+        {
+            var link = new OfflineEtabs(S2kReader.Read(WithOthers(), "Others").Model);
+            double[][] Corners(string name) => SapOtherObjects.List(link.Model).Single(o => o.Kind == "solid" && o.Name == name).Points.ToArray();
+            var whole = Corners("S1");
+            (link.Model.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))["Solid Property Definitions"] = [new() { ["SolidProp"] = "SOL1", ["Material"] = "4000Psi" }];
+            const string property = "SOL1";
+            SapOtherObjects.Set(link.Model, "solid", ["S1"], new Dictionary<string, List<Dictionary<string, string>>> { ["Solid Property Assignments"] = [new() { ["SolidProp"] = property }] });
+            Run(link, "divide_solids", new { objects = new[] { "S1" }, between_2_and_4 = 3, between_1_and_3 = 2, between_5_and_6 = 1 });
+            var pieces = SapOtherObjects.List(link.Model).Where(o => o.Kind == "solid").Select(o => o.Name).ToList();
+            Check(pieces.Count == 6 && !pieces.Contains("S1"), "six pieces in its place: " + string.Join(",", pieces));
+            Check(SapOtherObjects.Kept(link.Model, "Solid Property Assignments").Count(r => r["SolidProp"] == property) == 6, "each piece has the solid's property");
+            Check(SapOtherObjects.Kept(link.Model, "Solid Spring Assignments").Count(r => r["Face"] == "1") == 3, "three pieces are at face 1");
+            for (var i = 0; i < 8; i++)
+                Check(pieces.Any(p => Corners(p)[i].Zip(whole[i], (a, b) => Math.Abs(a - b)).Max() < 1e-9), $"corner {i + 1} of the solid is corner {i + 1} of a piece");
+        });
+
+        yield return ("sap2000 Edit > Extrude > Add Areas between Lines: two lines drawn in opposite directions give an area whose sides don't cross, and it is in the text", () =>
+        {
+            var link = new OfflineEtabs(Plain());
+            var frame = Physical.Frames(link.Model).First(x => x.Kind == LineKind.Beam);
+            double[] P(Xyz p, double dy) => [p.X, p.Y + dy, p.Z];
+            var made = Run(link, "add_frames_by_points", new { frames = new[] { P(frame.J, 50).Concat(P(frame.I, 50)).ToArray() }, section = link.Model.FrameSections[0].Name });
+            var other = Physical.Frames(link.Model).Single(f => Math.Abs(f.I.Y - frame.I.Y - 50) < 1e-6);
+            var name = Run(link, "add_areas_between_lines", new { frames = new[] { frame.Label + "@" + frame.Story, other.Label + "@" + other.Story } })["areas"]![0]!.GetValue<string>();
+            var c = Physical.Areas(link.Model).Single(a => a.Label + "@" + a.Story == name).Corners;
+            Check((c[1].X - c[0].X) * (c[2].X - c[3].X) + (c[1].Y - c[0].Y) * (c[2].Y - c[3].Y) > 0, "the area's sides cross");
         });
 
         yield return ("sap2000 Assign > Solid: Switch Faces 1 and 3 turns the corners as SAP2000 did (P22c), twice gives them back; moved springs keep their face, unmoved ones go 1 to 3 (P22d); faces 5 and 6, 1 and 2 as P24b; wrong tables are refused", () =>

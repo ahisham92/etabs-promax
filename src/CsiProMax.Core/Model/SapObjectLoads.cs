@@ -109,6 +109,61 @@ public static class SapObjectLoads
         return targets.Count;
     }
 
+    /// <summary>Edit > Merge Duplicates: of objects on the same points the first of each group stays and the others go. The kinds of load and the added mass the form
+    /// has ticked are added to the one that stays; every other assignment is its own (full test, 2027-01-02: until then objects with loads were refused).</summary>
+    /// <param name="groups">Objects as label@story, the one that stays first.</param>
+    public static int Merge(StructuralModel m, bool area, IReadOnlyList<IReadOnlyList<string>> groups, bool point, bool distributed, bool mass)
+    {
+        static (string Label, string Story) Name(string o) => o.LastIndexOf('@') is > 0 and var i ? (o[..i], o[(i + 1)..]) : throw new ArgumentException($"Name {o} as label@story.");
+        var kind = area ? "area" : "frame";
+        var ends = area ? [] : Physical.Frames(m).ToDictionary(f => (f.Label, f.Story), f => (f.I, f.J));
+        var gone = 0;
+        foreach (var group in groups.Where(g => g.Count > 1))
+        {
+            var (to, toLabel) = Find(m, kind, group[0]);
+            foreach (var other in group.Skip(1))
+            {
+                var (label, story) = Name(other);
+                var (from, _) = Find(m, kind, other);
+                // A load drawn along the other way round has its distances from the other end.
+                var turned = !area && ends.TryGetValue((label, story), out var b) && ends.TryGetValue((toLabel, to.Story), out var a) && Math.Abs(a.I.X - b.I.X) + Math.Abs(a.I.Y - b.I.Y) + Math.Abs(a.I.Z - b.I.Z) > 1e-4;
+                bool Wanted(string text) => point && text.Contains("Point", StringComparison.OrdinalIgnoreCase) || distributed && (text.Contains("Distributed", StringComparison.OrdinalIgnoreCase) || text is "UNIFF" or "TRAPF");
+                if (!area)
+                    foreach (var l in m.LineLoads.Where(l => l.Object == label && l.Story == story && Wanted(E2kText.Unquote(E2kText.Value(l.Tokens, "TYPE") ?? ""))).ToList())
+                    {
+                        if (turned && E2kText.Unquote(E2kText.Value(l.Tokens, "TYPE") ?? "") != "UNIFF") throw new ArgumentException($"{other} runs the other way from {group[0]} and has loads at distances along it: reverse it first (Edit > Edit Lines > Reverse Connectivity). Nothing was merged.");
+                        m.LineLoads.Add(new LineLoad { Object = toLabel, Story = to.Story, Tokens = [.. l.Tokens] });
+                    }
+                foreach (var (table, rows) in from.Tables?.ToList() ?? [])
+                {
+                    var added = table.Contains("Added Mass", StringComparison.OrdinalIgnoreCase);
+                    if (!(added ? mass : !area && table.Contains("Loads", StringComparison.OrdinalIgnoreCase) && Wanted(table))) continue;
+                    if (turned && !added) throw new ArgumentException($"{other} runs the other way from {group[0]} and has loads at distances along it: reverse it first (Edit > Edit Lines > Reverse Connectivity). Nothing was merged.");
+                    to.Tables ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (!to.Tables.TryGetValue(table, out var have)) to.Tables[table] = have = [];
+                    if (!added || have.Count == 0) { have.AddRange(rows.Select(r => r.ToDictionary(StringComparer.Ordinal))); continue; }
+                    foreach (var (k, v) in rows[0]) if (E2kText.TryNumber(v, out var x)) have[0][k] = E2kText.Number(x + (E2kText.TryNumber(have[0].GetValueOrDefault(k) ?? "0", out var y) ? y : 0));
+                }
+                if (area)
+                {
+                    m.AreaAssigns.RemoveAll(x => x.Label == label && x.Story == story); m.AreaLoads.RemoveAll(l => l.Object == label && l.Story == story);
+                    if (!m.AreaAssigns.Exists(x => x.Label == label)) m.Areas.RemoveAll(x => x.Label == label);
+                    m.UserMeshes?.RemoveAll(u => u.Label == label && u.Story == story);
+                }
+                else
+                {
+                    m.LineAssigns.RemoveAll(x => x.Label == label && x.Story == story); m.LineLoads.RemoveAll(l => l.Object == label && l.Story == story);
+                    if (!m.LineAssigns.Exists(x => x.Label == label)) m.Lines.RemoveAll(x => x.Label == label);
+                }
+                m.Curves?.RemoveAll(c => c.Kind == (area ? "area" : "line") && c.Label == label && c.Story == story);
+                if (m.Curves is { Count: 0 }) m.Curves = null;
+                if (m.UserMeshes is { Count: 0 }) m.UserMeshes = null;
+                gone++;
+            }
+        }
+        return gone;
+    }
+
     /// <summary>
     /// The Cable, Tendon, Solid and Link/Support Loads forms: their objects are SAP2000's own (by SAP2000 name, in a model
     /// opened from a .s2k), so the rows are kept in SAP2000's table (<see cref="SapOtherObjects"/>), set by load pattern.

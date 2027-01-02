@@ -1103,45 +1103,6 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         9 => (10, 1e-6), 5 => (6, 1e-6), 1 => (2, 1.0 / 144), 3 => (4, 1.0 / 144), _ => null,
     };
 
-    /// <summary>
-    /// Puts the finer pressures in the rows read: the same table read again in the longer unit, used only where every value is the one given within its
-    /// rounding, so a program whose tables do not follow its present units keeps its own. The units are put back whatever happens.
-    /// </summary>
-    private static void FinerPressures(dynamic m, string key, string group, string[] fields, List<string[]> rows)
-    {
-        var at = Array.FindIndex(fields, f => f is "SoilPressure" or "Pressure");
-        object? before = at < 0 || rows.Count is 0 or > 100_000 ? null : EditableTables.PresentUnits(m);
-        if (before is null || FinerPressure(Convert.ToInt32(before)) is not { } finer) return;
-        // The number as the program's own kind of it, where its API has one.
-        dynamic longer = before.GetType().IsEnum ? Enum.ToObject(before.GetType(), finer.Units) : finer.Units, kept = before;
-        try
-        {
-            if (Convert.ToInt32(m.SetPresentUnits(longer)) != 0) return;
-            string[] ask = None, again = None, data = None; int version = 0, records = 0;
-            if (Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, group, ref version, ref again, ref records, ref data)) != 0) return;
-            if (records != rows.Count || again is null || data is null || !again.SequenceEqual(fields) || data.Length < records * fields.Length) return;
-            var values = new string[records];
-            for (var r = 0; r < records; r++)
-            {
-                if (string.IsNullOrWhiteSpace(rows[r][at])) { values[r] = rows[r][at]; continue; }
-                if (!double.TryParse(data[r * fields.Length + at], NumberStyles.Float, CultureInfo.InvariantCulture, out var fine)
-                    || !double.TryParse(rows[r][at], NumberStyles.Float, CultureInfo.InvariantCulture, out var given)) return;
-                fine *= finer.Pressure;
-                var point = rows[r][at].IndexOf('.');
-                var rounding = rows[r][at].Contains('E', StringComparison.OrdinalIgnoreCase) ? Math.Abs(given) * 0.01 : Math.Pow(10, point < 0 ? 0 : -(rows[r][at].Length - point - 1));
-                if (Math.Abs(fine - given) > rounding) return;
-                values[r] = fine.ToString("G7", CultureInfo.InvariantCulture);
-            }
-            for (var r = 0; r < records; r++) rows[r][at] = values[r];
-        }
-        catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or COMException or InvalidCastException or ArgumentException) { /* the rows stay as first given */ }
-        finally
-        {
-            try { m.SetPresentUnits(kept); }
-            catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException) { /* a program without the call never changed them */ }
-        }
-    }
-
     private TableData ReadTableOnce(string key, IReadOnlyList<string>? cases, IReadOnlyList<string>? combos, string group) => On("read a table", m =>
     {
         // The display selection is set only when it changes: set before every one of a pack's 230 tables, ETABS 23 took
@@ -1232,6 +1193,45 @@ public sealed class ComEtabs : ICsiLink, IDisposable
         if (CsiProMax.Assistant.Tools.ResultTools.Norm(key).Contains("soilpressure", StringComparison.Ordinal)) FinerPressures(m, key, group, fields, rows);
         return new TableData(fields, rows);
     });
+
+    /// <summary>
+    /// Puts the finer pressures in the rows read: the same table read again in the longer unit, used only where every value is the one given within its
+    /// rounding, so a program whose tables do not follow its present units keeps its own. The units are put back whatever happens.
+    /// </summary>
+    private static void FinerPressures(dynamic m, string key, string group, string[] fields, List<string[]> rows)
+    {
+        var at = Array.FindIndex(fields, f => f is "SoilPressure" or "Pressure");
+        object? before = at < 0 || rows.Count is 0 or > 100_000 ? null : EditableTables.PresentUnits(m);
+        if (before is null || FinerPressure(Convert.ToInt32(before)) is not { } finer) return;
+        // The number as the program's own kind of it, where its API has one.
+        dynamic longer = before.GetType().IsEnum ? Enum.ToObject(before.GetType(), finer.Units) : finer.Units, kept = before;
+        try
+        {
+            if (Convert.ToInt32(m.SetPresentUnits(longer)) != 0) return;
+            string[] ask = None, again = None, data = None; int version = 0, records = 0;
+            if (Convert.ToInt32(m.DatabaseTables.GetTableForDisplayArray(key, ref ask, group, ref version, ref again, ref records, ref data)) != 0) return;
+            if (records != rows.Count || again is null || data is null || !again.SequenceEqual(fields) || data.Length < records * fields.Length) return;
+            var values = new string[records];
+            for (var r = 0; r < records; r++)
+            {
+                if (string.IsNullOrWhiteSpace(rows[r][at])) { values[r] = rows[r][at]; continue; }
+                if (!double.TryParse(data[r * fields.Length + at], NumberStyles.Float, CultureInfo.InvariantCulture, out var fine)
+                    || !double.TryParse(rows[r][at], NumberStyles.Float, CultureInfo.InvariantCulture, out var given)) return;
+                fine *= finer.Pressure;
+                var point = rows[r][at].IndexOf('.');
+                var rounding = rows[r][at].Contains('E', StringComparison.OrdinalIgnoreCase) ? Math.Abs(given) * 0.01 : Math.Pow(10, point < 0 ? 0 : -(rows[r][at].Length - point - 1));
+                if (Math.Abs(fine - given) > rounding) return;
+                values[r] = fine.ToString("G7", CultureInfo.InvariantCulture);
+            }
+            for (var r = 0; r < records; r++) rows[r][at] = values[r];
+        }
+        catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException or COMException or InvalidCastException or ArgumentException) { /* the rows stay as first given */ }
+        finally
+        {
+            try { m.SetPresentUnits(kept); }
+            catch (Exception ex) when (ex is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or MissingMethodException) { /* a program without the call never changed them */ }
+        }
+    }
 
     /// <summary>The program's own field keys of a table (GetAllFieldsInTable), or none when it cannot say.</summary>
     private static string[] OwnFields(dynamic m, string key)

@@ -45,7 +45,8 @@ public sealed partial class EdbEdits
         if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal) // ETABS itself
             && !(SafeProven && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)))
             throw new InvalidDataException($"Record-level edits are proven only on {nameof(EdbEdits)}' own program's files, not {model.File.Program}.");
-        if (shapes is not null && shapes.Version != model.Version)
+        // SAFE's versions of one kind give each other records, and ETABS 23.2 gives SAFE 22 and 23 theirs (BlankFiles.Firsts).
+        if (shapes is not null && shapes.Version != model.Version && !(SafeVersions.Is20(shapes.File) && SafeVersions.Is20(model.File)) && !(shapes.Version == 2305 && Safe227Records.Is(model.File.Program, model.Version)))
             throw new InvalidDataException($"The file given for record shapes is version {shapes.Version}, the model {model.Version}.");
         Model = model;
         this.shapes = shapes;
@@ -108,10 +109,12 @@ public sealed partial class EdbEdits
                 ?? OtherBases.Select(b => joints.LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == b && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1)).FirstOrDefault(j => j is not null)
                 ?? (!Bare && joints.Any(j => Is(j, "Joint", 8)) ? null : ShapesList(ObjectsSection, JointList).LastOrDefault(j => Is(j, "Joint", 8) && j.Items![JStory].Number == ShapesStory(story, Stories().Count) && j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1))
                 ?? JointOfColumnAlone(joints, true)
+                ?? Firsts(ObjectsSection, JointList).LastOrDefault(j => j.Items![JStory].Number == FirstsStories && j.Items[JRestraint] is { Class: "JointRestraint", Format: 1 })
                 ?? throw NoTemplate("a restrained joint at the base level")
             : OnStoryOrNear(joints, story, (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? (!Bare && joints.Any(j => Is(j, "Joint", 8)) ? null : OnStoryOrNear(ShapesList(ObjectsSection, JointList), ShapesStory(story, Stories().Count), (j, st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null))
                 ?? JointOfColumnAlone(joints, false) // every joint of the file carries a load (a SAFE 20.3 slab, 2026-12-31): one is copied without it
+                ?? Firsts(ObjectsSection, JointList).LastOrDefault(j => j.Items![JStory].Number < FirstsStories && j.Items[JRestraint].Class is null && j.Items[JForces].Items is null)
                 ?? throw NoTemplate($"a joint with no restraint or load at z = {N(z)}");
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -241,7 +244,7 @@ public sealed partial class EdbEdits
         if (bay == 0)
         {
             var bayTemplate = bays.LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? Safe20BeamBay()
-                ?? ShapesList(BaysSection, BeamBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
+                ?? ShapesList(BaysSection, BeamBayList).LastOrDefault(b => Is(b, "LineBay", 1) && b.Items![6].Number == 0) ?? Firsts(BaysSection, BeamBayList).LastOrDefault(b => b.Items![6].Number == 0) ?? throw NoTemplate("a beam bay");
             var newBay = Fresh(bayTemplate);
             SetText(newBay.Items![1], BayLabel(bays, "B"));
             newBay.Items[4].Number = pi;
@@ -354,7 +357,10 @@ public sealed partial class EdbEdits
         {
             if (joints.Any(j => Is(j, "Joint", 8))) return null;
             var (others, otherBase) = (ShapesList(ObjectsSection, JointList), shapes is not null ? StoriesOf(shapes).Count : Bare ? FirstsStories : 0);
-            var at = ShapesStory(story, baseLevel);
+            return From(others, otherBase, ShapesStory(story, baseLevel));
+        }
+        Value? From(List<Value> others, int otherBase, int at)
+        {
             bool AloneThere(Value j, int st) => Is(j, "Joint", 8) && j.Items![JStory].Number == st && j.Items[JForces].Items is null
                 && (st == otherBase ? j.Items[JRestraint].Class == "JointRestraint" && j.Items[JRestraint].Format == 1 && j.Items[JRestraint].Items![2].Items?.Count == 6 : j.Items[JRestraint].Class is null)
                 && j.Items[JConnected].Number == 1 && Connections(j).Types.Items is [{ Number: FrameObject }];
@@ -365,19 +371,21 @@ public sealed partial class EdbEdits
             return framed;
         }
         var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story) ?? JointOfColumnAlone(joints, story == baseLevel)
+            ?? From(Firsts(ObjectsSection, JointList), FirstsStories, story == baseLevel ? FirstsStories : FirstsStories - 1)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
-        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
+        // Not one without a section in SAFE: it stands in the null lines' list (SAFE 23.1, whose only columns were such, 2027-01-02).
+        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && !(IsSafeFile && f.Field("Kind2")?.Number == NullLineKind2) && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAutoMesh].Class == "S_FrameAutoMesh";
         // A real model's columns all carry an insertion offset, a creep ratio record or loads (Ahmed's run copy, 2026-12-05:
         // every column has a temperature load); a new column has none of them (R02), so one is copied without them.
         var template = frames.LastOrDefault(f => Plain(f, true)) ?? frames.LastOrDefault(f => Plain(f, false))
             ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, true)) ?? ShapesList(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, false))
-            ?? FirstColumn(frames, 17) ?? throw NoTemplate("a column with nothing assigned");
+            ?? FirstColumn(frames, 17) ?? Firsts(ObjectsSection, FrameList).LastOrDefault(f => Plain(f, true)) ?? throw NoTemplate("a column with nothing assigned");
         var columnBays = List(BaysSection, ColumnBayList, "column bays");
         bool ColumnBay(Value b) => Is(b, "LineBay", 1) && b.Items![4].Number == b.Items[5].Number && b.Items[6].Number == 1;
         var bayTemplate = columnBays.LastOrDefault(ColumnBay) ?? ShapesList(BaysSection, ColumnBayList).LastOrDefault(ColumnBay)
-            ?? FirstColumnBay() ?? throw NoTemplate("a column bay");
+            ?? FirstColumnBay() ?? Firsts(BaysSection, ColumnBayList).LastOrDefault(ColumnBay) ?? throw NoTemplate("a column bay");
 
         int point;
         if (existing is not null) point = points.IndexOf(existing) + 1;
@@ -626,7 +634,7 @@ public sealed partial class EdbEdits
             throw Refused($"a section like {like}, which is not a rectangular concrete section");
         var f = sibling.Items!;
         double t3 = f[12].Double, t2 = f[13].Double;
-        if (f[17 + o].Double != t2) throw NoTemplate($"a rectangular section whose width is written twice ({like})");
+        if (f[17 + o].Double != t2 && !TakesSeeds) throw NoTemplate($"a rectangular section whose width is written twice ({like})");
         if (depth <= 0 || width <= 0) throw Refused($"a section {N(depth)} x {N(width)}");
         double k = depth / t3, kx = width / t2;
         var proportional = Math.Abs(kx - k) <= 1e-12 * Math.Max(1, k);
@@ -637,6 +645,8 @@ public sealed partial class EdbEdits
         var section = Fresh(sibling);
         var s = section.Items!;
         SetText(s[0], name);
+        // One that came from a property file keeps that file's name of it (ConcCol of a model first made in ETABS 9): not the new one's.
+        if (TakesSeeds) foreach (var t in new[] { 1, 4, 5, 10, 11 }) if (s[t].Kind == Kind.Text && s[t].Text.Length > 0) SetText(s[t], "");
         SetDouble(s[12], depth);
         SetDouble(s[13], width);
         SetDouble(s[17 + o], width);
@@ -1281,7 +1291,7 @@ public sealed partial class EdbEdits
         else
         {
             var design = shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items;
-            if (IsSafe227) design = null; // SAFE 22.7's Shell@29 ends before it
+            if (Safe227Records.Turned(Model.File.Program, Model.Version) || shell.Field("SlabDesign")?.Absent == true) design = null; // SAFE 22.7's Shell@29, as ETABS 20.0 to 22.7's, ends before it
             else if (design is not { Count: > 8 }) throw NoTemplate("an area's slab design record");
             else
             {
@@ -1562,7 +1572,7 @@ public sealed partial class EdbEdits
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at)
                 // A floor ETABS exported to SAFE has the loads from above in the same case (SDL holds SDL and SDL_ABOVE), so no case has one
                 // load alone: such a case is copied with its first load only (SAFE 20.3's real model, 2026-12-30).
-                ?? (SafeVersions.Is203(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
+                ?? (IsSafe20 && SafeVersions.Unchecked(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
                     && c.Field("NLoads")!.Number == c.Items[18].Items!.Count && first.Field("LoadType")!.Number == 1 && first.Field("LoadName")!.Number == at) : null);
         }
         // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
@@ -2923,7 +2933,7 @@ public sealed partial class EdbEdits
             ],
         };
         field.Items ??= [];
-        field.Items.Add(record);
+        field.Items.Add(Model.IsOlderEtabs ? Fitted(record) : record);
         Changed();
     }
 
@@ -3247,7 +3257,7 @@ public sealed partial class EdbEdits
         var safe20 = SafeVersions.Is20(Model.File.Program, Model.Version);
         // SAFE 22.7 (format 23.01) keeps format 9: every combination of Ahmed's SAFE 22.7 models and of ETABS 22.7's own saves.
         // Until 2026-12-23 a new one went in as ETABS 23.2's format 10, which SAFE 22.7 does not know.
-        var combo = Blank("Combo", safe20 ? 8 : IsSafe227 ? 9 : 10);
+        var combo = Blank("Combo", safe20 ? 8 : Safe227Records.Turned(Model.File.Program, Model.Version) ? 9 : 10);
         var f = combo.Items!;
         SetText(f[0], name);
         SetText(f[1], Guid.NewGuid().ToString("D"));
@@ -4375,14 +4385,16 @@ public sealed partial class EdbEdits
         return v;
     }
 
-    static Value Named(Value record, string? name) => new() { Kind = record.Kind, Name = name, Class = record.Class, Format = record.Format, Items = record.Items };
+    static Value Named(Value record, string? name) => new() { Kind = record.Kind, Name = name, Class = record.Class, Format = record.Format, FileFormat = record.FileFormat, Items = record.Items };
 
     /// <summary>A record of a class and format with every field as the layout reads it, 0 or empty: only for records the
     /// series showed in full, whose fields other than the ones set were all 0 or empty.</summary>
     Value Blank(string cls, int format)
     {
-        var fields = Model.Layouts.Of(cls, format, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {format}");
-        return new Value { Kind = Kind.Record, Class = cls, Format = format, Items = BlankFields(fields) };
+        // An older ETABS file's record is made with the places that version has (Ahmed 2027-01-02: saved in the version it has).
+        var own = Model.WrittenFormat(cls, format) ?? throw NoTemplate($"{cls} as this version keeps it");
+        var fields = Model.Layouts.Of(cls, own, Model.Version) ?? throw NoTemplate($"the layout of {cls} format {own}");
+        return new Value { Kind = Kind.Record, Class = cls, Format = format, FileFormat = own == format ? null : own, Items = BlankFields(fields) };
     }
 
     /// <summary>A record as the program writes it when a definition is first made, from Seeds/defaults-etabs.txt (learnt
@@ -4400,6 +4412,7 @@ public sealed partial class EdbEdits
             var slot = -1;
             foreach (var step in path.Split('/'))
             {
+                if (v.Absent) break; // a default of a field this version has not
                 if (step.Contains('@'))
                 {
                     // A record inside the record: made blank where the field has none yet.
@@ -4407,7 +4420,7 @@ public sealed partial class EdbEdits
                     if (v.Class != at[0] && parent is not null)
                     {
                         var nested = Blank(at[0], int.Parse(at[1], CultureInfo.InvariantCulture));
-                        v = new Value { Kind = v.Kind, Name = v.Name, Class = nested.Class, Format = nested.Format, Items = nested.Items };
+                        v = new Value { Kind = v.Kind, Name = v.Name, Class = nested.Class, Format = nested.Format, FileFormat = nested.FileFormat, Items = nested.Items };
                         parent.Items![slot] = v;
                     }
                     continue;
@@ -4416,6 +4429,7 @@ public sealed partial class EdbEdits
                 if (i < 0 || v.Items is null || i >= v.Items.Count) throw NoTemplate($"the field {path} of {key}");
                 (parent, slot, v) = (v, i, v.Items[i]);
             }
+            if (v.Absent) continue;
             if (text.StartsWith('"')) SetText(v, text.Trim('"'));
             else if (v.Kind is Kind.Double) SetDouble(v, double.Parse(text, CultureInfo.InvariantCulture));
             else v.Number = long.Parse(text, CultureInfo.InvariantCulture);
@@ -4457,6 +4471,7 @@ public sealed partial class EdbEdits
                 // A block whose lists are all left out: each list is its 0 byte.
                 case Kind.RawWithLists: list.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = new byte[f.Size] }); break;
                 case Kind.Absent: list.Add(RecordReader.NotThere(f.Items![0])); break;
+                case Kind.Aside: (list[^1].After ??= []).AddRange(BlankFields(f.Items!)); break;
                 case Kind.ListNoFlag: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = [] }); break;
                 case Kind.Group: list.Add(new Value { Kind = f.Kind, Name = f.Name, Items = BlankFields(f.Items!) }); break;
                 case Kind.Byte or Kind.Int16 or Kind.Int32 or Kind.Int64 or Kind.List or Kind.Record or Kind.Table: list.Add(new Value { Kind = f.Kind, Name = f.Name }); break;
@@ -4477,14 +4492,17 @@ public sealed partial class EdbEdits
     /// <summary>The shapes file's list at that place (empty with none): where a record is copied from when the model has
     /// none of its kind, as in a new model saved into the program's own generic file once that file's objects are deleted
     /// (Ehab 2026-12-07: the first new column found no joint to copy).</summary>
-    List<Value> ShapesList(int section, int index) => shapes is null && Bare
-        ? firsts.TryGetValue((section, index), out var own) ? own : firsts[(section, index)] = SeedList($"list-{section}-{index}")
+    List<Value> ShapesList(int section, int index) => shapes is null && Bare ? Firsts(section, index)
         : shapes?.Section(section).Items is { } items && index < items.Count && items[index].Kind is Kind.List or Kind.ListNoFlag ? items[index].Items ?? [] : [];
+
+    /// <summary>The same list of ETABS's own new model, for a file of ETABS where nothing of its own can be copied (a verification model of one
+    /// beam whose joints all carry loads; Ahmed 2027-01-02: no refused saves); empty for a SAFE file.</summary>
+    List<Value> Firsts(int section, int index) => !TakesSeeds ? [] : firsts.TryGetValue((section, index), out var own) ? own : firsts[(section, index)] = SeedList($"list-{section}-{index}");
 
     /// <summary>Whether this is a file of this ETABS that had no beam or column when it was opened (a blank one, or one of joints or
     /// areas alone): its first object is copied from ETABS's own new model, as the Engine's new model is from its start file
     /// (refused "nothing to copy" till Ahmed's ask of 2026-12-31).</summary>
-    bool Bare => bare ??= IsEtabsFile && Model.Version >= 2305 && Model.Section(ObjectsSection).Items is { } l && l.Count > FrameList && l[FrameList].Items is not { Count: > 0 };
+    bool Bare => bare ??= TakesSeeds && Model.Section(ObjectsSection).Items is { } l && l.Count > FrameList && l[FrameList].Items is not { Count: > 0 };
     bool? bare;
     readonly Dictionary<(int, int), List<Value>> firsts = [];
     const int FirstsStories = 3; // two stories and the base, in ETABS's own new model
@@ -4505,9 +4523,9 @@ public sealed partial class EdbEdits
         // A new model's file, its objects just taken out, has lists with nothing left in them: started again (SAFE 20.1 keeps
         // an emptied list as none at all; a new SAFE model, 2026-12-23).
         if (shapes is not null) items[index].Items ??= [];
-        // An ETABS file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
+        // An ETABS or SAFE file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
         // unless something came in (a beam deleted, or a first floor drawn, in a model of beams alone: Ahmed 2026-12-31).
-        else if (!IsSafeFile && (section == ObjectsSection && index is ShellList or FrameList or JointList || section == BaysSection && Bare)) Model.Started(items[index]);
+        else if (section == ObjectsSection && index is ShellList or FrameList or JointList || !IsSafeFile && section == BaysSection && TakesSeeds) Model.Started(items[index]);
         return items[index].Items ?? throw NoTemplate(what);
     }
 
@@ -4600,6 +4618,7 @@ public sealed partial class EdbEdits
             // A new SAFE model's first beam: the file has no frame yet, so the start file's own column or beam is the pattern (Ahmed 2027-01-01).
             ?? (IsSafe20 ? Safe20BeamFromColumn(ShapesList(ObjectsSection, FrameList)) ?? Safe20BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
             ?? (IsSafe227 ? BareBeam(ShapesList(ObjectsSection, FrameList)) : null)
+            ?? Firsts(ObjectsSection, FrameList).LastOrDefault(Plain)
             ?? throw NoTemplate("a beam with no loads, modifiers or offsets");
     }
 
@@ -4812,7 +4831,7 @@ public sealed partial class EdbEdits
         if (Model.Section(PropertiesSection).Field("Shells")?.Items?.ElementAtOrDefault(propertyIndex - 1) is not { } want) return null;
         var props = (from ?? Model).Section(PropertiesSection).Field("Shells")?.Items;
         // A deck's floor has no slab design record and a slab's has one (A1 and A2 of refused-3): in ETABS each is copied from its own kind.
-        bool Like(long index) => index > 0 && props?.ElementAtOrDefault((int)index - 1) is { } p && (!IsEtabsFile || Model.Version < 2305 || FloorType(p) == FloorType(want)) && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
+        bool Like(long index) => index > 0 && props?.ElementAtOrDefault((int)index - 1) is { } p && (!TakesSeeds || FloorType(p) == FloorType(want)) && (p.Field("Deck")?.Class is null) == (want.Field("Deck")?.Class is null)
             && p.Items?.ElementAtOrDefault(40)?.Number == want.Items?.ElementAtOrDefault(40)?.Number;
         var like = shells.LastOrDefault(s => Is(s, "Shell", ShellFormat) && s.Items![SKind].Number == FloorKind && s.Items[SNumPoints].Number == 4 && s.Items[17].Number == 0 && Like(s.Items[SProperty].Number));
         if (like is null) return null;
@@ -4827,7 +4846,7 @@ public sealed partial class EdbEdits
 
     /// <summary>ETABS's own first floor of a slab, a deck or a plank, or its bay (Seeds/records-etabs.txt), for a file of this
     /// ETABS that has none to copy.</summary>
-    Value? SavedFloor(string record, string key) => IsEtabsFile && Model.Version >= 2305 ? Fresh(SeedRecord(record, key)) : null;
+    Value? SavedFloor(string record, string key) => TakesSeeds ? Fresh(SeedRecord(record, key)) : null;
 
     /// <summary>The first floor of its kind in a file: ETABS's own plain floor with this property (A1 to A5 of refused-3,
     /// 2026-12-31). A deck's has no slab design record, a slab's and a plank's have one.</summary>

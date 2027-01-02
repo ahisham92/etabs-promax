@@ -916,4 +916,43 @@ public static class SapOtherObjects
         foreach (var r in Kept(m, "Solid Spring Assignments").Where(r => names.Contains(r.GetValueOrDefault("Solid") ?? "")))
             if (r.TryGetValue("Face", out var f)) r["Face"] = Turned(f);
     }
+
+    /// <summary>Edit > Edit Solids > Divide Solids: each solid becomes n1 pieces between its faces 2 and 4, n2 between 1 and 3 and n3 between 5 and 6, cut along
+    /// its own edges. Every piece keeps the property, the assignments, the loads and the groups of the solid; a spring or a pressure on a face goes to the pieces on
+    /// that face alone. How SAP2000 numbers the pieces is not seen in a save: they get the next free numbers, as a drawn solid does (full test, 2027-01-02).</summary>
+    /// <returns>The names of the pieces.</returns>
+    public static List<string> Divide(StructuralModel m, IReadOnlyCollection<string> names, int n1, int n2, int n3)
+    {
+        if (n1 < 1 || n2 < 1 || n3 < 1) throw new ArgumentException("The numbers of solids are whole numbers from 1.");
+        var have = List(m).Where(o => o.Kind == "solid").ToDictionary(o => o.Name, o => o.Points, StringComparer.Ordinal);
+        if (names.FirstOrDefault(n => !have.ContainsKey(n)) is { } missing) throw new ArgumentException($"There is no solid '{missing}'.");
+        var made = new List<string>();
+        if (n1 * n2 * n3 == 1) return made;
+        foreach (var name in names)
+        {
+            var c = have[name];
+            if (c.Count != 8) throw new ArgumentException($"Solid '{name}' has no eight corners.");
+            double[] At(double r, double s, double t) => Enumerable.Range(0, 3).Select(k => Enumerable.Range(0, 8).Sum(i =>
+                c[i][k] * ((i & 1) == 1 ? r : 1 - r) * ((i & 2) == 2 ? s : 1 - s) * ((i & 4) == 4 ? t : 1 - t))).ToArray();
+            var rows = RowsOf(m, "solid", name);
+            var property = rows.First(x => x.Key.Equals("Solid Property Assignments", StringComparison.OrdinalIgnoreCase)).Value[0]["SolidProp"];
+            for (var k = 0; k < n3; k++)
+                for (var j = 0; j < n2; j++)
+                    for (var i = 0; i < n1; i++)
+                    {
+                        var piece = Draw(m, "solid", Enumerable.Range(0, 8).Select(q => At((i + (q & 1)) / (double)n1, (j + (q >> 1 & 1)) / (double)n2, (k + (q >> 2)) / (double)n3)).ToList(), property);
+                        made.Add(piece);
+                        // Which faces of the solid (Faces) this piece has a part of.
+                        bool On(string? face) => face switch { "1" => j == 0, "2" => i == n1 - 1, "3" => j == n2 - 1, "4" => i == 0, "5" => k == 0, "6" => k == n3 - 1, _ => true };
+                        var own = rows.Select(t => (t.Key, Rows: t.Value.Where(r => On(r.GetValueOrDefault("Face"))).Select(r => r.Where(f => f.Key != "Solid").ToDictionary(StringComparer.OrdinalIgnoreCase)).ToList()))
+                            .Where(t => t.Rows.Count > 0 && !t.Key.Equals("Solid Property Assignments", StringComparison.OrdinalIgnoreCase)).ToDictionary(t => t.Key, t => t.Rows, StringComparer.OrdinalIgnoreCase);
+                        if (own.Count > 0) Set(m, "solid", [piece], own);
+                        foreach (var raw in m.Passthrough.Where(r => r.Heading == GroupDefs.Heading))
+                            foreach (var l in raw.Lines.Where(l => GroupDefs.IsOther(l) && E2k.E2kText.Tokenize(l) is var t && t[2] == "SOLID" && E2k.E2kText.Unquote(t[3]) == name).ToList())
+                                raw.Lines.Insert(raw.Lines.IndexOf(l) + 1, l[..l.LastIndexOf(E2k.E2kText.Quote(name), StringComparison.Ordinal)] + E2k.E2kText.Quote(piece));
+                    }
+        }
+        Delete(m, "solid", names);
+        return made;
+    }
 }

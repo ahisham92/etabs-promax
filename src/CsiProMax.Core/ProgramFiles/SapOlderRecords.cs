@@ -79,11 +79,13 @@ public static class SapOlderRecords
             var newest = Math.Max(NewestOf(v.Class) ?? own, own);
             if (Misfit(layouts, v.Class, own, version, newest, owner) is { Length: > 0 }) newest = own; // worked with as it is: an edit of it is refused by its format
             else if (newest == own && Layout(layouts, v.Class, own, version, owner) is { } same && same.Any(f => f.Kind is Kind.Since or Kind.Before)) Places(fields, same, version);
-            if (newest != own)
+            // Its own format is kept beside it also when the number is the newest one: a record without it is one the change made.
             {
                 v = new Value { Kind = v.Kind, Name = v.Name, Class = v.Class, Format = newest, FileFormat = own, Items = fields, After = v.After };
             }
             // An older record says how a frame's hinges are spread by having some: they are placed one by one (5), and none is the default (1).
+            if (v.Class == "S_HingeProp" && own == 2 && fields is [_, { } hinge]) fields[1] = new Value { Kind = Kind.Raw, Name = hinge.Name, Bytes = HingeUp(hinge.Bytes), After = hinge.After };
+            if (v.Class == "S_Hinge" && own == 3 && fields[0].Bytes is { Length: 56 } at && at.AsSpan(0, 12).ContainsAnyExcept((byte)0)) HingePlaceTail.CopyTo(at, 24);
             if (v.Class == "S_FrameHingeAssign" && v.Field("DistType") is { Absent: true } spread) spread.Number = Hinged(fields) ? 5 : 1;
             owner = v.Class;
         }
@@ -148,7 +150,7 @@ public static class SapOlderRecords
                 var own = FormatOf(cls, version);
                 if (own is null && NewestOf(cls) is not null) Missing($"this file's version of SAP2000 has no {Word(cls)} to keep it in"); // SAP2000 itself
                 // The same number with other fields in an older version (S_Material 2 of 21.0): one made by 26.3's has every place filled.
-                if (own is { } f && (f < format || f == format && !items.Exists(i => i.Absent) && Layout(layouts, cls, f, version, owner) is { } mine && mine.Any(x => x.Kind == Kind.Absent)))
+                if (own is { } f && (f < format || f == format && Layout(layouts, cls, f, version, owner) is { } mine && !ReferenceEquals(mine, Layout(layouts, cls, f, Newest, owner))))
                 {
                     if (Misfit(layouts, cls, f, version, format, owner) is { Length: > 0 } why) { Missing($"how this file's version of SAP2000 keeps {Word(cls)} (format {f}) is not known field by field yet ({why})"); return v; } // SAP2000 itself
                     items = Turned(cls, items, Layout(layouts, cls, f, version, owner)!, version);
@@ -156,6 +158,12 @@ public static class SapOlderRecords
                 }
             }
             owner = cls;
+            if (cls == "S_Hinge" && (file ?? format) == 3 && items is [{ Pad: 32, Bytes: { Length: 56 } place } spot, ..] && place.AsSpan(24).ContainsAnyExcept((byte)0))
+            {
+                if (!RelativeHinge(place.AsSpan(24))) Missing("this file's version of SAP2000 has no place for a hinge's distance given as a length, nor for a hinge length of its own"); // SAP2000 itself
+                items = [new Value { Kind = Kind.Raw, Name = spot.Name, Bytes = [.. place[..24], .. new byte[32]], Pad = 32, After = spot.After }, .. items.Skip(1)];
+            }
+            if (cls == "S_HingeProp" && (file ?? format) == 2 && items is [_, { } hinge]) items = [items[0], new Value { Kind = Kind.Raw, Name = hinge.Name, Bytes = HingeDown(hinge.Bytes), After = hinge.After }];
         }
         List<Value>? made = ReferenceEquals(items, v.Items) ? null : items;
         var held = made is null && v.Class is not null && items is not null;
@@ -184,6 +192,7 @@ public static class SapOlderRecords
             if (ReferenceEquals(made, items)) items = made;
             made[i] = down;
         }
+        if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_AREAOBJECTS") AreaPlaces(items);
         if (made is null && file == v.FileFormat) return v;
         return new Value { Kind = v.Kind, Name = v.Name, Number = v.Number, Class = v.Class, Format = v.Format, FileFormat = file, Items = made ?? items, Rows = v.Rows, Columns = v.Columns, Depth = v.Depth, Absent = v.Absent, Bytes = v.Kind == Kind.Raw ? v.Bytes : [], After = v.After };
     }
@@ -197,7 +206,7 @@ public static class SapOlderRecords
             if (f.Kind == Kind.Aside)
             {
                 var last = made[^1];
-                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; }
+                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_AREAOBJECTS") NewAreaDesign(last.After); }
                 continue;
             }
             if (Slot(f, version) is null) continue;
@@ -210,6 +219,7 @@ public static class SapOlderRecords
             else if (f.Kind == Kind.Raw && f.Pad > 0 && v.Pad == 0)
             {
                 var tail = v.Bytes.AsSpan(v.Bytes.Length - f.Pad);
+                if (cls == "S_Hinge" && tail.Length == 32 && RelativeHinge(tail)) tail = default;
                 if (tail.ContainsAnyExcept((byte)0) && !PlainTail(cls, made.Count, tail)) Missing($"this file's version of SAP2000 has no place for the last settings of {Word(cls)} ({Convert.ToHexString(tail)})"); // SAP2000 itself
                 var bytes = (byte[])v.Bytes.Clone();
                 bytes.AsSpan(bytes.Length - f.Pad).Clear();
@@ -220,12 +230,71 @@ public static class SapOlderRecords
         return made;
     }
 
+    /// <summary>The concrete shell design settings SAP2000 26.0 (format 6) keeps at the end of an area, for an area the Engine adds: each of its three parts names
+    /// its kind by a GUID, and with none SAP2000 26.3 doesn't open the file ("The value cannot be an empty string"). The same in all 65 areas of a file SAP2000
+    /// saved, but for the area's own GUID and its place, which <see cref="AreaPlaces"/> writes (2027-01-02).</summary>
+    static void NewAreaDesign(List<Value> end)
+    {
+        if (end.Count < 28) return;
+        void Text(int at, string s) => end[at].Bytes = System.Text.Encoding.UTF8.GetBytes(s);
+        foreach (var (at, guid) in new[] { (0, "d20bcf9b-e828-4e18-b851-65ab553d76c2"), (5, "ebe18b27-f0c9-478c-aa38-282c25d14c14"), (8, "83aec8f3-7af8-42f3-9efc-57f8bf983b81"), (18, "bc8f5e7b-94bc-4b8d-8e24-fef681cb90e0"), (21, "7951d4d1-9f34-41e7-afe6-ecce4af86296") }) Text(at, guid);
+        Text(3, Guid.NewGuid().ToString());
+        foreach (var at in new[] { 1, 2, 4, 6, 7, 10, 19, 20, 22 }) end[at].Number = 1;
+        foreach (var at in new[] { 11, 17 }) end[at].Number = 2;
+        foreach (var at in new[] { 12, 13, 14, 15, 23, 24, 25 }) end[at].Bytes = BitConverter.GetBytes(1.0);
+        end[16].Number = -5;
+    }
+
+    /// <summary>The area's own place in the model, which that end of an area names too: an area added or deleted moves it.</summary>
+    static void AreaPlaces(List<Value> areas)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < areas.Count; i++)
+        {
+            if (areas[i].Items?.Find(v => v.After is { Count: 28 }) is not { After: { } end } || end[9].Kind != Kind.Int32) continue;
+            if (end[9].Number != i + 1) end[9].Number = i + 1;
+            // An area copied from another one has a name of its own there, and none of the other's design results.
+            if (seen.Add(end[3].Text)) continue;
+            end[3].Bytes = System.Text.Encoding.UTF8.GetBytes(Guid.NewGuid().ToString());
+            end[26].Items = null;
+        }
+    }
+
+    /// <summary>What the newest S_Hinge has after the 24 bytes of the older one, for a hinge at a relative distance without a length of its own.</summary>
+    static readonly byte[] HingePlaceTail = Convert.FromHexString("000000000000000001000000010000009A9999999999B93F000000000000F03F");
+
+    /// <summary>True for a hinge at a relative distance and without a length of its own: what the older record has a place for.</summary>
+    static bool RelativeHinge(ReadOnlySpan<byte> tail) => BitConverter.ToInt32(tail[8..]) is 0 or 1 && BitConverter.ToInt32(tail[12..]) is 0 or 1;
+
+    /// <summary>A hinge property of SAP2000 20 to 25.0 (S_HingeProp format 2) as the newest version keeps it (format 3): the curves, surfaces and hysteresis
+    /// are the same byte for byte. The newest has two more bytes before "use yield force" and "use yield displacement", and another end: whose hinge it is, that
+    /// it is a generated one, and the frame's place, where 2 and 1 stand for the older one's 1 and 0. Learnt from the six hinges of a 20.1 file beside
+    /// those of 26.3 (Ahmed's PC, 2027-01-02).</summary>
+    static byte[] HingeUp(byte[] b)
+    {
+        var k = b.AsSpan().IndexOf("S_HingeNLProp"u8) + 13;
+        if (k < 13 || b.Length < k + 100 || BitConverter.ToInt32(b, k) != 2) throw new InvalidDataException("A hinge property of a shape not learnt.");
+        var end = b.AsSpan(b.Length - 18);
+        return [.. b[..k], 3, 0, 0, 0, .. b[(k + 4)..(k + 12)], 0, 0, .. b[(k + 12)..^18], 0, 0, 0, 0, .. end[..8], .. BitConverter.GetBytes(BitConverter.ToInt32(end[8..]) + 1), .. end[12..16], 1, 0, 0, 0, 1, .. end[16..]];
+    }
+
+    static byte[] HingeDown(byte[] b)
+    {
+        var k = b.AsSpan().IndexOf("S_HingeNLProp"u8) + 13;
+        if (k < 13 || b.Length < k + 100 || BitConverter.ToInt32(b, k) != 3) throw new InvalidDataException("A hinge property of a shape not learnt.");
+        if (b[k + 12] != 0 || b[k + 13] != 0 || BitConverter.ToInt32(b, b.Length - 27) != 0) Missing("this file's version of SAP2000 has no place for a setting of this hinge property"); // SAP2000 itself
+        var end = b.AsSpan(b.Length - 23);
+        return [.. b[..k], 2, 0, 0, 0, .. b[(k + 4)..(k + 12)], .. b[(k + 14)..^27], .. end[..8], .. BitConverter.GetBytes(Math.Max(0, BitConverter.ToInt32(end[8..]) - 1)), .. end[12..16], .. end[21..]];
+    }
+
     static bool Hinged(List<Value> assign) => assign.Exists(i => i.Name == "Hinges" && i.Items is { Count: > 0 });
 
     /// <summary>A frame's hinges placed one by one, or none at all: the older record says so by its list, and the rest of the newer one is not used.</summary>
     static bool Implied(string cls, int at, List<Value> items) =>
         // The coupled model's yield stress repeats the material's own strength, which the older record has.
         cls == "S_Material" && items[at].Name == "YieldStress" ||
+        // The ASCE 41-17 part of a hinge that isn't one of ASCE 41-17.
+        cls == "S_Hinge" && items[at].Name == "ASCE4117" && BitConverter.ToInt32(items[0].Bytes, 8) != 6 ||
         cls == "S_FrameHingeAssign" && (!Hinged(items) || items[0].Number == 5);
 
     static Value Copy(Value v, bool absent, int pad) => new() { Kind = v.Kind, Name = v.Name, Number = v.Number, Bytes = v.Bytes, Class = v.Class, Format = v.Format, FileFormat = v.FileFormat, Items = v.Items, Rows = v.Rows, Columns = v.Columns, Depth = v.Depth, Absent = absent, Pad = pad, After = v.After };
