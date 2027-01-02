@@ -72,10 +72,10 @@ static class EdbSingleChangeTests
         {
             var model = ProgramModel.Open(path);
             var edits = new EdbEdits(model);
-            var joint = Engine(path).Model.Points.First(p => p.Name.Length > 0).Name;
+            var joint = edits.AddJoint(90, 90, Engine(path).Model.Stories.Max(s => s.Elevation));
             edits.SetJointMass(joint, [1.5, 1.5, 0, 0, 0, 0]);
             edits.AddJointTemperature(joint, Engine(path).Model.LoadPatterns[0].Name, 20);
-            edits.AddUserHinge("CPM-M3", new EdbEdits.UserHinge(6, 0, true, true, 0, 0, 0, 0, [(0, 0), (1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [(0, 0), (1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [2, 4, 6], [2, 4, 6], 1, false));
+            edits.AddUserHinge("CPM-M3", new EdbEdits.UserHinge(6, 0, true, true, 0, 0, 0, 0, [(1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [(1, 0), (1.25, 6), (0.2, 6), (0.2, 8)], [2, 4, 6], [2, 4, 6], 1, false));
             model.Write(To("9-assumed"));
             _ = ProgramModelOpen.ReadItself(To("9-assumed"))!;
         }
