@@ -189,7 +189,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
         var items = new List<Value>();
         var at = start;
         foreach (var f in fields) at = Read(f, at, items, end);
-        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0} (at byte {at:N0} of the model data): its layout is not complete.");
         return new Value { Kind = Kind.Group, Name = "Section " + section, Items = items };
     }
 
@@ -244,7 +244,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 same &= Same(from, at, values);
             }
         }
-        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0}: its layout is not complete.");
+        if (at != end) throw new InvalidDataException($"Section {section} was read to byte {at - start:N0} of its {end - start:N0} (at byte {at:N0} of the model data): its layout is not complete.");
         return same;
     }
 
@@ -321,10 +321,10 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 List<Value>? lists = null;
                 foreach (var part in parts)
                 {
-                    if (part.Kind != Kind.List || part.Items is null) { Write(part, block); continue; }
+                    if (part.Kind is not (Kind.List or Kind.ListNoFlag) || part.Items is null || part.Kind == Kind.ListNoFlag && part.Items.Count == 0) { Write(part, block); continue; }
                     part.Number = block.Length;
                     (lists ??= []).Add(part);
-                    block.WriteByte(0);
+                    block.Write(new byte[part.Kind == Kind.List ? 1 : 4]);
                 }
                 output.Add(new Value { Kind = Kind.Raw, Name = f.Name, Bytes = block.ToArray(), Items = lists });
                 return at;
@@ -681,13 +681,13 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
             case Kind.Int64: BinaryPrimitives.WriteInt64LittleEndian(buffer, value.Number); output.Write(buffer); return;
             case Kind.Raw when value.Items is { Count: > 0 } lists:
             {
-                // An R(...) block: each list in the place of its 0 byte.
+                // An R(...) block: each list in the place of its 0 byte, or of its count of 0 when it has no byte.
                 var from = 0;
                 foreach (var list in lists.OrderBy(l => l.Number))
                 {
                     output.Write(value.Bytes.AsSpan(from, (int)list.Number - from));
                     Write(list, output);
-                    from = (int)list.Number + 1;
+                    from = (int)list.Number + (list.Kind == Kind.List ? 1 : 4);
                 }
                 output.Write(value.Bytes.AsSpan(from));
                 return;

@@ -24,7 +24,7 @@ static class EdbConnectionTests
         .Concat(Footing.Select(r => ("Column-Footing", r.Item, r.Value)))
         .Concat([("Beam-Column|Beam Column Shear Major Axis", "Consider Eccentricity", "Yes"), ("", "Design Code", "AISC 360-22"), ("Schedule", "Horizontal", "10"), ("Schedule", "Partial", "30")]);
 
-    static List<string> Items(ProgramModel m) => m.Section(10).Field("AutoDB")!.Field("Model")!.Items!.Take(878)
+    static List<string> Items(ProgramModel m) => m.Section(10).Field("AutoDB")!.Field("Model")!.Items!.Take(529)
         .Select((v, k) => $"{k} {v.Name} {(v.Name is "Guid" ? "" : v.Items is not null ? "list" : Convert.ToHexString(v.Bytes))}").ToList();
 
     public static IEnumerable<(string, Action)> All()
@@ -188,7 +188,7 @@ static class EdbConnectionTests
                 Check(EdbSave.NotProven(r.Edits).Count == 1, string.Join("; ", r.Edits));
                 var (a, b) = (Items(ProgramModel.ReadOnly(ProgramFile.Read(small))), Items(ProgramModel.ReadOnly(ProgramFile.Read(output))));
                 var changed = a.Zip(b).Select((p, k) => (p, k)).Where(x => x.p.First != x.p.Second).Select(x => x.k).ToList();
-                int[] expected = [420, 457, 501, 544, 587, 590, 709, 724, 751, 766, 793, 808, 835, 850];
+                int[] expected = [71, 108, 152, 195, 238, 241, 360, 375, 402, 417, 444, 459, 486, 501];
                 Check(changed.SequenceEqual(expected), "changed: " + string.Join(", ", changed));
                 // Saved again with the same rows kept: nothing is written or named a second time.
                 var again = EdbSave.Open(output);
