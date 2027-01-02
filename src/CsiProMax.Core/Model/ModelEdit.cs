@@ -349,6 +349,16 @@ public static class ModelEdit
             kind == AreaKind.Wall && upright && wallSection is { Length: > 0 } ? wallSection : section, null);
     }
 
+    /// <summary>The object a new area on a story is drawn with: the one of the same plan that stands on other stories, whose label the programs
+    /// give it too, or a new one. With a label of its own the save was refused ("label F41 on floor bay F24": a slab divided or meshed on
+    /// two stories, the sweep of every menu line, 2027-01-02).</summary>
+    internal static AreaObject AreaShape(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string story, string prefix, string not = "")
+    {
+        var like = m.Areas.Find(a => a.Label != not && a.Kind == kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below) && m.AreaOn(a.Label, story) is null);
+        if (like is null) m.Areas.Add(like = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label).Append(not), prefix), Kind = kind, PointNames = names, StoriesBelow = below });
+        return like;
+    }
+
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)
     {
         // An area drawn with Property None is ETABS's null area: AREA "A1" AREA, its own labels, MIDDLE and no mesh words

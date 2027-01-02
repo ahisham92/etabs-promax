@@ -218,6 +218,12 @@ static class SafeEveryOptionTests
         ("reshape_object beam end", "reshape_object", """add_beams|{"lines":[[{X0},{Y10},{X2},{Y10}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[{X2},{Y10}],"to":[{X3},{Y11}]}"""),
         ("reshape_object floor corner", "reshape_object", """add_slabs|{"outlines":[[[{X9},{Y9}],[{X11},{Y9}],[{X11},{Y11}],[{X9},{Y11}]]],"stories":["{STORY}"],"section":"{SLABSEC}"}=>R;;SAVE;;reshape_object|{"object":"{R}","from":[{X11},{Y11}],"to":[{X12},{Y12}]}"""),
         ("replace_floors", "replace_floors", """replace_floors|{"objects":["{FLOOR}"],"outlines":{SPLIT}}"""),
+        // SAFE's curved objects, ETABS's own record (Ahmed 2027-01-02).
+        ("set_curve Circular Curve", "set_curve", """add_beams|{"lines":[[{X0},{Y8},{X4},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;set_curve|{"object":"{V}","type":"Circular Curve","through":[[{X2},{Y9}]]}"""),
+        ("set_curve Multilinear Curve", "set_curve", """add_beams|{"lines":[[{X0},{Y8},{X4},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;set_curve|{"object":"{V}","type":"Multilinear Curve","through":[[{X1},{Y9}],[{X3},{Y9}]]}"""),
+        ("set_curve Spline Curve", "set_curve", """add_beams|{"lines":[[{X0},{Y8},{X4},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;set_curve|{"object":"{V}","type":"Spline Curve","through":[[{X1},{Y9}],[{X3},{Y9}]],"tension":0.5}"""),
+        ("set_curve Bezier Curve", "set_curve", """add_beams|{"lines":[[{X0},{Y8},{X4},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;set_curve|{"object":"{V}","type":"Bezier Curve","through":[[{X1},{Y9}],[{X3},{Y9}]]}"""),
+        ("set_curve slab edge", "set_curve", """add_slabs|{"outlines":[[[{X0},{Y8}],[{X4},{Y8}],[{X4},{Y11}],[{X0},{Y11}]]],"stories":["{STORY}"],"section":"{SLABSEC}"}=>V;;SAVE;;set_curve|{"object":"{V}","edge":1,"type":"Circular Curve","through":[[{X2},{Y7}]]}"""),
         ("reverse_frames", "reverse_frames", """add_beams|{"lines":[[{X0},{Y8},{X2},{Y8}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>V;;SAVE;;reverse_frames|{"objects":["{V}"]}"""),
         ("reverse_objects area", "reverse_objects", """reverse_objects|{"kind":"area","objects":["{FLOOR}"]}"""),
         ("relabel_objects", "relabel_objects", """add_beams|{"lines":[[{X0},{Y4},{X2},{Y4}],[{X0},{Y6},{X2},{Y6}]],"stories":["{STORY}"],"section":"{BEAMSEC}"}=>L;;SAVE;;delete_objects|{"frames":["{L}"]};;SAVE;;relabel_objects|{}"""),

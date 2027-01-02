@@ -143,6 +143,8 @@ public static class F2kWriter
         var above = frames.Where(f => f.Kind == LineKind.Column && At(Math.Min(f.I.Z, f.J.Z))).ToList();
         var wallsBelow = areas.Where(a => a.Kind == AreaKind.Wall && At(a.Corners.Max(c => c.Z))).ToList();
         var wallsAbove = areas.Where(a => a.Kind == AreaKind.Wall && At(a.Corners.Min(c => c.Z))).ToList();
+        // The .FDB keeps a curve (set_curve, 2027-01-02); no .f2k of SAFE's with one was seen, so the text file has its chord.
+        if ((m.Curves ?? []).Count(c => c.Story == story) is > 0 and var bent) notes.Add($"{bent} curved beam, wall or slab edge{(bent == 1 ? " goes" : "s go")} into the .f2k straight from end to end; the .FDB keeps {(bent == 1 ? "it" : "them")} curved.");
         if (slabs.Count == 0) notes.Add($"Story {story} has no slabs, so the SAFE file has no slab areas.");
 
         // ---- point objects: every corner and end, at its own place (the slab at the story's elevation) ----

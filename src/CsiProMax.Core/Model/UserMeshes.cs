@@ -67,8 +67,7 @@ public static class UserMeshes
         if (parts.Select(p => Loads(p.Label)).Distinct().Count() > 1) throw new ArgumentException("The floors carry different loads: give them the same loads before merging them.");
         var first = m.AreaAssigns.First(a => a.Label == parts[0].Label && a.Story == story);
         var names = loop.Select(i => m.PointAt(pts[i - 1][0], pts[i - 1][1]).Name).ToList();
-        var area = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), "F"), Kind = AreaKind.Floor, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList() };
-        m.Areas.Add(area);
+        var area = m.AreaShape(AreaKind.Floor, names, [.. names.Select(_ => 0)], story, "F");
         var assign = Clone(first); assign.Label = area.Label;
         // The merged floor is a new object at the top insertion point, whatever its pieces had (G04, ETABS 23.2 Ultimate
         // 2026-12-14: four MIDDLE pieces merged into a TOP floor).
@@ -96,8 +95,7 @@ public static class UserMeshes
             var corners = q.Distinct().Select(i => u.Points[i - 1]).ToList();
             if (corners.Count < 3) continue;
             var names = corners.Select(c => m.PointAt(c[0], c[1]).Name).ToList();
-            var a = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(x => x.Label), "F"), Kind = area.Kind, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList() };
-            m.Areas.Add(a);
+            var a = m.AreaShape(area.Kind, names, [.. names.Select(_ => 0)], story, "F");
             var c2 = Clone(assign); c2.Label = a.Label; m.AreaAssigns.Add(c2);
             foreach (var l in m.AreaLoads.Where(l => l.Object == label && l.Story == story).ToList()) { var c = Clone(l); c.Object = a.Label; m.AreaLoads.Add(c); }
             made.Add(a.Label + "@" + story);
