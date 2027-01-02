@@ -473,7 +473,7 @@ S_SASSISoilLayer@1: i d*6 x6
 S_AreaHingeAssign@1: i i i b o:Overwrites g x14   # the 14 bytes are the area's own: an area with no design record has them too (SAS1, 2026-12-23)
 S_HingeOverwrites@3: b d b b d
 S_HingeOverwrites@2: b d b -b d
-S_HingeProp@3: s:Name x@S_HingeCurveData+432   # 7410 bytes for a hinge of one curve and SAP2000's surfaces, others with their own (Z1, Z2, 2026-12-23). P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
+S_HingeProp@3: s:Name x~S_HingeCurveData+55   # 7410 bytes for a hinge of one curve and SAP2000's surfaces, others with their own (Z1, Z2, 2026-12-23). P9 (2026-12-14): SAP2000's Moment M3 hinge with the Steel defaults (CPM-H9) and the one it generated for frame 213 (213H1), the same size
 G_d20bcf9b_e828_4e18_b851_65ab553d76c2@1: i s:Guid b g
 # 2027-01-01 (DM, SAP2000 26.3, found by the PC test of 0.5.2): an area's concrete shell design, there while the design stands in the file; the
 # same fields as SAP2000 26.0 keeps inside the area (S_AREAOBJECTS@6): for each face its stations, each with a top and a bottom layer and messages.
@@ -588,8 +588,8 @@ GENDISPLARRAY@1: b s:Name i:Type b   # type 1 a translation, 2 a rotation
 GDARRAY@1: i:Displacement i:Joint L(d):Factors   # the six scale factors of each joint in a generalized displacement
 TYPDFORCE@1: b i:CoordSystem i:Frame d:Force i   # the order of the frame gravity load: two frames of the verification example, 20.25 on each
 S_REFERENCELINE@1: i d:X d:Y b b
-S_HingeProp@2: s:Name x@S_HingeCurveData+79
-S_Hinge@3: x24 -o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
+S_HingeProp@2: s:Name x~S_HingeCurveData+46
+S_Hinge@3: x24/56 -o:ASCE4117 o:ASCE4113 o:FEMA356 o:Caltrans
 S_HingeCaltrans.20.01@2: x85/88
 S_FrameHingeResult@2: L(i) L(i) L(d) L(d) x28 A(L(d))
 # Automatic loads of SAP2000 20.0 and 23.2/23.3 (F4, 2027-01-02): each code's record in the size it had then. Where the

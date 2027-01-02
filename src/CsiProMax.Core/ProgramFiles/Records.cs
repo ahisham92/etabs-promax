@@ -337,6 +337,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var found = data.AsSpan(at, end - at).IndexOf(mark);
                 if (found < 0) throw new InvalidDataException($"No {f.Name} where one was expected.");
                 var size = found + mark.Length + f.Size;
+                if (f.Pad == 1)
+                {
+                    size += 25; // the record's format and count, and the curve's name and format
+                    foreach (var one in (ReadOnlySpan<int>)[8, 8, 8, 4, 8, 8, 8, 8])
+                    {
+                        Need(at, size - f.Size + 5, end);
+                        var list = at + size - f.Size;
+                        var count = data[list] == 0 ? 0 : BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(list + 1));
+                        if (data[list] > 1 || count is < 0 or > 10000) throw new InvalidDataException($"The {f.Name} at byte {at + found:N0} has no list where one was expected.");
+                        size += data[list] == 0 ? 1 : 5 + count * one;
+                    }
+                }
                 Need(at, size, end);
                 output.Add(new Value { Kind = Kind.Raw, Bytes = data[at..(at + size)] });
                 return at + size;
