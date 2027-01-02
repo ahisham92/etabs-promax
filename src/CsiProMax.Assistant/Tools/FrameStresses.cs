@@ -34,7 +34,7 @@ internal static class FrameStresses
     private const int MostLearnt = 6;
     /// <summary>Up to this many stations in a load case it is asked for whole, and how many members of a section are added to those with the largest forces.</summary>
     internal static int WholeTo { get; set; } = 3000;
-    private const int Spread = 8;
+    private const int Spread = 20;
 
     internal static bool Is(string table) => table.Equals(Pack.Stresses, StringComparison.OrdinalIgnoreCase);
 
@@ -272,7 +272,7 @@ internal static class FrameStresses
             foreach (var s in rows)
             {
                 var frames = s.GroupBy(r => r.Frame, StringComparer.Ordinal).Select(g => (Frame: g.Key, Most: Enumerable.Range(0, 6).Select(k => g.Max(r => Math.Abs(r.Forces[k]))).ToArray())).ToList();
-                for (var k = 0; k < 6; k++) some.UnionWith(frames.OrderByDescending(f => f.Most[k]).Take(2).Select(f => f.Frame));
+                for (var k = 0; k < 6; k++) some.UnionWith(frames.OrderByDescending(f => f.Most[k]).Take(5).Select(f => f.Frame));
                 for (var n = 0; n < Spread; n++) some.Add(frames[(int)((n + 0.5) * frames.Count / Spread)].Frame);
             }
             return some;
@@ -686,10 +686,12 @@ internal static class FrameStresses
             if (Math.Abs(Number(r[at["X2"]]) - Number(p.X2)) > 1e-9 || Math.Abs(Number(r[at["X3"]]) - Number(p.X3)) > 1e-9) return $"frame {frame}: point {p.Name} is not where it was";
             var near = Math.Max(1e-9, 1e-7 * largest[frame]);
             var most = digits.Rounded ? Math.Max(largest[frame], learnt(frame)) : 0;
-            // what the three worked out of S11, S12 and S13 can be off by: SVM counts a shear 1.732 times
+            // what the three worked out of S11, S12 and S13 can be off by: SVM counts a shear 1.732 times. A load case's too: SAP2000's own are up
+            // to 0.009 from what the stresses in full give (frame 1067 of S1: 13.04, in full 13.031), and one such was refused (2027-01-02).
             var added = digits.Rounded ? parts * digits.Slack(most, most) : 0;
+            var worked = digits.Rounded ? Math.Max(added, digits.Unit(most) / 2) * Math.Sqrt(3) : 0;
             for (var f = 0; f < 6; f++)
-                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most) + added * (f < 3 ? 1 : Math.Sqrt(3)))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
+                if (!(Math.Abs(Number(r[at[All[f]]]) - v[f]) <= near + digits.Slack(Number(r[at[All[f]]]), most) + (f < 3 ? added : worked))) return $"frame {frame} at {r[at["Station"]]}, point {p.Name}{(mine[j].Step.Length > 0 ? ", " + mine[j].Step : "")}: {All[f]} {r[at[All[f]]]}, made {v[f].ToString("G8", Inv)}";
         }
         return null;
     }
