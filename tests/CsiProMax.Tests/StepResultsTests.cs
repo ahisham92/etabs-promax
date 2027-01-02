@@ -46,11 +46,24 @@ static class StepResultsTests
             """, "LinStatic,NonStatic,LinRespSpec,LinModHist,NonModHist,NonDirHist,LinModal,"));
 
         yield return ("step buttons: SAP2000's history after an Engine Run, whose tables have no CaseType, has its times in Display Deformed Shape (RS2U's LMH, 2027-01-01)", () => Same("""
-            const program = "sap2000", caseCol = f => f.indexOf("OutputCase"), col = (f, n) => f.indexOf(n), dispSteps = new Map([["LMH", new Map([[0.1, 1], [0, 1], [0.05, 1]])], ["PUSHX", new Map([[0, 1], [1, 1]])]]);
+            const later = {at: new Map()}, program = "sap2000", caseCol = f => f.indexOf("OutputCase"), col = (f, n) => f.indexOf(n), dispSteps = new Map([["LMH", new Map([[0.1, 1], [0, 1], [0.05, 1]])], ["PUSHX", new Map([[0, 1], [1, 1]])]]);
             const P = {tables: {"Joint Displacements": {fields: ["Joint", "OutputCase", "StepType", "StepNum", "U1"], rows: [["1", "LMH", "Time", "0", "0"]]}}, model: {combinations: ["ENV"], case_types: {LMH: "Linear Modal History", PUSHX: "Nonlinear Static"}}};
             """ + Cut(html, "const sapKinds = ", "const sapStatic = ") + Cut(html, "const sapTimes = ", "function sapTimePut") + """
             console.log([sapCaseKind("LMH"), sapCaseKind("PUSHX"), sapCaseKind("ENV"), sapTimes("LMH").map(x => x.n).join("/"), sapTimes("PUSHX").length].join());
             """, "LinModHist,NonStatic,Combination,0/0.05/0.1,0"));
+
+        yield return ("step buttons: after a small model's Run a pushover has its steps and a history its times, each read when it is picked (RS2U's PUSHX and LMH, 2027-01-02)", () => Same("""
+            const window = {cpmLive: true}, program = "sap2000", sapCaseKind = n => ({LMH: "LinModHist", PUSHX: "NonStatic", F: "LinModHist"})[n] || "LinStatic", dispSteps = new Map(), caseSteps = new Set(), norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), isShellTable = () => false, layerShown = null, res = {comp: ""}, allCombos = () => ["ENV"];
+            const disp = new Map([["DEAD", 1], ["PUSHX", 1], ["LMH", 1], ["ENV", 1]]), resCasesRead = () => [...disp.keys()];
+            const P = {tables: {}, model: {load_cases: ["DEAD", "PUSHX", "LMH", "NOTRUN"]}, manifest: {steps: {tables: ["Joint Displacements"], cases: {PUSHX: {by: "Step", counted: false, at: [0, 1, 2]}, LMH: {by: "Time", counted: false, at: [0, 0.05, 0.1]}, F: {by: "Step", counted: true, at: [0, 0.05]}}}}};
+            """ + "\n" + CasePart(html) + Line(html, "const resCases = mode =>") + Line(html, "const later = {") + Cut(html, "// The steps of a load case, each a case of its own", "// The modes a modal case has beyond") + Line(html, "const laterCases =") + Cut(html, "const laterLike =", "// A kind of result that can be shown")
+            + Line(html, "const laterHave =") + Cut(html, "function caseKey(", "// The Engine names its objects label@story") + Line(html, "const sapTimes = ") + """
+            laterReset(); const key = (c, t, n) => caseKey(null, [c, t, n], 0, 1, 2), n = "Joint Displacements";
+            console.log(resCases("deformed").map(k => k.replace(" \u00B7 ", "/")).join());
+            console.log([key("PUSHX", "Step", "0"), key("PUSHX", "Max", ""), key("LMH", "Time", "0.05"), key("F", "Step By Step", "0.05"), key("DEAD", "", "")].map(k => k.replace(" \u00B7 ", "/")).join());
+            console.log([laterHave(n, "PUSHX"), laterHave(n, "ENV"), laterHave(n, "PUSHX \u00B7 Step 2"), laterHave(n, "LMH \u00B7 Time 0.1"), sapTimes("LMH").map(x => x.n).join("/"), sapTimes("PUSHX").length].join());
+            window.cpmLive = false; laterReset(); console.log(resCases("deformed").join());
+            """, "DEAD,PUSHX,LMH,ENV,PUSHX/Step 0,PUSHX/Step 1,PUSHX/Step 2,LMH/Time 0,LMH/Time 0.05,LMH/Time 0.1\nPUSHX/Step 0,PUSHX,LMH/Time 0.05,F/Step 1,DEAD\ntrue,true,false,false,0/0.05/0.1,0\nDEAD,PUSHX,LMH,ENV"));
 
         // ETABS's form on RS1P (pictures of 2026-12-31): the shell values along the line on a plan; none of it on an elevation.
         yield return ("section cut: the shell contour's values along the line, and the form of an elevation without the diagram", () =>
@@ -104,7 +117,7 @@ static class StepResultsTests
         // A case of several steps: each step is of one moment, so it adds up; the largest and smallest of them do not, nor do a spectrum's (2027-01-01).
         yield return ("section cut: one step of a case adds up, its largest and smallest do not", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
-            let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set()};
+            let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set(), at: new Map()};
             """ + "\n" + Columns(html) + Cut(html, "function caseKey(", "// The Engine names its objects") + Cut(html, "function etsCutElements(", "// ETABS's Integrated Forces") + """
             const F = "UniqueName|FrameElm|Joint|OutputCase|CaseType|StepType|StepNumber|F1|F2|F3|M1|M2|M3".split("|");
             const t = {name: "Element Joint Forces - Frame", fields: F, rows: ["9|9|1|EQ|LinStatic|Step By Step|1|1|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|1|-1|0|0|0|0|0", "9|9|1|EQ|LinStatic|Step By Step|2|7|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|2|-7|0|0|0|0|0",

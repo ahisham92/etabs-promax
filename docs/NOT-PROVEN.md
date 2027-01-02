@@ -1010,3 +1010,7 @@ CSI ProMax then, and it opens only once SAP2000 was closed normally and started 
 
 Read from the model file, as for a Run, springs on areas, frames, joints and solids were tried on RS2U's own file and on small ones. With the model open in SAP2000 the check asks
 FrameObj.GetSpring and AreaObj.GetSpring (2027-01-02), which no running SAP2000 has answered yet, and does not see solids.
+
+## Steps offered after a Run of a small model
+
+Each step of a pushover or a history (fault 29, 2027-01-02) is right against SAP2000's own files of RS2U here, but the Run that makes them ready has not been tried with SAP2000 or ETABS open. Proven once PUSHX and LMH of RS2U offer their steps on the PC.
