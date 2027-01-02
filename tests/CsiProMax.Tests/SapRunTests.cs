@@ -215,7 +215,7 @@ static class SapRunTests
             {
                 // a load case of several steps is asked for a step at a time, as the Engine's page does, and for its largest and smallest
                 var many = g.Any(r => r[st] is "Step" or "Time"); var order = g.Select(r => r[st + 1]).Distinct().OrderBy(Num).ToList();
-                var asked = many ? order.Select((x, i) => (Name: $"{g.Key} \u00B7 Step {i + 1}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
+                var asked = many ? order.Select(x => (Name: $"{g.Key} \u00B7 {g.First(r => r[st + 1] == x && r[st] is ("Step" or "Time"))[st]} {x}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
                 foreach (var (ask, own) in asked)
                 {
                     var notes = new List<string>(); var served = new List<string>();
