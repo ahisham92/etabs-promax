@@ -935,6 +935,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         }
         Model.OpenedFrom = new OpenedFromFile { Path = from.Path, WrittenUtc = File.GetLastWriteTimeUtc(from.Path), Stamp = ModelFile.Stamp(Model), Rest = SafeKept.RestStamp(Model) };
         Unsaved = keptLost.Length > 0; Revision++;
+        if (written) Tools.EngineRun.SavedOver(this);
         var changes = edits.Count(e => !e.StartsWith("results cleared", StringComparison.Ordinal));
         var cleared = changes < edits.Count ? ", and its analysis results cleared as " + program + " does when a model is unlocked" : "";
         return LastSave = written ? $"Saved {changes} change(s) into {name}{cleared}{UnprovenSaid(sapUnproven, program)}{CsiProMax.ProgramFiles.EdbSave.NotProvenSaid(edits, program.ToString(), unproven)}{(kept is null ? "" : SafeKept.Said(kept, from.Path))}{SapKept.Said(sapKept)}{keptLost}{engineOnly}"
@@ -1165,6 +1166,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { throw new EtabsException($"The model could not be saved to {path}: {ex.Message}"); }
         Path = path; _textWritten = WrittenAt(path); Unsaved = false; Revision++;
+        Tools.EngineRun.SavedOver(this);
         return path;
     }
 

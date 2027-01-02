@@ -110,7 +110,7 @@ static class Sap24OwnImportTests
             Check(!DesignResults.IsDesignTable("Hinges Def 19e - Steel Parametric PM2M3 - Deformation Capacity"), "a hinge definition is no design result");
             var said = RunLog.DesignTrouble(new System.Text.Json.Nodes.JsonObject { ["Concrete Shell Design 1 - Summary Data - Eurocode 2-2004"] = System.Text.Json.Nodes.JsonNode.Parse(
                 """{"fields":["Area","Joint","ErrMsg"],"rows":[["1","6","Reinforcement is not found."],["1","9","Reinforcement is not found."],["2","9","Reinforcement is not found."]]}""") })[0]!;
-            Check(said["errors"]!.GetValue<int>() == 3 && said["examples"]!.AsArray().Count == 2, "every row counted, an area's message shown once");
+            Check(said["errors"]!.GetValue<int>() == 2 && said["examples"]!.AsArray().Count == 2, "every area counted once, as the program counts members (F12, 2027-01-02)");
             Check(ReferenceEquals(CsiProMax.Assistant.Etabs.ComEtabs.WithDesigns(list, []), list), "no design ran: the program's word stands");
         });
         yield return ("SAP2000's concrete shell design is read for the design's combinations, not for each load case (model O4, 2026-12-30)", () =>

@@ -691,10 +691,19 @@ static class RunMonitorTests
                     o.Replace(Made("Tower"), At("A")); Check(Shown() == "A", "A again");
                     o.Replace(Made("Changed outside"), At("A")); EngineRun.Changed(o);
                     Check(Has("A") && Shown() is null, target + ": a file changed elsewhere keeps its result file and is shown without it");
-                    // a change removes the results of the model that changed, and of no other
+                    // A change takes the results off the model and leaves their files; Undo shows them again, and a design setting leaves the analysis's (F21, 2027-01-02).
                     o.Replace(Made("Tower"), At("B")); Check(Shown() == "B", "B again");
                     o.Edit(m => m.Stories[^1].Height += 1);
-                    Check(EngineRun.Changed(o)["removed"]!.ToString().EndsWith("B.cpmx") && !Has("B") && Has("A") && Has("C"), target + ": only B's go");
+                    Check(EngineRun.Changed(o)["aside"]!.GetValue<bool>() && Has("B") && Shown() is null, target + ": a changed model has no results, and their files stay");
+                    o.GoSteps(true, 1);
+                    Check(Shown() == "B" && EngineRun.Changed(o)["kept"]!.GetValue<bool>(), target + ": Undo shows them again");
+                    o.Edit(m => (m.LineAssigns[0].Tables ??= [])["Concrete Beam Overwrites - ACI 318-19"] = [new() { ["DesignSect"] = "X" }]);
+                    Check(EngineRun.Changed(o) is var set && set["kept"]!.GetValue<bool>() && set["design_changed"]!.GetValue<bool>(), target + ": a design section leaves the analysis's results");
+                    o.Edit(m => m.Stories[^1].Height += 1); EngineRun.Changed(o); o.GoSteps(true, 1);
+                    Check(EngineRun.Saved(o, () => null) is var back && back["pack_file"]!.ToString().EndsWith("B.cpmx") && back["design_changed"]!.GetValue<bool>(), target + ": shown again without the design's");
+                    // Saved with the change: they are of no model any more, and no other file's go with them.
+                    o.Edit(m => m.Stories[^1].Height += 1); EngineRun.Changed(o); o.SaveAs(At("B"));
+                    Check(!Has("B") && Has("A") && Has("C"), target + ": a save over the file takes only B's");
                     EngineRun.Unlock(o);
                 }
                 finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
@@ -1371,8 +1380,8 @@ static class RunMonitorTests
                 Check(Enumerable.Range(0, 900).All(i => back[i].SequenceEqual(rows[i])), "every row in its place");
                 var second = Ask("part=" + string.Join(",", late["of"]![1]!.AsArray())).SelectMany(p => p!["r"]!.AsArray()).ToList();
                 Check(second.Count == 300 && second.All(r => r![4]!.ToString() == "1"), "one mode's rows alone");
-                var named = Ask("with=" + Uri.EscapeDataString("7") + "," + Uri.EscapeDataString("Étage\n3"));
-                Check(named.Select(r => string.Join("|", r!.AsArray())).SequenceEqual(rows.Where(r => r.Contains("7") || r[0] == "Étage\n3").Select(r => string.Join("|", r))), "the rows that have a name, in their order");
+                var named = Ask("with=" + Uri.EscapeDataString("7") + ",nobody").Select(r => string.Join("|", r!.AsArray())).ToList();
+                Check(named.Count == 18 && named.SequenceEqual(rows.Where(r => r[1] == "7").Select(r => string.Join("|", r))), "an object's rows by its name, in their order: " + named.Count);
                 Check(LaterRows.Answer($"?key={key}&part=9999") is null && LaterRows.Answer("?free=" + key) is not null && LaterRows.Answer($"?key={key}&part=0") is null, "let go of when the page has");
             }
             finally { (LaterRows.LeastValues, LaterRows.PartBytes) = (least, part); }

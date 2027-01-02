@@ -2503,8 +2503,8 @@ public static class EngineRun
         : (Path.Combine(RunFolder(model), RunName(model) + ".cpmx"), Path.Combine(RunFolder(model), RunName(model) + " viewer.html"));
 
     /// <summary>
-    /// The model changed after its run (a hand edit, the chat, Undo): it has no results any more, so its pack is removed at
-    /// once, as the program deletes its results when its model is unlocked. Nothing happens when the pack is of this
+    /// The model changed after its run (a hand edit, the chat, Undo): its results are put aside (<see cref="PutAside"/>), as the
+    /// program has none once its model is unlocked. Nothing happens when the pack is of this
     /// model as it is. Said in the run's lines; what could not be removed (held open elsewhere) is said too.
     /// </summary>
     public static JsonObject Changed(OfflineEtabs model)
@@ -2550,7 +2550,7 @@ public static class EngineRun
             if (!Still()) return Moved();
             if (!SameFile(model)) return LetGo(model);
         }
-        return Unlock(model, "the model changed", turn);
+        return ran is null ? Unlock(model, "the model changed", turn) : PutAside(model, turn);
     }
 
     /// <summary>The window holds no results any more; nothing on the disk is touched. Called inside the gate.</summary>
@@ -2561,7 +2561,47 @@ public static class EngineRun
         return new JsonObject { ["removed"] = "", ["kept"] = false, ["opened"] = true };
     }
 
-    private static void NoneHeld() { _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null; _packOf = ""; _packTurn++; }
+    /// <summary>
+    /// The results of the model as it was before a change: not shown, and their files stay as they are until the changed model is saved or run, so Undo and
+    /// closing without saving both have them again (they were deleted at the first change; the PC's test, F21, 2027-01-02).
+    /// </summary>
+    private sealed record Aside(OfflineEtabs Model, int Opens, string File, string Page, DateTime Written, string? Stamp, StructuralModel Input, string Of);
+    private static Aside? _aside;
+
+    private static JsonObject PutAside(OfflineEtabs model, int turn)
+    {
+        lock (Gate)
+        {
+            if (_running || turn != _packTurn || !ReferenceEquals(_packModel, model) || _packOpens != model.Opens || _packInput is null) return new JsonObject { ["removed"] = "", ["kept"] = false, ["opened"] = true };
+            Aside now = new(model, _packOpens, _packFile, _packPage, File.Exists(_packFile) ? File.GetLastWriteTimeUtc(_packFile) : default, _packStamp, _packInput, _packOf);
+            NoneHeld(); _aside = now;
+            if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
+            // The program opened to read results later is closed, and its licence freed.
+            if (_later is not null) Post(CloseLater);
+            var said = $"The model changed, so its results are not shown ({Path.GetFileName(now.File)} stays until the model is saved or run again; Undo shows them again).";
+            Lines.Add(said);
+            return new JsonObject { ["removed"] = "", ["kept"] = false, ["aside"] = true, ["said"] = said };
+        }
+    }
+
+    /// <summary>The model was saved over its file: results of it from before a change are of nothing any more, and go, as the program's own do.</summary>
+    internal static void SavedOver(OfflineEtabs model)
+    {
+        StructuralModel? input; string of;
+        lock (Gate)
+        {
+            if (_running) return;
+            var held = _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == model.Opens;
+            var aside = _aside is { } a && ReferenceEquals(a.Model, model) && a.Opens == model.Opens ? a : null;
+            (input, of) = held ? (_packInput, _packOf) : aside is not null ? (aside.Input, aside.Of) : (null, "");
+        }
+        if (input is null) return;
+        // Saved under another name: the first file's results stay with it.
+        if (of.Length > 0 && !string.Equals(of, model.FilePath, StringComparison.OrdinalIgnoreCase)) { lock (Gate) _aside = null; return; }
+        if (!AnalysisInput.Same(input, model.History.AsItStands(), out _)) Unlock(model, "the changed model was saved");
+    }
+
+    private static void NoneHeld() { _aside = null; _packFile = ""; _packPage = ""; _packModel = null; _packRevision = -1; _packStamp = null; _packInput = null; _packOf = ""; _packTurn++; }
 
     /// <summary>Whether the window still has the file whose results it holds (a model never saved has none: it is the same one).</summary>
     private static bool SameFile(OfflineEtabs model) => _packOf.Length == 0 || string.Equals(_packOf, model.FilePath, StringComparison.OrdinalIgnoreCase);
@@ -2612,9 +2652,33 @@ public static class EngineRun
     public static JsonObject Saved(OfflineEtabs model, Func<string?> stamp, bool whole = false)
     {
         var none = new JsonObject { ["ok"] = true };
-        if (model.FilePath.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
-        lock (Gate) if (_running) return none;
+        Aside? was;
+        lock (Gate)
+        {
+            if (_running) return none;
+            was = _aside is { } a && ReferenceEquals(a.Model, model) && a.Opens == model.Opens ? a
+                : _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == model.Opens && _packInput is not null && File.Exists(_packFile)
+                    ? new(model, _packOpens, _packFile, _packPage, File.GetLastWriteTimeUtc(_packFile), _packStamp, _packInput, _packOf) : null;
+        }
         var (opens, revision) = (model.Opens, model.Revision);
+        // The results from before a change, when Undo has brought the model back to them.
+        if (was is not null && AnalysisInput.Same(was.Input, model.History.AsItStands(), out var design))
+        {
+            if (!File.Exists(was.File) || File.GetLastWriteTimeUtc(was.File) != was.Written) return none;
+            JsonObject back;
+            try { back = Pack.Read(File.ReadAllBytes(was.File)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException) { return none; }
+            lock (Gate)
+            {
+                if (_running || model.Opens != opens || model.Revision != revision) return none;
+                if (_packFile.Length == 0 && !ReferenceEquals(_aside, was)) return none;
+                _aside = null; _packFile = was.File; _packPage = was.Page; _packModel = model; _packRevision = revision; _packStamp = was.Stamp; _packInput = was.Input; _packOpens = opens; _packTurn++; _packOf = was.Of;
+            }
+            return new JsonObject { ["ok"] = true, ["pack"] = whole ? back : Pack.ForWindow(back), ["pack_file"] = was.File, ["design_changed"] = !design };
+        }
+        // Still changed: nothing to look for (the stamp of a large model takes time, and this is asked after every change).
+        if (was is not null && ReferenceEquals(_aside, was)) return none;
+        if (model.FilePath.Length == 0 || model.Model.OpenedFrom?.Mended is not null) return none; // results of a file with wrong sections are not shown
         var (pack, page) = PackFiles(model);
         if (!File.Exists(pack)) return none;
         string? made;

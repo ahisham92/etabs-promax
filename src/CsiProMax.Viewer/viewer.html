@@ -1761,7 +1761,7 @@ async function unzip(buffer) {
 // ---- CSI ProMax Engine: the model and its results in one window (Ahmed 2026-11-26). Results come from a review pack of
 // a run (File > Import > Results, or Analyze > Run Analysis) and lie on the model by Label and Story, as the programs
 // name objects. A change to the model clears them, as ETABS deletes its results when the model is unlocked. ----
-const engine = {res: null, from: "", base: null, rev: 0, running: false};
+const engine = {res: null, cut: false, from: "", base: null, rev: 0, running: false};
 // The model is locked while it runs and while it has results on it, as ETABS's is (Ahmed 2026-11-29: "I don't see the
 // model locked"): the Lock/Unlock button is shown pressed, and what would change it is refused.
 const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;
@@ -1774,15 +1774,16 @@ function engineWith(pack, keep) {
     const res = engine.res, gone = opened => {
       if (engine.res !== res) return;
       engine.res = null; load(engine.base || P, true); buildTree();
-      if (opened !== true && typeof hmSay === "function") hmSay("The model changed, so its results and their review pack were removed, as ETABS does when a model is unlocked. Run the analysis again to see them.");
+      if (opened !== true && typeof hmSay === "function") hmSay("The model changed, so its results are not shown any more, as ETABS does when a model is unlocked. Undo brings them back until the model is saved or run again.");
     };
     enginePost({changed: true}).then(j => {
       if (!(j && j.kept)) return gone(!!(j && j.opened));
       // Kept through a change the analysis does not read (AnalysisInput.cs). A design made with other settings than the model has now goes.
-      if (!j.design_changed || engine.res !== res) return;
-      const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
-      if (!out.length) return;
-      engine.res = {...res, surfaces: null, details: null, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
+      if (engine.res !== res) return;
+      // Undone: the design's results are read from the file again.
+      if (!j.design_changed) { if (engine.cut) enginePost({saved: true}).then(s => { if (!s || !s.pack || s.design_changed || engine.res !== res) return; engine.cut = false; engine.res = s.pack; load({...(engine.base || P)}, true); }); return; }
+      const left = engineNoDesign(res); if (!left) return;
+      engine.res = left; engine.cut = true;
       load({...(engine.base || P)}, true);
       if (typeof hmSay === "function") hmSay("The design settings changed: the analysis results stay, and the design's were removed. Run the design again to see them.");
     }).catch(gone);
@@ -1800,6 +1801,11 @@ function engineWith(pack, keep) {
 }
 // The results kept with the model (Ahmed 2026-11-28): a model opened again exactly as it was run shows its results,
 // locked, as a CSI program's saved model does; Unlock Model removes them. Asked whenever the model has none on it.
+// The results without the design's, which were made with other settings than the model has now; null when there are none of a design.
+function engineNoDesign(res) {
+  const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
+  return out.length ? {...res, surfaces: null, details: null, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))} : null;
+}
 let engineAsking = null;
 function engineAskSaved(base) {
   if (engineAsking === base) return;
@@ -1807,7 +1813,8 @@ function engineAskSaved(base) {
   enginePost({saved: true}).then(j => {
     if (engineAsking === base) engineAsking = null;
     if (!j || !j.pack || engine.res || engine.base !== base) return;
-    engine.res = j.pack; engine.from = j.pack_file || "the last run";
+    const cut = j.design_changed ? engineNoDesign(j.pack) : null;
+    engine.res = cut || j.pack; engine.cut = !!cut; engine.from = j.pack_file || "the last run";
     load(engine.base, true); if (typeof buildTree === "function") buildTree();
     hmSay(`The results of the last run of this model are shown, and the model is locked (Analyze > Unlock Model removes them)${j.pack_file ? ": " + j.pack_file : ""}.`);
   }).catch(() => { if (engineAsking === base) engineAsking = null; });
@@ -1854,10 +1861,10 @@ function figures(v, digits) {
 // "kinds": one row of each load case and step, so a list of the load cases needs no reading.
 const lateOpen = new Set(), lateGone = typeof FinalizationRegistry === "function" ? new FinalizationRegistry(key => fetch("rows?free=" + key, {cache: "no-store"}).catch(() => {})) : null;
 function lateRows(t) {
-  const {key, count, parts, head, kinds, by, of} = t.late, empty = []; empty.length = count; delete t.late;
+  const {key, count, parts, head, kinds, by, of, named} = t.late, empty = []; empty.length = count; delete t.late;
   const s = {full: null, used: false, own: false};
   const some = list => { // the parts asked for, about 20 MB of text at a time
-    const out = []; for (let i = 0; i < list.length; i += 40) out.push(...few(list.slice(i, i + 40))); return out; };
+    const out = []; for (let i = 0; i < list.length; i += 300) out.push(...few(list.slice(i, i + 300))); return out; };
   const few = (p, words) => {
     const x = new XMLHttpRequest(); x.open("GET", "rows?key=" + key + (words ? "&with=" + words.map(encodeURIComponent).join() : "&part=" + p.join()), false); x.send();
     if (x.status !== 200) throw new Error(`The rows of ${t.name} could not be read from this PC's temporary folder. Open the model again to see them.`);
@@ -1866,7 +1873,7 @@ function lateRows(t) {
   const whole = () => {
     s.used = true; if (s.full) return s.full;
     const all = new Array(count);
-    for (let p = 0; p < parts; p += 10) for (const {r, i} of few(Array.from({length: Math.min(10, parts - p)}, (x, k) => p + k))) for (let k = 0; k < r.length; k++) all[i[k]] = r[k];
+    for (let p = 0; p < parts; p += 150) for (const {r, i} of few(Array.from({length: Math.min(150, parts - p)}, (x, k) => p + k))) for (let k = 0; k < r.length; k++) all[i[k]] = r[k];
     for (let i = 0; i < head.length; i++) all[i] = head[i];
     s.full = all; lateOpen.add(s);
     if (!lateRows.timer) lateRows.timer = setInterval(() => { for (const o of lateOpen) if (o.used || o.own) o.used = false; else { o.full = null; lateOpen.delete(o); } if (!lateOpen.size) { clearInterval(lateRows.timer); lateRows.timer = 0; } }, 120000);
@@ -1878,7 +1885,7 @@ function lateRows(t) {
       if (typeof n === "string" && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return s.full ? (s.used = true, s.full[n]) : +n < head.length ? head[n] : +n < count ? whole()[n] : undefined;
       if (n === "kinds") return kinds || undefined;
       if (n === "of") return which => some(which.flatMap(k => of[k]).sort((a, b) => a - b)).flatMap(p => p.r); // the rows of some of its load cases and steps (by their place in "kinds"), without reading the others
-      if (n === "near") return words => s.full || few(null, [...new Set(words.filter(Boolean).map(String))]); // the rows that have one of these names in them
+      if (n === "near" && named) return words => s.full || few(null, [...new Set(words.filter(Boolean).map(String))]); // the rows that have one of these names in them
       const v = a[n]; if (typeof v !== "function" || n === "constructor") return v;
       if (n === "slice") return (from = 0, to) => !s.full && from >= 0 && to >= 0 && to <= head.length ? head.slice(from, to) : whole().slice(from, to);
       if (/^(push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin)$/.test(String(n))) s.own = true; // changed here: not read again
@@ -2114,7 +2121,7 @@ function engineFirst(st, what) {
 function engineFinish(st, ask, what) {
   engine.running = false; if (typeof syncTools === "function") syncTools();
   const rep = st.monitor && st.monitor.report;
-  if (st.pack && !st.model_changed) { engine.res = st.pack; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree(); }
+  if (st.pack && !st.model_changed) { engine.res = st.pack; engine.cut = false; engine.from = st.pack_file || "the run"; load(engine.base || P, true); buildTree(); }
   if (st.model_changed) hmSay("The model changed while it ran, so its results were not put on it. Run again.", true);
   else if (st.error) hmSay(rep ? rep.headline + " See the Run Report." : st.error, true);
   else if (st.pack) hmSay(`${what} in ${st.program}: the results are shown (Display and Design menus); ${st.program} ${st.kept_open ? "was left open with the analysed model" : "was closed"}${st.pack_file ? "; review pack " + st.pack_file : ""}.` + (rep && runIssues(rep) ? " The Run Report lists things to look at." : ""));
@@ -16641,7 +16648,8 @@ async function safeDesignCombos() {
       <div><div>List of Combinations</div>${list("scL", combos.filter(c => !chosen.has(c)))}</div>
       <div style="display:grid;gap:8px"><button type="button" id="scAdd">&raquo;</button><button type="button" id="scRem">&laquo;</button><button type="button" id="scShow" disabled>Show...</button></div>
       <div><div>Design Combinations</div>${list("scR", combos.filter(c => chosen.has(c)))}</div></div></fieldset>`,
-    [["OK", x => { const rows = [...other, ...[...q(x, "#scR").options].map(o => ({"Combo Type": "Strength", "Combo Name": o.value}))];
+    [["OK", x => { if (sameNames([...q(x, "#scR").options].map(o => o.value), combos.filter(c => chosen.has(c)))) return;
+      const rows = [...other, ...[...q(x, "#scR").options].map(o => ({"Combo Type": "Strength", "Combo Name": o.value}))];
       hmRun("define_table_rows", {table: T, name: "", rows}).then(r => { if (r.ok) hmSay("Concrete Slab/Beam Design: design combinations set."); }); }], ["Cancel"]], {width: 620});
   const mv = (a, b) => [...q(d, a).selectedOptions].forEach(o => q(d, b).appendChild(o)), pick = () => [...q(d, "#scL").selectedOptions, ...q(d, "#scR").selectedOptions][0];
   q(d, "#scAdd").onclick = () => mv("#scL", "#scR"); q(d, "#scRem").onclick = () => mv("#scR", "#scL");
@@ -17086,7 +17094,7 @@ const sapDesignWord = {steel: "Steel", concrete: "Concrete", aluminum: "Aluminum
 async function sapDesignGroups(kind) {
   const all = ["ALL", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], now = (((await dmRead()).designs || {})[kind] || {}).groups || [];
   const d = dialog(`${sapDesignWord[kind]} Design Group Selection`, `${sapListCss}<fieldset><legend>Choose Groups</legend>${sapLists("sg", "List of Groups", "Design Groups", all.filter(g => !now.includes(g)), all.filter(g => now.includes(g)))}</fieldset>`,
-    [["OK", x => { const v = l.right(); if (v.includes("ALL")) return formError(x, "The Engine cannot keep ALL as a design group in SAP2000's file. Pick the model's own groups."), false; return submit(x, "set_design_menu", {design: kind, groups: v}); }], ["Cancel"]], {width: 470});
+    [["OK", x => { const v = l.right(); if (sameNames(v, now)) return; if (v.includes("ALL")) return formError(x, "The Engine cannot keep ALL as a design group in SAP2000's file. Pick the model's own groups."), false; return submit(x, "set_design_menu", {design: kind, groups: v}); }], ["Cancel"]], {width: 470});
   const l = sapListsWire(d, "sg"); return d;
 }
 async function sapDesignCombos(kind) {
@@ -17097,7 +17105,7 @@ async function sapDesignCombos(kind) {
       <fieldset><legend>Select Load Combinations</legend>${sapLists("sc", "List of Load Combinations", "Design Load Combinations", all.filter(c => !pick[at].includes(c)), pick[at], "combos")}</fieldset></fieldset>
       <fieldset><legend>Automatic Design Load Combinations</legend><label style="display:block;margin:4px 20px"><input type="checkbox" id="scAuto" ${auto ? "checked" : ""}> Automatically Generate Code-Based Design Load Combinations</label>
       <div style="text-align:center;margin:10px 0 4px"><button type="button" id="scD">Set Automatic Design Load Combination Data...</button></div></fieldset>`,
-    [["OK", x => { pick[at] = l.right(); const on = q(x, "#scAuto").checked;
+    [["OK", x => { pick[at] = l.right(); const on = q(x, "#scAuto").checked; if (on === auto && types.every(t => sameNames(pick[t], now[t]))) return;
       (async () => { let j = await hmRun("set_design_menu", {design: kind, combinations: pick}, true); if (j.ok && on !== auto) j = await hmRun("define_table_rows", {table: T, name: word, rows: [{DesignType: word, AutoGen: on ? "Yes" : "No"}]}, true);
         if (!j.ok) return formError(x, j.error); x.close(); hmSay(`${word} design combinations: set.`); })(); return false; }], ["Cancel"]], {width: 530});
   const l = sapListsWire(d, "sc");
@@ -17206,12 +17214,15 @@ const etgFramesOf = () => { const s = hmSelected("f"), of = new Map((typeof fram
 // The overwrite table of a design a frame's row is in (concrete has one for beams and one for columns).
 const etgTableOf = (d, kind) => { const t = (d || {}).overwrites || []; return t.length > 1 ? t.find(x => (kind === "column" ? /Column/ : /Beam/).test(x)) || t[0] : t[0]; };
 // Gives each frame its overwrite row anew: change(row, name) returns the row to keep, or null to leave the frame alone.
+const sameRow = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => String(a[k] ?? "") === String(b[k] ?? ""));
+// Whether two lists of names hold the same: a form whose OK changes nothing sets nothing, as the design's results go with a setting (F21, 2027-01-02).
+const sameNames = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 async function etgRows(d, list, change) {
   const pd = (await hmRun("property_definitions", {objects: list.map(x => x[0])}, true)).result; if (!pd) return -1;
   const now = new Map((pd.objects || []).map(o => [o.object, o.tables || {}])), sets = new Map(); let n = 0;
   for (const [name, kind] of list) {
     const table = etgTableOf(d, kind); if (!table) continue;
-    const had = ((now.get(name) || {})[table] || [])[0] || {}, row = change({...had}, name); if (!row) continue;
+    const had = ((now.get(name) || {})[table] || [])[0] || {}, row = change({...had}, name); if (!row || sameRow(row, had)) continue; // what stays as it is isn't written
     const key = JSON.stringify([table, row]); if (!sets.has(key)) sets.set(key, []); sets.get(key).push(name); n++;
   }
   for (const [key, names] of sets) {
@@ -17228,9 +17239,10 @@ async function etgRequests() {
   const groups = ["All", ...(((await hmRun("structure_definitions", {}, true)).result || {}).groups || []).map(g => g.name).filter(g => !/^all$/i.test(g))], combos = ((hm.defs || {}).combinations || []).map(c => c.name || c);
   const text = String((((await hmRun("program_forms", {design: "shell"}, true)).result || {}).kept || {})["Design Requests"] || "");
   const list = text.split("||").filter(t => t.trim()).map(t => t.split("|").map(x => x.trim())).map(([name, notes, g, c]) => ({name, notes: notes || "", groups: (g || "").split(";").filter(Boolean), combos: (c || "").split(";").filter(Boolean)}));
+  const said = () => list.map(r => `${r.name} | ${r.notes} | ${r.groups.join(";")} | ${r.combos.join(";")}`).join(" || "), start = said();
   const d = dialog("Concrete Shell Design Requests - Eurocode 2-2004", `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><fieldset><legend>Requests</legend><span>Find this request:</span><input id="crF" style="width:100%;box-sizing:border-box;margin:2px 0 4px"><select id="crL" size="8" style="width:100%"></select></fieldset>
     <fieldset><legend>Click to:</legend><div style="display:grid;gap:8px"><button type="button" id="crA">Add New Request...</button><button type="button" id="crC">Add Copy of Request...</button><button type="button" id="crM">Modify/Show Request...</button><button type="button" id="crD">Delete Request</button></div></fieldset></div>`,
-    [["OK", x => { hmRun("set_program_form", {design: "shell", items: {"kept:Design Requests": list.map(r => `${r.name} | ${r.notes} | ${r.groups.join(";")} | ${r.combos.join(";")}`).join(" || ")}}).then(r => { if (r.ok) hmSay(`Concrete Shell Design: ${list.length} design request(s).`); }); }], ["Cancel"]], {width: 460});
+    [["OK", x => { if (said() === start) return; hmRun("set_program_form", {design: "shell", items: {"kept:Design Requests": said()}}).then(r => { if (r.ok) hmSay(`Concrete Shell Design: ${list.length} design request(s).`); }); }], ["Cancel"]], {width: 460});
   const paint = at => { q(d, "#crL").innerHTML = list.map(r => `<option>${esc(r.name)}</option>`).join(""); q(d, "#crL").selectedIndex = Math.min(at, list.length - 1); q(d, "#crC").disabled = q(d, "#crM").disabled = q(d, "#crD").disabled = !list.length; };
   q(d, "#crF").oninput = e => { const at = list.findIndex(r => r.name.toLowerCase().startsWith(e.target.value.toLowerCase())); if (at >= 0) q(d, "#crL").selectedIndex = at; };
   // at: the request changed, -1 for a new one; from: the one a new one starts from.
@@ -17281,6 +17293,7 @@ async function etgAct(s) {
       const d = dialog("Select Stories for Slab Design", `<fieldset><legend>Stories</legend><select id="dsL" multiple size="14" style="width:100%">${names.map(n => `<option${kept.includes(n) ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></fieldset>
         <fieldset><legend>Quick Select</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button type="button" data-q="all">Select All</button><button type="button" data-q="none">Clear All</button><button type="button" data-q="master" style="grid-column:1/3;justify-self:center">Select Master Stories</button></div></fieldset>`,
         [["OK", x => { const picked = [...q(x, "#dsL").selectedOptions].map(o => o.value);
+          if (sameNames(picked, names.filter(n => kept.includes(n)))) return;
           hmRun("set_program_form", {design: kind, items: {"kept:Design Stories": picked.join(";")}}).then(r => { if (r.ok) hmSay(picked.length ? `Slab design: ${picked.length} stories picked.` : "Slab design: every story."); }); }], ["Cancel"]], {width: 320});
       d.querySelectorAll("[data-q]").forEach(k => { k.onclick = () => [...q(d, "#dsL").options].forEach(o => { o.selected = k.dataset.q === "all" || k.dataset.q === "master" && masters.includes(o.value); }); });
       return d;
@@ -17327,7 +17340,8 @@ async function etgAct(s) {
         <div style="display:grid;gap:8px">${what === "groups" ? `<button type="button" data-add="${i}">Add -&gt;</button><button type="button" data-rem="${i}">&lt;- Remove</button>` : `<button type="button" data-add="${i}">&raquo;</button><button type="button" data-rem="${i}">&laquo;</button><button type="button" data-show="${i}" disabled>Show...</button>`}</div>
         <div><div>${what === "groups" ? "Design Groups" : "Design Combinations"}</div>${list("eR" + i, all.filter(x => chosen[i].has(x)))}</div></div></fieldset></div>`;
       const dl = dialog(what === "groups" ? name.replace(/ Design$/, "") : `Design Load Combinations Selection - ${name}` + (etnOn() && kind === "slab" ? " - Strip Based" : ""), `${tabs.length > 1 || etnOn() && what !== "groups" ? `<div class="etdTabs itabs" style="margin:0 0 6px">${tabs.map(([, t], i) => `<button type="button" data-tab="${i}" class="${i ? "" : "on"}">${t}</button>`).join("")}</div>` : ""}${tabs.map((_, i) => page(i)).join("")}`,
-        [["OK", x => { if (program === "sap2000") { const picked = i => [...q(x, "#eR" + i).options].map(o => o.value); return submit(x, "set_design_menu", what === "groups" ? {design: kind, groups: picked(0)} : {design: kind, combinations: Object.fromEntries(tabs.map(([, t], i) => [t, picked(i)]))}); }
+        [["OK", x => { if (tabs.every((_, i) => sameNames([...q(x, "#eR" + i).options].map(o => o.value), all.filter(c => chosen[i].has(c))))) return;
+          if (program === "sap2000") { const picked = i => [...q(x, "#eR" + i).options].map(o => o.value); return submit(x, "set_design_menu", what === "groups" ? {design: kind, groups: picked(0)} : {design: kind, combinations: Object.fromEntries(tabs.map(([, t], i) => [t, picked(i)]))}); }
           const picks = tabs.map((_, i) => [...q(x, "#eR" + i).options].map(o => o.value)), items = Object.fromEntries(tabs.map(([label], i) => ["kept:" + label, picks[i].join(";")]));
           // ETABS's file keeps one use of a combination for each frame design.
           if (kind === "steel" || kind === "composite") { const twice = picks.flat().find((c, i, xs) => xs.indexOf(c) !== i); if (twice) return formError(x, `${twice} is in two lists: the program's file keeps one use of a combination for each design. Copy the combination to use it for both.`), false; } hmRun("set_program_form", {design: kind, items}).then(r => { if (r.ok) hmSay(`${name}: ${tabs.map(t => t[0]).join(" and ")} set.`); }); }], ["Cancel"]], {width: 620});
@@ -17366,9 +17380,12 @@ async function etgAct(s) {
       hmSay(`${name}: ${n} frame(s) have their designed section in place of an auto select list.${left.length ? ` ${left.length} have no design result and keep their list.` : ""}`, !n && left.length > 0); }], ["Cancel"]]);
     case "change": {
       const names = hmSelected("f"); if (!names.length) return hmSay("Select the frames first.", true);
-      const secs = (((await hmRun("property_definitions", {}, true)).result || {}).frame_sections || []).filter(s => s.shape !== "Auto Select").map(s => s.name), first = designed().get(names[0]) || {};
-      return dialog("Change Design Section", `<fieldset><legend>Design Section</legend><select id="cdS" size="12" style="width:100%">${opts(secs, first.design || secs[0])}</select></fieldset><p class="kv">${names.length} selected. The design uses this section from its next start; the analysis section stays.</p>`,
-        [["OK", async x => { const v = q(x, "#cdS").value; if (!v) return; const n = await etgRows(d, etgFramesOf(), row => ({...row, DesignSect: v})); if (n >= 0) hmSay(`${name}: ${v} is the design section of ${n} frame(s).`); }], ["Cancel"]], {width: 340});
+      const secs = (((await hmRun("property_definitions", {}, true)).result || {}).frame_sections || []).filter(s => s.shape !== "Auto Select").map(s => s.name), by = designed(), real = s => s && !/^program determined$/i.test(s) ? s : "";
+      // The section each frame is designed with now; frames that differ leave the list without a pick. OK with the one it has changes nothing.
+      const own = new Map((((await hmRun("property_definitions", {objects: names}, true)).result || {}).objects || []).map(o => [o.object, real(((((o.tables || {})[etgTableOf(d, (frames.find(f => f.name === o.object) || {}).kind)]) || [])[0] || {}).DesignSect)]));
+      const at = n => own.get(n) || real((by.get(n) || {}).design) || (frames.find(f => f.name === n) || {}).section || "", first = new Set(names.map(at));
+      return dialog("Change Design Section", `<fieldset><legend>Design Section</legend><select id="cdS" size="12" style="width:100%">${opts(secs, first.size === 1 ? [...first][0] : "")}</select></fieldset><p class="kv">${names.length} selected. The design uses this section from its next start; the analysis section stays.</p>`,
+        [["OK", async x => { const v = q(x, "#cdS").value; if (!v) return; const n = await etgRows(d, etgFramesOf(), (row, name) => at(name) === v ? null : {...row, DesignSect: v}); if (n > 0) hmSay(`${name}: ${v} is the design section of ${n} frame(s).`); }], ["Cancel"]], {width: 340});
     }
     case "reset": return box(`Reset the design section of the ${hmSelected("f").length ? "selected" : "designed"} ${members} members to their last analysis section?`, [["OK", async () => {
       const n = await etgRows(d, etgFramesOf(), row => { if (!row.DesignSect) return null; delete row.DesignSect; return row; });
@@ -17391,15 +17408,15 @@ async function etgAct(s) {
         const now = await dmRead(), was = (now.procedure_of || {})[names[0]] || "Program Determined";
         // SAP2000's words (picture of 2026-12-31): Default from Material and No Design.
         return dialog("Overwrite Frame Design Procedure", `<fieldset><legend></legend>${(now.procedures || []).map(p => `<label style="display:block;margin:6px 18px"><input type="radio" name="edP" value="${esc(p)}" ${p === was ? "checked" : ""}> ${esc(p === "Program Determined" ? "Default from Material" : p)}</label>`).join("")}</fieldset>`,
-        [["OK", x => submit(x, "set_design_menu", {procedure: q(x, "input[name=edP]:checked").value, frames: names})], ["Cancel"]], {width: 340});
+        [["OK", x => { const v = q(x, "input[name=edP]:checked").value; if (names.every(n => ((now.procedure_of || {})[n] || "Program Determined") === v)) return; return submit(x, "set_design_menu", {procedure: v, frames: names}); }], ["Cancel"]], {width: 340});
       }
-      const pj = await hmPost({tool: "program_forms", args: {design: "procedure"}}).catch(() => null), had = ((pj && pj.ok && pj.result.kept) || {})[names[0]] || "Program Determined";
+      const pj = await hmPost({tool: "program_forms", args: {design: "procedure"}}).catch(() => null), keptP = (pj && pj.ok && pj.result.kept) || {}, had = keptP[names[0]] || "Program Determined";
       const procs = ["Steel Frame Design", "Concrete Frame Design", "Composite Beam Design", "Composite Column Design", "Steel Joist Design", "No Design", "Program Determined"];
       // A steel section cannot be designed as concrete, nor the other way round: ETABS says so and gives the others theirs.
       const secs = new Map((((await hmRun("property_definitions", {objects: names.slice(0, 1)}, true)).result || {}).frame_sections || []).map(s => [s.name, s])), mats = new Map(((await hmDefs()).materials || []).map(m => [m.name, m.type || ""])), of = new Map(frames.map(f => [f.name, f.section]));
       const fits = (n, p) => { const m = mats.get((secs.get(of.get(n)) || {}).material) || ""; return !m || (p === "Concrete Frame Design" ? !/^steel/i.test(m) : p === "Steel Frame Design" || p === "Steel Joist Design" ? !/^concrete/i.test(m) : true); };
       return dialog("Overwrite Frame Design Procedure", `<fieldset style="padding:14px 26px;display:grid;gap:9px">${procs.map(p => `<label><input type="radio" name="edP" value="${esc(p)}" ${p === had ? "checked" : ""}> ${p === "Program Determined" ? "Default" : esc(p)}</label>`).join("")}</fieldset>`,
-        [["OK", x => { const v = q(x, "input[name=edP]:checked").value, ok = names.filter(n => fits(n, v)); if (ok.length < names.length) box("Some Frames could not be assigned requested procedure - wrong material or section.");
+        [["OK", x => { const v = q(x, "input[name=edP]:checked").value; if (names.every(n => (keptP[n] || "Program Determined") === v)) return; const ok = names.filter(n => fits(n, v)); if (ok.length < names.length) box("Some Frames could not be assigned requested procedure - wrong material or section.");
           if (ok.length) hmRun("set_program_form", {design: "procedure", items: Object.fromEntries(ok.map(n => ["kept:" + n, v === "Program Determined" ? "" : v]))}).then(r => { if (r.ok) hmSay(`Design procedure of ${ok.length} frame(s): ${v === "Program Determined" ? "Default" : v}.`); }); }], ["Cancel"]], {width: 300});
     }
     case "pierSections": return etgPierSections();

@@ -140,7 +140,7 @@ static class WindowSpeed
         var bare = Pack.Read(File.ReadAllBytes(file)); bare["tables"] = new JsonObject();
         var page = Encoding.UTF8.GetBytes(Pack.ViewerHtml(bare).Replace("</body>", "<script>window.cpmLive = true;" + ResultStages + "</script></body>"));
         bare = null;
-        server.ViewHandler = (path, query) => path switch { "" => (page, "text/html; charset=utf-8"), "rows" => LaterRows.Answer(query) is { } rows ? (rows, "application/json") : null, _ => null };
+        server.ViewHandler = (path, query) => path switch { "" => (page, "text/html; charset=utf-8"), "rows" => Rows(query) is { } rows ? (rows, "application/json") : null, _ => null };
         server.ViewPost = (path, body) =>
         {
             var answer = new JsonObject();
@@ -152,6 +152,7 @@ static class WindowSpeed
             }
             return Task.FromResult<(byte[], string)?>((PackRows.Utf8(answer), "application/json"));
         };
+        static byte[]? Rows(string query) { var clock = Stopwatch.StartNew(); var rows = LaterRows.Answer(query); if (query.Contains("with=")) Console.WriteLine($"    {query}: {rows?.Length:N0} bytes in {clock.ElapsedMilliseconds} ms"); return rows; }
         server.Start();
         var info = new ProcessStartInfo(browser) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var a in new[] { "--headless=new", "--no-first-run", "--disable-extensions", "--enable-unsafe-swiftshader", "--remote-debugging-port=0", "--window-size=1440,900", "--js-flags=--expose-gc", "--enable-precise-memory-info", "--user-data-dir=" + profile }) info.ArgumentList.Add(a);
