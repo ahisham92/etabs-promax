@@ -82,5 +82,43 @@ Open-Window '[Modeler]' @() $modelerPicture '--modeler' -Modeler
 $modelerNoAi = if ($Picture) { [IO.Path]::ChangeExtension($Picture, $null).TrimEnd('.') + '-modeler-no-ai.png' } else { '' }
 Open-Window '[Modeler without the AI chat]' @('--no-ai') $modelerNoAi '--modeler' -Modeler
 
+# Several Engine windows at once, each with its own model (Ahmed 2027-01-02: "even if I need to open 100 windows I can do
+# so"); a model that is open already brings its window forward, and that start ends.
+function Start-Engine([string[]]$Extra) { Start-Process -FilePath 'dotnet' -ArgumentList (@(('"' + $dll + '"'), '--modeler') + $Extra + @('--this-version', '--no-update', '--no-ai')) -PassThru }
+function Wait-Title($process, [string]$like, [int]$seconds = 90) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        $process.Refresh()
+        if ($process.HasExited) { return '' }
+        if ($process.MainWindowTitle -like $like) { return $process.MainWindowTitle }
+        Start-Sleep -Milliseconds 500
+    }
+    $process.Refresh(); $process.MainWindowTitle
+}
+if (Test-Path -LiteralPath $notes) { Remove-Item -LiteralPath $notes -Force }
+$models = Join-Path ([IO.Path]::GetTempPath()) ('cpm-windows-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force -Path $models | Out-Null
+foreach ($name in 'Tower.cpme', 'Podium.cpme') { [IO.File]::WriteAllText((Join-Path $models $name), '{"format":"csi-promax-model","version":1,"model":{"title":"Test"}}') }
+$open = @()
+try {
+    $tower = Start-Engine @('"' + (Join-Path $models 'Tower.cpme') + '"'); $open += $tower
+    $podium = Start-Engine @('"' + (Join-Path $models 'Podium.cpme') + '"'); $open += $podium
+    $empty = Start-Engine @(); $open += $empty
+    $t1 = Wait-Title $tower 'Tower*Engine*'; $t2 = Wait-Title $podium 'Podium*Engine*'; $t3 = Wait-Title $empty '*Engine*'
+    Check ($t1 -like 'Tower*Engine*' -and $t2 -like 'Podium*Engine*' -and $t3 -like '*Engine*') "[several Engines] three are open, each with its own model: '$t1', '$t2', '$t3'"
+    $again = Start-Engine @('"' + (Join-Path $models 'Tower.cpme') + '"'); $open += $again
+    Check ($again.WaitForExit(60000)) '[several Engines] the model that is open already opens no second window'
+    foreach ($one in $tower, $podium, $empty) { $one.Refresh() }
+    Check (-not $tower.HasExited -and -not $podium.HasExited -and -not $empty.HasExited) '[several Engines] the others stay open'
+    $said = Errors
+    Check ($said.Length -eq 0) "[several Engines] no error is written $said"
+}
+finally {
+    foreach ($one in $open) {
+        if (-not $one.HasExited) { try { $null = $one.CloseMainWindow() } catch { }; if (-not $one.WaitForExit(8000)) { try { $one.Kill() } catch { } } }
+    }
+    try { Remove-Item -LiteralPath $models -Recurse -Force } catch { }
+}
+
 if ($failed -gt 0) { Write-Host "`n$failed failed." -ForegroundColor Red; exit 1 }
 Write-Host "`nThe window opens, with the AI chat and without it."
