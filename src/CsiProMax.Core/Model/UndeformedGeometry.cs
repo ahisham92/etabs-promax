@@ -61,7 +61,8 @@ public sealed class UndeformedGeometry
         if (most <= 0) throw new ArgumentException($"Mode {mode} of {loadCase} has no displacement {(way == 3 ? "" : $"along {direction} ")}in the results.");
         var was = m.Undeformed;
         return Change(m, new() { Kind = 2, Case = was?.Case is { Length: > 0 } other ? other : First(m, false), Factor = was?.Factor ?? 1, ModeCase = loadCase, Mode = mode, Largest = largest, Direction = way + 1 },
-            u, d => [d[0] * largest / most, d[1] * largest / most, d[2] * largest / most]);
+            // Along X, Y or Z ETABS moves the joints that way alone (UG1, mode 1 along X: 0 in Y, where the mode is largest, 2027-01-02).
+            u, d => [.. Enumerable.Range(0, 3).Select(i => way == 3 || way == i ? d[i] * largest / most : 0)]);
     }
 
     public static Done Reinstate(StructuralModel m)

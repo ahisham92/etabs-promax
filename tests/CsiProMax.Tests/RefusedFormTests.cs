@@ -311,7 +311,9 @@ static class RefusedFormTests
                 var plain = Opened(wall);
                 var shaken = Opened(At("UG1.EDB"));
                 Check(shaken.Undeformed is { Kind: 2, Largest: 12, Direction: 1, Joints.Count: 8 }, "UG1 is not read as asked");
-                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X", displacements = Moves(shaken, 0.01) });
+                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X",
+                    // The mode is far larger along Y, where ETABS moves nothing.
+                    displacements = Moves(shaken, 0.01).Cast<object[]>().Select(r => new[] { r[0], r[1], 15.0, 0.1 }).ToArray() });
                 Alike(ug, At("UG1.EDB"), "mode shape with a floor, a wall and a link");
                 var other = Walls(ug).Zip(Walls(At("UG1.EDB"))).Where(w => !Near(w.First, w.Second)).ToList();
                 Check(other.Count == 0 && Walls(ug).Count == Walls(At("UG1.EDB")).Count, "floor, wall or link: " + string.Join("; ", other.Take(3)));
@@ -388,6 +390,27 @@ static class RefusedFormTests
                     EtabsObjects.SetCurve(s, "area", at, story, 1, "Straight Line", []);
                     Check(Saved(s, $"straight{relabelled}.EDB").Curves is [{ Edge: 2 }], "the edge is not straight");
                 }
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        yield return ("refused saves: a frame's wave parameters with a load discretization of 0 are SAP2000's own default, as its save has them", () =>
+        {
+            if (BlankFiles.For("sap2000") is not { } blank) return;
+            var folder = Directory.CreateTempSubdirectory("cpm-wv").FullName;
+            try
+            {
+                string At(string n) => Path.Combine(folder, n);
+                File.WriteAllBytes(At("0.sdb"), blank);
+                const string Table = "Overwrites - Auto Wave Loads - Frame";
+                var m = SdbSave.Open(At("0.sdb"));
+                var link = new OfflineEtabs(m);
+                link.AddFrame(0, 0, 3, 5, 0, 3, m.FrameSections[0].Name);
+                m = link.Model;
+                (m.LineAssigns[0].Tables ??= [])[Table] = [new() { ["LoadByWave"] = "Yes", ["LoadDisc"] = "0", ["MarineGrow"] = "0.05", ["Flooded"] = "No", ["LoadByWind"] = "Yes" }];
+                var s = SdbSave.Save(At("0.sdb"), m, At("1.sdb"));
+                Check(s.Written && s.Refused.Count == 0, string.Join("; ", s.Refused));
+                var row = SdbSave.Tables(SdbSave.Open(At("1.sdb"))).First(t => t.Key.Equals(Table, StringComparison.OrdinalIgnoreCase)).Value[0];
+                Check(row["LoadDisc"] == "-1" && row["MarineGrow"] == "0.05", "the wave parameters: " + string.Join(" ", row));
             }
             finally { Directory.Delete(folder, true); }
         });

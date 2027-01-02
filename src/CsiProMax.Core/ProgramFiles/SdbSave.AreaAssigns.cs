@@ -67,6 +67,8 @@ public static partial class SdbSave
             {
                 // A value left out is the program's own: -1, or 0 for the ice of a wind row (SR09, SR10).
                 foreach (var (field, word, value) in SdbEdits.OverwriteFields(table)) Fill(r, field, word ? field == "Flooded" ? "No" : "Yes" : value);
+                // A discretization length of 0 is the program's own too: SAP2000 saved the 0 of SR09's frame 214 as -1 (line 1084, 2027-01-02).
+                if (table == SdbEdits.FrameWaveTable && double.TryParse(S(r, "LoadDisc"), NumberStyles.Float, CultureInfo.InvariantCulture, out var length) && length <= 0) r["LoadDisc"] = "-1";
                 r.Remove("Cable");
             });
         Each(SdbEdits.FrameCreepTable, r => !S(r, "IsUser").Equals("No", StringComparison.OrdinalIgnoreCase), r => Fill(r, "IsUser", "Yes"));
