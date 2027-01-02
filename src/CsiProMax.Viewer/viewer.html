@@ -36967,7 +36967,7 @@ async function etaLinks() {
   };
   const one = (n, copy) => {
     // A type the Engine does not read from the file yet is not shown as Linear with default values (2027-01-02).
-    if (n && /^TYPE\d/.test((pd.links.find(x => x.name === n) || {}).type || "")) { const t = `Link property ${n} is of a type the Engine does not read from the file yet. Its values are kept in the file as they are; change them in the program itself.`, on = [...document.querySelectorAll(".dlg")].pop(); if (on) formError(on, t); return hmSay(t, true); }
+    if (n && ((pd.links.find(x => x.name === n) || {}).type || "LINEAR").toUpperCase() in etaLinkFromEngine === false) { const t = `Link property ${n} is of a type the Engine does not read from the file yet. Its values are kept in the file as they are; change them in the program itself.`, on = [...document.querySelectorAll(".dlg")].pop(); if (on) formError(on, t); return hmSay(t, true); }
     const st = n ? load(n) : {type: "Linear", gen: {}, dofs: {}, lin: {}, acc: null}, was = n && !copy ? st.type : null, u = hmU(), G = st.gen;
     let k = 1; while (names.includes("Link" + k)) k++;
     const name0 = !n ? "Link" + k : copy ? n + " copy" : n;
