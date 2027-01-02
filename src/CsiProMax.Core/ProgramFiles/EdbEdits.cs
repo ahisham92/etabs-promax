@@ -490,7 +490,7 @@ public sealed partial class EdbEdits
         for (var k = 39; k <= 46; k++) g[k].Number = 0;
         frame.Field("One")!.Number = 0;
         frame.Field("Number")!.Number = 0;
-        var mesh = g[FAutoMesh].Items![11].Items?.ElementAtOrDefault(3)?.Items;
+        var mesh = g[FAutoMesh].Items?.ElementAtOrDefault(11)?.Items?.ElementAtOrDefault(3)?.Items; // ETABS 20.1 keeps a shorter record
         // A column copied from a model with no meshed record (29 of series 2, on 10-unlocked): ETABS's own new column kept
         // the auto mesh record of the column it is like, unchanged.
         // So does one whose place for it is empty: a file with design overwrites and no analysis (strips.EDB, 2026-12-31).
@@ -1589,6 +1589,8 @@ public sealed partial class EdbEdits
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number == type).ToList(),
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Items![20].Number == 0 && p.Field("Type")!.Number == LivePatternType).ToList(),
             patterns.Where(p => Is(p, "LoadPattern", 4) && p.Field("Type")!.Number is LivePatternType or 1).ToList(),
+            // A model whose dead and live cases were deleted: any other pattern that has its own (an ETABS 23.0 example, 2027-01-02).
+            patterns.Where(p => Is(p, "LoadPattern", 4) && !p.Field("Name")!.Text.StartsWith('~')).ToList(),
         ];
         var candidates = kinds.FirstOrDefault(k => k.Count > 0) ?? throw NoTemplate($"a load pattern of type {type}");
         var template = kinds.Select(k => Enumerable.Reverse(k).FirstOrDefault(p => CaseOf(p) is not null)).FirstOrDefault(p => p is not null)

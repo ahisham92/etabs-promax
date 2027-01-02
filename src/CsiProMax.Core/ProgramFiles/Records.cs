@@ -688,16 +688,18 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
     }
 
     /// <summary>The bytes of values read by <see cref="ReadSection"/>, written as the program writes them.</summary>
-    public static void Write(Value value, Stream output)
+    public static void Write(Value value, Stream output) => Write(value, output, null);
+
+    static void Write(Value value, Stream output, string? of)
     {
         if (value.Absent)
         {
             // Nothing is dropped silently: a value put where this version has no place for one is refused.
             if (value.Number != 0 || value.Class is not null || value.Items is { Count: > 0 } || value.Bytes.Any(b => b != 0))
-                throw new InvalidDataException($"This version's file has no place for {value.Name ?? value.Class ?? $"a value ({value.Kind}, {value.Number})"}; it was not written.");
+                throw new InvalidDataException($"This version's file has no place for {value.Name ?? value.Class ?? $"a value ({value.Kind}, {value.Number})"}{(of is null ? "" : " of " + of)}; it was not written.");
         }
         else WriteHere(value, output);
-        foreach (var v in value.After ?? []) Write(v, output);
+        foreach (var v in value.After ?? []) Write(v, output, of);
     }
 
     static void WriteHere(Value value, Stream output)
@@ -766,7 +768,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 var name = Encoding.UTF8.GetBytes(value.Class);
                 WriteLength(name.Length, output); output.Write(name);
                 BinaryPrimitives.WriteInt32LittleEndian(buffer, value.FileFormat ?? value.Format); output.Write(buffer[..4]);
-                foreach (var v in value.Items!) Write(v, output);
+                for (var i = 0; i < value.Items!.Count; i++) Write(value.Items[i], output, value.Items[i].Absent ? $"{value.Class} {value.Items[0].Text}, place {i}" : null);
                 return;
             case Kind.List or Kind.ListNoFlag or Kind.Table:
                 // A list without a flag has its count alone, 0 for none: one byte was written once its last item was deleted (2514's only steel frame, 2027-01-02).
