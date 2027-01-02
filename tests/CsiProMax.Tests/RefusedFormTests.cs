@@ -11,6 +11,7 @@ using CsiProMax.ProgramFiles;
 /// </summary>
 static class RefusedFormTests
 {
+    static string E2k(double x) => CsiProMax.E2k.E2kText.Number(x);
     static void Check(bool condition, string what) { if (!condition) throw new Exception(what); }
 
     static void On(string sample, Action<Func<OfflineEtabs>, Action<string, string>, Func<string, string, string>, Action<string>> body)
@@ -199,5 +200,78 @@ static class RefusedFormTests
             Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns[^1].Label}}@{{area.Story}}"],"opening":true}""");
             Save("and an opening once more");
         }));
+        // The menu sweep of block C (faults F106 to F121, 2027-01-02): each refused or lost at the save, or answered by nothing, before.
+        yield return ("menu sweep: ETABS floors cut on two stories, slope and wind loads, user mesh, insertion point, opening and spandrel save", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        {
+            var (top, under) = (link().Model.Stories[^1].Name, link().Model.Stories[^2].Name);
+            var slab = link().Model.ShellSections.First(s => s.Get("PROPTYPE") == "Slab").Name; var wall = link().Model.ShellSections.First(s => s.Get("PROPTYPE") == "Wall").Name;
+            string At(string story, double x) => link().Model.AreaAssigns.First(a => a.Story == story && link().Model.Areas.Find(o => o.Label == a.Label) is { Kind: AreaKind.Floor } o && o.PointNames.Min(n => link().Model.Point(n)!.X) == x).Label + "@" + story;
+            Do("add_slabs", $$"""{"outlines":[[[20000,0],[26000,0],[26000,5000],[20000,5000]]],"section":"{{slab}}","stories":["{{top}}","{{under}}"]}""");
+            Save("a floor on two stories");
+            const string halves = "[[[20000,0],[23000,0],[23000,5000],[20000,5000]],[[23000,0],[26000,0],[26000,5000],[23000,5000]]]";
+            foreach (var story in new[] { top, under })
+            {
+                Do("replace_floors", $$"""{"objects":["{{At(story, 20000)}}"],"outlines":{{halves}}}""");
+                Save("the floor divided at " + story);
+            }
+            Check(link().Model.AreaAssigns.Where(a => a.Story == top && a.Label != "F1").Select(a => a.Label).Order().SequenceEqual(link().Model.AreaAssigns.Where(a => a.Story == under).Select(a => a.Label).Order()), "the pieces over each other have one label, as the program's: " + string.Join(" ", link().Model.AreaAssigns.Select(a => a.Label + "@" + a.Story)));
+            foreach (var story in new[] { top, under })
+            {
+                Do("user_mesh", $$"""{"action":"merge","objects":["{{At(story, 20000)}}","{{At(story, 23000)}}"]}""");
+                Save("merged into a user mesh at " + story);
+            }
+            Do("user_mesh", $$"""{"action":"explode","objects":["{{At(top, 20000)}}"]}""");
+            Save("the user mesh exploded on one story");
+
+            var floor = At(top, 20000);
+            string Table(string name, string rows) => $$$"""{"objects":["{{{floor}}}"],"tables":{"{{{name}}}":[{{{rows}}}]}}""";
+            const string slope = "Area Load Assignments - Non-uniform", wind = "Area Load Assignments - Wind Pressure Coefficients", insertion = "Area Assignments - Insertion Point";
+            Do("assign_shell_data", Table(slope, """{"LoadPattern":"Dead","Dir":"Gravity","Restriction":"Use All Values","A":"0.000001","B":"0","C":"0","D":"0.002"},{"LoadPattern":"Live","Dir":"Global-X","Restriction":"Zero Negative Values","A":"0","B":"0.000001","C":"0","D":"0.003"}"""));
+            Save("two non-uniform loads");
+            Check(SurfaceLoads.Rows(link().Model, link().Model.AreaAssigns.First(a => a.Label + "@" + a.Story == floor))[slope].Count == 2, "the non-uniform loads read back as the form's rows");
+            Do("assign_shell_data", Table(slope, """{"LoadPattern":"Dead","Dir":"Gravity","Restriction":"Use All Values","A":"0","B":"0","C":"0","D":"0.004"}"""));
+            Save("one changed and one taken off");
+            Check(Fails("assign_shell_data", Table(wind, """{"LoadPattern":"Dead","Dir":"Windward","Cp":"0.8"}""")).Contains("not a wind load pattern"), "a wind pressure in Dead");
+            Do("add_load_pattern", """{"name":"CPM-W","type":"Wind","self_weight":0}""");
+            Do("assign_shell_data", Table(wind, """{"LoadPattern":"CPM-W","Dir":"Windward","Cp":"0.8"}"""));
+            Save("a wind pressure coefficient");
+            Do("assign_shell_data", Table(wind, ""));
+            Save("the wind pressure coefficient taken off");
+            Do("assign_shell_data", Table(insertion, """{"CardinalPt":"Middle","Transform":"No"}"""));
+            Save("a floor at its middle");
+            var z = E2k(link().Model.Elevation(link().Model.StoryIndex(top)));
+            Do("user_mesh", $$"""{"action":"convert","objects":["{{floor}}"],"meshes":[[[[20000,0,{{z}}],[21500,0,{{z}}],[21500,5000,{{z}}],[20000,5000,{{z}}]],[[21500,0,{{z}}],[23000,0,{{z}}],[23000,5000,{{z}}],[21500,5000,{{z}}]]]]}""");
+            Save("the analysis mesh made the user mesh of a floor the file has");
+
+            Do("add_slabs", $$"""{"outlines":[[[20500,500],[21000,500],[21000,1000],[20500,1000]]],"section":"{{slab}}","stories":["{{top}}"]}""");
+            Do("assign_shell_data", $$"""{"objects":["{{At(top, 20500)}}"],"opening":true}""");
+            Save("a slab made an opening before its first save");
+            Do("add_walls", $$"""{"lines":[[20000,0,23000,0]],"section":"{{wall}}","stories":["{{top}}"]}""");
+            Save("a wall");
+            var w = link().Model.AreaAssigns.First(a => link().Model.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Wall);
+            Do("assign_pier_spandrel_data", $$"""{"objects":["{{w.Label}}@{{w.Story}}"],"spandrel":"SPX"}""");
+            Do("define_table_rows", $$"""{"table":"Wall Spandrel Force Acceptance Criteria","name":"SPX","rows":[{"SpandName":"SPX","Story":"{{w.Story}}","Type":"Force","IOV2Force":"100","LSV2Force":"200","CPV2Force":"300"}]}""");
+            Save("a new spandrel label and its acceptance criteria together");
+        }));
+        yield return ("menu sweep: SAFE's slope load, quick area and a slab and its opening with a wall save", () => On(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), (link, Do, Fails, Save) =>
+        {
+            var m = link().Model; var at = m.AreaAssigns.First(a => m.Areas.Find(o => o.Label == a.Label)?.Kind == AreaKind.Floor); var slab = m.ShellSections[0].Name;
+            Do("assign_shell_data", $$$"""{"objects":["{{{at.Label}}}@{{{at.Story}}}"],"tables":{"Area Load Assignments - Non-uniform":[{"LoadPattern":"{{{m.LoadPatterns[0].Name}}}","Dir":"Gravity","Restriction":"Use All Values","A":"0.000001","B":"0","C":"0","D":"0.002"}]}}""");
+            Save("a non-uniform load");
+            var x = E2k(m.Points.Max(p => p.X) + 1000);
+            var x2 = E2k(m.Points.Max(p => p.X) + 1500);
+            Do("quick_area_around_point", $$"""{"at":[{{E2k(m.Points.Max(p => p.X) + 5000)}},0],"x":1000,"y":1000,"stories":["{{at.Story}}"],"section":"{{slab}}"}""");
+            HashSet<string> had = [.. link().Model.AreaAssigns.Select(a => a.Label)];
+            Do("add_slabs", $$"""{"outlines":[[[{{x}},0],[{{x2}},0],[{{x2}},500],[{{x}},500]]],"section":"{{slab}}","stories":["{{at.Story}}"]}""");
+            Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns.First(a => !had.Contains(a.Label)).Label}}@{{at.Story}}"],"opening":true}""");
+            Save("a slab drawn round a point and one made an opening");
+        }));
+        yield return ("menu sweep: the form pages of block C", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            Check(html.Contains("id=\"nDir\""), "the non-uniform form's direction list has its own name (two fields were nD)");
+            Check(html.Contains("o === \"c\" && bad(off)"), "No Joint Offsets asks for no offsets");
+            Check(html.Contains("y[1] === \"m:umesh\""), "SAFE's Import User Mesh is grey");
+        });
     }
 }

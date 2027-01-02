@@ -19483,7 +19483,7 @@ function safeDrawMenu() {
   // The Modeler's own check (Ahmed 2026-12-17) keeps braces off SAFE's menus, and no SAFE picture shows a brace item:
   // the beam/column submenu loses Quick Draw Braces and "Brace" in its names.
   const out = etnDrawMenu().filter(x => !x || !drop.has(x[1])).map(x => !x || !Array.isArray(x[1]) ? x
-    : [x[0].replace("/Brace", ""), x[1].filter(y => !y || y[1] !== "d:qbrace").map(y => !y ? y : [y[0].replace("/Brace", ""), ...y.slice(1)]), ...x.slice(2)]);
+    : [x[0].replace("/Brace", ""), x[1].filter(y => !y || y[1] !== "d:qbrace").map(y => !y ? y : y[1] === "m:umesh" ? [y[0], y[1], "", true] : [y[0].replace("/Brace", ""), ...y.slice(1)]), ...x.slice(2)]); // a user mesh is kept in ETABS's file only, as safeEditMenu's (2027-01-02)
   // Draw Tendons, Draw Slab Rebar and Draw Design Strips draw by clicks, with their Properties of Object (pictured).
   return drawByClicks(out).filter((x, i) => x || (i > 0 && out[i - 1] && i < out.length - 1));
 }
@@ -26614,7 +26614,7 @@ Object.assign(etaAssignForms, {
 // the .e2k has lines for (LINELOAD, AREALOAD) is written as one; temperature gradients, joint temperatures, non-uniform
 // shell loads, wind pressure coefficients and open structure wind go as rows of ETABS's own load tables. ----
 const etaDirs = [["Local-1", "1"], ["Local-2", "2"], ["Local-3", "3"], ["Global-X", "X"], ["Global-Y", "Y"], ["Gravity", "GRAV"], ["Global-X Proj", "XPROJ"], ["Global-Y Proj", "YPROJ"], ["Gravity Proj", "GRAVPROJ"]];
-const etaPatternRow = (defs, label, list) => `<fieldset style="padding:10px 14px"><div style="display:grid;grid-template-columns:1fr 220px;align-items:center"><span style="padding-left:20px">${label || "Load Pattern Name"}</span><select id="lP">${opts(list || defs.load_patterns.map(p => p.name), hm.pattern || (list || defs.load_patterns.map(p => p.name))[0])}</select></div></fieldset>`;
+const etaPatternRow = (defs, label, list) => `<fieldset style="padding:10px 14px"><div style="display:grid;grid-template-columns:1fr 220px;align-items:center"><span style="padding-left:20px">${label || "Load Pattern Name"}</span><select id="lP">${(names => opts(names, names.includes(hm.pattern) ? hm.pattern : names[0]))(list || defs.load_patterns.map(p => p.name))}</select></div></fieldset>`;
 const etaOptions = (word, legend, addOff) => `<fieldset style="align-self:start"><legend>${legend || "Options"}</legend><label class="${addOff ? "dis" : ""}"><input type="radio" name="lO" value="add" ${addOff ? "disabled" : ""}> Add to Existing ${word}</label><label><input type="radio" name="lO" value="replace" checked> Replace Existing ${word}</label><label><input type="radio" name="lO" value="delete"> Delete Existing ${word}</label></fieldset>`;
 const etaLen = name => { const id = [...sel].find(i => (objOf(i) || {}).name === name), o = id && objOf(id); return o && o.a ? Math.hypot(o.b[0] - o.a[0], o.b[1] - o.a[1], o.b[2] - o.a[2]) : 0; };
 async function etaLoadCall(args) { const j = await hmRun("assign_object_loads", args, true); if (!j.ok) hmSay(j.error, true); return j.ok; }
@@ -26794,7 +26794,7 @@ async function etaShellNonUniform() {
   if (!defs.load_patterns.length) return hmSay("Define a load pattern first (Define > Load Patterns).", true);
   const restr = ["Use All Values", "Zero Negative Values", "Zero Positive Values"];
   const d = dialog("Shell Load Assignment -  Non-uniform", `${etaCss}<div class="etaF">${etaPatternRow(defs)}
-    <div style="display:grid;grid-template-columns:1fr 190px;gap:0 10px"><div><fieldset style="padding:10px"><div style="display:grid;grid-template-columns:90px 1fr;align-items:center"><span>Direction</span><select id="nD">${opts(etaDirs.map(x => x[0]), "Gravity")}</select></div></fieldset>
+    <div style="display:grid;grid-template-columns:1fr 190px;gap:0 10px"><div><fieldset style="padding:10px"><div style="display:grid;grid-template-columns:90px 1fr;align-items:center"><span>Direction</span><select id="nDir">${opts(etaDirs.map(x => x[0]), "Gravity")}</select></div></fieldset>
       <fieldset><legend>Non-uniform Load</legend><div style="margin:0 6px 6px">Load at Point(x,y,z) = Ax + By + Cz + D<br>x, y and z are in the Global coordinate system</div>
       <div style="display:grid;grid-template-columns:40px 110px 1fr;gap:6px;align-items:center">${["A", "B", "C", "D"].map(k => `<span>${k}</span><input id="n${k}" value="0"><span>${k === "D" ? `${u.f}/${u.l}²` : `${u.f}/${u.l}³`}</span>`).join("")}</div></fieldset></div>
     <div><fieldset><legend>Restrictions</legend>${restr.map((r, i) => `<label><input type="radio" name="nR" value="${r}" ${i ? "" : "checked"}> ${r}</label>`).join("")}</fieldset>${etaOptions("Loads")}</div></div></div>`,
@@ -26806,7 +26806,7 @@ async function etaShellNonUniform() {
       return sapSetEach("assign_shell_data", n, o => {
         const all = (got.by[o] || {})[T] || [], rows = all.filter(r => r.LoadPattern !== pat), had = all.find(r => r.LoadPattern === pat);
         if (how === "delete") return {[T]: rows};
-        const add = how === "add" && had, row = {LoadPattern: pat, Dir: q(d, "#nD").value, Restriction: q(d, "[name=nR]:checked").value};
+        const add = how === "add" && had, row = {LoadPattern: pat, Dir: q(d, "#nDir").value, Restriction: q(d, "[name=nR]:checked").value};
         for (const k of ["A", "B", "C", "D"]) row[k] = String(+(v[k] + (add ? +had[k] || 0 : 0)).toPrecision(12));
         return {[T]: Object.values(v).some(x => x) || add ? [...rows, row] : rows};
       });
@@ -27932,12 +27932,13 @@ async function etaShellInsertion() {
       const o = q(d, "[name=ipO]:checked").value, cp = q(d, "#ipC").value, tr = q(d, "#ipT").checked ? "No" : "Yes", sys = q(d, "#ipS").value;
       if (o === "p") { keep(); touched.add(cur); }
       const off = [1, 2, 3].map(i => q(d, "#ipX" + i).value.trim()), bad = a => a.some(v => v === "" || !isFinite(+v));
-      if (o === "p" ? [...touched].some(i => bad(pv[i])) : bad(off)) { formError(d, "Each joint offset is a number."); return false; }
+      // With No Joint Offsets the three boxes are empty, as the program shows them: that is no fault (a floor's cardinal point alone could not be changed, 2027-01-02).
+      if (o === "p" ? [...touched].some(i => bad(pv[i])) : o === "c" && bad(off)) { formError(d, "Each joint offset is a number."); return false; }
       const at = i => o === "p" ? pv[i] : off;
       const p = o === "n" ? null : await sapObjRows(n);
       return sapSetEach("assign_shell_data", n, name => {
         const base = {CardinalPt: cp, Transform: tr};
-        if (o === "n") return {[T]: cp === "Middle" && tr === "No" ? [] : [base]};
+        if (o === "n") return {[T]: [base]}; // the point is always said: a floor left without one is at its Top, not at Middle
         const cs = etaCorners(name), rows = new Map((((p.by[name] || {})[T]) || []).filter(r => r.PointNumber).map(r => [String(r.PointNumber), {...r, ...base}]));
         cs.forEach((lab, i) => { if (o === "c" ? etaPickedJoint(lab) : touched.has(i)) rows.set(String(i + 1), {...base, CoordSys: sys, PointNumber: String(i + 1), PointLabel: lab, Offset1: String(s.in(+at(i)[0])), Offset2: String(s.in(+at(i)[1])), Offset3: String(s.in(+at(i)[2]))}); });
         return {[T]: rows.size ? [...rows.values()] : [base]};
@@ -56007,7 +56008,7 @@ const draw3dKinds = ["joint", "column", "beam", "wall", "brace", "floor", "rect"
 // (qdGrid, by click or window); Quick Draw Columns, Secondary Beams and Walls, and Draw Walls stay in a plan
 // view, as their names in the menu say. Joints are drawn here too.
 const elevKinds = ["joint", "beam", "brace", "floor", "rect", "qbeam", "qfloor", "qbrace"];
-const elevDraws = p => !!p && p.mode === "elev" && !!p.line && !p.line.devel && program === "etabs";
+const elevDraws = p => !!p && p.mode === "elev" && !!p.line && !p.line.devel && program !== "sap2000"; // SAFE's Draw menu says "(Plan, Elev, 3D)" too: its clicks in an elevation did nothing (2027-01-02)
 function elevPlane(p) { const l = p.line, x = l.dir === "X"; return {name: "Elevation " + l.label, normal: x ? [1, 0, 0] : [0, 1, 0], points: [x ? [l.at, 0, 0] : [0, l.at, 0]]}; }
 function elevSnap(p, x, y) { return snapCycled(p, x, y, () => elevFind(p, x, y)); }
 function elevFind(p, x, y) {
@@ -56750,7 +56751,11 @@ function edxHint(p) {
 function edxPoint(p, x, y) {
   if (drawCtl.typed) return {q: drawCtl.typed};
   if (p.mode === "plan") { const s = ctlPoint(snapAt(p, x, y)); return {q: [s.q[0], s.q[1], elevationOf(p.story) ?? 0], plan: true, what: s.what}; }
-  if (elevDraws(p)) return elevSnap(p, x, y);
+  if (elevDraws(p)) {
+    const s = elevSnap(p, x, y); if (s || drawKind() !== "wopen") return s;
+    // A corner of a wall opening is rarely a joint or a grid crossing: away from them it is the point clicked on the wall (2027-01-02).
+    const g = elevGrid(p), raw = p.M.back(x, y); return {q: g.at(Math.round(raw[g.ax] * 1000) / 1000, Math.round(raw[2] * 1000) / 1000), what: ""};
+  }
   if (p.mode === "3d") return snap3d(p, x, y);
   return null;
 }

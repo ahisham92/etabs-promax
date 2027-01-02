@@ -2371,7 +2371,7 @@ public sealed partial class EdbEdits
     const int STemperatureLoads = 82;
 
     /// <summary>The lists of loads in an area's record: uniform, non-uniform, temperature, and the wind pressure coefficients (DIA, 2026-12-31).</summary>
-    static readonly int[] ShellLoadLists = [SUniformLoads, SNonUniformLoads, STemperatureLoads, 83];
+    static readonly int[] ShellLoadLists = [SUniformLoads, SNonUniformLoads, STemperatureLoads, SWindPressures];
 
     /// <summary>Adds a pier label (163 of series 3: P2 after P1), a copy of the last with its own name.</summary>
     public void AddPierLabel(string name)
@@ -2645,23 +2645,61 @@ public sealed partial class EdbEdits
 
     /// <summary>Adds a non-uniform gravity load on an area, value = A x + B y + C z + D in the file's units, negative
     /// values set to zero (128 of series 3: slab 1 in Live, B 0.5 kN/m2 per m and D 1 kN/m2, kept as 5E-07 and 0.001).
-    /// Only one on an area that had none is proven.</summary>
-    public void AddAreaNonUniformLoad(string area, string pattern, double a, double b, double c, double d)
+    /// Another direction takes the number an area's uniform load has for it; restriction 0 all values, 1 negative ones zero (both in the program's
+    /// files), 2 positive ones zero by the form's order.</summary>
+    public void AddAreaNonUniformLoad(string area, string pattern, double a, double b, double c, double d, long dir = 6, long restriction = 1)
     {
         var record = FindArea(area);
-        var loads = record.Items![SNonUniformLoads];
+        var loads = record.Items![ShellField(record, SNonUniformLoads)];
         if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of non-uniform loads");
-        if (loads.Items?.Count > 0) throw Refused($"a second non-uniform load on area {area}; the series added one to an area with none");
         var load = Blank("ShellNonUniformLoad", 2);
         load.Items![0].Number = 1;
         load.Field("LoadPattern")!.Number = PatternIndex(pattern);
         SetDouble(load.Field("A")!, a); SetDouble(load.Field("B")!, b); SetDouble(load.Field("C")!, c); SetDouble(load.Field("D")!, d);
-        load.Field("Dir")!.Number = 6;
-        load.Field("Restriction")!.Number = 1;
+        load.Field("Dir")!.Number = dir;
+        load.Field("Restriction")!.Number = restriction;
         SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
-        loads.Items = [load];
+        (loads.Items ??= []).Add(load);
         Changed();
     }
+
+    /// <summary>Takes an area's non-uniform load off.</summary>
+    public void RemoveAreaNonUniformLoad(string area, string pattern, double[] v, long dir, long restriction)
+    {
+        var record = FindArea(area);
+        var p = PatternIndex(pattern);
+        RemoveLoad(record.Items![ShellField(record, SNonUniformLoads)], $"area {area}'s non-uniform load in {pattern}",
+            l => l.Class == "ShellNonUniformLoad" && l.Field("LoadPattern")!.Number == p && (l.Field("Dir")!.Number == dir || dir == 6 && l.Field("Dir")!.Number == 10) && l.Field("Restriction")!.Number == restriction
+                 && Same(l.Field("A")!.Double, v[0]) && Same(l.Field("B")!.Double, v[1]) && Same(l.Field("C")!.Double, v[2]) && Same(l.Field("D")!.Double, v[3]));
+    }
+
+    /// <summary>A shell's wind pressure coefficient in a wind pattern (Assign > Shell Loads > Wind Pressure Coefficient), the record as ETABS's own
+    /// of W1 in DIA (2026-12-31). The list of what the wind gives each corner is the program's to fill at its run.</summary>
+    public void AddAreaWindPressure(string area, string pattern, double cp, bool windward)
+    {
+        var record = FindArea(area);
+        var loads = record.Items![ShellField(record, SWindPressures)];
+        if (loads.Kind is not (Kind.List or Kind.ListNoFlag)) throw NoTemplate("an area's list of wind pressure coefficients");
+        var load = Blank("ShellWindPressureLoad", 1);
+        load.Items![0].Number = 1;
+        load.Field("LoadPattern")!.Number = PatternIndex(pattern);
+        SetDouble(load.Field("Cp")!, cp);
+        load.Field("Windward")!.Number = windward ? 1 : 2;
+        SetText(load.Field("Guid")!, Guid.NewGuid().ToString("D"));
+        (loads.Items ??= []).Add(load);
+        Changed();
+    }
+
+    /// <summary>Takes a shell's wind pressure coefficient off.</summary>
+    public void RemoveAreaWindPressure(string area, string pattern, double cp, bool windward)
+    {
+        var record = FindArea(area);
+        var p = PatternIndex(pattern);
+        RemoveLoad(record.Items![ShellField(record, SWindPressures)], $"area {area}'s wind pressure coefficient in {pattern}",
+            l => l.Class == "ShellWindPressureLoad" && l.Field("LoadPattern")!.Number == p && l.Field("Windward")!.Number == (windward ? 1 : 2) && Same(l.Field("Cp")!.Double, cp));
+    }
+
+    const int SWindPressures = 83;
 
     const int SNonUniformLoads = 81;
 

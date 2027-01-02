@@ -1342,7 +1342,7 @@ public static partial class EdbSave
         + @"|^group .+: colour "
         // An assignment or load an object has, given another value (EdbSave.AssignWords.cs and EdbEdits.AssignChanges.cs, 2026-12-23):
         // ETABS's own places of the same fields in SAFE's frame, area and joint records, read back after the write.
-        + @"|^frame .+: (nonprismatic parameters |auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
+        + @"|^frame .+: (nonprismatic parameters |auto mesh |floor mesh |column splice |rebar ratio for creep |output stations every |(UNIFF|TRAPF|UNIFM|TRAPM) [XY] in )|^area .+: (local axis angle |insertion point |non-uniform load |material overwrite |floor mesh |wall mesh |rebar ratio for creep |[^ ]+ in direction )"
         // Shell uniform load sets, grid systems with their place, and reference points and planes: SAFE's own forms have each
         // (Ehab's SAFE 20.1 pictures), and its records are ETABS's class and format (every-button run, Ahmed 2026-12-30).
         + @"|^(add )?shell uniform load set |^area .+: load set |^add (a |cartesian |cylindrical )?grid system |^grid system .+: (origin |stories )|^delete grid system |^(add|delete) (reference (plane|point)|general grid line) "
@@ -2387,7 +2387,8 @@ public static partial class EdbSave
             }
             // Any other opening (O01 to O08 of refused-5, 2027-01-01): three corners or five, clockwise, on joints the file has, or upright
             // over a story's level: an area with no section, drawn as one is, and then marked an opening.
-            var hole = SlabDefs.IsOpening(a) && (area is null or { Kind: AreaKind.Null });
+            // So is a slab or wall drawn and made an opening before the first save: the Engine keeps its kind, and it was written as a slab (2027-01-02).
+            var hole = SlabDefs.IsOpening(a);
             // SAFE's, which has no save of an area without a section: drawn as a slab or wall is, and turned into an opening where it
             // stands, the step ETABS's FS17 and AS1b's W7 show (not proven in SAFE, Ahmed 2027-01-01).
             var safeHole = hole && (names.Safe20 || names.Safe227) ? now.ShellSections.FirstOrDefault()?.Name ?? "" : null;
@@ -2633,8 +2634,10 @@ public static partial class EdbSave
             // An opening made a floor or wall again: an area with no section on the same bay, given its section below if it has one.
             var closed = SlabDefs.IsOpening(old) && !SlabDefs.IsOpening(a);
             if (closed) Do($"{label}: no opening any more", e => e.OpeningToNullArea(unique));
-            if (a.Section != old.Section && a.Section is { Length: > 0 } section && !(closed && section == "None")) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
-            if (a.Diaphragm != old.Diaphragm)
+            // An opening has no property and no diaphragm in the file; the Engine keeps the ones of the slab it was made from (2027-01-02).
+            var stillOpen = SlabDefs.IsOpening(old) && SlabDefs.IsOpening(a);
+            if (!stillOpen && a.Section != old.Section && a.Section is { Length: > 0 } section && !(closed && section == "None")) Do($"{label}: property {section}", e => e.SetAreaProperty(unique, section));
+            if (!stillOpen && a.Diaphragm != old.Diaphragm)
             {
                 if (a.Diaphragm is { Length: > 0 } d) Late($"{label}: diaphragm {d}", e => e.SetAreaDiaphragm(unique, d));
                 else Do($"{label}: no diaphragm", e => e.NoAreaDiaphragm(unique));
@@ -2777,6 +2780,10 @@ public static partial class EdbSave
                 }
                 if (kind == "area" && type == "UNIFF" && dir != "GRAV" && DirectionCode(dir) is { } side && Number(l.Tokens, "FVAL") is { } pressure && l.Tokens.Count == 8)
                     Do($"{label}: {N(pressure)} in direction {dir} in {pattern}", e => e.AddAreaUniformLoad(U(), pattern, side, pressure));
+                else if (kind == "area" && type == "NONUNIF" && Slope(l) is { } slope)
+                    Do($"{label}: non-uniform load {dir} in {pattern}", e => e.AddAreaNonUniformLoad(U(), pattern, slope.V[0], slope.V[1], slope.V[2], slope.V[3], slope.Dir, slope.Restriction));
+                else if (kind == "area" && type == "WINDPRESS" && now.Target != "safe" && Number(l.Tokens, "CP") is { } cp)
+                    Do($"{label}: wind pressure coefficient {N(cp)} in {pattern}", e => e.AddAreaWindPressure(U(), pattern, cp, E2kText.Value(l.Tokens, "WINDWARD") != "NO"));
                 else if (type == "UNIFF" && dir == "GRAV" && Number(l.Tokens, "FVAL") is { } v && l.Tokens.Count == 8)
                 {
                     if (kind == "frame") Do($"{label}: {N(v)} in {pattern}", e => e.AddFrameDistributedLoad(U(), pattern, v));
@@ -2823,6 +2830,8 @@ public static partial class EdbSave
         }
         // A load's direction as the file numbers it: local 1 to 3, global X and Y, gravity, then the projected three (AS1a).
         static long? DirectionCode(string? dir) => dir switch { "1" => 1, "2" => 2, "3" => 3, "X" => 4, "Y" => 5, "GRAV" => 6, "XPROJ" => 7, "YPROJ" => 8, "GRAVPROJ" => 9, _ => null };
+        static (double[] V, long Dir, long Restriction)? Slope(ObjectLoad l) => DirectionCode(E2kText.Value(l.Tokens, "DIR")) is { } code && new[] { "A", "B", "C", "D" }.Select(k => Number(l.Tokens, k)).ToList() is var v && v.TrueForAll(x => x is not null)
+            && (E2kText.Value(l.Tokens, "RESTRICTION") switch { "All" or null => 0, "Zero Negative" => 1, "Zero Positive" or "Restriction2" => 2, _ => -1 }) is var r and >= 0 ? ([.. v.Select(x => x!.Value)], code, r) : null;
         static string Key(ObjectLoad l) => l.Object + "|" + l.Story + "|" + string.Join(" ", l.Tokens);
         // The step that takes one of the file's loads off its object, read back from the tokens the reader gave it; null
         // for a kind the writer does not take off (it stays refused by name below).
@@ -2831,6 +2840,8 @@ public static partial class EdbSave
             var (type, dir, pattern) = (E2kText.Value(l.Tokens, "TYPE"), E2kText.Value(l.Tokens, "DIR"), l.Pattern);
             if (type == "TEMP" && Number(l.Tokens, "T") is { } t && (l.Tokens.Count == 6 || SafeTemperature(l) is not null))
                 return kind == "frame" ? e => e.RemoveFrameTemperatureLoad(holder, pattern, t, SafeTemperature(l)) : e => e.RemoveAreaTemperatureLoad(holder, pattern, t, SafeTemperature(l));
+            if (kind == "area" && type == "WINDPRESS" && Number(l.Tokens, "CP") is { } cp) return e => e.RemoveAreaWindPressure(holder, pattern, cp, E2kText.Value(l.Tokens, "WINDWARD") != "NO");
+            if (kind == "area" && type == "NONUNIF" && Slope(l) is { } slope) return e => e.RemoveAreaNonUniformLoad(holder, pattern, slope.V, slope.Dir, slope.Restriction);
             if (DirectionCode(dir) is not { } c) return null;
             if (kind == "area") return type == "UNIFF" && Number(l.Tokens, "FVAL") is { } fv && l.Tokens.Count == 8 ? e => e.RemoveAreaUniformLoad(holder, pattern, c, fv) : null;
             if (type is "UNIFF" or "UNIFM" or "TRAPF" or "TRAPM")
@@ -3589,7 +3600,7 @@ public static partial class EdbSave
         FiberHingePlan(was, now, Do);
         UserHingePlan(was, now, Do);
         DesignPrefPlan(was, now, Do);
-        AcceptancePlan(was, now, Do);
+        AcceptancePlan(was, now, Late); // after the labels: a spandrel just given to a wall has its section only then (2027-01-02)
         TargetPlan(was, now, Do);
         ColumnBarPlan(was, now, names, Do); // a concrete column's bar sizes by name (EdbSave.ColumnBars.cs)
 

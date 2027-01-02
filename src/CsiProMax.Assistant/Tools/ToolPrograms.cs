@@ -130,7 +130,7 @@ public static class ToolPrograms
         ["edit_links"] = new([Etabs], "link objects", new Dictionary<string, string> { [Sap] = "draw SAP2000 links with draw_sap_object (kind link, with a link property from define_link) and change them with assign_sap_object_data or reverse_objects (kind link)" }),
         ["define_link"] = new([Etabs, Sap], "link properties"),
         ["add_braces"] = new([Etabs, Sap], "braces", new Dictionary<string, string> { [Safe] = "its frames are beams and columns (add_beams, add_columns)" }),
-        ["quick_area_around_point"] = new([Etabs, Sap], "Quick Draw Area around a point", new Dictionary<string, string> { [Safe] = "draw the slab by its corners (add_slabs)" }),
+        ["quick_area_around_point"] = new([Etabs, Sap, Safe], "Quick Draw Area around a point"),
         ["set_lateral_load"] = new([Etabs, Sap], "automatic seismic or wind loads"),
         ["frame_section_to_sd"] = new([Etabs, Sap], "Section Designer sections"),
         // ETABS's and SAFE's own slab objects: design strips, punching overwrites, slab line releases, slab openings and

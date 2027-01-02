@@ -599,7 +599,7 @@ public static class PropertyTools
                     var words = ModelEdit.AreaAssignDefaults(AreaKind.Null);
                     for (var k = 0; k < words.Count; k += 2) if (PropertyDefs.Value(x.Extra, words[k]) is null) PropertyDefs.Put(x.Extra, words[k], words[k + 1]);
                 }
-                if (tables is not null) AssignTables.Set(x, tables);
+                if (tables is not null) { AssignTables.Set(x, tables); if (m.Target is "" or "etabs" or "safe") SurfaceLoads.Take(m, x, tables.Keys); }
                 if (unique is not null) x.UniqueName = unique;
             }
             return (JsonNode)new JsonObject { ["assigned"] = objects.Count };
@@ -1273,6 +1273,13 @@ public static class PropertyTools
         return new(words.Select(w => KeyValuePair.Create(w.Key, (JsonNode?)w.Value)));
     }
 
+    // The rows an area's loads make, beside those of its assignments.
+    private static JsonNode WithLoads(Dictionary<string, List<Dictionary<string, string>>> loads, JsonNode tables)
+    {
+        foreach (var (table, rows) in loads) tables[table] = JsonSerializer.SerializeToNode(rows);
+        return tables;
+    }
+
     private static JsonNode TablesOf(Assign a) => JsonSerializer.SerializeToNode(AssignTables.Shown(a)) ?? new JsonObject();
 
     private static JsonObject Numbers_(Dictionary<string, double> d) => new(d.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
@@ -1473,7 +1480,7 @@ public static class PropertyTools
                         ["diaphragm"] = ar.Diaphragm ?? "", ["opening"] = PropertyDefs.Value(ar.Extra, "OPENING") is { } op && op.Trim('"').Equals("Yes", StringComparison.OrdinalIgnoreCase),
                         ["angle"] = Num(PropertyDefs.Value(ar.Extra, "ANG")), ["mesh"] = PropertyDefs.Value(ar.Extra, "OBJMESHTYPE")?.Trim('"') ?? "",
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
-                        ["tables"] = TablesOf(ar),
+                        ["tables"] = m.Target is "" or "etabs" or "safe" ? WithLoads(SurfaceLoads.Rows(m, ar), TablesOf(ar)) : TablesOf(ar),
                     }, EdbObjectIds.Kind.Shell, label, story, ar));
                 else if (kind is "" or "joint" && m.PointOn(label, story) is { } p)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));

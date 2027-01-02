@@ -407,14 +407,17 @@ public sealed partial class EdbEdits
         // CPM-S1 along x).
         double dx = fb[JX].Double - fa[JX].Double, dy = fb[JY].Double - fa[JY].Double;
         double Along(Value x) { var sg = x.Items![5].Items![0].Items!; double ex = sg[2].Double - sg[0].Double, ey = sg[3].Double - sg[1].Double; return Math.Abs(ex * dx + ey * dy) / (Math.Sqrt(ex * ex + ey * ey) * Math.Sqrt(dx * dx + dy * dy) + 1e-30); }
-        // (a new model's file has none left: the one it started from has)
-        var like = strips.Concat(ShapesList(ObjectsSection, StripList)).Where(x => Is(x, "S_PTStressCheckData", 2) && x.Items![5].Items is { Count: 1 } && x.Items[6].Items is { Count: 2 }).OrderByDescending(Along).FirstOrDefault()
+        // (a new model's file has none left: the one it started from has; a file whose strips all have more segments gives one of
+        // them, with the segments too many left out, 2027-01-02)
+        var like = strips.Concat(ShapesList(ObjectsSection, StripList)).Where(x => Is(x, "S_PTStressCheckData", 2) && x.Items![5].Items is { Count: >= 1 } && x.Items[6].Items is { Count: >= 2 }).OrderBy(x => x.Items![5].Items!.Count > 1).ThenByDescending(Along).FirstOrDefault()
             ?? throw NoTemplate("a strip of one segment in SAFE 20.1's own file");
         var strip = Fresh(like);
         var f = strip.Items!;
         SetText(f[0], name);
         while (f[6].Items!.Count < through.Count) f[6].Items!.Add(new Value { Kind = f[6].Items![0].Kind });
         while (f[5].Items!.Count < widths.Count) f[5].Items!.Add(Fresh(like.Items![5].Items![0]));
+        if (f[6].Items!.Count > through.Count) f[6].Items!.RemoveRange(through.Count, f[6].Items!.Count - through.Count);
+        if (f[5].Items!.Count > widths.Count) f[5].Items!.RemoveRange(widths.Count, f[5].Items!.Count - widths.Count);
         f[4].Number = widths.Count;
         for (var k = 0; k < through.Count; k++) f[6].Items![k].Number = joints.IndexOf(through[k]) + 1;
         SetDouble(f[13], StripSegments(strip, f[5].Items!, through, widths, joints, like));
