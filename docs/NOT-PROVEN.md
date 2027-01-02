@@ -15,6 +15,17 @@ Ahmed 2026-12-31: the Engine works the curve out itself, "Yes, once it equals ET
 | ETABS takes half a step at a point in the middle where its search fails (one point in C7, C9 and C10, two in C10); the Engine takes the whole step, a point of the same curve | The same tables | Nothing asked |
 | A steel shape other than the I in the concrete, and the strand or the parabola as a material's curve: the form says it is not compared. A channel, tee, angle, tube, pipe or arc is taken as its plates, each as the I's are, and the concrete inside a tube or pipe counts (2027-01-01, from knowledge). (Proven 2027-01-01, C7, C9, C10: a steel I in the concrete, a user curve, Park's rebar; a section without bars has no curve, C8) | The rules of the steel I | One table with a steel tube or channel |
 
+## ETABS: Modify Undeformed Geometry and a wall hinge's own bars
+
+Joints, columns and beams are as ETABS 23.2 saves them (forms-054 MG0 to MG3), and a wall's bars as in WH0 to WH4, 2027-01-02.
+
+| What | Built from | What would prove it |
+| --- | --- | --- |
+| Modify Undeformed Geometry with openings, curved beams, areas moved up or down and walls leaning out of their plane (a floor in plan, a wall along itself and a link are ETABS's own, UG1) | The same rules as for the floor, the wall and the link; a model of 139 areas and 3 links changed and put back has its own numbers again | The form's OK on a model with an opening and a wall across the movement, saved |
+| Where a joint gets a plan point of its own (0.1 mm) and a column counts as sloping (1 mm); ETABS did neither at 0.045 mm and 0.6 mm, both at 0.37 mm and 1.5 mm. Largest displacement along Y or Z alone (X is ETABS's own, UG1); original geometry put back after a mode shape | The saves on either side; the form's order | The same form with those values |
+| A wall hinge's specified bars: with a clear cover other than the form's 40 mm the bending bars go in by it too (ETABS's WH2 left them at 40); a spandrel's middle zone and lower ties at the form's own 300 and 150 mm, and its bottom bars with the area of their own size (ETABS's WH5 has 490.9 mm2, that of a 25, beside a 26) | WH2 and WH5 | The form opened again in ETABS after another cover, and another bar size |
+| A spandrel's top and bottom bars in the .e2k: ETABS writes the spacing it worked out under the cover's word, so the same number is written and the cover found back from it | WH5's .e2k | ETABS importing its own .e2k of WH5: which cover its form shows |
+
 ## ETABS 24: nothing here has run in ETABS 24 yet
 
 Ahmed 2026-12-31: "I don't have etabs 24 but supposedly he already have its code act accordingly please". Built from what Yousef saw in ETABS 24.0.0 and
@@ -242,17 +253,16 @@ A material made temperature dependent, or given other temperatures, is written a
 
 ## SAP2000 20 to 26.2's own files (.SDB), saved in the version they have (2027-01-02)
 
-Every drawing and edit of the sweep saves and is read back equal in files of 20.1, 21.1, 22.1, 23.3 and 26.0. SAP2000 26.3 has opened small ones of 20.1, 21.1 and 22.1.
-Not seen yet:
+Proven in SAP2000 26.3 (2027-01-02): a whole building with hinges, a solid, links, areas and a constraint opens in every version held (17, from 20.1 to 26.2), and all 172
+drawings and edits of the sweep open in 20.1, whose text export equals what was drawn. In the other versions the 172 were only read back here (21.1, 22.1, 23.3, 24.3, 25.1, 26.0).
+No SAP2000 older than 26.3 has opened one. Not seen yet:
 
-- Hinges. A hinge property is written as the six of one 20.1 file; taken to be the same in 21 to 25.0, as no file of those with a hinge is there. Which of the last three
-  numbers is the frame's place is not known, as that file's hinges are all on frame 1.
-- An area new in a file of 26.0 has the concrete shell design settings the 65 areas of one file have.
+- Which of the last three numbers of an older hinge property is the frame's place, as the one 20.1 file's hinges are all on frame 1.
+- A concrete beam's automatic hinge drawn in an older file with "save fibre response" No is read as Yes by SAP2000: the older hinge has no place for it that we know.
 - A steel, concrete, aluminum or cold formed frame new in an older file has the start of 26.3's design overwrites. Equal byte for byte for steel in 25.2; for
   concrete before 24 the two whole numbers at byte 112 are left out.
 - An extruded solid has no edge constraint in a version whose solids have no place for one.
 - SAP2000 20.0, 20.2, 21.0.2, 22.0, 23.0.2 and 23.0.4: no file of them was there; written by the nearest version's rules.
-- S_HingeProp and S_FrameHingeResult are taken to have changed in 25.1, with the hinge itself.
 - A new Dead pattern's limit state choice, and the 0 of a field whose meaning isn't known.
 
 ## SAFE 20.1's own file (.FDB)
@@ -1065,6 +1075,11 @@ Not had, and shown as "-": the capacities in the interactive steel form (tension
 call and not in the model it saves after the design (looked through record by record, 2027-01-02: it holds the ratios, the forces and the equation's name). They would have to be worked out by every steel code's rules.
 The course of a ratio along the member, and the blue points of the combinations' forces in the interaction window, are not in them either.
 
+The displays and windows made from the pictures of 2 January 2027 (composite beams, joists, connections, composite columns and walls) show what ETABS's tables hold. Not in them, so said or shown as "-":
+Pier D/C Ratios of a pier that was designed, Pier Edge/Boundary Zones Widths when the table leaves them empty, a connection's plate, weld and bolts and its single checks, a pier's flexural combination, its moments and
+its shear strength, a spandrel's shear strength, and the combinations of a composite column other than the governing one. ETABS's tables round a pier's shear bars: the picture has 625.00 where the table's 0.63 gives 630.00.
+The names of the boxes' values in the titles of Yield Stress and End Reactions, and the titles of Identify Failure for composite columns, are written from the others' pattern: no picture has them.
+
 Built, not seen in a Run yet (2027-01-02):
 - Every combination of a concrete column after a Run with ETABS (F92).
 - The Interaction button (F104): read from the run copy ETABS saved after its design, all ten points the picture shows are equal to its own window. Seen for one section with its bars worked out (ACI 318-19);
@@ -1083,4 +1098,11 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - Pipes and Plates: the components beside Straight Pipe, and Close Ends, are built from the sizes in their forms. The surfaces and their free edges are checked here; the way SAP2000 divides each one into areas was not compared.
 - Underground Concrete's Riser added to an open model equals SAP2000 26.3's own save (S9ug) in joints, areas and loads. In that save the self weight pattern SELF stands in DEAD's place; the Engine keeps the model's own DEAD beside it. The other types added to a model, and any type placed away from the origin in a new model, were not compared.
 - Edit Grid: a line that is moved takes the joints on it along, and joints between two lines move in proportion. SAP2000's own rule for the joints between the lines was not seen.
-- The "+" beside a section list defines one of the plain shapes by its sizes. In a new model of Solid Models the "+" still says it isn't in the Engine.
+- The "+" beside a section list defines one of the plain shapes by its sizes. Solid Models' "+" gives SAP2000's Solid Property Data, and a material by the "+" in it.
+
+## SAP2000's displays pictured on 2027-01-02
+
+- **Aluminum and cold-formed details sheets** (AA 2015, AISI-16) have SAP2000's blocks in its order down to where the pictures end. What lies under that, and the forms of other codes, was not seen. Values in none of SAP2000's tables (buckling constants, brace places, net lengths) show "-".
+- **Flex. Details and Shear Details of a concrete column**: the design forces and capacities are in none of its tables and show "-".
+- **Links' force diagrams**: one even force is written once, at the J end, as pictured; values that differ along the link and envelopes were not pictured.
+- **Show Paths and Show Influence Lines** need a model with moving loads: Show Paths stays grey and the influence lines' own form is not built.

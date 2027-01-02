@@ -209,6 +209,11 @@ public static partial class ModelUnits
                 if (double.TryParse(system.Extra[i], NumberStyles.Float, Inv, out var v)) system.Extra[i] = Text(v * K(Dim.Len));
         }
         foreach (var p in m.Points) { p.X = S(p.X, Dim.Len); p.Y = S(p.Y, Dim.Len); p.Below = S(p.Below, Dim.Len); }
+        if (m.Undeformed is { } moved)
+        {
+            moved.Largest = S(moved.Largest, Dim.Len);
+            foreach (var j in moved.Joints) (j.Original, j.Now) = ([.. j.Original.Select(v => S(v, Dim.Len))], [.. j.Now.Select(v => S(v, Dim.Len))]);
+        }
         foreach (var w in m.WorkPlanes ?? []) w.Points = w.Points.Select(p => p.Select(v => S(v, Dim.Len)).ToArray()).ToList();
         // ETABS's other objects: curves, user meshes, reference points and planes, dimension lines, developed elevations.
         double[] L(double[] p) => p.Select(v => S(v, Dim.Len)).ToArray();
@@ -278,6 +283,7 @@ public static partial class ModelUnits
             }
         }
         m.Units = new Units { Force = to.Force, Length = to.Length, Temperature = to.Temperature };
+        m.GeneratedHinges = GeneratedHinges.WithBars(m, m.GeneratedHinges, model);
         return m;
     }
 

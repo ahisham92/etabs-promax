@@ -266,6 +266,122 @@ static class RefusedFormTests
             Do("assign_shell_data", $$"""{"objects":["{{link().Model.AreaAssigns.First(a => !had.Contains(a.Label)).Label}}@{{at.Story}}"],"opening":true}""");
             Save("a slab drawn round a point and one made an opening");
         }));
+        // ETABS's own saves of a wall's hinge reinforcement (WH0 to WH4, Ahmed's PC 2027-01-02): read, and written as ETABS did.
+        yield return ("modify undeformed geometry: ETABS's own saves read, and the same made from the original model", () =>
+        {
+            string At(string name) => Path.Combine(AppContext.BaseDirectory, "samples", "undeformed-geometry", name);
+            static StructuralModel Opened(string path) => (ProgramModelOpen.ReadItself(path) ?? throw new Exception("not read")).Model;
+            static void Tool(OfflineEtabs link, string tool, object args) => CsiProMax.Assistant.Tools.CaseTools.All.First(t => t.Name == tool).Run(JsonSerializer.SerializeToElement(args), link);
+            // The joints, frames, bays and points as the records have them, without Guids and selection marks.
+            static string Dump(Value v) => v.Name is "Guid" or "Selected" ? "" : v.Kind == CsiProMax.ProgramFiles.RecordLayouts.Kind.Double ? (Math.Round(v.Double, 6) + 0.0).ToString("R") : $"{v.Class}{(v.Kind == CsiProMax.ProgramFiles.RecordLayouts.Kind.Text ? v.Text : v.Number)}[{string.Join(",", (v.Items ?? []).Select(Dump))}]";
+            static List<string> Records(string file)
+            {
+                var m = ProgramModel.Open(file);
+                return [.. m.Section(4).All("Joint").Select(j => "joint " + string.Join(",", j.Items!.Take(13).Select(Dump))), .. m.Section(4).All("Frame").Select(f => "frame " + string.Join(",", f.Items!.Take(21).Where(v => v.Name != "Guid").Select(Dump))),
+                    .. m.Section(3).All("PointName").Select(p => "point " + string.Join(",", p.Items!.Skip(1).Where((_, i) => i is 0 or 3 or 4 or 5).Select(Dump))), .. m.Section(3).All("LineBay").Select(b => "bay " + b.Items![1].Text + " " + b.Items[4].Number + " " + b.Items[5].Number), "asked " + Dump(m.Section(6).All("UndeformedGeometryData").First())];
+            }
+            static void Alike(string ours, string theirs, string what) { var (a, b) = (Records(ours), Records(theirs)); var no = a.Zip(b).Where(p => p.First != p.Second).Select(p => $"ours {p.First} ETABS {p.Second}").ToList(); Check(a.Count == b.Count && no.Count == 0, $"{what}: {a.Count} and {b.Count} records; {string.Join(" / ", no.Take(3))}"); }
+            static object[] Moves(StructuralModel moved, double over) => [.. moved.Undeformed!.Joints.Select(j => (j, from: moved.Undeformed.Kind == 1 ? j.Point : ((j.Original[1] > 1 ? 1 : 0) + (j.Original[0] > 1 ? 2 : 0) + 1).ToString())).Select(j => new object[] { j.from + "@" + j.j.Story, (j.j.Now[0] - j.j.Original[0]) * over, (j.j.Now[1] - j.j.Original[1]) * over, (j.j.Now[2] - j.j.Original[2]) * over })];
+            var (target, mode) = (Opened(At("MG1.EDB")), Opened(At("MG2.EDB")));
+            Check(Opened(At("MG0.EDB")).Undeformed is null && Opened(At("MG3.EDB")).Undeformed is { Kind: 0, Joints.Count: 0 }, "an original geometry says it was changed");
+            Check(target.Undeformed is { Kind: 1, Case: "LAT", Factor: 2.5, Joints.Count: 8 } && mode.Undeformed is { Kind: 2, ModeCase: "Modal", Mode: 2, Largest: 12, Direction: 4, Joints.Count: 8 }, "not read as asked");
+            var folder = Directory.CreateTempSubdirectory("cpm-ug").FullName;
+            try
+            {
+                string Made(string from, string to, object input)
+                {
+                    var engine = new OfflineEtabs();
+                    engine.Replace(Opened(from), from);
+                    Tool(engine, "modify_undeformed_geometry", input);
+                    var was = ModelFile.ToJson(engine.Model);
+                    var r = EdbSave.Save(from, ModelFile.FromJson(was), Path.Combine(folder, to));
+                    Check(r.Refused.Count == 0 && r.Written, $"{to}: {string.Join("; ", r.Refused)}");
+                    return Path.Combine(folder, to);
+                }
+                var t = Made(At("MG0.EDB"), "t.EDB", new { how = "target", @case = "LAT", scale = 2.5, displacements = Moves(target, -1 / 2.5) });
+                Alike(t, At("MG1.EDB"), "target displacement");
+                Alike(Made(t, "r.EDB", new { how = "reinstate" }), At("MG3.EDB"), "original geometry");
+                var s = Made(At("MG0.EDB"), "m.EDB", new { how = "mode", @case = "Modal", mode = 2, max_displacement = 12.0, displacements = Moves(mode, 0.01) });
+                Alike(s, At("MG2.EDB"), "mode shape");
+                var back = Opened(Made(s, "b.EDB", new { how = "reinstate" }));
+                Check(back.Undeformed is { Kind: 0, Joints.Count: 0 } && back.Points.Count == 4 && back.Lines.Count == 8 && back.LineAssigns.Count == 16, $"back from the mode: {back.Points.Count} points, {back.Lines.Count} lines");
+                // A floor, a wall and a link (UG1, a mode shape's largest 12 along X): every joint, frame, edge, axis and size as ETABS's; and a wall comes back.
+                static List<string> Walls(string file) => [.. ProgramModel.Open(file).Section(4).All("Link").Select(l => "link " + string.Join(",", l.Items!.Where(v => v.Name != "Guid" && v.Text is not { Length: 36 }).Select(Dump))), .. ProgramModel.Open(file).Section(4).All("Shell").SelectMany(w => new[] { 20, 21, 22, 23, 24, 25, 26 }.Select(k => Dump(w.Items![k])).Concat(w.Items![7].Items!.Select(Dump)))];
+                var wall = Path.Combine(AppContext.BaseDirectory, "samples", "wall-hinge-bars", "WH0.EDB");
+                var plain = Opened(wall);
+                var shaken = Opened(At("UG1.EDB"));
+                Check(shaken.Undeformed is { Kind: 2, Largest: 12, Direction: 1, Joints.Count: 8 }, "UG1 is not read as asked");
+                var ug = Made(At("UG0.EDB"), "g.EDB", new { how = "mode", @case = "Modal", mode = 1, max_displacement = 12.0, direction = "X", displacements = Moves(shaken, 0.01) });
+                Alike(ug, At("UG1.EDB"), "mode shape with a floor, a wall and a link");
+                var other = Walls(ug).Zip(Walls(At("UG1.EDB"))).Where(w => !Near(w.First, w.Second)).ToList();
+                Check(other.Count == 0 && Walls(ug).Count == Walls(At("UG1.EDB")).Count, "floor, wall or link: " + string.Join("; ", other.Take(3)));
+                static bool Near(string a, string b) => a == b || double.TryParse(a, System.Globalization.CultureInfo.InvariantCulture, out var x) && double.TryParse(b, System.Globalization.CultureInfo.InvariantCulture, out var y) && Math.Abs(x - y) <= 1e-12 * Math.Abs(x);
+                object[] up = [.. plain.Areas[0].PointNames.Distinct().Select(p => (object)new object[] { p + "@" + plain.AreaAssigns[0].Story, 3.0, 4.0, 0.0 })];
+                var tilted = Made(wall, "w.EDB", new { how = "target", @case = plain.LoadCases.First(c => !AnalysisDefs.CaseType(c).StartsWith("Modal")).Name, scale = -1.0, displacements = up });
+                var upright = Made(tilted, "v.EDB", new { how = "reinstate" });
+                Check(Opened(tilted).Undeformed!.Joints.Count == 2 && !Walls(tilted).SequenceEqual(Walls(wall)), "the wall did not move");
+                var off = Walls(wall).Zip(Walls(upright)).Where(w => !Near(w.First, w.Second)).ToList();
+                Check(off.Count == 0, "the wall is not back: " + string.Join("; ", off.Take(2)));
+                var once = new OfflineEtabs(); once.Replace(Opened(At("MG0.EDB")), At("MG0.EDB"));
+                HandModel.Handle(once, JsonSerializer.SerializeToElement(new { tool = "modify_undeformed_geometry", args = new { how = "mode", @case = "Modal", mode = 2, max_displacement = 12.0, displacements = Moves(mode, 0.01) } }));
+                Check(once.Model.Undeformed is { Kind: 2 }, "not changed by hand");
+                HandModel.Handle(once, JsonSerializer.SerializeToElement(new { undo = true })); Check(once.Model.Undeformed is null && once.Model.Lines.Count == 8, "undo leaves the change");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
+        yield return ("wall hinge reinforcement: ETABS's own saves read, the same made from the plain wall, and back to From Current Design", () =>
+        {
+            string At(string name) => Path.Combine(AppContext.BaseDirectory, "samples", "wall-hinge-bars", name);
+            static Dictionary<string, string> Row(StructuralModel m) => EdbModel.MeaningOf(m.AreaAssigns[0], WallHingeBars.Table);
+            static string Said(Dictionary<string, string> row) => string.Join(" ", row.OrderBy(k => k.Key, StringComparer.Ordinal).Select(k => k.Key + "=" + k.Value));
+            static string Dump(Value v) => v.Name is "Guid" ? "" : $"{v.Kind}:{v.Class}:{v.Number}:{Convert.ToHexString(v.Bytes)}[{string.Join(",", (v.Items ?? []).Select(Dump))}]";
+            static StructuralModel Opened(string path) => (ProgramModelOpen.ReadItself(path) ?? throw new Exception("not read")).Model;
+            static Value Wall(string file) => ProgramModel.Open(file).Section(4).All("Shell").First();
+            var (plain, uniform, layout) = (Opened(At("WH0.EDB")), Opened(At("WH1.EDB")), Opened(At("WH2.EDB")));
+            Check(Row(plain).Count == 0 && Row(Opened(At("WH4.EDB"))).Count == 0, "a wall of the current design has a row");
+            Check(Said(Row(uniform)) == "HorizRebar=0.004 HorizRebarMat=A706Gr60 ReinfOption=Uniform Ratio VertRebar=0.003 VertRebarMat=A615Gr60", Said(Row(uniform)));
+            Check(Row(layout) is var l && l["ClearCover"] == "45" && l["StartZoneSize"] == "1300" && l["EndZoneSize"] == "1200" && l["FlexBarSizeS"] == "25" && l["FlexNumBarsE"] == "10" && l["FlexBarSpacingC"] == "300" && l["ShearBarSpacingS"] == "150"
+                && l["ShearRebarConfinedC"] == "No" && l["ShearRebarConfinedE"] == "Yes" && l["RebarMatShear"] == "A706Gr60" && l["AddedBars"] == "A706Gr60;2500;500|;0;1", Said(l));
+            var spandrel = Opened(At("WH5.EDB"));
+            Check(Said(Row(spandrel)) == "CoverToCenterB=70 CoverToCenterT=80 FlexBarSizeB=26 FlexBarSizeT=25 FlexNumBarsB=6 FlexNumBarsT=8 RebarMatFlex=A615Gr60 RebarMatShear=A706Gr60 ReinfOption=Specified Rebar Layout ShearBarSizeSpand=16 ShearBarSpacingSpand=125 WallDesignType=Spandrel", Said(Row(spandrel)));
+            // The text of each: ETABS's own lines, and read back from ours.
+            foreach (var m in new[] { uniform, layout, spandrel })
+            {
+                var text = CsiProMax.E2k.E2kWriter.Write(m, null, []);
+                Check(Said(Row(CsiProMax.E2k.E2kReader.Read(text))) == Said(Row(m)), "the .e2k loses the reinforcement: " + string.Join("\n", text.Split('\n').Where(x => x.Contains("AREAWALLHINGEREINF"))) + "\n" + Said(Row(CsiProMax.E2k.E2kReader.Read(text))));
+                // ETABS's own line of WH5: the spacing under the cover's word, and two words run together.
+                if (m != spandrel) continue;
+                var own = System.Text.RegularExpressions.Regex.Replace(text, "FLEXTOPBARSIZE.*", "FLEXTOPBARSIZE \"25\"  FLEXTOPNUMBARS 8  FLEXTOPCOVERCENTROID 149.33333  FLEXBOTBARSIZE \"26\"  FLEXBOTNUMBARS 6FLEXBOTCOVERCENTROID 212.81667");
+                Check(text.Contains("FLEXTOPCOVERCENTROID 149.3333") && text.Contains("FLEXBOTCOVERCENTROID 212.8166") && Said(Row(CsiProMax.E2k.E2kReader.Read(own))) == Said(Row(m)), "ETABS's own lines of a spandrel: " + Said(Row(CsiProMax.E2k.E2kReader.Read(own))));
+            }
+            var folder = Directory.CreateTempSubdirectory("cpm-wh").FullName;
+            try
+            {
+                // A spandrel's (WH5): every number of its layout as ETABS's.
+                static List<string> Leg(Value shell) { static IEnumerable<string> All(Value v) => v.Kind == CsiProMax.ProgramFiles.RecordLayouts.Kind.Double ? [v.Name + Math.Round(v.Double, 6).ToString("R")] : [v.Name + v.Number, .. (v.Items ?? []).SelectMany(All)]; return [.. All(shell.Field("LegMaterials")!)]; }
+                {
+                    var (edits, file) = (new EdbEdits(ProgramModel.Open(At("WH0.EDB"))), Path.Combine(folder, "WH5.EDB"));
+                    edits.SetWallHingeBars("1", Row(spandrel));
+                    File.WriteAllBytes(file, edits.Model.Write());
+                    var (ours, theirs) = (Leg(Wall(file)), Leg(Wall(At("WH5.EDB"))));
+                    // ETABS left the area of the form's first size, 25, beside the bottom bars of 26; here each size has its own.
+                    Check(ours.Count == theirs.Count && ours.Zip(theirs).Where(p => p.First != p.Second).ToList() is [("530.900024", "490.899994")], $"a spandrel's layout: ours {string.Join(" ", ours.Except(theirs))} ETABS {string.Join(" ", theirs.Except(ours))}");
+                }
+                foreach (var (name, want) in new[] { ("WH1.EDB", uniform), ("WH2.EDB", layout), ("WH5.EDB", spandrel) })
+                {
+                    var file = Path.Combine(folder, name);
+                    var edits = new EdbEdits(ProgramModel.Open(At("WH0.EDB")));
+                    edits.SetWallHingeBars("1", Row(want));
+                    File.WriteAllBytes(file, edits.Model.Write());
+                    Check(Said(Row(Opened(file))) == Said(Row(want)), name + " made here: " + Said(Row(Opened(file))));
+                    foreach (var field in new[] { "WallReinforcement", "Legs" }) Check(Dump(Wall(file).Field(field)!) == Dump(Wall(At(name)).Field(field)!), $"{name}: {field} is not ETABS's");
+                    edits = new EdbEdits(ProgramModel.Open(file));
+                    edits.SetWallHingeBars("1", new Dictionary<string, string>());
+                    foreach (var field in new[] { "WallReinforcement", "Legs", "LegMaterials" }) Check(Dump(edits.Model.Section(4).All("Shell").First().Field(field)!) == Dump(Wall(At("WH4.EDB")).Field(field)!), $"{name} back to the current design: {field}");
+                }
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         // Curved objects in SAFE, drawn and saved as ETABS's (Ahmed 2027-01-02).
         yield return ("curved objects: SAFE's curved beam, wall and floor edge save and read back", () => On(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), (link, Do, Fails, Save) =>
         {

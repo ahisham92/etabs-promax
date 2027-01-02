@@ -202,6 +202,34 @@ static class DesignShownTests
             finally { File.Delete(file); }
         });
 
+        // The pier P1 and the spandrel S1 of ETABS 23.2's own tables of design-engine, and what its pictures 1872 to 1874 show for them (2027-01-02).
+        yield return ("design shown: ETABS's wall displays: a uniform pier's 0.25% of 3000 x 250 is the picture's 1875 mm², and a spandrel's bars stand above and below it", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            string Cut(string from, string to) { int a = html.IndexOf(from, StringComparison.Ordinal), b = a < 0 ? -1 : html.IndexOf(to, a, StringComparison.Ordinal); Check(a >= 0 && b > a, from); return html[a..b]; }
+            var file = Path.Combine(Path.GetTempPath(), "cpm-design-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+            File.WriteAllText(file, "{}");
+            try
+            {
+                var js = "const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, \"\"), isNum = v => v !== \"\" && v !== null && isFinite(v), etgAreaU = () => [1e3, \"mm²/m\", 1, \"mm²\"];\n" + Cut("const csiField = ", "\n") + "\n" + Cut("function etgWallVals(", "function etgWallView(") + """
+                    const row = (st, o) => ({st, fields: Object.keys(o), raw: Object.values(o)}), it = rows => ({list: [{objs: [1], rows}]});
+                    const pier = it([row("Top", {ReinfPcent: "0.25", PierLeg: "Top Leg 1", Length: "3000", Thickness: "250", ShearAv: "0.63"}), row("Bottom", {ReinfPcent: "0.25", PierLeg: "Bottom Leg 1", Length: "3000", Thickness: "250", ShearAv: "0.63"})]);
+                    const span = it([row("Left", {TopRebar: "101", BotRebar: "60", AVert: "0.75", AHorz: "0.75", ADiag: ""}), row("Right", {TopRebar: "101", BotRebar: "60", AVert: "0.75", AHorz: "0.75", ADiag: ""})]);
+                    for (const [f, i] of [[pier, 0], [pier, 1], [pier, 3], [span, 5], [span, 6], [span, 7]]) console.log(etgWallVals(f, i).map(x => x.slice(1).join("/")).join(" "));
+                    """;
+                if (SpectrumFormCurveTests.Node(js, file) is not { } said) return; // a PC without node; GitHub's runners have it
+                Equal("""
+                    Top/1875/ Bottom/1875/
+                    Top/0.0025/ Bottom/0.0025/
+                    Top/630.00/ Bottom/630.00/
+                    Left/101/60 Right/101/60
+                    Left/750.00/750.00 Right/750.00/750.00
+                    Left/0/
+                    """.ReplaceLineEndings("\n").Trim(), said.ReplaceLineEndings("\n").Trim(), "shown");
+            }
+            finally { File.Delete(file); }
+        });
+
         // Numbers of ETABS 23.2's own tables of the model design-engine; the form of the beam B9 was pictured with them (c7-steel-beam, F89 to F91, 2027-01-02).
         yield return ("design shown: ETABS's interactive steel and composite forms and the composite design data have its tables' values, and a dash where no table has one (F89 to F92)", () =>
         {
@@ -314,12 +342,23 @@ static class DesignShownTests
             File.WriteAllText(file, tables.ToJsonString());
             try
             {
-                var js = Viewer(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"))) + """
+                var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+                int link = page.IndexOf("const sapLinkRows", StringComparison.Ordinal), form = page.IndexOf("function sapLinkForm", StringComparison.Ordinal);
+                Check(link > 0 && form > link, "the viewer's link forces are not where they were");
+                var js = Viewer(page) + """
+                    const sapR = {what: "f"}, geoGen = 1, forces = new Map(), sapForceWords = {P: 1, T: 1, V2: 1, V3: 1, M2: 1, M3: 1}, envOf = k => ({base: k}), tablesLike = f => Object.values(P.tables).filter(t => f(norm(t.name)));
+                    const caseCol = f => f.indexOf("OutputCase"), stepCol = f => f.indexOf("StepType"), stepNumCol = f => f.indexOf("StepNum"), caseKey = (t, r, c) => r[c];
+                    """ + page[link..form] + """
                     readRatios();
                     for (const fam of design) for (const s of designShows(fam)) {
                       res.mode = "design"; res.dfam = fam.key; res.dshow = s.id; buildDesignView();
                       console.log(`${fam.key} ${s.id}: ` + dview.labels.map(l => l.text).join(" "));
                     }
+                    for (const k of ["aluminum", "coldformed"]) console.log(k + " lists: " + sapDesignOut[k].map(x => x[1]).join("; ") + " | " + sapDesignIn[k].map(x => x[0]).join("; "));
+                    // A link's forces stand on the link, not on the frame of the same name: the I end's first (2027-01-02).
+                    frames.push({id: 901, type: "f", name: "1", kind: "link", other: "link", a: [0, 0, 0], b: [3, 0, 4]}); sapR.what = "k"; res.case = "DEAD";
+                    P.tables["Element Forces - Links"] = {name: "Element Forces - Links", fields: ["Link", "LinkElem", "Station", "OutputCase", "CaseType", "StepType", "P", "V2", "V3", "T", "M2", "M3"], rows: [["1", "1", "J-End", "DEAD", "LinStatic", "", "-2", "0", "0", "0", "0", "7"], ["1", "1", "I-End", "DEAD", "LinStatic", "", "-2", "0", "0", "0", "0", "4"], ["1", "1", "I-End", "LIVE", "LinStatic", "", "9", "0", "0", "0", "0", "9"]]};
+                    console.log("link: " + [...sapLinkMaps()[0]].map(([n, r]) => n + " " + r.map(o => o.s + "," + o.P + "," + o.M3).join(" ")).join() + " " + sapDiagOf({other: "link"}) + " " + sapDiagOf({}));
                     console.log("largest: " + design.map(f => f.key + " " + f.list.map(i => i.label + "=" + i.ratio).join(",")).join("; "));
                     console.log("status: " + design.find(f => f.key === "concrete").list.map(i => i.label + "=" + i.status).join(","));
                     """;
@@ -328,6 +367,10 @@ static class DesignShownTests
                 {
                     // the column's own steel beside the beam's, and the joint's column/beam ratio shown without counting as a ratio to fail by
                     "concrete long: 4100 1100 500", "concrete js: 0.8", "concrete cb: 1.9 1.4",
+                    // the lists of SAP2000 26.3 (1834 and 1835 of the full test, 2027-01-02)
+                    "aluminum lists: P-M Ratio Colors & Values; P-M Colors/Shear Ratio Values; P-M Ratio Colors/no Values | Design Sections; Design Type; Live Load Red Factors; Unbraced Length Ratios; Effective Length Factors; Cm Factors; Cb Factor; k1 Factors; k2 Factors; kt Factor; C1 & C2 Factors; Yield Stress, Fy; Axial Allowables; Bending Allowables; Shear Allowables",
+                    "coldformed lists: P-M Ratio Colors & Values; P-M Colors/Shear Ratio Values; P-M Ratio Colors/no Values | Design Sections; Design Type; Live Load Red Factors; Unbraced Length Ratios; Effective Length Factors; Cm Factors; Ctf Factors; Cb Factor; Alpha Factors; Through Fastener; Hole Diameters; Yield Stress, Fy; Axial Capacities; Bending Capacities, Yield; Bending Capacities, LTB; Shear Capacities",
+                    "link: 1 0,-2,4 5,-2,7 true false",
                     "aluminum dc: 0.61", "coldformed dc: 0.72", "steel dc: 0.48", "steel def: 0.25", "shell l2: 600 400", "shell vc: 0.6",
                 })
                     Check(said.Split('\n').Any(l => l.Trim() == want), "not shown as SAP2000 has it: " + want + "\nshown:\n" + said);

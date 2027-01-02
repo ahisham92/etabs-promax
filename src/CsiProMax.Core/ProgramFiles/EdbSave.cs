@@ -190,6 +190,7 @@ public static partial class EdbSave
         }
         if (SaveTowers(file, source, before, target, output, shapes) is { } towersFirst) return towersFirst; // EdbSave.Towers.cs
         if (SaveRenamed(file, source, before, target, output, shapes) is { } renamedFirst) return renamedFirst; // EdbSave.DefinitionRenames.cs
+        if (SaveUndeformed(file, source, before, target, output, shapes) is { } movedFirst) return movedFirst; // EdbUndeformed.cs
         SlabDefs.TendonsFollowStories(target, SlabDefs.StoryLevels(before)); // a model whose stories were moved by an older Engine
         OutputStationsToText(target);
         OpenWindToText(target);
@@ -523,7 +524,7 @@ public static partial class EdbSave
         RigidZonePlan(planned, file, plan, edits); // EdbSave.RigidZone.cs
         NewRigidZonesOff(before, target, plan);
         if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) foreach (var step in EdbSafeValues.Plan(target, fileModel.Value, springRenames, beams: false)) { plan.Add(step); edits.Add(step.What); }
-        foreach (var step in EdbSoil.Plan(target, fileModel.Value).Concat(EdbWorkPlanes.Plan(target, fileModel.Value))) { plan.Add(step); edits.Add(step.What); }
+        foreach (var step in EdbSoil.Plan(target, fileModel.Value).Concat(EdbWorkPlanes.Plan(target, fileModel.Value)).Concat(EdbUndeformed.Plan(target, fileModel.Value))) { plan.Add(step); edits.Add(step.What); }
         SpandrelMultistoryPlan(before, target, plan, edits);
         if (lineLabels.Count + areaLabels.Count > 0) { plan.Insert(0, ($"relabel {lineLabels.Count} frames and {areaLabels.Count} areas", e => e.RenameLabels(lineLabels, areaLabels))); edits.Insert(0, $"relabel {lineLabels.Count} frames and {areaLabels.Count} areas"); }
         for (var i = takenNames.Count - 1; i >= 0; i--) { plan.Insert(0, takenNames[i]); edits.Insert(0, takenNames[i].What); }
@@ -687,7 +688,7 @@ public static partial class EdbSave
         refused.AddRange(SafeShapesReadBack(back, target, safe20 || safe227));
         refused.AddRange(CompositesReadBack(back, target));
         if (safe20 || safe227 || file.Program.StartsWith("ETABS", StringComparison.Ordinal)) refused.AddRange(OverwritesReadBack(back, target, frames: !safe20 && !safe227)); // ETABS itself
-        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) { var written = ProgramModel.Open(ProgramFile.Read(bytes)); refused.AddRange(EdbSafeValues.ReadBack(target, written)); refused.AddRange(EdbSoil.ReadBack(target, written)); refused.AddRange(EdbWorkPlanes.ReadBack(target, written)); }
+        if (safe20 || safe227 || target.Target == ProgramOptions.Etabs) { var written = ProgramModel.Open(ProgramFile.Read(bytes)); refused.AddRange(EdbSafeValues.ReadBack(target, written)); refused.AddRange(EdbSoil.ReadBack(target, written)); refused.AddRange(EdbWorkPlanes.ReadBack(target, written)); refused.AddRange(EdbUndeformed.ReadBack(target, written)); }
         // A code change shows that code's own values: every code keeps its own in the file, and ETABS 23.2 puts some of 360-16's
         // back itself (H15a: AISC 360-22 to 360-16 set SRLimit 0.95). What the Engine left as it was follows the file, as
         // ETABS's form shows it after the change (every-button test on Ahmed's run copy, 2026-12-06).

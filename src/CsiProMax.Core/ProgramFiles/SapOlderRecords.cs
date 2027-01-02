@@ -184,18 +184,17 @@ public static class SapOlderRecords
             if (items[i].Kind == Kind.List && inner.Count > 0 && inner[0].Class is { } kept && FormatOf(kept, version) is null && NewestOf(kept) is not null && inner.All(Idle))
             {
                 made ??= [.. items];
-                if (ReferenceEquals(made, items)) items = made;
                 made[i] = new Value { Kind = Kind.List, Name = items[i].Name };
                 continue;
             }
             var down = Down(items[i], layouts, version, owner);
             if (ReferenceEquals(down, items[i])) continue;
             made ??= [.. items];
-            if (ReferenceEquals(made, items)) items = made;
             made[i] = down;
         }
-        if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_AREAOBJECTS") AreaPlaces(items);
-        if (v.Kind == Kind.List && items is { Count: > 0 } && items[0].Class == "S_SOLIDOBJECTS") SolidPlaces(items);
+        // The list as it is written, with what was turned in it: the places went to the records from before (2027-01-02).
+        if (v.Kind == Kind.List && (made ?? items) is { Count: > 0 } areas && areas[0].Class == "S_AREAOBJECTS") AreaPlaces(areas);
+        if (v.Kind == Kind.List && (made ?? items) is { Count: > 0 } solids && solids[0].Class == "S_SOLIDOBJECTS") SolidPlaces(solids);
         if (made is null && file == v.FileFormat) return v;
         return new Value { Kind = v.Kind, Name = v.Name, Number = v.Number, Class = v.Class, Format = v.Format, FileFormat = file, Items = made ?? items, Rows = v.Rows, Columns = v.Columns, Depth = v.Depth, Absent = v.Absent, Bytes = v.Kind == Kind.Raw ? v.Bytes : [], After = v.After };
     }
@@ -209,7 +208,7 @@ public static class SapOlderRecords
             if (f.Kind == Kind.Aside)
             {
                 var last = made[^1];
-                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_AREAOBJECTS") NewAreaDesign(last.After); if (cls == "S_FrameHingeResult") NewHingeResult(last.After); }
+                if (last.After is null) { made[^1] = last = Copy(last, last.Absent, last.Pad); last.After = cls == "S_AREAOBJECTS" ? NewAreaDesign(f.Items!) : [.. SdbEdits.BlankFields(f.Items!)]; if (cls == "S_FrameHingeResult") NewHingeResult(last.After); }
                 continue;
             }
             if (Slot(f, version) is null) continue;
@@ -236,17 +235,27 @@ public static class SapOlderRecords
     /// <summary>The concrete shell design settings SAP2000 26.0 (format 6) keeps at the end of an area, for an area the Engine adds: each of its three parts names
     /// its kind by a GUID, and with none SAP2000 26.3 doesn't open the file ("The value cannot be an empty string"). The same in all 65 areas of a file SAP2000
     /// saved, but for the area's own GUID and its place, which <see cref="AreaPlaces"/> writes (2027-01-02).</summary>
-    static void NewAreaDesign(List<Value> end)
+    public static List<Value> NewAreaDesign(IReadOnlyList<Field> fields)
     {
-        if (end.Count < 28) return;
+        // A part read only when there is one (Y, Z in the layout) is there, but for the byte of an area that has none.
+        List<Value> Filled(IReadOnlyList<Field> of) => [.. of.Select(f => f.Kind == Kind.Otherwise && f.Items!.Count > 1 || f.Kind == Kind.Present && f.Name is null && f.Items!.Count > 1
+            ? new Value { Kind = f.Kind, Name = f.Name, Items = Filled(f.Items!) } : f.Kind == Kind.Otherwise ? new Value { Kind = f.Kind, Name = f.Name } : SdbEdits.BlankFields([f])[0])];
+        var made = Filled(fields);
+        if (AreaDesign(made) is not { } end) return made;
         void Text(int at, string s) => end[at].Bytes = System.Text.Encoding.UTF8.GetBytes(s);
         foreach (var (at, guid) in new[] { (0, "d20bcf9b-e828-4e18-b851-65ab553d76c2"), (5, "ebe18b27-f0c9-478c-aa38-282c25d14c14"), (8, "83aec8f3-7af8-42f3-9efc-57f8bf983b81"), (18, "bc8f5e7b-94bc-4b8d-8e24-fef681cb90e0"), (21, "7951d4d1-9f34-41e7-afe6-ecce4af86296") }) Text(at, guid);
         Text(3, Guid.NewGuid().ToString());
-        foreach (var at in new[] { 1, 2, 4, 6, 7, 10, 19, 20, 22 }) end[at].Number = 1;
+        foreach (var at in new[] { 1, 2, 4, 6, 7, 10, 20, 22 }) end[at].Number = 1;
         foreach (var at in new[] { 11, 17 }) end[at].Number = 2;
         foreach (var at in new[] { 12, 13, 14, 15, 23, 24, 25 }) end[at].Bytes = BitConverter.GetBytes(1.0);
         end[16].Number = -5;
+        return made;
     }
+
+    /// <summary>The values at the end of an area of SAP2000 26.0, one after the other (19 is its overwrites, which hold 20 to 27), or null for an area without that design.</summary>
+    static List<Value>? AreaDesign(List<Value>? end) =>
+        end is [{ } first, { Kind: Kind.Otherwise, Items: { Count: 20 } own }, ..] && own[18] is { Kind: Kind.Present } over
+            ? [first, .. own.Take(19), .. over.Items is { Count: 9 } set ? set.Skip(1) : []] : null;
 
     /// <summary>A frame section of SAP2000 20 to 23 keeps one elastic modulus each way beside the two of today: the smaller of top and bottom, left and right. A section
     /// the Engine adds or changes had none there, or those of the section it was made from (2027-01-02).</summary>
@@ -317,12 +326,12 @@ public static class SapOlderRecords
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < areas.Count; i++)
         {
-            if (areas[i].Items?.Find(v => v.After is { Count: 28 }) is not { After: { } end } || end[9].Kind != Kind.Int32) continue;
+            if (areas[i].Items?.Select(v => AreaDesign(v.After)).FirstOrDefault(v => v is not null) is not { } end || end[9].Kind != Kind.Int32) continue;
             if (end[9].Number != i + 1) end[9].Number = i + 1;
             // An area copied from another one has a name of its own there, and none of the other's design results.
             if (seen.Add(end[3].Text)) continue;
             end[3].Bytes = System.Text.Encoding.UTF8.GetBytes(Guid.NewGuid().ToString());
-            end[26].Items = null;
+            if (end.Count == 28) end[26].Items = null;
         }
     }
 

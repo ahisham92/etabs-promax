@@ -62,6 +62,7 @@ public sealed partial class EdbEdits
         foreach (var w in design.All("WallOverwrite")) found.AddRange(EdbModel.WallOverwritesOf(true).Where(x => x.Type == OverwriteType.Bar).Select(x => x.Of(w)).OfType<Value>());
         foreach (var f in List(ObjectsSection, FrameList, "frames"))
             if (FrameDesign(f) is { } d) found.AddRange(EdbModel.OverwritesOf(BeamOverwriteTable).Where(x => x.Type == OverwriteType.Bar).Select(x => x.Of(d)).OfType<Value>());
+        found.AddRange(ItemsAt(ObjectsSection, ShellList).SelectMany(WallHingeBarSizes));
         return [.. found.Where(v => v.Kind == Kind.Int32).Distinct()];
     }
 

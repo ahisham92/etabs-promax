@@ -202,6 +202,7 @@ public static class EdbSafeValues
         }
         EdbSoil.Take(m, file);
         EdbWorkPlanes.Take(m, file);
+        EdbUndeformed.Take(m, file);
     }
 
     /// <summary>

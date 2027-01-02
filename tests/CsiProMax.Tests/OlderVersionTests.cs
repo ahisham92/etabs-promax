@@ -83,6 +83,14 @@ static class OlderVersionTests
             Check(older.Items![10].Items!.Count == 4 && SdbEdits.IsPlainLink(older), "a 20.1 link is read as a link");
             foreach (var mark in older.Items[10].Items!.Skip(1)) mark.Number = 0;
             Check(SdbEdits.IsPlainLink(older), "a link whose marks are not all set is read as a link");
+            // A new area of 26.0 has a concrete shell design with its own place, and one that has none (a file of 26.0 has both) keeps none.
+            var layout = layouts.Of("S_AREAOBJECTS", 6, 2514)!.First(f => f.Kind == RecordLayouts.Kind.Aside).Items!;
+            var design = SapOlderRecords.NewAreaDesign(layout);
+            Value Area(List<Value> end) => new() { Kind = RecordLayouts.Kind.Record, Class = "S_AREAOBJECTS", Format = 6, FileFormat = 6, Items = [new() { Kind = RecordLayouts.Kind.Int32, After = end }] };
+            List<Value> none = [new() { Kind = RecordLayouts.Kind.Text, Bytes = "~NothingObject~"u8.ToArray() }, new() { Kind = RecordLayouts.Kind.Otherwise }];
+            var without = Written(Area(none));
+            var areas = SapOlderRecords.Down(new Value { Kind = RecordLayouts.Kind.List, Items = [Area(none), Area(design)] }, layouts, 2514);
+            Check(Written(areas.Items![0]).SequenceEqual(without) && design[1].Items![8].Number == 2 && design[1].Items![18].Items![1].Number == 1, "a new area's design in a 26.0 file");
             // SAP2000 26.3 stops at a hinge's results without their last three numbers.
             Value Nothing() => new() { Kind = RecordLayouts.Kind.List };
             var results = new Value { Kind = RecordLayouts.Kind.Record, Class = "S_FrameHingeResult", Format = 3, Items = [Nothing(), Nothing(), Nothing(), Nothing(), new() { Kind = RecordLayouts.Kind.Raw, Bytes = new byte[28] }] };
@@ -311,8 +319,8 @@ static class OlderVersionTests
             if (Directory.EnumerateFiles(folder, start + "*.EDB").Order(StringComparer.Ordinal).FirstOrDefault() is { } older)
                 yield return ($"older values: {Path.GetFileName(older)} gives the words of ETABS's own text", () =>
                 {
-                    var text = System.Text.RegularExpressions.Regex.Replace(EdbModel.E2k(ProgramFile.Read(older)).Text, " +", " ");
-                    Check(words.FirstOrDefault(w => !text.Contains(w, StringComparison.Ordinal)) is not { } gone, gone ?? "");
+                    var text = System.Text.RegularExpressions.Regex.Replace(CsiProMax.E2k.E2kWriter.Write(EdbModel.Read(ProgramFile.Read(older)), null, []), " +", " ");
+                    Check(words.All(w => text.Contains(w, StringComparison.Ordinal)), string.Join(", ", words.Where(w => !text.Contains(w, StringComparison.Ordinal))));
                 });
         // A frame's design overwrite written into the file of its own version, and the design preferences and every other overwrite as they were.
         foreach (var path in Directory.EnumerateFiles(folder, "*.sdb").Order(StringComparer.Ordinal))
