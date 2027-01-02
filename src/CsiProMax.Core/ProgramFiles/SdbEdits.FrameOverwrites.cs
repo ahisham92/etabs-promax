@@ -287,11 +287,33 @@ public sealed partial class SdbEdits
     {
         var frames = root.Field("Frames")?.Items;
         if (frames is null) return;
+        OverwritesLeftBehind(frames);
         foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
             if (Nested(root, kind.Overwrites) is { Items: { Count: > 0 } list } holder && (OverwriteBlocks(list[^1]) is not null && list[^1].Format == OverwriteShape(kind.Kind).Format || OlderOverwrite(kind.Kind, list[^1]))
                 && EveryFrameOfTheDesign(kind.Kind, holder, frames, FreshOverwrite(kind.Kind, root.Field(kind.Record)?.Field("Code")?.Text ?? "", (kind.Record, kind.Length))))
                 Count(holder);
         MarkSteelOverwrites(root);
+    }
+
+    /// <summary>Takes out every design overwrite whose frame says it has none: that of a frame given no section, as the program does it. Kept, SAP2000 26.3
+    /// stopped at "An indexing error in the Steel Design Overwrites was detected and corrected" on opening a 25.0 file whose beam had lost its section
+    /// (the final test of 0.5.4, 2027-01-02). The places of the later ones move down by one in their frames.</summary>
+    void OverwritesLeftBehind(List<Value> frames)
+    {
+        foreach (var kind in SapDesign.Kinds.Where(k => k.Overwrites.Length > 0))
+        {
+            if (Nested(root, kind.Overwrites) is not { Items: { Count: > 0 } list } holder) continue;
+            var before = list.Count;
+            for (var at = list.Count; at > 0; at--)
+            {
+                if (OverwriteSectionOf(kind.Kind, list[at - 1]) is not { Frame: > 0 } own || own.Frame > frames.Count || frames[(int)own.Frame - 1].Items![FMesh].Number != 0) continue;
+                list.RemoveAt(at - 1);
+                foreach (var f in frames)
+                    if (f.Items![FOverwrite].Number == OverwriteShape(kind.Kind).Procedure && f.Items[FMesh].Number > at) f.Items[FMesh].Number--;
+            }
+            if (list.Count == before) continue;
+            if (list.Count == 0) (holder.Items, holder.Rows, holder.Columns) = (null, 0, 0); else Count(holder);
+        }
     }
 
     /// <summary>The last byte of the steel preferences says whether the model has steel overwrites: 1 in every save of SAP2000's with some, of any code, 0 in

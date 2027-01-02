@@ -357,6 +357,31 @@ static class SapSafeEditSweepTests
             }
             finally { Directory.Delete(folder, true); }
         });
+        // SAP2000 26.3 stopped at a message over the steel design overwrites on opening two files of the final test, each with one beam left without a section (2027-01-02).
+        yield return ("edit sweep: a beam given no section loses its steel design overwrite, and the others keep theirs", () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("cpm-none-").FullName;
+            try
+            {
+                var file = Path.Combine(folder, "n.sdb");
+                Build("sap2000", file);
+                var model = ProgramModel.Open(ProgramFile.Read(file));
+                var edits = new SdbEdits(model);
+                List<Value> Frames(ProgramModel m) => m.Section(1).Field("Frames")!.Items!;
+                static Value? Find(Value v, string name) => v.Name == name ? v : (v.Items ?? []).Select(x => x.Kind is RecordLayouts.Kind.Group or RecordLayouts.Kind.Present || x.Name == name ? Find(x, name) : null).FirstOrDefault(x => x is not null);
+                var names = Frames(model).Where(f => f.Items![8].Number > 0).Take(3).Select(f => f.Items![0].Text!).ToList();
+                foreach (var n in names) edits.SetFrameOverwrites("Steel", n, new Dictionary<string, string>());
+                var before = Find(model.Section(1), "SteelOverwrites")!.Items!.Count;
+                edits.SetFrameSection(names[0], "None");
+                edits.CompleteFrameOverwrites();
+                var back = ProgramModel.Open(ProgramFile.Read(model.Write()));
+                var (frames, kept) = (Frames(back), Find(back.Section(1), "SteelOverwrites")!.Items!);
+                if (kept.Exists(o => frames[(int)o.Items![0].Number - 1].Items![0].Text == names[0])) throw new Exception("the overwrite of the beam without a section is still there");
+                if (kept.Where((o, k) => frames[(int)o.Items![0].Number - 1].Items![53].Number != k + 1).Any()) throw new Exception("a frame names another frame's overwrite");
+                if (before < 3 || names.Skip(1).Any(n => frames.First(f => f.Items![0].Text == n).Items![53].Number == 0)) throw new Exception($"{before} before, {kept.Count} after");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("edit sweep: a drawing's layers go into a .sdb as SAP2000's own import puts them: plain frames and an area, no support, a group a layer (L418-dxf, 2026-12-31)", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-dxf-").FullName;
