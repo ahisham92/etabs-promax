@@ -164,6 +164,7 @@ internal sealed partial class SolvedResults
     private (bool Ties, ThickPlate.Way Thick) _way;
 
     /// <summary>The flattest shell elements, the flattest first.</summary>
+    internal bool Sap => _sap;
     private readonly List<string> _flat;
 
     /// <summary>The sine of a shell element's flattest corner (0 or 180 degrees give 0).</summary>

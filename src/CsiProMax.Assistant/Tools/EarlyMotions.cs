@@ -17,7 +17,7 @@ internal static class EarlyMotions
     /// <summary>The joints' five tables, in the order of <see cref="SolvedResults.MotionRows"/>.</summary>
     internal static readonly string[] Joints = ["Joint Displacements - Absolute", "Joint Velocities - Relative", "Joint Velocities - Absolute", "Joint Accelerations - Relative", "Joint Accelerations - Absolute"];
 
-    /// <summary>The most rows the joints' tables are made with, each: five of the same size, of some 300 bytes a row, may take a third of the PC's memory; beyond it they are left to the program.</summary>
+    /// <summary>The most rows the joints' tables are made with, each: five of the same size, of some 300 bytes a row, may take a third of the PC's memory; beyond it each is made when it is opened (<see cref="One"/>).</summary>
     internal static long Most { get; set; } = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 3 / (5 * 300);
 
     private static string N(double v) => v == 0 ? "0" : v.ToString("G15", CultureInfo.InvariantCulture);
@@ -31,9 +31,48 @@ internal static class EarlyMotions
         if (stop?.Invoke() == true) return made;
         if (Pressures(solved, model, cases, stop) is { } soil) made.Add((Soil, With(Soil, soil)));
         if (Moving(solved, cases, stop) is { } rows)
-            for (var t = 0; t < Joints.Length; t++) made.Add((Joints[t], With(Joints[t], new(["Joint", "OutputCase", "CaseType", "StepType", "StepNum", "U1", "U2", "U3", "R1", "R2", "R3"], rows[t]))));
+            for (var t = 0; t < Joints.Length; t++) made.Add((Joints[t], With(Joints[t], new(Fields, rows[t]))));
         return made;
     }
+
+    /// <summary>Whether a table is one of the joints' five of a SAP2000 run whose files are still there, so that it can be made when it is opened.</summary>
+    internal static bool Serves(string folder, string name) => Joints.Contains(name) && SolvedResults.Of(folder) is { Sap: true };
+
+    /// <summary>
+    /// One of the joints' five tables for the load cases and combinations asked, made when it is opened: a large model's five are never held together, and no program
+    /// is started for them (gap 76, Ahmed 2027-01-02). Null when one asked cannot be made: the program is then asked as before.
+    /// </summary>
+    internal static TableData? One(SolvedResults solved, string name, IReadOnlyList<string> every, IReadOnlyList<string> asked, IReadOnlyDictionary<string, Combos.Def> defs)
+    {
+        var combos = asked.Where(defs.ContainsKey).ToList();
+        var needed = new HashSet<string>(asked.Except(combos), StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Parts(string combo) { if (seen.Add(combo)) foreach (var p in defs[combo].Parts) if (p.IsCombo && defs.ContainsKey(p.Name)) Parts(p.Name); else needed.Add(p.Name); }
+        combos.ForEach(Parts);
+        if (needed.Any(c => !every.Contains(c))) return null;
+        var (t, rows, joints) = (Array.IndexOf(Joints, name), new List<string[]>(), Enumerable.Range(0, solved.Members.JointNames.Count).Select(solved.JointName).ToArray());
+        if (needed.Sum(c => (long)solved.RowsOfMotion(c)) * joints.Length > 5 * Most) return null;
+        foreach (var c in every.Where(needed.Contains))
+        {
+            if (solved.MotionRows(c) is not { } each) return null;
+            if (each.Exists(e => e.Five[t].Length == 0))
+            {
+                if (solved.HasSpeed(c)) return null; // it has them, and they are not worked out here
+                continue; // a static case has no velocity, and the program lists none
+            }
+            var type = solved.TypeOf(c, EarlySolids.Ritz);
+            foreach (var (step, number, five) in each) for (var j = 0; j < joints.Length; j++) rows.Add(Row(joints[j], c, type, step, number, five[t][j]));
+        }
+        var data = new TableData(Fields, rows);
+        if (combos.Count == 0) return data;
+        var notes = new List<string>();
+        data = Combos.WithCombos(data, defs, combos, notes, name);
+        return notes.Count > 0 ? null : data with { Rows = data.Rows.Where(r => asked.Contains(r[1])).ToList() };
+    }
+
+    private static readonly string[] Fields = ["Joint", "OutputCase", "CaseType", "StepType", "StepNum", "U1", "U2", "U3", "R1", "R2", "R3"];
+
+    private static string[] Row(string joint, string name, string type, string step, string number, double[] v) => [joint, name, type, step, number, N(v[0]), N(v[1]), N(v[2]), N(v[3]), N(v[4]), N(v[5])];
 
     private static List<string[]>[]? Moving(SolvedResults solved, IReadOnlyList<string> cases, Func<bool>? stop)
     {
@@ -48,7 +87,7 @@ internal static class EarlyMotions
             Parallel.For(0, Joints.Length, t =>
             {
                 foreach (var (step, number, five) in each)
-                    for (var j = 0; five[t].Length > 0 && j < joints.Length; j++) { var v = five[t][j]; rows[t].Add([joints[j], name, type, step, number, N(v[0]), N(v[1]), N(v[2]), N(v[3]), N(v[4]), N(v[5])]); }
+                    for (var j = 0; five[t].Length > 0 && j < joints.Length; j++) rows[t].Add(Row(joints[j], name, type, step, number, five[t][j]));
             });
         }
         return rows[0].Count == 0 ? null : rows;
@@ -350,6 +389,9 @@ internal sealed partial class SolvedResults
         foreach (var v in speed.Concat(way)) for (var s = 0; s < v.Length; s++) v[s] *= scale;
         return (speed, way);
     }
+
+    /// <summary>Whether a load case has velocities and accelerations: the modes, a spectrum or a history.</summary>
+    internal bool HasSpeed(string loadCase) => IsModes(loadCase) || IsSpectrum(loadCase) || HistoryOf(loadCase) is not null;
 
     /// <summary>How many rows a joint has of a load case in <see cref="MotionRows"/>, at the most.</summary>
     internal int RowsOfMotion(string loadCase) => _y.Case(loadCase) is not { HasResults: true } c ? IsSpectrum(loadCase) ? 1 : HistoryOf(loadCase) is null ? 0 : 2 : c.Kind == RunCaseKind.Modal ? c.Steps : 2;
