@@ -211,12 +211,24 @@ public static class SdbModel
         /// mixed, as the options' colours are: 10504778, 16744703 on the samples).</summary>
         static string ColorOrNumber(long code) => Colors.TryGetValue(code, out var word) ? word : code.ToString(CultureInfo.InvariantCulture);
 
+        readonly Dictionary<string, SdbOlderDesign.Gap[]> older = [];
+
+        /// <summary>Where a place of the newest settings record is in this file's; -1 when its version has none.</summary>
+        int OwnPlace(string record, int at) => older.TryGetValue(record, out var gaps) ? SdbOlderDesign.OwnPlace(at, gaps) : at;
+
         /// <summary>The one raw block of a settings record (the field after its code name), when the record is the format
         /// the places were learnt on; else null, with a note.</summary>
         byte[]? Settings(string field, int format, int length)
         {
             if (model.Field(field) is not { Items: not null } r) return null;
             var at = r.Items.FindLastIndex(v => v.Kind == Kind.Raw);
+            // An older version's list is the newest with pieces missing (SdbOlderDesign): its values are put at the newest places, and the pieces kept in mind.
+            if (r.Format < format && at >= 0 && SdbOlderDesign.Missing(field, r.Format, r.Items[at].Bytes.Length, length) is { } gaps)
+            {
+                blocks[field] = at;
+                older[field] = gaps;
+                return SdbOlderDesign.Widened(r.Items[at].Bytes, gaps);
+            }
             if (r.Format != format || at < 0 || r.Items[at].Bytes.Length != length) { notes.Add($"{field} format {r.Format} is not learnt yet (format {format} is); its table is left out."); return null; }
             blocks[field] = at;
             return r.Items[at].Bytes;
@@ -447,14 +459,17 @@ public static class SdbModel
         /// <summary>A preference field: a whole-number code at a byte of the record's block, or a number there.</summary>
         void Code(List<(string, string, string)> row, string record, byte[] b, string key, int at, params (long Code, string Word)[] words)
         {
+            if (OwnPlace(record, at) is not (>= 0 and var own)) return;
             // The rest of SAP2000's own list for the item, after the words a save has shown (SapDesign).
             if (SapDesign.Kinds.FirstOrDefault(k => k.Record == record).Kind is { } kind && model.Field(record)?.Field("Code")?.Text is { } code) words = SapDesign.WithListed(kind, 'P', code, key, words);
             else if (record == "ConcreteShellEurocode2") words = SapDesign.WithListed("Concrete Shell", 'P', "Eurocode 2-2004", key, words);
-            Add(row, key, Word($"{record} {key}", BitConverter.ToInt32(b, at), words), $"{record}.{blocks[record]} bytes {at}-{at + 3}");
+            Add(row, key, Word($"{record} {key}", BitConverter.ToInt32(b, at), words), $"{record}.{blocks[record]} bytes {own}-{own + 3}");
         }
 
-        void Number(List<(string, string, string)> row, string record, byte[] b, string key, int at, bool whole = false) =>
-            Add(row, key, whole ? I32(b, at) : D64(b, at), $"{record}.{blocks[record]} bytes {at}-{at + (whole ? 3 : 7)}");
+        void Number(List<(string, string, string)> row, string record, byte[] b, string key, int at, bool whole = false)
+        {
+            if (OwnPlace(record, at) is >= 0 and var own) Add(row, key, whole ? I32(b, at) : D64(b, at), $"{record}.{blocks[record]} bytes {own}-{own + (whole ? 3 : 7)}");
+        }
 
         static readonly (long, string)[] Envelopes = [(1, "Envelopes"), (2, "Step-by-Step")];
         static readonly (long, string)[] NoYes = [(1, "No"), (2, "Yes")];
@@ -478,9 +493,10 @@ public static class SdbModel
                 if (Nested(model, kind.Overwrites) is not { Items: { Count: > 0 } list }) continue;
                 var table = SapDesign.Table('O', kind.Kind, code);
                 var placed = items.Select(i => (Item: i, At: SapDesign.PlaceOf(kind.Kind, 'O', code, i.Name))).Where(i => i.At is not null).Select(i => (i.Item, At: i.At!.Value)).ToList();
+                var fresh = SdbEdits.FreshOverwrite(model, kind.Kind, code, (kind.Record, kind.Length));
                 for (var i = 0; i < list.Count; i++)
                 {
-                    if (SdbEdits.OverwriteBlocks(list[i]) is not var (frame, blocks, raws)) { notes.Add($"{kind.Kind} overwrite {i + 1} is not the record learnt (format {list[i].Format}); its table is left out."); tables.Remove(table); break; }
+                    if (SdbEdits.OverwriteOf(kind.Kind, list[i], fresh) is not var (frame, blocks, raws, stretches)) { notes.Add($"{kind.Kind} overwrite {i + 1} is not the record learnt (format {list[i].Format}); its table is left out."); tables.Remove(table); break; }
                     if (kind.Kind == "Steel")
                     {
                         var (braces, why) = SapBracing.Of(list[i]);
@@ -494,7 +510,12 @@ public static class SdbModel
                         }
                     }
                     var row = Row(table);
-                    string From(SapDesign.Place p) => $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + (p.Type is 'D' or 'U' ? 7 : 3)}";
+                    string From(SapDesign.Place p)
+                    {
+                        var size = p.Type is 'D' or 'U' ? 8 : 4;
+                        if (stretches is null) return $"{kind.Overwrites}[{i}].{raws[p.Block]} bytes {p.At}-{p.At + size - 1}";
+                        return SdbOlderDesign.OwnPlace(stretches, p.Block, p.At, size) is var (item, own) ? $"{kind.Overwrites}[{i}].{item} bytes {own}-{own + size - 1}" : "SAP2000's own: this version's file has no place for it";
+                    }
                     Add(row, "Frame", Name(frames, frame, $"{kind.Kind} overwrite {i + 1}'s frame"), $"{kind.Overwrites}[{i}] -> Frames");
                     foreach (var (item, p) in placed)
                     {
@@ -555,7 +576,7 @@ public static class SdbModel
                 else if (p.Type == 'I') Number(row, own.Record, b, item.Name, p.At, whole: true);
                 else if (p.Type == 'B')
                 {
-                    if (BitConverter.ToInt32(b, p.At) is > 0 and var bar && bar <= rebars.Count) Add(row, item.Name, Name(rebars, bar, $"{own.Record} {item.Name}"), $"{own.Record}.{blocks[own.Record]} bytes {p.At}-{p.At + 3} -> RebarSizes");
+                    if (OwnPlace(own.Record, p.At) is >= 0 and var place && BitConverter.ToInt32(b, p.At) is > 0 and var bar && bar <= rebars.Count) Add(row, item.Name, Name(rebars, bar, $"{own.Record} {item.Name}"), $"{own.Record}.{blocks[own.Record]} bytes {place}-{place + 3} -> RebarSizes");
                 }
                 else
                 {
