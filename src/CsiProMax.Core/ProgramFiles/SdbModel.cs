@@ -59,7 +59,7 @@ public static class SdbModel
         var section = Section(file);
         var writer = new Writer(section, file.Program, file.Version) { Beside = beside ?? [] };
         var model = S2kReader.Read(writer.Write().Text, title).Model;
-        model.ColoursOfFile = Colours(writer);
+        model.ColoursOfFile = Colours(writer, section);
         // Define > Foundation Properties: SAP2000's text file has no rows of them, so the Engine's own table is filled from
         // the records (SdbEdits.Foundations, sap2000-objects part 3, 2026-12-04), and a save writes back what changed.
         // Drawn sections (Section Designer): their shapes in the Engine's own lines, so they are shown and edited there (SDS, 2026-12-24).
@@ -77,7 +77,7 @@ public static class SdbModel
     }
 
     /// <summary>The colours of the file's definitions and devices, for View by Colors of (2026-12-31).</summary>
-    static ViewColours.OfFile Colours(Writer w)
+    static ViewColours.OfFile Colours(Writer w, Value section)
     {
         var all = new ViewColours.OfFile();
         void Put(string kind, string table, string named)
@@ -88,8 +88,15 @@ public static class SdbModel
         Put(ViewColours.Materials, "MATERIAL PROPERTIES 01 - GENERAL", "Material"); Put(ViewColours.Frames, "FRAME SECTION PROPERTIES 01 - GENERAL", "SectionName");
         Put(ViewColours.Shells, "AREA SECTION PROPERTIES", "Section"); Put(ViewColours.Groups, "GROUPS 1 - DEFINITIONS", "GroupName");
         all.Devices.AddRange(w.RowsOf("OPTIONS - COLORS - DISPLAY").Select(r => r.ToDictionary(c => c.Key, c => c.Value)));
+        // Frame Edges, the colour of an extruded frame's edges, is in the record and in no column of SAP2000's table (2027-01-02).
+        foreach (var (device, record) in new[] { ("Screen", "Colors"), ("Printer", "Colors2"), ("Color Printer", "Colors3") })
+            if (all.Devices.Find(r => r.GetValueOrDefault("DeviceType") == device) is { } row && section.Field(record) is { Format: 3, Items: [{ Kind: Kind.Raw, Bytes.Length: 188 } raw] })
+                row["FrameEdges"] = BitConverter.ToInt32(raw.Bytes, 24).ToString(CultureInfo.InvariantCulture);
         return all;
     }
+
+    /// <summary>The colours of a model record alone.</summary>
+    public static ViewColours.OfFile ColoursOf(Value section, string program, string version) { var w = new Writer(section, program, version); w.Write(); return Colours(w, section); }
 
     /// <summary>The file's model as SAP2000's table text.</summary>
     public static Result S2k(ProgramFile file)
