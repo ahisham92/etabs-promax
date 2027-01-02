@@ -10533,8 +10533,9 @@ function rwnSapTarget(S, o) {
   const line = d => { let l = lay(d, k0); for (let i = 0; i < 50 && d > h[1][0] && isFinite(l.vy); i++) { const y = rwnFirst(h, 0.6 * l.vy), n = 0.6 * l.vy / y; if (!(y > h[1][0]) || Math.abs(n - l.ke) < 0.01 * l.ke) break; l = lay(d, n); if (l.alpha < 0) return lay(d, k0); } return l; };
   // Past the last step C0 goes on along the curve's last two steps; all else stays as the last step has it.
   const past = d => { const [p, n] = at0.slice(-2); return n[0] > p[0] ? n[1] + (d - n[0]) * (n[1] - p[1]) / (n[0] - p[0]) : n[1]; };
-  const at = d => { const l = line(Math.min(d, end)), ke = l.ke, te = ti * Math.sqrt(ki / ke), sa = o.sa(te), r = sa * S.w * cm / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.c2 ?? (o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800), c3 = o.c3 ?? (o.fema && l.alpha < 0 && r > 1 ? 1 + Math.abs(l.alpha) * (r - 1) ** 1.5 / te : 1), C0 = d > end ? past(d) : rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: c3, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: cm, t: C0 * c1 * c2 * c3 * sa * k(te)}; };
-  let d = 1.2 * o.sa(ti) * k(ti), far = Math.min(d, end), i = 0; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; far = Math.min(end, Math.max(far, d)); }
+  const at = d => { const l = line(Math.min(d, end)), ke = l.ke, te = ti * Math.sqrt(ki / ke), sa = o.sa(te), r = sa * S.w * cm / l.vy, c1 = o.fema ? r < 1 || te >= o.ts ? 1 : Math.min(te >= o.ts ? 1 : 1.5 - 0.5 * (Math.max(te, 0.1) - 0.1) / (o.ts - 0.1), (1 + (r - 1) * o.ts / te) / r) : te > 1 ? 1 : 1 + (r - 1) / (o.a * te * te), c2 = o.c2 ?? (o.fema || te > 0.7 ? 1 : 1 + ((r - 1) / te) ** 2 / 800), c3 = (o.fema && l.alpha < 0 && r > 1 ? 1 + Math.abs(l.alpha) * (r - 1) ** 1.5 / te : 1), C0 = d > end ? past(d) : rwnAt(at0, d); return {C0, C1: c1, C2: c2, C3: c3, Sa: sa, Te: te, Ti: ti, Vy: l.vy, Dy: l.vy / ke, Ki: ki, Ke: ke, Alpha: l.alpha, R: r, uStrength: r, Weight: S.w, Cm: cm, t: C0 * c1 * c2 * c3 * sa * k(te)}; };
+  // The search starts from 1.2 for C0, and an own C2 where there is one.
+  let d = 1.2 * (o.c2 ?? 1) * o.sa(ti) * k(ti), far = Math.min(d, end), i = 0; if (straight) return {far, vals: null, straight}; for (; i < 200; i++) { const {t, Vy} = at(d); if (!isFinite(t) || !isFinite(Vy)) return {far, vals: null, straight: true}; if (Math.abs(t - d) <= 0.01 * d) break; d = (d + t) / 2; far = Math.min(end, Math.max(far, d)); }
   // A demand past the last step: SAP2000 names the end of the curve as its target (RS2Z, ASCE 41-13 with Ss 5), with the factors its search stopped at.
   return i === 200 ? {far, vals: null, over: true} : {far, over: d > end, vals: {...at(d), TDDispl: Math.min(d, end), TDShear: rwnAt(h, Math.min(d, end))}};
 }
@@ -10581,7 +10582,8 @@ function rwnSapAsk(kind, R, x) {
     return {o, fresh, told};
   }
   if (!fema && yes("UserC2")) told.push("SAP2000 works C2 out itself and leaves yours out");
-  for (const k of fema ? ["C2", "C3", "Cm"] : ["Cm"]) if (yes("User" + k)) { if (!(n(k) > 0)) return {why: `Your own ${k} has no number.`}; o[k.toLowerCase()] = n(k); if (fema && !fresh.length) fresh.push("your own coefficients"); }
+  // Its own C3 counts only beside an own C2, and then SAP2000 writes it over C2 and leaves C3 as it is (its Calculated Items with C2 1.3 and C3 1.2, each alone and both, 2027-01-02).
+  for (const k of fema ? ["C2", "C3", "Cm"] : ["Cm"]) if (yes("User" + k)) { if (!(n(k) > 0)) return {why: `Your own ${k} has no number.`}; if (k !== "C3") o[k.toLowerCase()] = n(k); else if (yes("UserC2")) { o.c2 = n("C3"); told.push("SAP2000 takes your C3 in the place of your C2, and works C3 out itself"); } else told.push("SAP2000 leaves your C3 out, because your own C2 is not ticked"); }
   // SAP2000 brings a function from its own damping to the one asked for by ATC-40's velocity factors, whatever the period (T5).
   const turned = fn && (T => fn.at(T) * (Math.abs(fn.damp - damp) < 1e-7 ? 1 : rwnSapSrv(damp) / rwnSapSrv(fn.damp))), E = x.spectrum, [bs, b1] = rwnFema356B(damp);
   if (!fn && !E) return {why: "The site factors of this demand could not be found."};
@@ -20299,7 +20301,8 @@ function sapPathForm(then) {
 // Edit > Extrude > Add Solids between Areas: SAP2000's "Area to Area Extrusion" form (07c): Number of Subdivisions
 // Along Direction 1, 2 and 3 (2, 2, 2), Make Best Shape, Regular Shape (Block) and its Normal Direction (greyed until
 // Regular Shape is ticked; SAP2000 labels its radios XY, XZ, XZ, the last taken as YZ). The Engine fills the space corner for
-// corner; Make Best Shape as SAP2000 (EX6, EX8, 2027-01-01). With Regular Shape SAP2000 makes nothing of areas that are not a block's faces.
+// corner; Make Best Shape as SAP2000 (EX6, EX8, 2027-01-01). With Regular Shape SAP2000 makes nothing of areas that are not a block's faces, nor in a direction
+// they do not face (EX24, EX25, 2027-01-02): the form says so.
 async function sapAreaToAreaForm() {
   const props = await sapProps("solid", true);
   const d = dialog("Area to Area Extrusion", `<fieldset><legend>Number of Subdivisions</legend><div class="g2"><span>Along Direction 1</span><input id="aaN1" type="number" min="1" value="2" style="width:90px"><span>Along Direction 2</span><input id="aaN2" type="number" min="1" value="2" style="width:90px"><span>Along Direction 3</span><input id="aaN3" type="number" min="1" value="2" style="width:90px"></div>
