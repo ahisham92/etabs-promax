@@ -92,7 +92,7 @@ public static class SapLabels
             if (real.Count > 0) change[kind] = real;
         }
         if (change.Count == 0) return (m, 0);
-        return (Reread(m, Text(text, change), "The new names"), change.Sum(c => c.Value.Count));
+        return (Reread(m, Text(text, change), "The new names", n => change.GetValueOrDefault("frame section")?.GetValueOrDefault(n) ?? n, n => change.GetValueOrDefault("material")?.GetValueOrDefault(n) ?? n), change.Sum(c => c.Value.Count));
     }
 
     /// <summary>The model with its levels changed, all at once: the Z grid line at From and every joint on it go to To (null: the line goes and the joints
@@ -130,12 +130,13 @@ public static class SapLabels
     internal static StructuralModel WithJoints(StructuralModel m, IReadOnlyDictionary<string, Dictionary<string, string>> rows) =>
         Reread(m, Text(S2kWriter.Write(m).Text, (table, row) => table.Equals("JOINT COORDINATES", StringComparison.OrdinalIgnoreCase) && rows.TryGetValue(row.GetValueOrDefault("Joint") ?? "", out var now) ? [now] : null), "The moved joints");
 
-    static StructuralModel Reread(StructuralModel m, string renamed, string what)
+    static StructuralModel Reread(StructuralModel m, string renamed, string what, Func<string, string>? section = null, Func<string, string>? material = null)
     {
         var made = S2kReader.Read(renamed, m.Title).Model;
         made.Target = m.Target;
         made.ProgramVersion = m.ProgramVersion;
         made.OpenedFrom = m.OpenedFrom;
+        SectionDesigner.Carry(m, made, section, material);
         // The text has no foundation properties (SdbModel.Read): they are the model's own.
         if (m.DefinitionTables?.GetValueOrDefault(SapFoundations.PropertyTable) is { } foundations)
             (made.DefinitionTables ??= new(StringComparer.OrdinalIgnoreCase))[SapFoundations.PropertyTable] = foundations;

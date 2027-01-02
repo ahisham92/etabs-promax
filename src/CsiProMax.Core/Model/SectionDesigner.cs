@@ -20,6 +20,22 @@ public static class SectionDesigner
 
     public static bool Has(StructuralModel m, string name) => Lines(m, name).Count > 0;
 
+    /// <summary>The drawn shapes of the sections of <paramref name="from"/> for the same model read back from SAP2000's tables, which have none: an edit that goes by the
+    /// tables (a level moved, a footing drawn, tables taken in) lost every drawn section's shapes, and the next save was refused for it (the full test of 0.5.3, 2027-01-02).</summary>
+    public static void Carry(StructuralModel from, StructuralModel made, Func<string, string>? section = null, Func<string, string>? material = null)
+    {
+        foreach (var s in from.FrameSections)
+        {
+            if (Lines(from, s.Name) is not { Count: > 0 } lines) continue;
+            var name = section?.Invoke(s.Name) ?? s.Name;
+            if (made.FrameSections.Find(x => x.Name == name)?.Shape != "SD Section" || Has(made, name)) continue;
+            if (material is not null)
+                foreach (var l in lines)
+                    for (var i = 0; i + 1 < l.Count; i++) if (l[i] is "MATERIAL" or "REBARMATERIAL") l[i + 1] = E2kText.Quote(material(E2kText.Unquote(l[i + 1])));
+            Set(made, name, lines);
+        }
+    }
+
     /// <summary>Puts the section's lines in place of the ones it had (none takes them away), where it had them.</summary>
     public static void Set(StructuralModel m, string name, IReadOnlyList<IReadOnlyList<string>> lines, string? was = null)
     {

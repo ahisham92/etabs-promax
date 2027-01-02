@@ -1110,6 +1110,17 @@ public static class EngineRun
                         lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal))); }
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The joint tables could not be made from the joint results: " + ex.Message); }
+                // The combinations of the two where the program gave them for its load cases only, as it does on a small model (2027-01-02).
+                var without = new List<string>();
+                if (copyName is not null && ranCombos is { Count: > 0 } && !_cancel)
+                    try
+                    {
+                        using var steps = PackTables.MultistepEnvelopes(window.Link, null);
+                        var said = JointTables.Combine(window.Link, built.Content, NumericResults.Folder(folder, copyName), ranCombos, Say);
+                        without.AddRange(said.Where(s => s.StartsWith("Not read: ", StringComparison.Ordinal)).Select(s => s["Not read: ".Length..]));
+                        lock (Gate) Lines.AddRange(said.Where(s => !s.StartsWith("Not read: ", StringComparison.Ordinal)));
+                    }
+                    catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { without.Add("the combinations of the joint tables: " + ex.Message); }
                 // The forces the beams, columns and braces are designed for, from the frame forces: the program itself takes many minutes for them (Ahmed 2027-01-01).
                 if (numeric is not null && copyName is not null && !_cancel)
                     try
@@ -1119,7 +1130,7 @@ public static class EngineRun
                     }
                     catch (Exception ex) when (!_cancel && ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The forces of the designs could not be made from the frame forces: " + ex.Message); }
                 if (!_cancel) using (PackTables.MultistepEnvelopes(window.Link, null)) CutTables(slow: true);
-                var whole = ResultsCheck.Run(window.Link, built.Content, numeric?.Missing ?? [], numeric?.Failures ?? [], numericCalls, known);
+                var whole = ResultsCheck.Run(window.Link, built.Content, [.. numeric?.Missing ?? [], .. without], numeric?.Failures ?? [], numericCalls, known);
                 whole.Lines.AddRange(comboLines);
                 if (comboLines.Count(l => l.Contains(" differs from ", StringComparison.Ordinal)) is var differ && differ > 0) whole = whole with { Whole = false, Gaps = whole.Gaps + differ };
                 lock (Gate) Lines.AddRange(comboLines);

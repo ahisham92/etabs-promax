@@ -801,7 +801,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // a model shown in other units is left out, as its stamp then changes with every number.
         // Rows of the program's own definition tables that say only what the file's records hold (a load case's form rows
         // equal to the case define_load_case wrote: every-command run on 00-base, 2026-12-17) are named as held, not refused.
-        var rowsHeld = false;
+        var (rowsHeld, sapHolds) = (false, false);
         var places = sap ? null : CsiProMax.ProgramFiles.EdbSave.PanelPlaces(Model, from.Path);
         var inFile = !sap && CsiProMax.ProgramFiles.EdbSave.PanelsProven(from.Path); // ETABS keeps them as its own saves show (2026-12-30)
         var engineOnly = sap ? "" : PanelsKept.Said(Model, from.Path, places, inFile);
@@ -813,7 +813,11 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         var sapKeptChanged = sap && SapKept.Changed(sapKept, from.Path);
         if (!written && refused.Count == 0 && !panelsChanged && !sapKeptChanged && SavedUnits is null
             && (keptChanged ? UnwrittenChange(from.Rest, SafeKept.RestStamp(Model)) : UnwrittenChange(from.Stamp, ModelFile.Stamp(Model)))) // a change of the kept rows alone is written below
-            if (held is { Count: > 0 }) rowsHeld = true; else if (sap || !SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
+            if (held is { Count: > 0 }) rowsHeld = true;
+            // Nothing SAP2000's file has a line or a row for differs: the same values given again, or what only the Engine has (a work plane).
+            // The file holds all it can, so the save is no refusal (Ahmed 2027-01-02: "there should be no refused saves"), and it is said.
+            else if (sap) sapHolds = true;
+            else if (!SaysTheSame(from.Path)) throw new EtabsException($"Not saved into {name}: the model changed since {name} was read, but the change is not one the Engine writes into {program}'s own file yet, so nothing was written (no line of its text and no row of its definition tables differs from {name}: the change is in what {program}'s file has no place for, such as a work plane).");
         // Slab panels and support lines. The program's own file is saved by now, so a file beside it that can't be written is said, not thrown.
         if (panelsChanged)
             try { PanelsKept.Write(ForSave, from.Path, inFile); }
@@ -927,8 +931,10 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
         // The joints a delete left alone, which the program deletes with the object.
         if (dropped is { Count: > 0 }) CsiProMax.ProgramFiles.EdbSave.DropLoneJoints(Model, dropped);
         // The joints of a design strip taken off stay in the file on their own; the Engine shows them, as it does once the file
-        // is opened again, so they can be deleted or used (Model-A 061520, 2026-12-23).
-        if (written && own == CsiProgram.Safe && edits.Any(e => e.StartsWith("strip ", StringComparison.Ordinal) && e.EndsWith(" taken off", StringComparison.Ordinal)))
+        // is opened again, so they can be deleted or used (Model-A 061520, 2026-12-23). SAFE keeps a deleted floor's own corners the same
+        // way, as points of the user's (the full test of 0.5.3, 2027-01-02).
+        if (written && own == CsiProgram.Safe && edits.Any(e => e.StartsWith("delete area ", StringComparison.Ordinal) || e.StartsWith("delete frame ", StringComparison.Ordinal)
+            || e.StartsWith("strip ", StringComparison.Ordinal) && e.EndsWith(" taken off", StringComparison.Ordinal)))
         {
             var alone = CsiProMax.ProgramFiles.EdbModel.Read(CsiProMax.ProgramFiles.ProgramFile.Read(from.Path), loneJoints: true);
             CsiProMax.ProgramFiles.EdbModel.TakeLoneJoints(Model, ModelUnits.Same(alone.Units, Model.Units) ? alone : ModelUnits.Convert(alone, Model.Units));
@@ -944,6 +950,7 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
             : keptChanged ? $"{name} holds the rest of the model already; the Engine's file beside it is saved{SafeKept.Said(kept!, from.Path)}{engineOnly}"
             : panelsChanged ? $"{name} holds the rest of the model already; the slab panels and support lines are saved beside it{engineOnly}"
             : rowsHeld ? $"{name} already holds the model: the rows of {string.Join("; ", held!.Take(6))}{(held!.Count > 6 ? $" and {held.Count - 6} more" : "")} {HeldSaid}, and the file read back is the model; nothing to save{engineOnly}"
+            : sapHolds ? $"{name} already holds the model; nothing to save. What was changed gives the values it has, or is something only the Engine has, such as a work plane, which stays with the Engine's model"
             : $"{name} already holds the model; nothing to save{engineOnly}";
     }
 

@@ -16,6 +16,40 @@ static class SafeAssignGapTests
 
     public static IEnumerable<(string, Action)> All()
     {
+        yield return ("safe edits on its own file: a beam's end moved to a point named as a bar size, a floor deleted, a story named as a point", () =>
+        {
+            // The full test of 0.5.3, 2027-01-02: the beam's save was refused as bar size 11 deleted, and the deleted floor's corners were in the file alone.
+            var folder = Directory.CreateTempSubdirectory("cpm-safe-names-").FullName;
+            try
+            {
+                var work = Path.Combine(folder, "S.FDB");
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "samples", "safe201-analysed-soil.FDB"), work);
+                OfflineEtabs Open() => new((ProgramModelOpen.ReadItself(work) ?? throw new Exception("the .FDB is not read by CSI ProMax itself")).Model);
+                var link = Open();
+                void Do(string tool, string json) => HandModel.Tools[tool].Invoke(JsonDocument.Parse(json).RootElement, link);
+                void Save(string what)
+                {
+                    string said; try { said = link.SaveIntoOpenedFile() ?? ""; } catch (Exception ex) { said = ex.Message; }
+                    Check(said.StartsWith("Saved", StringComparison.Ordinal), $"{what}: {said}");
+                    var differ = EdbSave.Differences(Open().Model, link.Model);
+                    Check(differ.Count == 0, $"{what}, opened again: {string.Join(" | ", differ.Take(4))}");
+                }
+                var story = link.Model.Stories[^1].Name;
+                string Bars() => string.Join(" ", E2kWriter.Write(link.Model).Split('\n').Select(l => E2kText.Tokenize(l.Trim())).Where(t => t is ["REBARDEFINITION", _, ..]).Select(t => t[1]));
+                var (had, bars) = (link.Model.Lines.Select(l => l.Label).ToHashSet(), Bars());
+                Do("add_beams", $$"""{"lines":[[100,5000,3100,5000]],"section":"{{link.Model.LineAssigns[0].Section}}","stories":["{{story}}"]}""");
+                Save("a beam added");
+                var beam = link.Model.Lines.First(l => !had.Contains(l.Label)).Label;
+                Do("reshape_object", $$"""{"object":"{{beam}}@{{story}}","from":[3100,5000],"to":[3725,5425]}""");
+                Save("the beam's end moved");
+                Check(Bars() == bars, $"the bar sizes were {bars}, and are {Bars()}");
+                Do("delete_objects", $$"""{"areas":["{{link.Model.AreaAssigns[0].Label}}@{{story}}"]}""");
+                Save("the floor deleted");
+                Do("define_stories", $$"""{"stories":[{{string.Join(",", link.Model.Stories.Skip(1).Select(s => $$"""{"name":"{{(s.Name == story ? "5" : s.Name)}}","was":"{{s.Name}}","height":{{E2kText.Number(s.Height)}} }"""))}}]}""");
+                Save("the story named as a point");
+            }
+            finally { Directory.Delete(folder, true); }
+        });
         yield return ("safe assign gaps: mesh, edges, thickness, axes, reshapes and divides in SAFE 20.1's file", () =>
         {
             var folder = Directory.CreateTempSubdirectory("cpm-gaps-").FullName;

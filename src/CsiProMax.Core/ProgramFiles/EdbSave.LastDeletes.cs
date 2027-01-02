@@ -15,16 +15,18 @@ public static partial class EdbSave
     }
 
     /// <summary>The first line of the model's text, other than the definition's own (its first word one of
-    /// <paramref name="ownWords"/> and its second the name), that names <paramref name="name"/>, or null.</summary>
+    /// <paramref name="ownWords"/> and its second the name), that names <paramref name="name"/>, or null. A line's own name, a plan
+    /// point and a story are not the definition (point 11 kept bar size 11, 2027-01-02).</summary>
     static string? NamedBy(StructuralModel m, string name, string[] ownWords)
     {
         var quoted = E2kText.Quote(name);
+        var story = m.Stories.Any(s => s.Name == name);
         foreach (var raw in E2kWriter.Write(m).Split('\n'))
         {
             var t = E2kText.Tokenize(raw.Trim());
             if (t.Count < 2 || !t.Contains(quoted)) continue;
             if (ownWords.Contains(t[0]) && t[1] == quoted) continue;
-            return raw.Trim();
+            if (Enumerable.Range(2, t.Count - 2).Any(k => t[k] == quoted && !IsPointName(t, k) && !(story && Quoted(t, k - 1)))) return raw.Trim();
         }
         return null;
     }

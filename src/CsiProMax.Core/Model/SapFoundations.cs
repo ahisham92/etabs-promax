@@ -303,6 +303,7 @@ public static class SapFoundations
     {
         var r = S2kReader.Read(text, m.Title);
         r.Model.Target = m.Target;
+        SectionDesigner.Carry(m, r.Model);
         return r.Model;
     }
 

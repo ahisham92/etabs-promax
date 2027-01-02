@@ -352,9 +352,59 @@ static class EngineCases
 
     static string VarsOnly(string json, Dictionary<string, string> vars) => vars.Aggregate(json, (t, kv) => t.Replace("{" + kv.Key + "}", kv.Value));
 
+    /// <summary>Every case into one file, saved after each. A step that says no is the case's own matter (a name taken by an earlier case);
+    /// a save that says no is a fault. The model then goes back to the file, and the next case follows.</summary>
+    static void Together(string file, string program, string report)
+    {
+        var work = Path.Combine(Path.GetTempPath(), "cpm-together" + Path.GetExtension(file));
+        var folder = Directory.CreateTempSubdirectory("cpm-together-run-").FullName;
+        File.Copy(file, work, true);
+        OfflineEtabs Open() { var e = new OfflineEtabs(); e.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself")).Model, ""); return e; }
+        var (engine, saved, steps, refused) = (Open(), 0, new List<string>(), new List<string>());
+        using var log = new StreamWriter(report) { AutoFlush = true };
+        foreach (var (name, text) in Read(program))
+        {
+            if (ReadsOnly(text) || Replaces(text) || text.Contains("UNDO", StringComparison.Ordinal) || text.Contains("NOTIN|", StringComparison.Ordinal) || text.Contains("REFUSED|", StringComparison.Ordinal)) continue;
+            var (saving, vars) = (false, new Dictionary<string, string>());
+            try
+            {
+                var ctx = new CsiProMax.Assistant.FieldContext(program == "safe" ? CsiProgram.Safe : CsiProgram.Sap2000, folder, engine);
+                ctx.Offer(HandModel.Tools.Values);
+                foreach (var raw in (Fill(text, engine.Model) + ";;SAVE").Split(";;"))
+                {
+                    var step = raw.Trim();
+                    if (step == "SAVE") { saving = true; engine.SaveIntoOpenedFile(); saving = false; continue; }
+                    var keep = step.LastIndexOf("}=>", StringComparison.Ordinal) is var k and > 0 ? step[(k + 3)..] : null;
+                    if (keep is not null) step = step[..(step.Length - keep.Length - 2)];
+                    var bar = step.IndexOf('|');
+                    var names = Made(ctx.Call(step[..bar], MergeSame(Vars(step[(bar + 1)..], vars))));
+                    if (keep is not null && names.Count > 0) vars[keep] = names[0];
+                    if (keep is not null && names.Count > 1) vars[keep + "2"] = names[1];
+                }
+                saved++;
+            }
+            catch (Exception ex)
+            {
+                (saving ? refused : steps).Add(name);
+                log.WriteLine($"{(saving ? "SAVE REFUSED" : "STEP")}\t{name}\t{ex.Message}");
+                engine = Open();
+            }
+        }
+        log.WriteLine($"TOTAL\tsaved {saved}, a step said no {steps.Count}, saves refused {refused.Count}");
+        Directory.Delete(folder, true);
+        if (refused.Count > 0) throw new Exception($"{refused.Count} saves refused, {saved} saved: " + string.Join("; ", refused.Take(20)));
+    }
+
     /// <summary>One test per case of <paramref name="program"/>'s file, on each of the files named (separated by '|').</summary>
     public static IEnumerable<(string, Action)> Tests(string program, string? files, string prefix)
     {
+        // CPM_CASES_TOGETHER=report file: every case after one another into ONE file, a save after each (the full test of 0.5.3, 2027-01-02).
+        if (Environment.GetEnvironmentVariable("CPM_CASES_TOGETHER") is { Length: > 0 } report)
+        {
+            foreach (var file in (files ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+                yield return ($"{prefix}: every case into one file, {Path.GetFileName(file)}", () => Together(file, program, report));
+            yield break;
+        }
         foreach (var file in (files ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
             foreach (var (name, steps) in Read(program))
                 yield return ($"{prefix}: {name} on {Path.GetFileName(file)}", () =>
