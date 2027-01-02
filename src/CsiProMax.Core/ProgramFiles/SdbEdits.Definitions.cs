@@ -119,7 +119,7 @@ public sealed partial class SdbEdits
         if (gridLines.GroupBy(l => (l.Axis, l.At)).Any(g => g.Count() > 1)) throw new InvalidDataException($"{system} is given two grid lines at one place.");
         var elevations = List("DevelopedElevations", create: true);
         if (elevations.Count > 0) throw Refused($"the first grid lines of {system} in a model that has developed elevations");
-        Value Seed(string hex) => Model.Layouts.ReadRecord(Convert.FromHexString(hex), Model.Version);
+        Value Seed(string hex) => Model.Layouts.ReadRecord(Convert.FromHexString(hex), ProvenVersion);
         var like = Seed(GridLineSf1);
         SetDouble(like.Items![14], cs.Field("BubbleSize")!.Double);
         for (var axis = 0; axis < 3; axis++)
@@ -547,14 +547,14 @@ public sealed partial class SdbEdits
         if (bw.Length != bo.Length || bn.Length != bo.Length)
         {
             if (bw.Length != bo.Length) throw Refused($"a change to link property {name}: its record is not of the length the writer builds ({bo.Length} bytes, built {bw.Length})");
-            list[place] = Model.Layouts.ReadRecord(bn, Model.Version);
+            list[place] = Model.Layouts.ReadRecord(bn, ProvenVersion);
             return;
         }
         // Only the bytes the change moves are written over the file's record; every other byte stays the file's (P15b:
         // a damper made through the tables keeps 0 where one made in the window has 1 in its list of 30).
         var patched = (byte[])bo.Clone();
         for (var i = 0; i < bo.Length; i++) if (bw[i] != bn[i]) patched[i] = bn[i];
-        var changed = Model.Layouts.ReadRecord(patched, Model.Version);
+        var changed = Model.Layouts.ReadRecord(patched, ProvenVersion);
         // A damper made by table import with FLDamper=Yes keeps 0 at [12] of its list of 30 (P15a shows it as Yes); once
         // SAP2000 changes it, [12] is 2 like a damper made in the window (P15b CPM-SLDMP, 2026-12-15).
         if (Written(changed.Items![3])[0] == 2 && BitConverter.ToDouble(Written(changed.Items[6]), LinkB30At + 8 * 12) == 0)

@@ -573,6 +573,7 @@ public static partial class SdbSave
         var edits = new List<string>();
         using var filletUnits = new FilletUnits(SapPushover.Metre(S(now.GetValueOrDefault("PROGRAM CONTROL")?.FirstOrDefault() ?? [], "CurrUnits")));
         RodSizes(now);
+        NumbersOfFile(was, now);
         CrossedAreas(was, now, edits);
         // SAP2000's file has the preferences of the one code each design uses. Those set for a code the engineer then changed again stopped the save (2026-12-31).
         var inUse = SapKept.CodesOf(now).ToDictionary(c => c.Kind, c => SapDesign.TableCode(c.Kind, c.Code), StringComparer.OrdinalIgnoreCase);
@@ -2233,6 +2234,30 @@ public static partial class SdbSave
         return list;
     }
 
+    /// <summary>A row of the Engine's that is a row of the file but for the last digits of its numbers is the file's row: a model shown in other
+    /// units and back again has 2.713E-09 for 2.714E-09, and the save was refused for it (CSI's own example files, 2027-01-02).</summary>
+    static void NumbersOfFile(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        static double? Number(string v) => v.Length > 0 && (char.IsDigit(v[0]) || v[0] is '-' or '.') && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
+        static string Texts(Dictionary<string, string> r) => string.Join("|", r.Where(kv => kv.Key is not ("GUID" or "Notes")).OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase).Select(kv => kv.Key.ToUpperInvariant() + (Number(kv.Value) is null ? "=" + kv.Value.ToUpperInvariant() : "#")));
+        // A material's mass follows its weight in the Engine, and the file's own is rounded by itself: the same weight is the same mass.
+        static bool Same(Dictionary<string, string> a, Dictionary<string, string> b) => a.All(kv => kv.Key is "GUID" or "Notes" || kv.Key == "UnitMass" && Number(kv.Value) is { } m && Number(S(b, "UnitMass")) is { } n && Math.Abs(m - n) <= 0.002 * Math.Abs(n) || Number(kv.Value) is not { } x || Number(S(b, kv.Key)) is { } y && Math.Abs(x - y) <= 1e-7 * Math.Max(Math.Abs(x), Math.Abs(y)));
+        foreach (var (table, rows) in now)
+        {
+            if (!was.TryGetValue(table, out var old)) continue;
+            var (gone, added) = Diff(old, rows);
+            if (gone.Count == 0 || added.Count == 0) continue;
+            var by = gone.ToLookup(Texts, StringComparer.Ordinal);
+            var used = new HashSet<Dictionary<string, string>>(ReferenceEqualityComparer.Instance);
+            foreach (var r in added)
+                if (by[Texts(r)].FirstOrDefault(o => !used.Contains(o) && Same(r, o)) is { } own)
+                {
+                    used.Add(own);
+                    foreach (var k in r.Keys.ToList()) if (Number(r[k]) is not null) r[k] = S(own, k);
+                }
+        }
+    }
+
     static (List<Dictionary<string, string>> Gone, List<Dictionary<string, string>> Added) Diff(List<Dictionary<string, string>> a, List<Dictionary<string, string>> b)
     {
         var count = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -3723,8 +3748,8 @@ public static partial class SdbSave
             }
             // A file with no concrete rectangle (SAP2000's own new model has FSEC1 alone): SAP2000's record of one from the shipped file (2027-01-01).
             string? spareBars = null;
-            if (like is null && shape is "Rectangular" or "Circle" or "Trapezoidal" && SapPushover.Metre(S(T(now, "PROGRAM CONTROL").FirstOrDefault() ?? [], "CurrUnits")) == 1 && T(now, "MATERIAL PROPERTIES 01 - GENERAL").Find(x => S(x, "Type") == "Rebar") is { } bar)
-                (like, material, spareBars) = (new() { ["SectionName"] = SdbEdits.SpareRectangle }, S(r, "Material"), S(bar, "Material"));
+            if (like is null && shape is "Rectangular" or "Circle" or "Trapezoidal")
+                (like, material, spareBars) = (new() { ["SectionName"] = SdbEdits.SpareRectangle }, S(r, "Material"), T(now, "MATERIAL PROPERTIES 01 - GENERAL").Find(x => S(x, "Type") == "Rebar") is { } bar ? S(bar, "Material") : "");
             void AddRectangular(SdbEdits e, Action add) { if (spareBars is null) add(); else e.WithSpareRectangle(spareBars, add); }
             if (like is null || shape is not ("Rectangular" or "Circle" or "Trapezoidal")) { No($"frame section {name} ({shape}{(like is null ? ": the file has no section of that shape to copy" : "")})"); continue; }
             var from = S(like, "SectionName"); var colour = S(r, "Color");
@@ -3847,6 +3872,9 @@ public static partial class SdbSave
                 });
                 continue;
             }
+            // A file with no area section at all: SAP2000's own thin shell from the shipped file, given this type.
+            var spare = like is null && learnt && wasShells.Count == 0;
+            if (spare) like = new() { ["Section"] = SdbEdits.SpareShell, ["Type"] = "Shell-Thin" };
             if (like is null) { No($"shell section {name} ({S(r, "AreaType")}, {S(r, "Type")}; Define > Section Properties > Area Sections: the file has no {S(r, "Type")} section to copy and no SAP2000 26.3 save shows one made)"); continue; }
             if (learnt && S(r, "DrillDOF") == "Yes" && kind.Drill == 0) { No($"shell section {name} ({S(r, "Type")} with DrillDOF Yes, which SAP2000 does not keep)"); continue; }
             bool? drill = S(r, "DrillDOF") is { Length: > 0 } dof ? dof == "Yes" : null;
@@ -3856,7 +3884,8 @@ public static partial class SdbSave
             var type = learnt && S(r, "Type") != S(like, "Type") ? S(r, "Type") : null;
             DoSection($"add shell section {name}{(type is null ? "" : " " + type)} {N(t)}{(bend == t ? "" : "/" + N(bend))} like {from}{(material is null ? "" : " in " + material)}", e =>
             {
-                e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
+                void Add() => e.AddShellSection(name, from, type, t, bend, colour.Length > 0 ? Color(colour) : null, material, drill);
+                if (spare) e.WithSpareShell(t, Add); else Add();
                 // Its reinforcement for concrete shell design and its time-dependent size (2026-12-30).
                 // Twice: a cover and a user's own size have a place in the row only once the choice before them is in.
                 for (var pass = 0; pass < 2; pass++)

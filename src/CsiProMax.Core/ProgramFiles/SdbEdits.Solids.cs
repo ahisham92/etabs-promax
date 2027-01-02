@@ -85,7 +85,7 @@ public sealed partial class SdbEdits
         name ??= NextNumber(list, 0);
         Unique(list, 0, name, "solid");
         // Always S02's record: a solid the model has may differ from a new one in its edge constraint and display flags.
-        var solid = Model.Layouts.ReadRecord(Convert.FromHexString(SolidRecordS02), Model.Version);
+        var solid = Model.Layouts.ReadRecord(Convert.FromHexString(SolidRecordS02), ProvenVersion);
         if (!Is(solid, "S_SOLIDOBJECTS", 3)) throw NoTemplate("a solid");
         SetText(solid.Field("Guid")!, Guid.NewGuid().ToString("D"));
         SetText(solid.Field("Name")!, name);
@@ -244,7 +244,7 @@ public sealed partial class SdbEdits
         if (at < 0) at = list.Count;
         foreach (var (stiffness, face) in springs)
         {
-            var r = Model.Layouts.ReadRecord(Convert.FromHexString(SolidSpringP22b), Model.Version);
+            var r = Model.Layouts.ReadRecord(Convert.FromHexString(SolidSpringP22b), ProvenVersion);
             if (!Is(r, "TYSSpring", 1)) throw NoTemplate("a solid spring");
             r.Field("Solid")!.Number = place;
             SetDouble(r.Field("Stiffness")!, stiffness);
