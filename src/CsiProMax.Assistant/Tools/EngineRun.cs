@@ -272,9 +272,7 @@ public static class EngineRun
             var keep = keepOpen ?? KeepOpenSetting();
             var current = AnalysedNow(model, program);
             string file = "";
-            // A design of a model saved under another name since its analysis works on the analysed file where it is (F125, 2027-01-02).
-            var folder = current && Path.GetDirectoryName(_analysedFile) is { Length: > 0 } there ? there : RunFolder(model);
-            if (!current) try { File.Delete(FollowMark(model)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            var folder = RunFolder(model);
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
@@ -358,65 +356,6 @@ public static class EngineRun
     /// where a number comes back with another last digit than the model in memory had at the Run.
     /// </summary>
     private static string FileMark(OfflineEtabs model) => Path.Combine(RunFolder(model), RunName(model) + ".cpm-file");
-
-    /// <summary>
-    /// After Save As the analysis stays where it was made, in the first file's run folder: a building's is many gigabytes, so it is not copied. This small file
-    /// in the new name's own run folder says where it is and which analysis it was. Another Run of the first file since gives another mark, and then these
-    /// results are not read from it (F125 of the full test of 0.5.3: the results were gone after Save As, 2027-01-02).
-    /// </summary>
-    private static string FollowMark(OfflineEtabs model) => Path.Combine(RunFolder(model), RunName(model) + ".cpm-run");
-
-    /// <summary>Where the analysed copy of this model is and its name without the file type: its own run folder, or the one it was analysed in before Save As.</summary>
-    internal static (string Folder, string Copy) RunPlace(OfflineEtabs model)
-    {
-        try
-        {
-            if (File.Exists(FollowMark(model)) && File.ReadAllLines(FollowMark(model)) is [var folder, var copy, var stamp, ..] && stamp.Length > 0 && AnalysedStampOf(folder, copy) == stamp) return (folder, copy);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
-        return (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
-    }
-
-    /// <summary>
-    /// The model was saved under another name and is still the one that ran: its results go with it, as the programs keep them. The first file keeps its
-    /// own pack and analysis; the new one has a pack of its own beside it and the mark of where the analysis is.
-    /// </summary>
-    private static void Follow(OfflineEtabs model)
-    {
-        lock (FollowGate) // the window and the page each ask after a save
-        try
-        {
-            string from, page; int turn;
-            var (pack, packPage) = PackFiles(model);
-            lock (Gate)
-            {
-                if (_running || !ReferenceEquals(_packModel, model) || _packOpens != model.Opens || _packRevision != model.Revision || _packFile.Length == 0 || model.FilePath.Length == 0) return;
-                (from, page, turn) = (_packFile, _packPage, _packTurn);
-            }
-            if (string.Equals(Path.GetFullPath(from), Path.GetFullPath(pack), StringComparison.OrdinalIgnoreCase)) return;
-            var (folder, copy) = _heldAt is { } held && held.Turn == turn ? (held.Folder, held.Copy) : (Path.GetDirectoryName(from) ?? "", ScratchProgram.RunCopyName(Path.GetFileNameWithoutExtension(from)));
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(pack))!);
-            Packs.PackLife.Replace(pack, temp => File.Copy(from, temp, true));
-            if (page.Length > 0 && File.Exists(page)) Packs.PackLife.Replace(packPage, temp => File.Copy(page, temp, true)); else packPage = "";
-            if (AnalysedStampOf(folder, copy) is { } stamp) { Directory.CreateDirectory(RunFolder(model)); File.WriteAllLines(FollowMark(model), [folder, copy, stamp]); }
-            else File.Delete(FollowMark(model));
-            lock (Gate)
-            {
-                if (_packTurn != turn || !ReferenceEquals(_packModel, model)) return;
-                _packFile = pack; _packPage = packPage; _packOf = model.FilePath;
-            }
-            MarkFile(model);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            lock (Gate) Lines.Add($"The results could not be kept with {Path.GetFileName(model.FilePath)}: {ex.Message} They stay with the file the model was run from.");
-        }
-    }
-
-    private static readonly object FollowGate = new();
-
-    /// <summary>Where the analysed copy of the results held is, and which results they are.</summary>
-    private static (string Folder, string Copy, int Turn)? _heldAt;
 
     private static string? HashOf(string file)
     {
@@ -1317,7 +1256,6 @@ public static class EngineRun
             lock (Gate)
             {
                 _pack = built.Content; _packFile = packFile; _packPage = packFile.Length > 0 ? pageFile : ""; _packModel = _model; _packRevision = _startRevision; _packStamp = _startStamp; _packInput = _startInput; _packOpens = _startOpens; _packTurn++; _packOf = _model!.Opens == _startOpens ? _model.FilePath : _startFile;
-                _heldAt = (Path.GetDirectoryName(ours) ?? folder, Path.GetFileNameWithoutExtension(ours) ?? "", _packTurn);
                 Lines.Add($"{built.Tables.Count} tables read ({built.Frames} frames, {built.Areas} areas)" + (packFile.Length > 0 ? $"; review pack: {packFile}" + (comments.Count > 0 ? $" ({comments.Count} comments kept)" : "") : ""));
             }
             if (_model!.Opens == _startOpens) MarkFile(_model);
@@ -1913,7 +1851,8 @@ public static class EngineRun
             if (!live && (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0))
                 return No("The model has no results now: run it (Analyze > Run) to read these tables.");
         }
-        var (folder, copyName) = live ? (RunFolder(model), ScratchProgram.RunCopyName(RunName(model))) : RunPlace(model);
+        var folder = RunFolder(model);
+        var copyName = ScratchProgram.RunCopyName(RunName(model));
         var copy = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
         // The program is still busy after its analysis (or designs): the results worked out from its files meanwhile.
         (string Folder, string Stamp)? early;
@@ -2025,7 +1964,7 @@ public static class EngineRun
             if (!ReferenceEquals(_packModel, model) || _packRevision != model.Revision || _packFile.Length == 0) return No("The model has no results now: run it (Analyze > Run).");
         }
         var program = ProgramOf(model);
-        var (folder, copyName) = RunPlace(model);
+        var (folder, copyName) = (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
         if (AnalysedStampOf(folder, copyName) is not { } stamp) return No("The analysed copy of the model is no longer beside its results: run the model again.");
         try
         {
@@ -2120,9 +2059,7 @@ public static class EngineRun
     /// The last analysis of this window when it was of the model that runs now: its title may have changed since, and with it the copy's name. Another file's, or that of
     /// the file this one was saved from, is that file's own and stays: until 0.5.2 a Run took away the analysis of the model run before it (the PC's test, 2027-01-02).
     /// </summary>
-    private static string Replaced() => SameRun(_analysedFile, _analysedOpens == _startOpens && string.Equals(_analysedOf, _startFile, StringComparison.OrdinalIgnoreCase)
-        // one in another run folder is the first file's, from before Save As: it stays (F125, 2027-01-02)
-        && _model is { } m && string.Equals(Path.GetDirectoryName(_analysedFile), RunFolder(m), StringComparison.OrdinalIgnoreCase)) ? _analysedFile : "";
+    private static string Replaced() => SameRun(_analysedFile, _analysedOpens == _startOpens && string.Equals(_analysedOf, _startFile, StringComparison.OrdinalIgnoreCase)) ? _analysedFile : "";
 
     /// <summary>The field test's own scratch models are replaced whichever came before.</summary>
     internal static bool SameRun(string before, bool sameModel) => sameModel || Path.GetFileNameWithoutExtension(before).StartsWith("cpm-field-test-", StringComparison.Ordinal);
@@ -2625,18 +2562,14 @@ public static class EngineRun
     /// </summary>
     public static JsonObject Changed(OfflineEtabs model)
     {
-        var said = Looked(model);
-        if (said["kept"]?.GetValue<bool>() == true) Follow(model);
-        return said;
-    }
-
-    private static JsonObject Looked(OfflineEtabs model)
-    {
         string? was;
         StructuralModel? ran;
         int turn;
         lock (Gate)
         {
+            // Save As gives the new file without results, as ETABS does (Ahmed 2027-01-02, 18:01 Cairo): those held stay with the file they were run from,
+            // and are shown again when it is opened. A model run before it was ever saved keeps them with its first name.
+            if (!_running && ReferenceEquals(_packModel, model) && _packOpens == model.Opens && _packFile.Length > 0 && _packOf.Length > 0 && !SameFile(model)) return LetGo(model);
             // Kept: the run's results are of this model as it is (the page keeps them on it); otherwise it has none to keep.
             if (_running || !ReferenceEquals(_packModel, model) || _packRevision == model.Revision || _packFile.Length == 0)
                 return new JsonObject { ["removed"] = "", ["kept"] = !_running && ReferenceEquals(_packModel, model) && _packRevision == model.Revision && _packFile.Length > 0, ["opened"] = _packModel is null && _letGo == model.Opens };
@@ -2748,14 +2681,12 @@ public static class EngineRun
             }
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
             if (model.Opens != opens || turn is { } t && (t != _packTurn || _packOpens != opens)) return new JsonObject { ["ok"] = true, ["removed"] = "", ["kept"] = false, ["opened"] = true };
-            // Saved under another name a moment ago: the first file's results are its own and stay with it.
-            if (_packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == opens && !SameFile(model)) { var gone = LetGo(model); gone["ok"] = true; gone["opened"] = false; return gone; }
             (pack, page) = _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == opens ? (_packFile, _packPage) : PackFiles(model);
             NoneHeld();
             if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
         }
         // The kept copy's analysis is not read again either: the next run analyses the model afresh, as after Unlock in the program.
-        try { ForgetAnalysed(folder, copyName); File.Delete(FollowMark(model)); }
+        try { ForgetAnalysed(folder, copyName); }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { }
         // The program opened to read results later has nothing more to give: it is closed, and its licence freed.
         lock (Gate) if (_later is not null) Post(CloseLater);
@@ -2820,7 +2751,6 @@ public static class EngineRun
             // another file was opened, or the model changed, while the pack was read: it is not of what is in the window now
             if (_running || model.Opens != opens || model.Revision != revision) return none;
             _packFile = pack; _packPage = File.Exists(page) ? page : ""; _packModel = model; _packRevision = revision; _packStamp = now; _packInput = model.History.AsItStands(); _packOpens = opens; _packTurn++; _packOf = model.FilePath;
-            var (at, copy) = RunPlace(model); _heldAt = (at, copy, _packTurn);
         }
         return new JsonObject { ["ok"] = true, ["pack"] = whole ? content : Pack.ForWindow(content), ["pack_file"] = pack };
     }

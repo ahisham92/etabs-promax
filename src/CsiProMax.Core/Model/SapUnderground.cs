@@ -16,6 +16,9 @@ namespace CsiProMax.Model;
 /// The 3-Sided Bridge's haunch and Y opening and the Truck Load tab's trucks come from SAP2000 26.3's exports with each
 /// switched on (2026-12-04, pc-captures/templates/batch3). Holes follow SAP2000's layout round a hole (batch4) with the
 /// Engine's own element counts, as Ahmed chose on 2026-12-04 (see <see cref="Holes"/>).
+/// Added to a model that is open it is the same structure (S9ug, SAP2000 26.3's own save of a Riser added, 2026-12-22), and there
+/// the Riser takes the traffic, top structure and cover soil loads on its top edge too. Locate Origin... puts it elsewhere with
+/// its loads; no save of SAP2000's shows one placed away from the origin.
 /// Lengths in m, forces in kN.
 /// </summary>
 public static class SapUnderground
@@ -232,8 +235,10 @@ public static class SapUnderground
         }
 
         // Load patterns, in SAP2000's order, and the combination it makes.
+        var laden = type == "Riser" && f.Host is not null;
         var patterns = type switch
         {
+            "Riser" when laden => ["SELF", "WATER", "LAT_SUBM_SOIL", "TRAFFIC", "TOP", "LATSOIL", "LAT_UNI", "COVSOIL"],
             "Top Slab" => new[] { "SELF", "TRAFFIC", "COVSOIL" },
             "Bottom Slab" => ["SELF", "TRAFFIC", "TOP", "COVSOIL"],
             "Riser" => ["SELF", "WATER", "LAT_SUBM_SOIL", "LATSOIL", "LAT_UNI"],
@@ -241,6 +246,7 @@ public static class SapUnderground
         };
         (string, double)[] combo = type switch
         {
+            "Riser" when laden => [("SELF", 1.4), ("WATER", 1.7), ("TRAFFIC", 1.7), ("TOP", 1.7), ("LATSOIL", 1.7), ("LAT_SUBM_SOIL", 0), ("LAT_UNI", 1.7), ("COVSOIL", 1.7)],
             "Top Slab" => [("SELF", 1.4), ("TRAFFIC", 1.7), ("COVSOIL", 1.7)],
             "Bottom Slab" => [("SELF", 1.4), ("TRAFFIC", 1.7), ("TOP", 1.7), ("COVSOIL", 1.7)],
             "Riser" => [("SELF", 1.4), ("WATER", 1.7), ("LATSOIL", 1.7), ("LAT_SUBM_SOIL", 0), ("LAT_UNI", 1.7)],
@@ -259,16 +265,22 @@ public static class SapUnderground
 
         t.Add("PROGRAM CONTROL", "ProgramName=SAP2000   Version=26.3.0   CurrUnits=\"KN, m, C\"");
         t.Add("ACTIVE DEGREES OF FREEDOM", "UX=Yes   UY=Yes   UZ=Yes   RX=Yes   RY=Yes   RZ=Yes");
-        t.Add("COORDINATE SYSTEMS", "Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0");
+        // Locate Origin... in a new model: the joints moved and turned, the grid lines in the system CSYS1 the form names, as the
+        // other templates. Added to a model, AddTo places them.
+        var at = f.Host is null && SapTemplates.Placed(f.Origin) ? SapTemplates.At(f.Origin!) : null;
+        var o = f.Origin ?? [];
+        string[] own = at is null || !f.Gridlines ? [] : [$"Name=CSYS1   Type=Cartesian   X={Num(o[0])}   Y={Num(o[1])}   Z={Num(o[2])}   AboutZ={Num(o[3])}   AboutY={Num(o[4])}   AboutX={Num(o[5])}"];
+        t.Add("COORDINATE SYSTEMS", ["Name=GLOBAL   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=0   AboutY=0   AboutX=0", .. own]);
+        var system = own.Length > 0 ? "CSYS1" : "GLOBAL";
         if (f.Gridlines)
         {
             var g = new List<string>();
             // With holes SAP2000 draws only the plan's outer grid lines (A, B, 1, 2), its Z lines as before (batch4).
             var gx = holes.Count > 0 ? [0, lc] : xs;
             var gy = holes.Count > 0 ? [0, wc] : ys;
-            for (var i = 0; i < gx.Length; i++) g.Add($"CoordSys=GLOBAL   AxisDir=X   GridID={Letters(i)}   XRYZCoord={Num(gx[i])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
-            for (var j = 0; j < gy.Length; j++) g.Add($"CoordSys=GLOBAL   AxisDir=Y   GridID={j + 1}   XRYZCoord={Num(gy[j])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=Start");
-            for (var m = 0; m < zs.Length; m++) g.Add($"CoordSys=GLOBAL   AxisDir=Z   GridID=Z{m + 1}   XRYZCoord={Num(zs[m])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            for (var i = 0; i < gx.Length; i++) g.Add($"CoordSys={system}   AxisDir=X   GridID={Letters(i)}   XRYZCoord={Num(gx[i])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
+            for (var j = 0; j < gy.Length; j++) g.Add($"CoordSys={system}   AxisDir=Y   GridID={j + 1}   XRYZCoord={Num(gy[j])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=Start");
+            for (var m = 0; m < zs.Length; m++) g.Add($"CoordSys={system}   AxisDir=Z   GridID=Z{m + 1}   XRYZCoord={Num(zs[m])}   LineType=Primary   LineColor=Gray8Dark   Visible=Yes   BubbleLoc=End");
             t.Add("GRID LINES", [.. g]);
         }
         // The two materials SAP2000's US template starts with, as its export lists them.
@@ -307,7 +319,7 @@ public static class SapUnderground
         t.Add("JOINT PATTERN DEFINITIONS", !walls ? ["Pattern=Default"] : water ? ["Pattern=Default", "Pattern=LatWater", "Pattern=LatSubmSoil", "Pattern=LatSoil"] : ["Pattern=Default", "Pattern=LatSoil"]);
 
         var ordered = joints.Values.OrderBy(j => j.N).ToList();
-        t.Add("JOINT COORDINATES", [.. ordered.Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt={(special.Contains(j.N) ? "Yes" : "No")}   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
+        t.Add("JOINT COORDINATES", [.. ordered.Select(j => at is null ? j : Put(j.N, at((j.X, j.Y, j.Z)))).Select(j => $"Joint={j.N}   CoordSys=GLOBAL   CoordType=Cartesian   XorR={Num(j.X)}   Y={Num(j.Y)}   Z={Num(j.Z)}   SpecialJt={(special.Contains(j.N) ? "Yes" : "No")}   GlobalX={Num(j.X)}   GlobalY={Num(j.Y)}   GlobalZ={Num(j.Z)}")]);
         t.Add("CONNECTIVITY - AREA", [.. conn.Select((c, i) => $"Area={i + 1}   NumJoints={c.Length}   " + string.Join("   ", c.Select((n, k) => $"Joint{k + 1}={n}")))]);
         if (restraints.Count > 0)
             t.Add("JOINT RESTRAINT ASSIGNMENTS", [.. restraints.OrderBy(r => r.Key).Select(r =>
@@ -371,13 +383,14 @@ public static class SapUnderground
         // As SAP2000 26.3 exported them (2026-12-04: the defaults, a 4 m 10-space Bottom Slab, a Bottom Section with
         // 0.3 m walls, a 0.25 m floor and 5 m of cover, and one without the water table).
         var forces = new List<string>();
-        if (floor)
+        if (floor || laden)
         {
-            var ringZ = type == "Bottom Section" ? hc : 0;
+            var ringZ = type == "Bottom Slab" ? 0 : hc;
             var perimeter = 2 * (lc + wc);
             var ring = ordered.Where(j => Math.Abs(j.Z - ringZ) < Tol && OnRing(j.X, j.Y)).ToList();
             var loads = type == "Bottom Slab"
                 ? new[] { ("TRAFFIC", q * l * w), ("TOP", wTop * perimeter), ("COVSOIL", cover * l * w) }
+                : laden ? [("TRAFFIC", q * lc * wc), ("TOP", wTop * perimeter), ("COVSOIL", cover * (lc + tWall) * (wc + tWall))]
                 : [("TRAFFIC", q * lc * wc), ("COVSOIL", cover * (lc + tWall) * (wc + tWall))];
             foreach (var (pattern, total) in loads)
                 foreach (var j in ring)
@@ -400,6 +413,8 @@ public static class SapUnderground
         m2.Target = "sap2000";
         return m2;
     }
+
+    private static (int N, double X, double Y, double Z) Put(int n, (double X, double Y, double Z) p) => (n, Math.Round(p.X, 9), Math.Round(p.Y, 9), Math.Round(p.Z, 9));
 
     /// <summary>A joint's share of the top edge's length: half of each edge space beside it (a corner half a space from
     /// each side). Read from the Bottom Section export: 0.3175 m on the long sides, 0.3302 m on the short ones, their

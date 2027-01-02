@@ -1057,3 +1057,10 @@ Built, not seen in a Run yet (2027-01-02):
 
 SAP2000 26.3 analysed RS27, whose Plane elements stand in X-Z with joints nothing holds along Y, without a word, so the check no longer stops there (F114). Plane elements in a slanted plane were not tried and are still named.
 A drawn section cut through a Plane element puts the forces of its third and fourth joints at the joints that keep the element in balance, not as SAP2000's table names them; SAP2000's own window of such a cut was not seen.
+
+## SAP2000's templates: what was added on 2027-01-02
+
+- Pipes and Plates: the components beside Straight Pipe, and Close Ends, are built from the sizes in their forms. The surfaces and their free edges are checked here; the way SAP2000 divides each one into areas was not compared.
+- Underground Concrete's Riser added to an open model equals SAP2000 26.3's own save (S9ug) in joints, areas and loads. In that save the self weight pattern SELF stands in DEAD's place; the Engine keeps the model's own DEAD beside it. The other types added to a model, and any type placed away from the origin in a new model, were not compared.
+- Edit Grid: a line that is moved takes the joints on it along, and joints between two lines move in proportion. SAP2000's own rule for the joints between the lines was not seen.
+- The "+" beside a section list defines one of the plain shapes by its sizes. In a new model of Solid Models the "+" still says it isn't in the Engine.

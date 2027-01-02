@@ -645,6 +645,8 @@ public static class Pack
     {
         cutForTime ??= new();
         if (later is not null) known = known.Where(t => !later(t)).ToList();
+        // The cases left out of the Run, by the program's own status: the page does not begin with one of them (F127, 2027-01-02).
+        if (e is not (OfflineEtabs or MemoryEtabs) && EtabsTools.CasesWithoutResults(e) is { Count: > 0 } none) manifest["cases_without_results"] = new JsonArray(none.Select(c => (JsonNode)c).ToArray());
         if (objectCasesOnly)
         {
             manifest["object_results_for"] = "load cases";

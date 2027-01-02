@@ -651,7 +651,18 @@ static class RunMonitorTests
             Check(Host("EtabsDispatcher.cs").Split("if (_aside) { _behind.Enqueue(Turn); return; }").Length == 3, "every other piece of work waits for it");
             Check(Host("MainWindow.cs").Contains("if (!CsiProMax.App.Dispatcher.IsAside) return; e.Cancel = true;"), "the window waits for the save before it closes");
         });
-        yield return ("run results: Save As takes the results to the new name, and the first file keeps its own (F125, 2027-01-02)", () =>
+        yield return ("run results: F6 and the other result forms begin with a case that was run, in SAP2000, ETABS and SAFE (F127, 2027-01-02)", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var from = page.IndexOf("function casesNotRun() {", StringComparison.Ordinal); var to = page.IndexOf("const laterLike = ", from, StringComparison.Ordinal);
+            var said = SpectrumFormCurveTests.Node("let P; const allCombos = () => [\"C1\"], later = {modes: new Set()};\n" + page[from..to] + """
+                const cases = ["MODAL", "DEAD", "Live"], row = (c, s) => [c, s], table = s => ({"Load Case Definitions": {fields: ["Case", "CaseStatus"], rows: [row("MODAL", s), row("DEAD", "Finished"), row("Live", "Finished")]}});
+                const out = []; for (const p of [{tables: table("Not Run"), manifest: {}}, {tables: table("Finished"), manifest: {}}, {tables: {}, manifest: {cases_without_results: ["MODAL"]}}, {tables: {}, manifest: {cases_without_results: cases}}]) { P = {...p, model: {load_cases: cases}}; out.push(laterCases().join(",")); }
+                console.log(out.join("|"));
+                """);
+            Check(said.Trim() == "DEAD,Live,C1|MODAL,DEAD,Live,C1|DEAD,Live,C1|MODAL,DEAD,Live,C1", said);
+        });
+        yield return ("run results: Save As gives the new name without results, as ETABS does, and the first file keeps its own (Ahmed 2027-01-02)", () =>
         {
             var folder = Path.Combine(Path.GetTempPath(), "cpm-run-saveas-" + Guid.NewGuid().ToString("N")[..6]);
             Directory.CreateDirectory(folder);
@@ -668,21 +679,12 @@ static class RunMonitorTests
                     ["manifest"] = new System.Text.Json.Nodes.JsonObject { ["model_stamp"] = CsiProMax.Model.ModelFile.Stamp(o.Model) }, ["model"] = new System.Text.Json.Nodes.JsonObject(),
                     ["comments"] = new System.Text.Json.Nodes.JsonArray(), ["tables"] = new System.Text.Json.Nodes.JsonObject(),
                 }));
-                var first = EngineRun.RunPlace(o); Directory.CreateDirectory(first.Folder);
-                EngineRun.KeepAnalysedStamp(first.Folder, first.Copy, "S");
-                Check(first.Copy == "A (CSI ProMax run)" && Shown() == "A", "A has its results");
+                Check(Shown() == "A", "A has its results");
                 o.SaveAs(At("D"));
-                Check(EngineRun.Changed(o)["kept"]!.GetValue<bool>() && Has("A") && Has("D"), "both names have the results");
-                Check(EngineRun.RunPlace(o) == first, "the analysis is read where it was made");
+                var said = EngineRun.Changed(o);
+                Check(!said["kept"]!.GetValue<bool>() && said["removed"]!.ToString() == "" && Shown() is null && Has("A") && !Has("D"), $"D is open without results, and nothing is removed ({said.ToJsonString()})");
+                Check(!EngineRun.Changed(o)["kept"]!.GetValue<bool>(), "and stays so");
                 o.Replace(Made(), At("A")); Check(Shown() == "A", "A is opened again with its own");
-                o.Replace(CsiProMax.Model.ModelFile.Load(CsiProMax.Model.ModelFile.PathFor(At("D"), "etabs")), At("D"));
-                Check(Shown() == "D" && EngineRun.RunPlace(o) == first, "and so is D");
-                EngineRun.KeepAnalysedStamp(first.Folder, first.Copy, "T");
-                Check(EngineRun.RunPlace(o).Copy == "D (CSI ProMax run)", "another Run of A since is not D's");
-                EngineRun.KeepAnalysedStamp(first.Folder, first.Copy, "S");
-                o.Edit(m => m.Stories[^1].Height += 1);
-                Check(EngineRun.Changed(o)["removed"]!.ToString().EndsWith("D.cpmx") && !Has("D") && Has("A") && EngineRun.AnalysedStampOf(first.Folder, first.Copy) == "S", "a change of D takes D's results only");
-                Check(EngineRun.RunPlace(o).Copy == "D (CSI ProMax run)", "and its way to A's analysis");
                 EngineRun.Unlock(o);
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
@@ -792,7 +794,7 @@ static class RunMonitorTests
             Check(run.Contains("var analysedCopy = meshed is not null && stamp is not null && AnalysedStampOf(folder, copyName!) == stamp;")
                 && run.Contains("if (copyName is not null && !analysedCopy) foreach (var line in ClearCopy("), "an analysed copy keeps its result files");
             Check(run.Contains("if (analysedCopy && mustAnalyse && Locked(window.Link))"), "read again only while the program still has it locked");
-            Check(run.Contains("try { ForgetAnalysed(folder, copyName); File.Delete(FollowMark(model)); }"), "Unlock Model analyses afresh next time");
+            Check(run.Contains("try { ForgetAnalysed(folder, copyName); }"), "Unlock Model analyses afresh next time");
             Check(run.Contains("if (now is not null && now == was)"), "a save of the model that ran keeps its results");
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             Check(page.Contains("if (!engine.res) { engineAskSaved(pack); return pack; }") && page.Contains("enginePost({saved: true})"), "the page asks for the kept results when the model has none on it");
