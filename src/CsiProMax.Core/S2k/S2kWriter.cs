@@ -224,6 +224,9 @@ public static class S2kWriter
         var curves = new List<IReadOnlyList<(string, string)>>();
         var frameSections = new List<IReadOnlyList<(string, string)>>();
         var lengths = new Dictionary<string, double>(StringComparer.Ordinal);
+        // Assign > Frame > Material Property Overwrites: lost without a message until the form test of 2027-01-02.
+        var frameMaterials = m.LineAssigns.Select(x => (x.Label, x.Story, Material: AssignTables.Row(x, "Frame Assignments - Material Overwrites").GetValueOrDefault("Material"))).Where(x => x.Material is { Length: > 0 }).ToList();
+        string? OverwriteOf(PhysicalFrame f) => frameMaterials.Count == 0 ? null : frameMaterials.Find(x => x.Label == f.Label && x.Story == f.Story).Material;
         foreach (var f in frames)
         {
             var name = Name(f.Label, f.Story);
@@ -238,7 +241,7 @@ public static class S2kWriter
                     .. SapCurve.Radius(sapCurve) is { } radius ? Row(("Radius", N(radius))) : []]);
             Group(f.Story, "Frame", name);
             if (f.Section is { Length: > 0 } section && shapes.TryGetValue(section, out var shape))
-                frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", "Default")));
+                frameSections.Add(Row(("Frame", name), ("SectionType", shape), ("AutoSelect", "N.A."), ("AnalSect", section), ("MatProp", OverwriteOf(f) ?? "Default")));
             // SAP2000's None (Assign > Frame > Frame Sections): the frame has no section, as SAP2000 26.3 saved frame 1011
             // (P1 2026-12-14: "Frame=1011   AnalSect=None", nothing else on the row).
             else if (IsNone(f.Section) && !shapes.ContainsKey("None")) frameSections.Add(Row(("Frame", name), ("AnalSect", "None")));

@@ -164,7 +164,7 @@ public static class SapLabels
         var taken = tables.Where(t => t.Key.StartsWith("JOINT ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value.Select(r => (t.Key, r.GetValueOrDefault("Joint") ?? ""))).ToHashSet();
         return Text(after, (table, row) =>
         {
-            if (gone.Count > 0 && row.Any(f => Array.Exists(ObjectKinds, kind => gone.Contains((kind, f.Value)) && Names(table, row, f.Key, kind)))) return [];
+            if (gone.Count > 0 && row.Any(f => Array.Exists(ObjectKinds, kind => gone.Contains((kind, f.Value)) && (kind == "link" ? f.Key.Equals("Link", StringComparison.OrdinalIgnoreCase) && !table.Contains("DEFINITIONS", StringComparison.OrdinalIgnoreCase) : Names(table, row, f.Key, kind))))) return [];
             // What is the joint's own (its place, support, spring) is the other's where that has one; its loads are added to the other's.
             if (table.StartsWith("JOINT ", StringComparison.OrdinalIgnoreCase) && !table.StartsWith("JOINT LOADS", StringComparison.OrdinalIgnoreCase)
                 && into.TryGetValue(row.GetValueOrDefault("Joint") ?? "", out var other) && (taken.Contains((table, other)) || !taken.Add((table, other)))) return [];

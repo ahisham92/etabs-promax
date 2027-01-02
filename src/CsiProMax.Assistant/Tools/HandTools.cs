@@ -372,6 +372,11 @@ public static class HandTools
             // named in the list, so it is kept as it is, in its place; dropped, the save planned deleting it (every-option
             // test on Model-B, 2026-12-16).
             var unnamed = mine.Where(g => string.IsNullOrEmpty(g.Label)).ToList();
+            // A second line at the place of another was refused only at the save (one-file test, 2027-01-02): said here, where it is typed. Two that the
+            // file itself has stay.
+            if (sap)
+                foreach (var g in rows.Concat(blanks).GroupBy(r => (r.Dir, r.At)).Where(g => g.Count() > 1 && g.Count() > mine.Count(x => x.Direction == g.Key.Dir && x.Coordinate == g.Key.At)))
+                    throw new ToolInputException($"Two {g.Key.Dir} grid lines are at {g.Key.At.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)} ({string.Join(" and ", g.Select(r => r.Label.Length > 0 ? r.Label : "one with no label"))}): give each a place of its own.");
             if (blanks.Count > 0)
             {
                 var (had, sent) = (unnamed.ToList(), new List<GridLine>());

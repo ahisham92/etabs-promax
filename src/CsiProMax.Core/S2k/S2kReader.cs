@@ -218,6 +218,7 @@ public static partial class S2kReader
         ConcreteRebar(m, t);
 
         // Frames: what is level is a beam, upright a column, else a brace; on the level of the top end.
+        var overwrites = Use("FRAME SECTION ASSIGNMENTS").Where(r => S(r, "MatProp") is { Length: > 0 } mp && !mp.Equals("Default", StringComparison.OrdinalIgnoreCase)).GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "MatProp"), StringComparer.OrdinalIgnoreCase);
         var sections = Use("FRAME SECTION ASSIGNMENTS").GroupBy(r => S(r, "Frame")).ToDictionary(g => g.Key, g => S(g.First(), "AnalSect", S(g.First(), "DesignSect")), StringComparer.OrdinalIgnoreCase);
         var lines = new Dictionary<string, LineObject>(StringComparer.Ordinal);
         var frameAt = new Dictionary<string, (string Label, string Story)>(StringComparer.OrdinalIgnoreCase);
@@ -244,6 +245,7 @@ public static partial class S2kReader
             if (!lines.ContainsKey(label)) { lines[label] = line; m.Lines.Add(line); }
             var assign = new LineAssign { Label = label, Story = story, Extra = [ModelEdit.LineAssignDefaults(kind)] };
             if (sections.TryGetValue(name, out var sec) && sec.Length > 0) assign.Section = sec;
+            if (overwrites.TryGetValue(name, out var material)) AssignTables.Set(assign, new Dictionary<string, List<Dictionary<string, string>>> { ["Frame Assignments - Material Overwrites"] = [new() { ["Material"] = material }] });
             m.LineAssigns.Add(assign);
             frameAt[name] = (label, story);
         }
@@ -947,7 +949,7 @@ public static partial class S2kReader
         // not in the file could be changed (full test of 0.5.3, 2027-01-02).
         var named = SapFunctions.Tables.Keys.SelectMany(t => use(t)).Select(r => S(r, "Name")).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
         foreach (var f in AnalysisDefs.ListFunctions(m).Where(f => !named.Contains(f.Name) && named.Any(n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase))))
-            AnalysisDefs.DeleteFunction(m, f.Name);
+            AnalysisDefs.DeleteFunction(m, f.Name, sapRows: false);
     }
 
     private static void Cases(StructuralModel m, Func<string, List<Dictionary<string, string>>> use, List<string> notes)

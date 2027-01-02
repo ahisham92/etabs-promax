@@ -487,6 +487,9 @@ public static class ModelerTools
         var have = o.Model.Grids.Select(g => g.Label).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var twice = items.Where(g => !have.Add(g.Label)).Select(g => g.Label).ToList();
         if (twice.Count > 0) throw new ToolInputException($"There is already a grid named {string.Join(", ", twice)}.");
+        // As define_grids: SAP2000's save takes one line at a place (one-file test, 2027-01-02).
+        if (o.Model.Target == "sap2000" && items.FirstOrDefault(g => items.Count(x => x.Direction == g.Direction && x.At == g.At) > 1 || o.Model.Grids.Exists(x => x.System is null && x.Direction == g.Direction && x.Coordinate == g.At)) is { Label: { } same } at)
+            throw new ToolInputException($"There is already a grid line in {at.Direction} at {at.At.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture)}, the place of {same}: give it a place of its own.");
         o.Edit(m => { foreach (var g in items) m.AddGrid(g.Label, g.Direction, g.At); return 0; });
         return new JsonObject { ["added"] = items.Count, ["grids"] = o.Model.Grids.Count };
     }

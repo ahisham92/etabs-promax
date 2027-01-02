@@ -162,6 +162,10 @@ public static class BlankFiles
         foreach (var x in m.Materials)
             if (file.Materials.Find(f => f.Name.Equals(x.Name, StringComparison.OrdinalIgnoreCase)) is { Tables: { } held }) x.Tables = With(x.Tables, held);
         foreach (var p in file.Passthrough) if (!m.Passthrough.Exists(x => x.Heading == p.Heading)) m.Passthrough.Add(p);
+        // A function the file has in other letters (UNIFPSD, the template's UnifPSD) is one function: the file's is kept, as the reader keeps it.
+        var named = SapFunctions.Tables.Keys.SelectMany(t => m.DefinitionTables?.GetValueOrDefault(t) ?? []).Select(r => r.GetValueOrDefault("Name") ?? "").Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        foreach (var f in AnalysisDefs.ListFunctions(m).Where(f => !named.Contains(f.Name) && named.Any(n => n.Equals(f.Name, StringComparison.OrdinalIgnoreCase))))
+            AnalysisDefs.DeleteFunction(m, f.Name, sapRows: false);
     }
 
     /// <summary>What the names of the shipped file's spare sections and combination start with.</summary>

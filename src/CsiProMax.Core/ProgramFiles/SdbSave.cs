@@ -174,13 +174,13 @@ public static partial class SdbSave
         a.GetValueOrDefault("Property") == b.GetValueOrDefault("Property") && Value(a.GetValueOrDefault("Rotation") ?? "0") == Value(b.GetValueOrDefault("Rotation") ?? "0") && a.GetValueOrDefault("Areas") == b.GetValueOrDefault("Areas") && a.GetValueOrDefault("Links") == b.GetValueOrDefault("Links");
 
     /// <summary>A case whose monitored joint is deleted watches none: the delete itself takes it out of the case (13-new, 2026-12-31), so it is no edit of its own.</summary>
-    static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    static void NoGoneMonitors(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, Dictionary<string, List<Dictionary<string, string>>>? also = null)
     {
         static HashSet<string> Joints(Dictionary<string, List<Dictionary<string, string>>> t) => (t.GetValueOrDefault("JOINT COORDINATES") ?? []).Select(r => S(r, "Joint")).ToHashSet(StringComparer.Ordinal);
         var gone = Joints(was);
         gone.ExceptWith(Joints(now));
         if (gone.Count == 0) return;
-        foreach (var r in was.Concat(now).Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
+        foreach (var r in was.Concat(now).Concat(also ?? []).Where(t => t.Key.StartsWith("CASE - ", StringComparison.OrdinalIgnoreCase)).SelectMany(t => t.Value))
             if (r.TryGetValue("MonitorJt", out var joint) && gone.Contains(joint)) r["MonitorJt"] = "";
     }
 
@@ -613,6 +613,8 @@ public static partial class SdbSave
         (_, recordsBefore) = SapRecords.Split(keptBefore, was);
         var designs = DesignCodes(file, was, now, refused);
         var planned = AsExported(was, now);
+        // A joint nothing uses any more is left out here (a level moved onto another took a solid), so a case that watched it watches none.
+        NoGoneMonitors(was, planned, now);
         // A load case given another type is planned as a new one of that type, the file's own set aside; the new one takes its place, so
         // combinations and stages stay on it (single changes test, 2026-12-23).
         var retyped = Retyped(was, planned);
@@ -1250,7 +1252,8 @@ public static partial class SdbSave
                             rows.Where(r => r.Any(kv => kv.Value == n && NamesIt(table, r, kv.Key, kind))).Select(Row).Order(StringComparer.Ordinal).ToList();
                         return Mine(renamed.GetValueOrDefault(table) ?? [], table, name, kind).SequenceEqual(Mine(now.GetValueOrDefault(table) ?? [], table, name, kind));
                     }
-                    if (!renamed.Keys.Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).All(Same)) continue;
+                    // One name in other letters is the same function (a new model's UnifPSD, the blank file's UNIFPSD), whatever else of it changed.
+                    if (!(kind == "function" && old.Equals(name, StringComparison.OrdinalIgnoreCase)) && !renamed.Keys.Concat(now.Keys).Distinct(StringComparer.OrdinalIgnoreCase).All(Same)) continue;
                     found.Add((kind, old, name)); added.Remove(name); was = renamed;
                     break;
                 }
