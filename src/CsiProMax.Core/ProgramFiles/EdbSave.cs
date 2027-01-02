@@ -3500,6 +3500,8 @@ public static partial class EdbSave
                 e.NewPointName = null;
                 // A strip's own joint is not a joint drawn alone (F14 of ETABS 23.2, 2026-12-31), unless the model says it is.
                 if (!now.PointAssigns.Exists(x => x.Point == point && x.Story == story && x.Extra.Exists(w => w.Contains("USERJOINT")))) e.SetSpecialJoint(made, false);
+                // On the base level a new joint gets a support, which a strip's own has only when the model says so (a strip of a SAFE 20.3 floor there, 2027-01-02).
+                if (k == 0 && now.Target == ProgramOptions.Safe && !now.PointAssigns.Exists(x => x.Point == point && x.Story == story && x.Restraint is { Length: > 0 })) e.RemoveRestraint(made);
                 return made;
             }
             if (points.Exists(p => !names.Joints.ContainsKey((p, story)) && now.Point(p) is null)) continue;
