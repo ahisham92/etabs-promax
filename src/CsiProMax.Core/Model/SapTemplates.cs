@@ -201,7 +201,8 @@ public static class SapTemplates
     /// <summary>
     /// SAP2000 26.3's Edit > Add to Model From Template (pictured 2026-12-22): the template's joints, frames and areas with
     /// their releases, meshes and restraints added to the model at the origin given, on the model's own sections. A joint
-    /// the model has at a place is used (its own restraint stays). Its grid lines go into a new coordinate system, so the
+    /// the model has at a place is used (its own restraint stays; Underground Concrete's takes its place, as SAP2000 26.3 left U1 U2 U3
+    /// of a 3-Sided Bridge where a frame was fixed and where a Riser's corner was held U2 U3, 2027-01-02). Its grid lines go into a new coordinate system, so the
     /// model's own grid stays as it is. Answers the model and how many joints, frames and areas were added.
     /// </summary>
     public static (StructuralModel Model, int Joints, int Frames, int Areas, string System) AddTo(StructuralModel m, Form f)
@@ -283,7 +284,7 @@ public static class SapTemplates
             if (key == "Joint")
             {
                 foreach (var r in rows)
-                    if (joints.TryGetValue(r["Joint"], out var j) && (table != "JOINT RESTRAINT ASSIGNMENTS" || held.Add(j)))
+                    if (joints.TryGetValue(r["Joint"], out var j) && (table != "JOINT RESTRAINT ASSIGNMENTS" || held.Add(j) || ground && sheet.Freed.Add(j)))
                         sheet.Add(table, [.. r.Select(c => (c.Key, c.Key == "Joint" ? j : c.Value))]);
             }
             else if (key is "Frame" or "Area" or "Solid")

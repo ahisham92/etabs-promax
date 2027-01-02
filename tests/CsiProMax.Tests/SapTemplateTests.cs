@@ -156,6 +156,21 @@ static class SapTemplateTests
             Check(a["AREA LOADS - SURFACE PRESSURE"].Count == b["AREA LOADS - SURFACE PRESSURE"].Count && a["JOINT RESTRAINT ASSIGNMENTS"].Count == b["JOINT RESTRAINT ASSIGNMENTS"].Count, "its loads and supports with it");
         });
 
+        // The full test of 0.5.3's templates 7 and 8 (2027-01-02), against SAP2000 26.3's own texts.
+        yield return ("sap2000 templates: a Riser with Locate Origin in a new model has its traffic, top and cover loads (F134), and the last template's support holds a joint two share", () =>
+        {
+            StructuralModel Made(object sap) { var l = new OfflineEtabs(ModelEdit.New("x")); New(l, "sap_underground", sap); return l.Model; }
+            var t = Tables(S2kWriter.Write(Made(new { type = "Riser", origin = new[] { 10.0, 0, 0, 90, 0, 0 } }), "a.s2k").Text);
+            Check(string.Join(" ", t["LOAD PATTERN DEFINITIONS"].Select(x => x["LoadPat"])) == "SELF WATER LAT_SUBM_SOIL TRAFFIC TOP LATSOIL LAT_UNI COVSOIL" && t["JOINT LOADS - FORCE"].Count == 108 && t["COMBINATION DEFINITIONS"].Count == 8, "the patterns, joint loads and COMB1 of SAP2000's");
+            t = Tables(S2kWriter.Write(Made(new { type = "Riser" }), "a.s2k").Text);
+            Check(t["LOAD PATTERN DEFINITIONS"].Count == 5 && !t.ContainsKey("JOINT LOADS - FORCE"), "without it, as before");
+            var link = new OfflineEtabs(ModelEdit.New("x")); New(link, "sap_underground", new { type = "Riser" });
+            string Corner() { var (rows, at) = (Tables(S2kWriter.Write(link.Model, "a.s2k").Text), ""); at = rows["JOINT COORDINATES"].Single(x => new[] { "XorR", "Y", "Z" }.All(k => Math.Abs(double.Parse(x[k], CultureInfo.InvariantCulture)) < 1e-6))["Joint"]; return string.Join(" ", rows["JOINT RESTRAINT ASSIGNMENTS"].Single(x => x["Joint"] == at).Where(c => c.Value == "Yes").Select(c => c.Key)); }
+            Check(Corner() == "U1 U3", "the Riser's corner: " + Corner());
+            EditTools.All.Single(x => x.Name == "add_template").Invoke(JsonDocument.Parse("""{"kind":"sap_underground","sap":{"type":"3-Sided Bridge"}}""").RootElement, link);
+            Check(Corner() == "U1 U2 U3", "the 3-Sided Bridge's at the same corner: " + Corner());
+        });
+
         yield return ("sap2000 templates: a new model takes the sections of the form's \"+\" and the lines of Edit Grid...", () =>
         {
             // As the form sends it: a SAP2000 model on the definitions of SAP2000's own new file.
