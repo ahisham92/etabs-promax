@@ -10276,8 +10276,8 @@ function sapForm(title, mode, own, body, width, put, read) {
 }
 const sapAuto = (n, a, u, id) => `<div class="sr2"><label><input type="radio" name="${n}" value="auto"> ${a}</label><span></span><label><input type="radio" name="${n}" value="user"> ${u}</label><input type="number" step="any" id="${id}"></div>`;
 const sapRange = (d, got) => { const a = parseFloat(q(d, "#srA").value), b = parseFloat(q(d, "#srB").value); return got("srG") === "user" && b > a ? [a, b] : null; };
-const sapRangeBox = (l1, l2) => `<div class="srg"><label><input type="radio" name="srG" value="auto"> ${l1}</label><label><input type="radio" name="srG" value="user"> ${l2}</label></div><div class="sr2"><span>Minimum Value for User Contour Range</span><input type="number" step="any" id="srA"><span>Maximum Value for User Contour Range</span><input type="number" step="any" id="srB"></div>`;
-const sapRangeWire = (d, off) => { const go = () => { const no = off && off(), user = q(d, "[name=srG][value=user]").checked; d.querySelectorAll("[name=srG]").forEach(x => { x.disabled = no; }); for (const i of ["#srA", "#srB"]) q(d, i).disabled = no || !user; }; d.querySelectorAll("[name=srG]").forEach(x => { x.onchange = go; }); return go; };
+const sapRangeBox = (l1, l2) => `<div class="srg"><label><input type="radio" name="srG" value="auto"> ${l1}</label><label><input type="radio" name="srG" value="user"> ${l2}</label></div><div class="sr2" style="grid-template-columns:1fr 84px;white-space:nowrap"><span>Minimum Value for User Contour Range</span><input type="number" step="any" id="srA"><span>Maximum Value for User Contour Range</span><input type="number" step="any" id="srB"></div>`;
+const sapRangeWire = (d, off) => { const go = () => { const no = off && off(), user = q(d, "[name=srG][value=user]").checked; q(d, "#srA").parentElement.classList.toggle("off", no || !user) /* the words are grey with their boxes, as pictured */; d.querySelectorAll("[name=srG]").forEach(x => { x.disabled = no; }); for (const i of ["#srA", "#srB"]) q(d, i).disabled = no || !user; }; d.querySelectorAll("[name=srG]").forEach(x => { x.onchange = go; }); return go; };
 const sapRangePut = (d, first, set) => { const r = first ? null : res.range; set("srG", r ? "user" : "auto"); q(d, "#srA").value = r ? r[0] : ""; q(d, "#srB").value = r ? r[1] : ""; };
 // Display > Show Deformed Shape (F6).
 function sapDeformedForm() {
@@ -11874,13 +11874,13 @@ function rwSoilForm() {
 // ETABS 23.2's form and view (b10-form, b10-form-ex and b10-drawn of displays-0102, RS1P, 2027-01-01): an arrow out of each joint in the colour of its value, as long as the root of it, with four
 // decimals over its point half. With both loads ticked it shows the net force; the words for one alone in the title are assumed, as is the factor: it multiplies the automatic length.
 function rwDiaphragm() {
-  const t = rwTable(rwRe.dia); if (!t) return hmNone("The results have no diaphragm forces."); const cs = tableCases(t), S = res.rw && res.rw.dia || res.diaS || {plot: "", x: false, y: false, a: false, r: false, v: false, sf: 0} /* nothing is ticked the first time (b10-form; F55) */;
+  const t = rwTable(rwRe.dia); if (!t) return hmNone("The results have no diaphragm forces."); const cs = tableCases(t), S = res.rw && res.rw.dia || res.diaS || {plot: "", x: false, y: false, a: false, r: false, v: false, sf: 0, first: true} /* nothing is ticked the first time, Fx and Fy are live and User Scale Factor stands at 0 (b10-form; F55) */;
   const d = dialog("Diaphragm Forces", `<div class="etr">${etrCaseBox()}
     <fieldset><legend>Plot Type</legend><div class="etr2"><label><input type="radio" name="dfP" value="res" ${S.plot === "res" ? "checked" : ""}>Resultants</label><span></span>
       <label><input type="radio" name="dfP" value="xy" ${S.plot === "xy" ? "checked" : ""}>Components</label><span><label style="margin-right:14px"><input type="checkbox" id="dfX" data-en="xy" ${S.x ? "checked" : ""}>Fx</label><label><input type="checkbox" id="dfY" data-en="xy" ${S.y ? "checked" : ""}>Fy</label></span>
       <label><input type="checkbox" id="dfA" ${S.a ? "checked" : ""}>Show Applied Loads</label><span></span><label><input type="checkbox" id="dfR" ${S.r ? "checked" : ""}>Show Reactive Forces</label><label><input type="checkbox" id="dfV" ${S.v ? "checked" : ""}>Show Values</label></div></fieldset>
-    <fieldset><legend>Scaling</legend><div class="etrRow3"><label><input type="radio" name="ss" value="auto" ${S.sf ? "" : "checked"}>Automatic</label><label><input type="radio" name="ss" value="user" ${S.sf ? "checked" : ""}>User Scale Factor</label><input type="number" step="any" id="dfS" data-en="sf" value="${S.sf || ""}"></div></fieldset></div>`, etrBtns(rwDiaphragmApply), {width: 450});
-  etrCaseWire(d, cs); const sync = () => { etrEnable(d, "xy", (q(d, "[name=dfP]:checked") || {}).value === "xy"); etrEnable(d, "sf", q(d, "[name=ss]:checked").value === "user"); };
+    <fieldset><legend>Scaling</legend><div class="etrRow3"><label><input type="radio" name="ss" value="auto" ${S.sf || S.first ? "" : "checked"}>Automatic</label><label><input type="radio" name="ss" value="user" ${S.sf || S.first ? "checked" : ""}>User Scale Factor</label><input type="number" step="any" id="dfS" data-en="sf" value="${S.sf || (S.first ? 0 : "")}"></div></fieldset></div>`, etrBtns(rwDiaphragmApply), {width: 450});
+  etrCaseWire(d, cs); const sync = () => { etrEnable(d, "xy", (q(d, "[name=dfP]:checked") || {}).value !== "res"); etrEnable(d, "sf", q(d, "[name=ss]:checked").value === "user"); };
   d.querySelectorAll("[name=dfP], [name=ss]").forEach(x => x.onchange = sync); sync(); return d;
 }
 function rwDiaphragmApply(d) {
@@ -21881,7 +21881,7 @@ async function etoForm(a) {
     let r = "Unknown", vendor = "";
     try { const gl = document.createElement("canvas").getContext("webgl"); const ext = gl && gl.getExtension("WEBGL_debug_renderer_info"); if (gl) { r = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER); vendor = ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR); } } catch (e) { }
     return dialog("Video Card Information", `<fieldset><table class="list" style="width:100%"><tr><th>Video Card ID</th><th>Video Card Memory (MB)</th><th>Hardware Description</th><th>Compatible?</th></tr>
-        <tr style="color:#1a7a1a"><td>${esc(vendor)}</td><td>${navigator.deviceMemory ? navigator.deviceMemory * 1024 : ""}</td><td>${esc(r)}</td><td>Yes</td></tr></table></fieldset>
+        <tr style="color:#1a7a1a"><td>${esc(vendor)}</td><td>${navigator.deviceMemory ? navigator.deviceMemory * 1024 : ""}</td><td style="white-space:normal;overflow-wrap:anywhere">${esc(r)}</td><td>Yes</td></tr></table></fieldset>
       <p class="kv">Graphics card highlighted in green color will be used for DX rendering.</p><p class="kv">Graphics card can be selected/switched from Windows Settings &gt; System &gt; Display &gt; Graphics &gt; Custom options for apps.</p>`, [["OK"]], {width: 640});
   }
   if (a === "formatSource") {
