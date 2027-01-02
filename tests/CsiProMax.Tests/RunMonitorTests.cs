@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using CsiProMax.Assistant;
 using CsiProMax.Assistant.Etabs;
 using CsiProMax.Assistant.Tools;
 using CsiProMax.Checks.Stability;
@@ -1329,6 +1330,58 @@ static class RunMonitorTests
             back.Add(new TableData(["Case", "Step", "F"], [["Modal", "2", "3"]]));
             back.Add(new TableData([], []));
             Check(string.Join(" / ", back.Whole().Rows.Prepend(back.Whole().Fields.ToArray()).Select(r => string.Join(",", r))) == "Case,Step,F / Dead,,1 / Modal,2,3", "a later column");
+        });
+
+        yield return ("pack: a table's rows held as their text are the rows they were, value for value, in less than half the memory (Ahmed 2027-01-02)", () =>
+        {
+            string[] odd = ["", "a \"quoted\" name", "back\\slash", "Étage 1 طابق", "line\nbreak", "-0.", "1.5E-05", "<b>&'", "\u0001"];
+            var rows = Enumerable.Range(0, 60000).Select(i => new[] { "Story" + i / 9000, odd[i % odd.Length], i.ToString(System.Globalization.CultureInfo.InvariantCulture), (i * 0.37).ToString(System.Globalization.CultureInfo.InvariantCulture), null! }).ToList();
+            static JsonArray Before(IEnumerable<string[]> r) => new(r.Select(x => (JsonNode)new JsonArray(x.Select(v => (JsonNode)v).ToArray())).ToArray());
+            PackRows.Of(rows); // the room .NET keeps for reading such a text is there from now on
+            var none = GC.GetTotalMemory(true); var old = Before(rows); var was = GC.GetTotalMemory(true) - none; var now = PackRows.Of(rows); var takes = GC.GetTotalMemory(true) - none - was;
+            if (takes * 2 > was) throw new Exception($"{takes:N0} bytes against {was:N0} before");
+            if (old.ToJsonString() != now.ToJsonString()) throw new Exception("the rows are written otherwise");
+            if (old.ToJsonString() != System.Text.Encoding.UTF8.GetString(PackRows.Utf8(now))) throw new Exception("the page is given other rows");
+            foreach (var (held, what) in new[] { (now, "text"), (old, "objects"), (PackRows.Of(rows, 70), "the first 70"), (PackRows.Of(rows, 5), "the first 5") })
+            {
+                var k = 0;
+                foreach (var r in PackRows.Each(held)) { if (!r.SequenceEqual(rows[k].Select(v => v ?? ""))) throw new Exception($"row {k} of {what} is {string.Join("|", r)}"); k++; }
+                if (k != held.Count) throw new Exception($"{k} rows of {what}");
+            }
+            // A row changed or joined as the pack does it is changed in what is written and read.
+            ((JsonArray)now[3]!)[0] = "other"; now.Add(new JsonArray("x", 2.5, true, null));
+            var all = PackRows.Texts(JsonNode.Parse(PackRows.Utf8(now)) as JsonArray);
+            if (all[3][0] != "other" || string.Join("|", all[^1]) != "x|2.5|true|" || all.Count != rows.Count + 1) throw new Exception(string.Join("|", all[^1]));
+            GC.KeepAlive(old);
+        });
+
+        yield return ("engine: what the page's answers leave behind goes back to Windows once it has been quiet, and the page asking every second doesn't put it off (Ahmed 2027-01-02)", () =>
+        {
+            var quiet = SpareMemory.Quiet;
+            try
+            {
+                SpareMemory.Quiet = TimeSpan.FromMilliseconds(600);
+                SpareMemory.Now(); var start = GC.CollectionCount(GC.MaxGeneration);
+                for (var i = 0; i < 80; i++) GC.KeepAlive(new byte[1 << 20]);
+                start = GC.CollectionCount(GC.MaxGeneration);
+                SpareMemory.Soon();
+                for (var i = 0; i < 40 && GC.CollectionCount(GC.MaxGeneration) == start; i++) { Thread.Sleep(100); SpareMemory.Soon(); }
+                if (GC.CollectionCount(GC.MaxGeneration) == start) throw new Exception("nothing was cleared in 4 s");
+                Thread.Sleep(200); start = GC.CollectionCount(GC.MaxGeneration);
+                for (var i = 0; i < 10; i++) { SpareMemory.Soon(); Thread.Sleep(100); }
+                if (GC.CollectionCount(GC.MaxGeneration) != start) throw new Exception("it was cleared again with nothing made since");
+            }
+            finally { SpareMemory.Quiet = quiet; }
+        });
+
+        yield return ("engine run: a Run's memory is given back once its work has returned, not from inside it (23 GB after the large Run, error 48, 2027-01-02)", () =>
+        {
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs")).Replace("\r\n", "\n");
+            var work = run.IndexOf("    private static void Work(", StringComparison.Ordinal);
+            var end = run.IndexOf("\n    }\n", work, StringComparison.Ordinal);
+            Check(work > 0 && end > work && !run[work..end].Contains("GiveBack("), "all that Work has read is still held while it runs, so nothing would go back");
+            Check(run.Contains("Post(() => { try { Work(") && run.Contains("finally { GiveBack(folder); } });"), "the worker gives it back after Work");
+            Check(run.Contains("lock (Gate) if (!_running) _made = new();"), "the tables made from the files are let go too");
         });
 
         yield return ("run report: results that did not come back are named, never \"no warnings\" (large timed run, 2026-12-23)", () =>

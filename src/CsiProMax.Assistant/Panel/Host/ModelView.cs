@@ -121,7 +121,7 @@ internal static class ModelView
                 ? form ? EngineRun.Start(offline, analyse, kinds, selected: selected, keepOpen: keepOpen, stopOnErrors: Flag("stop_on_errors"), install: install) : EngineRun.Start(offline, design)
                 : new JsonObject { ["ok"] = false, ["error"] = "Run is the Engine's own: in a CSI program, run the analysis there." }).ConfigureAwait(false);
         }
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     /// <summary>
@@ -134,7 +134,7 @@ internal static class ModelView
     {
         var dispatcher = App.Dispatcher;
         var answer = await dispatcher.InvokeAsync(app => StabilityTools.Window(app.Link, body)).ConfigureAwait(false);
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     // Apart from PostAsync and ChatAsync, which are reached without WPF (the tests and the field test, chat off).
@@ -153,7 +153,7 @@ internal static class ModelView
         }).ConfigureAwait(false);
         // An edit unlocks the model: a run's pack of it is removed at once (EngineRun.Changed does nothing when it did not change).
         if (await dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false) is { } edited) _ = Task.Run(() => EngineRun.Changed(edited));
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     /// <summary>
@@ -182,7 +182,7 @@ internal static class ModelView
         }
         var ui = App.Ui ?? throw new InvalidOperationException("The CSI ProMax window is not open.");
         var answer = await ui.InvokeAsync(() => Chat.ChatPane.ForViewer(after, send));
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     private static int Revision(ICsiLink link) => link is OfflineEtabs offline ? offline.Revision : 0;
@@ -225,7 +225,7 @@ internal static class ModelView
                 answer = new JsonObject { ["ok"] = true, ["png"] = Convert.ToBase64String(png) };
             }
             catch (InvalidOperationException ex) { answer = new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     /// <summary>A fault in the page's own script, kept in errors.txt with CSI ProMax's other errors: {"what","where"}.</summary>
@@ -256,7 +256,7 @@ internal static class ModelView
         JsonObject ask;
         try { ask = JsonNode.Parse(body) as JsonObject ?? []; } catch (System.Text.Json.JsonException) { ask = []; }
         var answer = await (await App.Dispatcher.InvokeAsync(_ => AutoSave.Post(ask)).ConfigureAwait(false)).ConfigureAwait(false);
-        return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
+        return (PackRows.Utf8(answer), "application/json");
     }
 
     private static Task<(byte[] Body, string ContentType)?> AppAsync(byte[] body)

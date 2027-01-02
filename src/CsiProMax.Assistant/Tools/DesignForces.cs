@@ -119,7 +119,7 @@ internal static class DesignForces
     {
         var fields = (table?["fields"] as JsonArray ?? []).Select(f => f?.ToString() ?? "").ToList();
         var at = names.Select(n => fields.IndexOf(n)).ToArray();
-        return at.Any(a => a < 0) ? [] : (table!["rows"] as JsonArray ?? []).OfType<JsonArray>().Select(r => at.Select(a => r[a]?.ToString() ?? "").ToArray());
+        return at.Any(a => a < 0) ? [] : PackRows.Each(table!["rows"] as JsonArray).Select(r => at.Select(a => r[a]).ToArray());
     }
 
     private static IEnumerable<Member> Members(JsonObject? table) => RowsOf(table, "Story", "Label", "UniqueName").Select(r => new Member(r[0], r[1], r[2]));

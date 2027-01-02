@@ -123,7 +123,7 @@ internal static class DiaphragmTable
     private static TableData Held(ICsiLink link, JsonObject content, string name)
     {
         if (content["tables"]?[name] is JsonObject held && held["left_out"] is null && held["rows"] is JsonArray { Count: > 0 } rows && held["fields"] is JsonArray fields)
-            return new TableData(fields.Select(f => f?.ToString() ?? "").ToArray(), rows.Select(r => (r as JsonArray ?? []).Select(v => v?.ToString() ?? "").ToArray()).ToList());
+            return new TableData(fields.Select(f => f?.ToString() ?? "").ToArray(), PackRows.Texts(rows));
         return link.ReadTable(name, [], []);
     }
 

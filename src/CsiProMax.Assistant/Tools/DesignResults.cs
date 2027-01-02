@@ -303,7 +303,7 @@ public static class DesignResults
             var fields = f.Select(x => x?.ToString() ?? "").ToList();
             var (story, label, unique) = (Col(fields, "Story"), Col(fields, "Label"), Col(fields, "UniqueName", "Unique Name"));
             if (story < 0 || label < 0 || unique < 0) continue;
-            foreach (var r in rows) names.TryAdd((r![story]?.ToString() ?? "", r[label]?.ToString() ?? ""), r[unique]?.ToString() ?? "");
+            foreach (var r in PackRows.Each(rows)) names.TryAdd((r[story], r[label]), r[unique]);
         }
         return [.. new[] { false, true }.Where(plate => read.Any(c => c.BasePlate == plate)).Select(plate => (plate ? BasePlates : BeamConnections, new TableData(
             ["Story", "Label", "UniqueName", "Connection", "End", "Between", "Connection Type", "Design Type", "Fastener", "Bolt Size", "D/C Ratio", .. plate ? new[] { "Plate Width", "Plate Depth", "Plate Thickness", "Column Width", "Bolts" } : []],

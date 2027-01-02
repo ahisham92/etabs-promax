@@ -175,7 +175,7 @@ internal static class JointTables
     {
         var held = content["tables"]?[Places] as JsonObject;
         var all = held?["rows"] is JsonArray rows && held["left_out"] is null
-            ? new TableData(held["fields"]!.AsArray().Select(f => f!.ToString()).ToArray(), rows.Select(r => r!.AsArray().Select(x => x?.ToString() ?? "").ToArray()).ToList())
+            ? new TableData(held["fields"]!.AsArray().Select(f => f!.ToString()).ToArray(), PackRows.Texts(rows))
             : link.ReadTable(Places, [], []);
         var at = Listed(all).Where(p => p.Label.Length > 0).GroupBy(p => (p.Story, p.Label)).ToDictionary(g => g.Key, g => g.First().Name);
         var levels = link.Points().GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Z, StringComparer.Ordinal);

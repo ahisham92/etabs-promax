@@ -5744,6 +5744,7 @@ function overlay(p, g, M, T, w, h) {
   }
   if (opt.arch && p.mode === "plan") archTexts(p, g, M, w, h);
   if (opt.grid && opt.dims && p.auxInfo && p.mode === "plan" && !sapResView()) drawDims(g, to, T, p.auxInfo.bub);
+  if (p.mode === "plan" && !(opt.extrudeA && opt.sections)) drawPlanWalls(p, g, to, T);
   if (p.mode === "plan" && !opt.extrude) drawPlanColumns(p, g, to, T);
   if (opt.joints) drawJoints(p, g, to, T);
   drawAssigns(p, g, to, T);
@@ -6195,6 +6196,45 @@ function drawAxes(p, g, M, T, h) {
     if (p.mode === "plan" || !inside) g.fillText(name, ex + ux * 10, ey + uy * 10);
   }
 }
+// An upright wall in a plan is seen on its edge, where its face has no width: under a slab it was not there at all and a click took the slab (F6 of the
+// 0.5.3 test, 2027-01-02). ETABS 23.2 draws its outline at its real thickness, two dots wide in the wall's red, and nothing inside (measured on RS1P's
+// plan: 0.25 m wide at its scale, the axis in the middle). SAP2000 has no thickness there: one line.
+// The wall's line in plan: its points at their two ends, a curved one along its curve; null for a wall that leans, whose face is seen.
+function planLine(a) {
+  if (a.kind !== "wall" || a.pts.length < 3) return null;
+  if (a.wstrip) return a.wstrip.top;
+  let A = a.pts[0], B = A, d = 0;
+  for (const q of a.pts) { const l = Math.hypot(q[0] - A[0], q[1] - A[1]); if (l > d) { d = l; B = q; } }
+  if (!d) return null;
+  const ux = (B[0] - A[0]) / d, uy = (B[1] - A[1]) / d; let lo = 0, hi = 0, off = 0, top = -Infinity;
+  for (const q of a.pts) { const x = q[0] - A[0], y = q[1] - A[1], s = x * ux + y * uy; lo = Math.min(lo, s); hi = Math.max(hi, s); off = Math.max(off, Math.abs(y * ux - x * uy)); top = Math.max(top, q[2]); }
+  return off > d * 1e-3 ? null : [lo, hi].map(s => [A[0] + ux * s, A[1] + uy * s, top]);
+}
+function planWalls(p, to) { // [the wall, its line on the screen, half its thickness in dots]
+  const out = []; if (!p.vis) return out;
+  for (const a of areas) {
+    if (!p.vis[a.id]) continue; const line = planLine(a); if (!line) continue;
+    const s = line.map(to); if (!s.every(q => q[3])) continue;
+    const t = program === "sap2000" ? 0 : slabT[a.section] || 0, q = line[0], o = to([q[0] + t / 2, q[1], q[2]]);
+    out.push([a, s, t ? Math.max(1.5, Math.hypot(o[0] - s[0][0], o[1] - s[0][1])) : 0]);
+  }
+  return out;
+}
+// The wall a click in a plan means: within its outline, or as near to its line as a beam may be clicked.
+function planWallAt(p, x, y) {
+  let best = 0, bd = Infinity;
+  for (const [a, s, half] of planWalls(p, p.M.to)) for (let i = 1; i < s.length; i++) { const d = segDist(x, y, s[i - 1], s[i]); if (d <= Math.max(half, 4) && d < bd) { bd = d; best = a.id; } }
+  return best;
+}
+function drawPlanWalls(p, g, to, T) {
+  g.setLineDash([]); g.lineJoin = "miter";
+  for (const [a, s, half] of planWalls(p, to)) {
+    const on = sel.has(a.id);
+    g.strokeStyle = on ? T.pick : program === "sap2000" || T.dark || look.ink.wall ? T.wall : "rgba(255,0,0,.6)"; g.lineWidth = half ? 2 : 1.5;
+    const side = k => s.map((q, i) => { const u = s[Math.max(0, i - 1)], v = s[Math.min(s.length - 1, i + 1)], l = Math.hypot(v[0] - u[0], v[1] - u[1]) || 1; return [q[0] - (v[1] - u[1]) / l * k, q[1] + (v[0] - u[0]) / l * k]; });
+    g.beginPath(); (half ? side(half).concat(side(-half).reverse()) : s).forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); if (half) g.closePath(); g.stroke();
+  }
+}
 function drawPlanColumns(p, g, to, T) {
   // In plan the program marks each column that reaches the story with a small filled square.
   const z = elevationOf(p.story); if (z === null || !p.vis) return;
@@ -6604,6 +6644,10 @@ function pickNowNow(p) {
   return data;
 }
 function idAt(p, x, y, r) {
+  const id = idAtNow(p, x, y, r); if (p.mode !== "plan") return id;
+  const o = id && objOf(id); return o && o.type === "f" ? id : planWallAt(p, x, y) || id; // a wall on its edge before the slab beside it
+}
+function idAtNow(p, x, y, r) {
   if (!gl) return idAt2D(p, x, y);
   const data = pickRender(p); if (!data) return 0;
   const R = p.R, dpr = R.d || window.devicePixelRatio || 1, cx = Math.round(x * dpr), cy = R.H - 1 - Math.round(y * dpr), rad = Math.round((r ?? snapOpt.selTol) * dpr); // Snap Options' Screen Selection Tolerance

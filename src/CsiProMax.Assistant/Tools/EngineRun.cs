@@ -200,7 +200,7 @@ public static class EngineRun
             var only = kinds.Count > 0 && selected is { Count: > 0 } ? Places(model, selected) : null;
             if (only is not null) Lines.Add($"The design is for the {selected!.Count} selected objects only.");
             if (file.Length > 0) _mon.ModelFile = file;
-            Post(() => Work(program, folder, mustAnalyse ? file : analysed, mustAnalyse, analyse, kinds, only, keep, check, stopOnErrors));
+            Post(() => { try { Work(program, folder, mustAnalyse ? file : analysed, mustAnalyse, analyse, kinds, only, keep, check, stopOnErrors); } finally { GiveBack(folder); } });
             return new JsonObject { ["ok"] = true, ["program"] = program.Name, ["file"] = file, ["analyses"] = mustAnalyse, ["keep_open"] = keep };
         }
     }
@@ -1049,6 +1049,12 @@ public static class EngineRun
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); Trace(folder, Lines[^1]); } }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
             // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
+            back = null; // the first results, kept in case the rest could not be read: no longer needed (error 48)
+            if (GC.GetGCMemoryInfo().TotalCommittedBytes >= 2L << 30)
+            {
+                Trace(folder, $"memory once the results are read: {Memory()}");
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false); // beside the work, so the window goes on answering
+            }
             if (numeric is not null && !_cancel)
                 try { var said = numeric.ProveWhole(window.Link); lock (Gate) { Lines.AddRange(said); _short.AddRange(said.Where(s => s.Contains(" is not ", StringComparison.Ordinal))); } }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The shells could not be checked for every element: " + ex.Message); }
@@ -1174,7 +1180,6 @@ public static class EngineRun
             mon.Report = Report(mon, program);
             mon.Finish();
             lock (Gate) { _running = false; _done = true; _phase = _error.Length > 0 ? (_cancel ? "Cancelled" : "Stopped") : "Done"; }
-            GiveBack(folder);
         }
     }
 
@@ -1182,12 +1187,35 @@ public static class EngineRun
     /// The memory a large Run read its tables in, given back to Windows once it is over: the Engine still had 11.3 GB after a Run of S1
     /// (7,292 joints, a shell design of 144,648 rows; the PC's test, 2027-01-01). The trace says what was held before and what is really in use.
     /// </summary>
+    /// <remarks>
+    /// Called once <see cref="Work"/> has returned, never from inside it: .NET holds every table a method still running has read, so from its end nothing
+    /// went back (23 GB after the large Run, error 48, 2027-01-02). The tables made from the files are let go here too, and the results are waited for
+    /// until the window has taken them, as they are the largest part.
+    /// </remarks>
     private static void GiveBack(string folder)
     {
-        var held = GC.GetGCMemoryInfo().TotalCommittedBytes;
-        if (held < 2L << 30) return;
-        CsiProMax.Assistant.OutOfMemory.Free();
-        Trace(folder, $"memory after the Run: {held / 1048576.0:N0} MB held, {GC.GetTotalMemory(false) / 1048576.0:N0} MB in use, {GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:N0} MB held now");
+        lock (Gate) if (!_running) _made = new();
+        new Thread(() =>
+        {
+            try
+            {
+                for (var i = 0; i < 60; i++) { lock (Gate) if (_running || (_pack is null && _first is null)) break; Thread.Sleep(500); }
+                if (GC.GetGCMemoryInfo().TotalCommittedBytes < 300L << 20) return;
+                lock (Gate) if (_running) return; // another run has begun: its own end does this
+                var before = Memory();
+                CsiProMax.Assistant.OutOfMemory.Free();
+                Trace(folder, $"memory after the Run: {before}; given back: {Memory()}");
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        }) { IsBackground = true, Name = "CSI ProMax memory after the run" }.Start();
+    }
+
+    /// <summary>What this program holds of the PC's memory, for the trace: its tables and the like after the last clearing, what .NET keeps for them, and all of it.</summary>
+    private static string Memory()
+    {
+        var gc = GC.GetGCMemoryInfo();
+        using var own = System.Diagnostics.Process.GetCurrentProcess();
+        return $"{gc.HeapSizeBytes / 1048576.0:N0} MB in use, {gc.TotalCommittedBytes / 1048576.0:N0} MB held, {own.PrivateMemorySize64 / 1048576.0:N0} MB in all";
     }
 
     /// <summary>
@@ -1306,7 +1334,7 @@ public static class EngineRun
         if (t?["fields"] is not JsonArray fields || t["rows"] is not JsonArray rows) return [];
         var f = fields.Select(x => x?.ToString() ?? "").ToList();
         int type = f.IndexOf("StepType"), of = f.IndexOf("OutputCase");
-        return type < 0 || of < 0 ? [] : rows.OfType<JsonArray>().Where(r => r.Count > Math.Max(type, of) && r[type]?.ToString() is { } s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]?.ToString() ?? "").Distinct();
+        return type < 0 || of < 0 ? [] : PackRows.Each(rows).Where(r => r.Length > Math.Max(type, of) && r[type] is var s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]).Distinct();
     }
 
     /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>

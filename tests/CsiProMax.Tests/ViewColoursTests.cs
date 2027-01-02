@@ -245,6 +245,20 @@ static class ViewColoursTests
             foreach (var part in new[] { "persp: true, ap: sapView3dDefault[2]", "if (program === \"sap2000\" && !b.label) continue;", "opt.levels && program !== \"sap2000\"", ".filter(x => x.every(shown)).flat()", "[1, 0, 1], [1, 0, -1]], red", "const turned = other || !p.line", "const same = !other && p.mode", "(P.model.case_types || {})[K.case]" }) Check(html.Contains(part), "viewer.html lost " + part);
         });
 
+        yield return ("views: an upright wall in a plan is drawn at its thickness and clicked before the slab it stands at (F6, as ETABS's plan of RS1P, 2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("function planLine(", StringComparison.Ordinal); var b = html.IndexOf("\nfunction drawPlanWalls(", a, StringComparison.Ordinal);
+            var c = html.IndexOf("function segDist(", StringComparison.Ordinal);
+            Check(a >= 0 && b > a && c >= 0, "viewer.html lost the walls of a plan");
+            var js = "let program = 'etabs', slabT = {WA: 0.25}; const areas = [{id: 1, kind: 'floor', pts: [[20,0,7],[24,0,7],[24,4,7],[20,4,7]]}, {id: 2, kind: 'wall', section: 'WA', pts: [[20,0,3.5],[24,0,3.5],[24,0,7],[20,0,7]]},"
+                + "{id: 3, kind: 'wall', section: 'WA', pts: [[30,0,3.5],[34,0,3.5],[34,2,7],[30,2,7]]}, {id: 4, kind: 'wall', section: 'WA', pts: [[20,9,3.5],[24,9,3.5],[24,9,7],[20,9,7]]}];\n"
+                + html[c..html.IndexOf('\n', c)] + "\n" + html[a..b] + "\nconst k = 24, to = q => [q[0] * k, -q[1] * k, 0, true], p = {vis: {1: 1, 2: 1, 3: 1}, M: {to}};"
+                + "const w = planWalls(p, to); console.log(w.map(x => x[0].id).join(), w[0][2], planWallAt(p, 22 * k, 3), planWallAt(p, 22 * k, -20), planWallAt(p, 22 * k, -9 * k)); program = 'sap2000'; console.log(planWalls(p, to)[0][2]);";
+            // the leaning wall (3) keeps its face, the one of another story (4) isn't there; 0.25 m at 24 dots a metre is 3 dots each way
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim().Replace("\n", " ") == "2 3 2 0 0 0", "walls: " + said);
+            Check(html.Contains("o && o.type === \"f\" ? id : planWallAt(p, x, y) || id;"), "a click asks for the wall before the slab");
+        });
         yield return ("views: the rows of a large result read as numbers are those written out, a step's number as it is written (the modes of the large building, 2027-01-02)", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
