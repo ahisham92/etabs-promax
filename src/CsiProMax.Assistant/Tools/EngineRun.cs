@@ -454,7 +454,13 @@ public static class EngineRun
         // What is held while the results come, every half minute once it is over 1.5 GB: the large building's 17 GB came after its last table was read,
         // with nothing in the trace to say from what (2027-01-02).
         Pack.Doing = "";
-        using var memoryLines = new Timer(_ => { if (GC.GetTotalMemory(false) > 3L << 29) Trace(folder, $"{DateTime.Now:HH:mm:ss} memory: {Memory()}. {_phase} {Pack.Doing}"); }, null, 30000, 30000);
+        using var memoryLines = new Timer(_ =>
+        {
+            if (GC.GetGCMemoryInfo().TotalCommittedBytes < 3L << 29 && GC.GetTotalMemory(false) < 3L << 29) return;
+            Trace(folder, $"{DateTime.Now:HH:mm:ss} memory: {Memory()}. {_phase} {Pack.Doing}");
+            // And what is no longer used is cleared beside the work, its room given back the next time (the large building's most was 1.7 GB over what was in use, 2027-01-02).
+            if (!SpareMemory.GiveRoom()) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+        }, null, 30000, 30000);
         // The PC and its screen stay awake while the run works (a run of Ahmed's real model takes over half an hour).
         using var awake = CsiProMax.Assistant.Field.FullSpeed.Awake();
         try

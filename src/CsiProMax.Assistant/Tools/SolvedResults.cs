@@ -1310,17 +1310,20 @@ internal sealed partial class SolvedResults
     private void Modes(NumericResults.Read read, string call, RunCase c, Layout l, string[] names, int only)
     {
         int n = l.Elm.Length, first = only > 0 ? only - 1 : 0, modes = only > 0 ? 1 : c.Steps;
-        var all = Enumerable.Range(first, modes).Select(s => Joints(call, c, s)).ToArray();
         var v = names.Select(_ => new double[n * modes]).ToArray();
         var laid = new Layout { Obj = new string[n * modes], Elm = new string[n * modes] };
         var type = new string[n * modes]; var num = new double[n * modes];
-        for (int i = 0, r = 0; i < n; i++)
-            for (var s = 0; s < modes; s++, r++)
+        // One mode after another, each let go once it is in its rows: all of them together were 400 MB more on the large building (2027-01-02).
+        for (var s = 0; s < modes; s++)
+        {
+            var all = Joints(call, c, first + s);
+            for (int i = 0, r = s; i < n; i++, r += modes)
             {
                 laid.Obj[r] = l.Obj[i]; laid.Elm[r] = l.Elm[i]; type[r] = "Mode"; num[r] = first + s + 1;
-                var x = _m.Shown(l.Parts[i].At, all[s][l.Parts[i].At]);
+                var x = _m.Shown(l.Parts[i].At, all[l.Parts[i].At]);
                 for (var k = 0; k < 6; k++) v[k][r] = x[k] * Scale(call, k);
             }
+        }
         Fill(read, call, laid, n * modes, names, v, type, num);
     }
 
