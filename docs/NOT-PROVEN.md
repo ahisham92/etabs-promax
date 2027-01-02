@@ -1099,3 +1099,10 @@ A drawn section cut through a Plane element puts the forces of its third and fou
 - Underground Concrete's Riser added to an open model equals SAP2000 26.3's own save (S9ug) in joints, areas and loads. In that save the self weight pattern SELF stands in DEAD's place; the Engine keeps the model's own DEAD beside it. The other types added to a model, and any type placed away from the origin in a new model, were not compared.
 - Edit Grid: a line that is moved takes the joints on it along, and joints between two lines move in proportion. SAP2000's own rule for the joints between the lines was not seen.
 - The "+" beside a section list defines one of the plain shapes by its sizes. Solid Models' "+" gives SAP2000's Solid Property Data, and a material by the "+" in it.
+
+## SAP2000's displays pictured on 2027-01-02
+
+- **Aluminum and cold-formed details sheets** (AA 2015, AISI-16) have SAP2000's blocks in its order down to where the pictures end. What lies under that, and the forms of other codes, was not seen. Values in none of SAP2000's tables (buckling constants, brace places, net lengths) show "-".
+- **Flex. Details and Shear Details of a concrete column**: the design forces and capacities are in none of its tables and show "-".
+- **Links' force diagrams**: one even force is written once, at the J end, as pictured; values that differ along the link and envelopes were not pictured.
+- **Show Paths and Show Influence Lines** need a model with moving loads: Show Paths stays grey and the influence lines' own form is not built.

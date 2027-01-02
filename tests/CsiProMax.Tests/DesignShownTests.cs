@@ -342,12 +342,23 @@ static class DesignShownTests
             File.WriteAllText(file, tables.ToJsonString());
             try
             {
-                var js = Viewer(File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"))) + """
+                var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+                int link = page.IndexOf("const sapLinkRows", StringComparison.Ordinal), form = page.IndexOf("function sapLinkForm", StringComparison.Ordinal);
+                Check(link > 0 && form > link, "the viewer's link forces are not where they were");
+                var js = Viewer(page) + """
+                    const sapR = {what: "f"}, geoGen = 1, forces = new Map(), sapForceWords = {P: 1, T: 1, V2: 1, V3: 1, M2: 1, M3: 1}, envOf = k => ({base: k}), tablesLike = f => Object.values(P.tables).filter(t => f(norm(t.name)));
+                    const caseCol = f => f.indexOf("OutputCase"), stepCol = f => f.indexOf("StepType"), stepNumCol = f => f.indexOf("StepNum"), caseKey = (t, r, c) => r[c];
+                    """ + page[link..form] + """
                     readRatios();
                     for (const fam of design) for (const s of designShows(fam)) {
                       res.mode = "design"; res.dfam = fam.key; res.dshow = s.id; buildDesignView();
                       console.log(`${fam.key} ${s.id}: ` + dview.labels.map(l => l.text).join(" "));
                     }
+                    for (const k of ["aluminum", "coldformed"]) console.log(k + " lists: " + sapDesignOut[k].map(x => x[1]).join("; ") + " | " + sapDesignIn[k].map(x => x[0]).join("; "));
+                    // A link's forces stand on the link, not on the frame of the same name: the I end's first (2027-01-02).
+                    frames.push({id: 901, type: "f", name: "1", kind: "link", other: "link", a: [0, 0, 0], b: [3, 0, 4]}); sapR.what = "k"; res.case = "DEAD";
+                    P.tables["Element Forces - Links"] = {name: "Element Forces - Links", fields: ["Link", "LinkElem", "Station", "OutputCase", "CaseType", "StepType", "P", "V2", "V3", "T", "M2", "M3"], rows: [["1", "1", "J-End", "DEAD", "LinStatic", "", "-2", "0", "0", "0", "0", "7"], ["1", "1", "I-End", "DEAD", "LinStatic", "", "-2", "0", "0", "0", "0", "4"], ["1", "1", "I-End", "LIVE", "LinStatic", "", "9", "0", "0", "0", "0", "9"]]};
+                    console.log("link: " + [...sapLinkMaps()[0]].map(([n, r]) => n + " " + r.map(o => o.s + "," + o.P + "," + o.M3).join(" ")).join() + " " + sapDiagOf({other: "link"}) + " " + sapDiagOf({}));
                     console.log("largest: " + design.map(f => f.key + " " + f.list.map(i => i.label + "=" + i.ratio).join(",")).join("; "));
                     console.log("status: " + design.find(f => f.key === "concrete").list.map(i => i.label + "=" + i.status).join(","));
                     """;
@@ -356,6 +367,10 @@ static class DesignShownTests
                 {
                     // the column's own steel beside the beam's, and the joint's column/beam ratio shown without counting as a ratio to fail by
                     "concrete long: 4100 1100 500", "concrete js: 0.8", "concrete cb: 1.9 1.4",
+                    // the lists of SAP2000 26.3 (1834 and 1835 of the full test, 2027-01-02)
+                    "aluminum lists: P-M Ratio Colors & Values; P-M Colors/Shear Ratio Values; P-M Ratio Colors/no Values | Design Sections; Design Type; Live Load Red Factors; Unbraced Length Ratios; Effective Length Factors; Cm Factors; Cb Factor; k1 Factors; k2 Factors; kt Factor; C1 & C2 Factors; Yield Stress, Fy; Axial Allowables; Bending Allowables; Shear Allowables",
+                    "coldformed lists: P-M Ratio Colors & Values; P-M Colors/Shear Ratio Values; P-M Ratio Colors/no Values | Design Sections; Design Type; Live Load Red Factors; Unbraced Length Ratios; Effective Length Factors; Cm Factors; Ctf Factors; Cb Factor; Alpha Factors; Through Fastener; Hole Diameters; Yield Stress, Fy; Axial Capacities; Bending Capacities, Yield; Bending Capacities, LTB; Shear Capacities",
+                    "link: 1 0,-2,4 5,-2,7 true false",
                     "aluminum dc: 0.61", "coldformed dc: 0.72", "steel dc: 0.48", "steel def: 0.25", "shell l2: 600 400", "shell vc: 0.6",
                 })
                     Check(said.Split('\n').Any(l => l.Trim() == want), "not shown as SAP2000 has it: " + want + "\nshown:\n" + said);
