@@ -86,6 +86,7 @@ public static partial class SdbSave
         NoneFramesNoDesign(now);
         NoGoneDiaphragms(was, now);
         NoGoneMonitors(was, now);
+        NoEdgeOnOlderSolids(file, was, now);
         var codes = CodeLoads(target, was, now);
         codes.AddRange(Resized(was, now));
         foreach (var why in UnwrittenRebar(opened, target, now)) codes.Add((why, null, why));
@@ -141,6 +142,17 @@ public static partial class SdbSave
             steps.Add(($"add {what} ({r.GetValueOrDefault("Type")})", e => e.AddFoundationProperty(row), null));
         }
         return steps;
+    }
+
+    /// <summary>SAP2000 26.3 puts an edge constraint on every solid it extrudes, and so does the Engine. An older version's solid has no place for one and its
+    /// own extrude gives none, so a new solid in its file goes in without (2027-01-02). One the engineer puts on a solid the file has is still named.</summary>
+    static void NoEdgeOnOlderSolids(ProgramFile file, Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now)
+    {
+        if (now.GetValueOrDefault("SOLID EDGE CONSTRAINT ASSIGNMENTS") is not { Count: > 0 } edges) return;
+        var version = ProgramModel.ReadOnly(file).Version;
+        if (!SapOlderRecords.Is(file.Program, version) || SapOlderRecords.FormatOf("S_SOLIDOBJECTS", version) is null or >= 3) return;
+        var had = (was.GetValueOrDefault("CONNECTIVITY - SOLID") ?? []).Select(r => S(r, "Solid")).ToHashSet(StringComparer.Ordinal);
+        edges.RemoveAll(r => !had.Contains(S(r, "Solid")));
     }
 
     /// <summary>Define > Foundation Assemblies: the footings drawn, compared with the file's records as the properties are. One with the same
@@ -1131,6 +1143,28 @@ public static partial class SdbSave
         return pairs;
     }
 
+    /// <summary>Joints have no GUID in the tables. All of them stand where they stood, some under another joint's name, and every frame, area and solid
+    /// still joins the same places: they were given new names (Auto Relabel), none was moved (an edit of the file's own joints was taken for moves onto
+    /// each other and refused, 2027-01-02).</summary>
+    static Dictionary<string, string> JointsGivenNames(Dictionary<string, List<Dictionary<string, string>>> was, Dictionary<string, List<Dictionary<string, string>>> now, Dictionary<string, Dictionary<string, string>> a, Dictionary<string, Dictionary<string, string>> b)
+    {
+        var none = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (a.All(j => b.TryGetValue(j.Key, out var same) && ButName(same, "Joint") == ButName(j.Value, "Joint"))) return none;
+        var places = b.GroupBy(j => ButName(j.Value, "Joint")).ToDictionary(g => g.Key, g => g.Select(j => j.Key).ToList(), StringComparer.Ordinal);
+        var all = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (name, row) in a)
+            if (places.TryGetValue(ButName(row, "Joint"), out var at) && at.Count == 1) all[name] = at[0]; else return none;
+        if (all.Values.Distinct(StringComparer.Ordinal).Count() != all.Count) return none;
+        foreach (var table in new[] { "CONNECTIVITY - FRAME", "CONNECTIVITY - AREA", "CONNECTIVITY - SOLID" })
+        {
+            List<string> Ends(Dictionary<string, List<Dictionary<string, string>>> t, Func<string, string> name) =>
+                [.. (t.GetValueOrDefault(table) ?? []).Select(r => string.Join(' ', r.Where(f => f.Key.StartsWith("Joint", StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Select(f => name(f.Value))))];
+            var has = Ends(now, n => n).ToHashSet(StringComparer.Ordinal);
+            if (!Ends(was, n => all.GetValueOrDefault(n, n)).TrueForAll(has.Contains)) return none;
+        }
+        return all.Where(p => p.Key != p.Value).ToDictionary(StringComparer.Ordinal);
+    }
+
     static Dictionary<string, Dictionary<string, string>> Listed(Dictionary<string, List<Dictionary<string, string>>> t, string table, string key) =>
         (t.GetValueOrDefault(table) ?? []).Where(r => S(r, key).Length > 0).GroupBy(r => S(r, key)).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
@@ -1147,6 +1181,7 @@ public static partial class SdbSave
             .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First().Key, StringComparer.OrdinalIgnoreCase);
         var (had, guids) = (Single(a), Single(b));
         foreach (var (id, old) in had) if (guids.TryGetValue(id, out var given) && given != old) pairs[old] = given;
+        if (table == "JOINT COORDINATES" && had.Count == 0 && pairs.Count == 0) pairs = JointsGivenNames(was, now, a, b);
         // One the file gives no GUID of its own (made by the Engine) while others are given new names: the row that is its own but for the name.
         if (pairs.Count > 0)
         {
