@@ -3546,7 +3546,8 @@ public static partial class SdbSave
             foreach (var r in gone)
             {
                 Handled("GROUPS 2 - ASSIGNMENTS", r);
-                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains(("Frame", S(r, "ObjectLabel"))) || owned.Contains(("Area", S(r, "ObjectLabel"))) || owned.Contains(("Joint", S(r, "ObjectLabel"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel")))) continue;
+                // By its own kind: joint 14 stayed in its group because a frame 14 was new (2027-01-02).
+                if (owned.Contains(("GroupName", S(r, "GroupName"))) || owned.Contains((S(r, "ObjectType"), S(r, "ObjectLabel"))) || S(r, "ObjectType") is "Cable" or "Tendon" && owned.Contains(("Frame", S(r, "ObjectLabel")))) continue;
                 // An object taken out of a group that stays (P15g: frame 214 out of CPM-SCG; SdbEdits.RemoveFromGroup).
                 var (group, type, label) = (S(r, "GroupName"), S(r, "ObjectType"), S(r, "ObjectLabel"));
                 if (type is "Joint" or "Frame" or "Area" or "Cable" or "Tendon" or "Solid" or "Link" && wasGroups.ContainsKey(group) && ByKey(now, "GROUPS 1 - DEFINITIONS", "GroupName").ContainsKey(group))
