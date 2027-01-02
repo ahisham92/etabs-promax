@@ -185,6 +185,43 @@ public static class ThickPlate
         return true;
     }
 
+    /// <summary>
+    /// What a nonlinear case of SAP2000 takes off the joint forces of an element with four corners that is bent by warmth or a given bending, which would move its corners as
+    /// <paramref name="d"/> if nothing held it: the moments of those movements at the four points by the corners alone, each for the area at the plain two by two points, with the
+    /// free turns then at rest against them (RS31, SAP2000 26.3, 2027-01-02: six elements alone, held all round, each corner in turn and all together).
+    /// </summary>
+    internal static bool Held(int n, ReadOnlySpan<double> xy, ReadOnlySpan<double> d, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> rows)
+    {
+        Span<double> b = stackalloc double[Points * Parts * All], w = stackalloc double[Points], s = stackalloc double[Points * Parts], four = stackalloc double[Points];
+        if (!Strains(n, xy, b, w) || !Rest(n, b, w, d, sec, mat, s)) return false;
+        Span<double> lx = stackalloc double[4], ly = stackalloc double[4], cx = stackalloc double[8], cy = stackalloc double[8], jac = stackalloc double[5];
+        four.Clear();
+        for (var g = 0; g < 4; g++)
+        {
+            SolvedShells.Slopes(n, PointX[g] / Far / Math.Sqrt(3), PointY[g] / Far / Math.Sqrt(3), lx, ly, cx, cy);
+            SolvedShells.Jacobian(n, xy, lx, ly, jac);
+            four[g] = jac[4];
+        }
+        for (var g = 0; g < Points; g++) for (var a = 3; a < Parts; a++) s[g * Parts + a] = 0;
+        // the free turns are let go against these moments, with the element's whole stiffness
+        int free = FreeOf(n), size = Points * Parts;
+        Span<double> one = stackalloc double[Points * Parts], held = stackalloc double[Inner * Points * Parts], k = stackalloc double[Inner * Inner], f = stackalloc double[Inner];
+        for (var i = 0; i < free; i++)
+        {
+            for (var a = 0; a < size; a++) one[a] = b[a * All + Corner + i];
+            Stresses(Points, one, sec, mat, held.Slice(i * size, size));
+            f[i] = -Work(Points, b, four, s, Corner + i);
+        }
+        for (var i = 0; i < free; i++) for (var j = 0; j < free; j++) k[Inner * i + j] = Work(Points, b, w, held.Slice(j * size, size), Corner + i);
+        if (!Solve(free, k, f)) return false;
+        for (var i = 0; i < 3 * n; i++)
+        {
+            rows[i] = Work(Points, b, four, s, i);
+            for (var j = 0; j < free; j++) rows[i] += f[j] * Work(Points, b, w, held.Slice(j * size, size), i);
+        }
+        return true;
+    }
+
     private static void Stresses(int points, ReadOnlySpan<double> e, SolvedMembers.ShellSection sec, SolvedMembers.Material mat, Span<double> o)
     {
         double t = sec.BendingThickness, bend = mat.Flat * t * t * t / 12, shear = 5.0 / 6 * t;
