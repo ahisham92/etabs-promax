@@ -28955,7 +28955,6 @@ function sapHingeRefused(type, beh, own) {
   const g = (own["02"] || [])[0] || {}, u = (own["11"] || [])[0] || {}, no = what => `${sapHingeKind(type, beh)} hinge with ${what}: no SAP2000 save shows where it goes in a .SDB yet. Export the model as .s2k to keep it.`;
   if (own["02"] && /stress/i.test(g.FDType || "")) return no("Stress - Strain");
   if (own["02"] && /curv/i.test(g.FDType || "") && type !== "Moment M3") return no("Moment - Curvature");
-  if (own["02"] && !/^(Isotropic|Kinematic)?$/i.test(g.HysType || "")) return no("the " + g.HysType + " hysteresis type");
   if (u.IntType === "User" && (u.SymPM === "No" || u.SymMMandPMM && u.SymMMandPMM !== "Double")) return no("a user interaction surface that is not symmetric");
   if (+u.PForM2M3) return no("an axial force for its M2-M3 curve");
   return "";
@@ -29474,7 +29473,7 @@ function hmSapHingeDeform(name, type, own) {
     q(d, "#hFp").disabled = q(d, "#hYF").checked; q(d, "#hFn").disabled = q(d, "#hYF").checked || sym; q(d, "#hDp").disabled = q(d, "#hYD").checked; q(d, "#hDn").disabled = q(d, "#hYD").checked || sym;
     q(d, "#hLen").disabled = q(d, "#hRel").disabled = ty === 0;
     const hy = q(d, "#hHy").value;
-    q(d, "#hHp").innerHTML = hy === "Pivot" ? `<div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${[["PivotAlpha1", "Alpha 1"], ["PivotAlpha2", "Alpha 2"], ["PivotBeta1", "Beta 1"], ["PivotBeta2", "Beta 2"], ["PivotEta", "Eta"]].map(([f, l]) => `<span>${l}</span><input data-pv="${f}" type="number" step="any" value="${esc(g[f] ?? (/Alpha|Beta/.test(f) ? 10 : 0))}">`).join("")}</div>`
+    q(d, "#hHp").innerHTML = hy === "Pivot" ? `<div style="display:grid;grid-template-columns:1fr 80px;gap:3px;align-items:center">${[["PivotAlpha1", "Alpha 1"], ["PivotAlpha2", "Alpha 2"], ["PivotBeta1", "Beta 1"], ["PivotBeta2", "Beta 2"], ["PivotEta", "Eta"]].map(([f, l]) => `<span>${l}</span><input data-pv="${f}" type="number" step="any" value="${esc(g[f] ?? (/Alpha/.test(f) ? 10 : /Beta/.test(f) ? 0.7 : 0))}">`).join("")}</div>`
       : /^(Isotropic|Kinematic|Takeda)$/.test(hy) ? `<p class="kv" style="text-align:center;margin:2px">No Parameters Are Required For This Hysteresis Type</p>` : `<p class="kv" style="text-align:center;margin:2px">Parameters for this type are in Hinges Def ${hy === "Concrete" ? "15" : hy === "BRB Hardening" ? "16" : "17"} (Define > Hinge Properties > ${hy})</p>`;
         const c = q(d, "#hPl"), x = c.getContext("2d"), W = c.width, H = c.height; x.clearRect(0, 0, W, H);
     x.strokeStyle = "#ddd"; for (let i = 1; i < 6; i++) { x.beginPath(); x.moveTo(i * W / 6, 0); x.lineTo(i * W / 6, H); x.stroke(); x.beginPath(); x.moveTo(0, i * H / 6); x.lineTo(W, i * H / 6); x.stroke(); }
@@ -37655,7 +37654,7 @@ function hmEtabsPzCurve(name, s, u, after) {
   const sc = () => { for (const [cb, id] of [["#cYm", "#cMs"], ["#cYr", "#cRs"]]) { const off = q(d, cb).checked; q(d, id).disabled = off; if (off) q(d, id).value = ""; else if (q(d, id).value === "") q(d, id).value = id === "#cMs" ? +(0.0001 * ((uForce[u.f] || 1) / uForce.kip) * ((uLen[u.l] || 1) / uLen.ft)).toPrecision(6) : 1; } };
   q(d, "#cYm").onchange = q(d, "#cYr").onchange = sc;
   const hp = () => { const h = q(d, "#cH").value, ps = hysPars[h];
-    q(d, "#cHp").innerHTML = ps ? `<div style="display:grid;grid-template-columns:1fr 80px;gap:4px;align-items:center">${ps.map(([f, l]) => `<span>${l}</span><input data-hp="${f}" type="number" step="any" value="${esc(g[f] ?? (/Alpha|Beta/.test(f) ? 10 : 0))}">`).join("")}</div>`
+    q(d, "#cHp").innerHTML = ps ? `<div style="display:grid;grid-template-columns:1fr 80px;gap:4px;align-items:center">${ps.map(([f, l]) => `<span>${l}</span><input data-hp="${f}" type="number" step="any" value="${esc(g[f] ?? (/Alpha/.test(f) ? 10 : /Beta/.test(f) ? 0.7 : 0))}">`).join("")}</div>`
       : `<p style="text-align:center;margin:6px 0">No Parameters Are Required For This Hysteresis Type</p>`; };
   q(d, "#cH").onchange = hp;
   sc(); hp(); paint();

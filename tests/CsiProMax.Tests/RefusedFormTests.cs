@@ -391,6 +391,23 @@ static class RefusedFormTests
                 Check(Of(Saved("1.sdb", "2.sdb", (General, Own + "Yes")), General, "MRNegMoSF") == "13", "the symmetric hinge's negative side");
                 var brittle = Saved("1.sdb", "3.sdb", (Overview, "AssignHinge=No|DOFType=Moment M3|Behavior=Force Controlled"), (Force, "AssignHinge=No|DOFType=Moment M3|Symmetric=Yes|DropLoad=No|MaxType=Ratio|RatioPos=0.9|IOPos=0.5|LSPos=0.8|CPPos=1"));
                 Check(Of(brittle, Force, "RatioPos") == "0.9" && Of(brittle, General, "Symmetric") is null, "the hinge is not force controlled alone");
+                // Each of the five other hysteresis types with values of its own (2027-01-02), then isotropic again.
+                var was = "1.sdb";
+                foreach (var (type, table, row) in new[]
+                {
+                    ("Takeda", "", ""), ("Pivot", General, "PivotAlpha1=8|PivotAlpha2=9|PivotBeta1=0.5|PivotBeta2=0.6|PivotEta=0.1"),
+                    ("Concrete", "Hinges Def 15 - Hysteresis Parameters - Concrete", "EnrgyDegFac=0.3"),
+                    ("BRB Hardening", "Hinges Def 16 - Hysteresis Parameters - BRB Hardening", "IsSymmetric=No|TensHardFac=1.2|TensMaxPDef=20|TensAccPDef=40|TensProAcc=0.4|CompHardFac=1.3|CompMaxPDef=21|CompAccPDef=41|CompProAcc=0.45"),
+                    ("Degrading", "Hinges Def 17 - Hysteresis Parameters - Degrading", "IsSymmetric=No|Tensf0=0.9|Tensf1=0.8|Tensf2=0.7|Tensx1=4|Tensx2=9|TensADWtFac=0.1|Compf0=0.95|Compf1=0.85|Compf2=0.75|Compx1=6|Compx2=11|CompADWtFac=0.2|StiffWtFac=0.3|LrgSmlWtFac=0.35"),
+                    ("Isotropic", "", ""),
+                })
+                {
+                    var general = (General, Own.Replace("Isotropic", type) + "No" + (table == General ? "|" + row : ""));
+                    var m = table.Length > 0 && table != General ? Saved(was, type + ".sdb", general, (table, row)) : Saved(was, type + ".sdb", general);
+                    was = type + ".sdb";
+                    Check(Of(m, General, "HysType") == type, $"{type}: read as {Of(m, General, "HysType")}");
+                    if (table.Length > 0) foreach (var (field, value) in Row(row)) Check(Of(m, table, field) == value, $"{type}: {field} {Of(m, table, field)}, not {value}");
+                }
             }
             finally { Directory.Delete(folder, true); }
         });
