@@ -1962,7 +1962,7 @@ function engineVersions(st, name) {
   const other = v => { const n = String(v || "").split(".").map(Number); return mv[0] > 0 && n[0] > 0 && (n[0] !== mv[0] || (n[1] || 0) !== (mv[1] || 0)); };
   return `<fieldset><legend>${esc(name)} version</legend>` + list.map(i => `<label class="kv" style="display:block"><input type="radio" name="rV" value="${esc(i.folder)}" ${i.folder === at ? "checked" : ""}> ${esc(i.label)}${other(i.version) ? ` <span class="kv" style="opacity:.75">(the model is from ${esc(st.model_version)}: it goes in as its .e2k, and you are told)</span>` : ""}</label>`).join("") + `</fieldset>`;
 }
-async function engineRun(mode) {
+async function engineRun(mode, only) {
   // Analyze > Run Analysis (F5), Run Analysis and Design, Design > Start Design/Check: one form, as the programs ask
   // before a run, for the analysis, the designs and whether the design is of the selection only. Each job starts the
   // model's program hidden and closes it as soon as it is done (Ahmed 2026-11-26): its licence is used only meanwhile.
@@ -1977,7 +1977,7 @@ async function engineRun(mode) {
       <label class="kv" style="display:block"><input type="radio" name="rM" value="d" ${start === "d" ? "checked" : ""} ${kinds.length ? "" : "disabled"}> Design only</label>
       <p class="kv" id="rNote" style="margin:4px 0 0;max-width:460px"></p></fieldset>
     <fieldset id="rD"><legend>Design</legend>
-      ${kinds.length ? kinds.map(k => `<label class="kv" style="display:block"><input type="checkbox" data-kind="${esc(k.kind)}" checked> ${esc(k.name)}</label>`).join("") + `<div style="margin:4px 0"><button type="button" id="rAll">Select All</button> <button type="button" id="rNone">Clear All</button></div>` : `<p class="kv">${esc(name)} has no design to run from here.</p>`}
+      ${kinds.length ? kinds.map(k => `<label class="kv" style="display:block"><input type="checkbox" data-kind="${esc(k.kind)}" ${!kinds.some(x => x.kind === only) || k.kind === only ? "checked" : ""}> ${esc(k.name)}</label>`).join("") + `<div style="margin:4px 0"><button type="button" id="rAll">Select All</button> <button type="button" id="rNone">Clear All</button></div>` : `<p class="kv">${esc(name)} has no design to run from here.</p>`}
       <div style="margin-top:6px"><label class="kv"><input type="radio" name="rS" value="all" checked> All objects</label>
       <label class="kv" style="margin-left:12px"><input type="radio" name="rS" value="sel" ${picked.length ? "" : "disabled"}> Selected objects only (${picked.length})</label></div></fieldset>
     ${engineVersions(st, name)}
@@ -2190,7 +2190,7 @@ function engineClear() {
   // Analyze > Unlock Model: the results go, and so does their review pack beside the model (comments kept), as ETABS
   // deletes a model's results when it is unlocked.
   if (engine.running) return hmSay("The model is locked while it runs: wait for the run to end, or cancel it.", true);
-  if (!engine.res) return; engine.res = null; load(engine.base || P, false);
+  if (!engine.res) return; engine.res = null; hm.userLock = false; load(engine.base || P, false);
   enginePost({unlock: true}).then(j => hmSay(j && j.said ? j.said : "The results were cleared; the model is unlocked.", !!(j && j.left && j.left.length))).catch(() => hmSay("The results were cleared; the model is unlocked."));
 }
 async function readPack(file) {
@@ -3487,7 +3487,7 @@ function envEnsure(mode, key) {
   for (const n of laterFor(mode)) laterGot(n, key); // it is made here, never asked of the program by this name
   envMade.set("stamp", stamp); envMade.set("tables", P.tables); return key;
 }
-const resHave = () => ({deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: res.mode === "design" && res.dshow === "etg:none" || design.length, shell: shellRes.size || laterFor("shell").length || shellLacks.length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1});
+const resHave = () => ({deformed: disp.size || laterFor("deformed").length, contour: disp.size || laterFor("contour").length, forces: forces.size || laterFor("forces").length, reactions: reacts.size || laterFor("reactions").length, ratios: ratio.size, design: res.mode === "design" && res.dshow === "etg:none" || design.length, shell: shellRes.size || laterFor("shell").length || shellLacks.length, energy: etrEnergy && etrEnergy.by ? 1 : 0, wallforces: res.fInc ? 1 : 0, story: storyTables().length, values: P.tables[res.vt] || res.rw ? 1 : 0, loads: P.tables[res.lt] ? 1 : 0, strips: res.etrSt && etrStripTable() ? 1 : 0, model: 1});
 function syncResults() {
   if (!P) return;
   const have = resHave();
@@ -8183,11 +8183,11 @@ function buildBars() {
       ["refreshw", "Refresh Window", "m:etv:refreshW"], 0, ["lock", "Lock/Unlock Model (unlocking removes the results)", "eng:clear"], 0, ["run", "Run Analysis (F5)", "eng:run"], 0] : [["open", "Open a pack (Ctrl+O)", "open"], 0]),
     ["zoom", "Rubber Band Zoom", "t:zoom"], ["fit", "Restore Full View", "fit"], ["zprev", "Restore Previous Zoom", "zprev"], ["zin", "Zoom In One Step", "zin"], ["zout", "Zoom Out One Step", "zout"], 0,
     ["pan", "Pan", "t:pan"], ["ptr", "Select Object (click, or drag a window)", "t:select"], 0,
-    ["t3d", "Set Default 3D View", "v:3d"], [sap ? "txy" : "tpl", sap ? "Set XY View" : "Set Plan View", "v:plan"], [sap ? "txz" : "tel", sap ? "Set XZ View" : "Set Elevation View", "v:elev"], ...(sap ? [["tyz", "Set YZ View", "cam:side"]] : []), ["tnd", "Set Named View (no named views in this model)", ""],
+    ["t3d", "Set Default 3D View", "v:3d"], [sap ? "txy" : "tpl", sap ? "Set XY View" : "Set Plan View", "v:plan"], [sap ? "txz" : "tel", sap ? "Set XZ View" : "Set Elevation View", "v:elev"], ...(sap ? [["tyz", "Set YZ View", "v:yz"]] : []), ["tnd", "Set Named View", live ? "m:etv:named" : ""],
     ["rot", "Rotate 3D View", "t:orbit"], ["persp", "Perspective Toggle", "persp"], 0,
     ["up", "Move Up in List (Page Up)", "storyUp"], ["down", "Move Down in List (Page Down)", "storyDown"], 0,
     ["shrink", "Object Shrink Toggle", "o:shrink"], ["dispopt", "Set Display Options (Ctrl+W)", "dlg:display"], ["loads", "Show Load Assigns (the arrow: frame, shell or joint loads)", "dd:loads", "", 1], ["defsolid", "Show Deformed Shape (F6) (the arrow: mode shapes, animate)", "dlg:deformed", "deformed", "deformed"], 0,
-    ["undef", "Show Undeformed Shape (F4)", "r:model", "model"], ["react", "Show Joint Reactions", "dlg:reactions", "reactions"], ["frc", "Show Frame Forces/Stresses (F8)", "dlg:forces", "forces"], ["story", sap ? "Show Plot Functions" : "Story Response Plots", "plot"], 0,
+    ["undef", "Show Undeformed Shape (F4)", "r:model", "model"], ["react", "Show Joint Reactions", "dlg:reactions", "reactions"], ["frc", "Show Frame Forces/Stresses (F8)", "dlg:forces", "forces"], sap ? ["story", "Show Plot Functions", "plot"] : ["story", "Story Response Plots", "dlg:storyPlot", "story"], 0,
     ["tbl", "Show Tables (Ctrl+T)", "tables"], 0,
     ["modes", "Show Mode Shape", "dlg:modes", "deformed"], ["contour", "Show Joint Displacement Contours", "dlg:contour", "contour"], ["shellc", "Show Shell Forces/Stresses", "dlg:shells", "shell"], ["ratios", "Show Design Ratios", "r:ratios", "ratios"], ["anim", "Animate the Deformed Shape", "anim"], ["inst", "Check the Model for Instabilities (F7)", "inst"],
     "grow", ...designDrops.filter(d => safe ? false : sap ? ["steel", "concrete"].includes(d[2]) : true).map(d => [d[0], d[1], "dd:des:" + d[2], "", 1])];
@@ -8201,9 +8201,9 @@ function buildBars() {
     at("zoom"), at("fit"), at("zprev"), at("zin"), at("zout"), 0, ["hand", "Pan", "t:pan"], ["walk", "Walk", "t:walk"], 0,
     at("t3d"), at("txy"), at("txz"), at("tyz"), ["tnv", "Show Named View...", etaNamed().length ? "sdl:view" : ""], at("rot"), at("persp"), 0, named("up", "Move Up in List (Page Up)"), named("down", "Move Down in List (Page Down)"), 0, at("shrink"), named("dispopt", "Set Display Options... (Ctrl+W)"), ...(live ? [0, ["", "Assign to Group...", "m:sapa:group"]] : [])])
     .concat("gap", sapBarShown("Display", [at("undef"), ["defsap", "Show Deformed Shape... (F6)", "dlg:deformed", "deformed"], ["frcsap", "Show Forces/Stresses (F8)", "dlg:forces", "forces", "forces"], ["tnd", "Show Named Display...", etaNamed().length ? "edl:show" : ""]]),
-      "gap", sapBarShown("Design", [["dsteel", "Start Steel Design/Check of Structure", live ? "eng:design" : "dd:des:steel", "", live ? "des:steel" : 1], ["dconc", "Start Concrete Design/Check of Structure", live ? "eng:design" : "dd:des:concrete", "", live ? "des:concrete" : 1], ["", "Display Concrete Shell Design Info...", "des:shell", "", "des:shell"]]), "grow");
+      "gap", sapBarShown("Design", [["dsteel", "Start Steel Design/Check of Structure", live ? "eng:design:steel" : "dd:des:steel", "", live ? "des:steel" : 1], ["dconc", "Start Concrete Design/Check of Structure", live ? "eng:design:concrete" : "dd:des:concrete", "", live ? "des:concrete" : 1], ["", "Display Concrete Shell Design Info...", "des:shell", "", "des:shell"]]), "grow");
   const strip = [["select", "Select Object", "t:select"], ...(live ? [["reshape", "Reshape Object (click an end or corner, then its new place)", "d:reshape"]] : [["reshape", "Reshape Object (in the Modeler)", "", 0, 0, 1]]), 0,
-    ...(live ? [["dframe", "Draw Beam/Column/Brace (click start and end)", "d:beam"], ["dqbeam", "Quick Draw Beams/Columns (click a grid line)", "d:qbeam"], ["dqcol", "Quick Draw Columns (click a point)", "d:column"], ["dqsec", "Quick Draw Secondary Beams (click in a bay)", "d:qsec"], ["dqbr", "Quick Draw Braces (click in a panel; in a plan, on a grid line)", "d:qbrace"], 0,
+    ...(live ? [["dframe", "Draw Beam/Column/Brace (click start and end)", "d:beam"], ["dqbeam", "Quick Draw Beams/Columns (click a grid line)", "d:qbeam"], ["dqcol", "Quick Draw Columns (click a point)", "d:column"], ["dqsec", "Quick Draw Secondary Beams (click in a bay)", "d:qsec"], ...(safe ? [] : [["dqbr", "Quick Draw Braces (click in a panel; in a plan, on a grid line)", "d:qbrace"]]), 0,
       ["dfloor", "Draw Floor/Wall (click corners)", "d:floor"], ["drect", "Draw Rectangular Floor/Wall (two corners)", "d:rect"], ["dqfloor", "Quick Draw Floor/Wall (click in a bay)", "d:qfloor"], ["dcirc", "Draw Circular Floor (click the centre, then a point on the edge)", "d:circ"], 0,
       ["dwallL", "Draw Walls (click start and end)", "d:wall"], ["dqwall", "Quick Draw Walls (click a grid line)", "d:qwall"], 0,
       ["djoint", "Draw Joints (click a point)", "d:joint"], 0, ["dgrid", "Edit Grid Data", "dlg:grids"]] : []),
@@ -8336,7 +8336,7 @@ function ddOpen(key, from) {
   else if (key.startsWith("des:")) {
     const fam = key.slice(4), sub = find(m.Design, new RegExp("^" + (famInfo[fam] || fam).replace(/[^a-z ]/gi, ".") + "$", "i"));
     items = sub ? leaf(sub) : [];
-    if (window.cpmLive) items.unshift(["Start Design/Check...", () => act("eng:design"), false]);
+    if (window.cpmLive) items.unshift(["Start Design/Check...", () => act("eng:design:" + ({coldformed: "cold_formed"}[fam] || fam)), false]);
     if (!sub) items.push(["No " + (famInfo[fam] || fam).toLowerCase() + " results in this model", () => {}, true]);
   }
   if (btn && items && items.length) ddMenu(btn, items);
@@ -8365,7 +8365,7 @@ function syncTools() {
   document.querySelectorAll("[data-lay]").forEach(b => b.classList.toggle("on", +b.dataset.lay === layout));
   const plan = p.mode === "plan", elev = p.mode === "elev";
   $("story").disabled = !plan || !stories.length; $("line").disabled = !elev || !elevLines().length;
-  for (const a of ["storyUp", "storyDown"]) document.querySelectorAll(`[data-act="${a}"]`).forEach(b => b.disabled = !plan);
+  for (const a of ["storyUp", "storyDown"]) document.querySelectorAll(`[data-act="${a}"]`).forEach(b => b.disabled = !plan && !elev);
   for (const a of ["linePrev", "lineNext"]) document.querySelectorAll(`[data-act="${a}"]`).forEach(b => b.disabled = !elev);
   if (plan) $("story").value = p.story;
   if (elev && p.line) $("line").value = p.line.dir + p.line.label;
@@ -8444,6 +8444,7 @@ function act(name) {
   const p = panes[active];
   hideMenus();
   activeView(); // menus act on the active window's display options
+  if (name === "r:model" && $("colour").value === "ratio") $("colour").value = "kind"; // the undeformed shape has no design colours (F46)
   if (name.startsWith("r:")) return setRes(name.slice(2));
   if (name.startsWith("vis:")) return visToggle(name.slice(4));
   if (name.startsWith("o:")) {
@@ -8461,12 +8462,18 @@ function act(name) {
   if (name.startsWith("u:set:")) return setDispUnits(unitDefaults[name.slice(6)] || null);
   if (name.startsWith("dd:")) return ddOpen(name.slice(3));
   if (name === "eng:import") { const f = document.createElement("input"); f.type = "file"; f.accept = ".cpmx,.zip,.json"; f.onchange = () => { if (f.files[0]) engineImport(f.files[0]); }; return f.click(); }
-  if (name === "eng:clear") return engineClear();
+  if (name === "eng:clear") return window.cpmLive ? act("m:etn:lock") : engineClear(); // the button locks and unlocks as Analyze > Lock Model does (F40, 2027-01-02)
+  if (name === "print") return window.print();
+  if (name.startsWith("eng:design:")) return engineRun("design", name.slice(11)); // that design alone is ticked (F49)
   if (name === "eng:run" || name === "eng:runDesign" || name === "eng:design") return engineRun(name === "eng:run" ? "analysis" : name === "eng:design" ? "design" : "both");
   if (name.startsWith("wp:")) { tool = name; wpPick.got = []; wpPick.frame = null; wpPick.hover = null; hm.chain = []; syncTools(); $("hint").textContent = hintText(); draw(); return; }
   // A Working Planes Pick left by Esc or another tool: the form comes back.
   if ((name.startsWith("t:") || name.startsWith("d:")) && name !== "t:wp:row" && typeof wpPick !== "undefined" && wpPick.row) { wpPick.row.d.style.display = ""; wpPick.row = null; }
   if (name.startsWith("t:") || name.startsWith("d:")) { pickOff = name.endsWith(":off"); if (typeof etv !== "undefined") etv.said = ""; if (pickOff) name = name.slice(0, -4); tool = name.startsWith("t:") ? name.slice(2) : name; panes.forEach(v => { v.spoly = null; v.spolyNext = null; }); hm.chain = []; hm.reshape = null; hm.hover = null; syncTools(); showObjBox(); draw(); return; }
+  if (program === "sap2000" && p && (name === "v:yz" || name === "v:elev")) { // XZ and YZ planes: along the first grid line of that direction (F47)
+    const d = name === "v:yz" ? "X" : "Y"; if (!(p.line && p.line.dir === d) && grids[d][0]) p.line = grids[d][0];
+    return setMode(p, "elev");
+  }
   if (name.startsWith("v:")) return setMode(p, name.slice(2));
   if (name.startsWith("cam:")) { if (p) setView3d(p, name.slice(4)); return; }
   if (name.startsWith("dlg:")) return dialogs[name.slice(4)]();
@@ -8497,8 +8504,8 @@ function act(name) {
     case "zin": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 / (1 + look.zoom) : 0.8);
     case "zout": panes.forEach(q => q.camPrev = {...q.cam}); return zoomAll(look.zoom ? 1 + look.zoom : 1.25);
     case "persp": if (p && p.mode === "3d") { go(p, {...p.cam, persp: !p.cam.persp}, false); syncTools(); } return;
-    case "storyUp": return stepStory(1);
-    case "storyDown": return stepStory(-1);
+    case "storyUp": return p && p.mode === "elev" ? stepLine(1) : stepStory(1); // in an elevation: the next one in the list (F47)
+    case "storyDown": return p && p.mode === "elev" ? stepLine(-1) : stepStory(-1);
     case "linePrev": return stepLine(-1);
     case "lineNext": return stepLine(1);
     case "theme:light": case "theme:dark": return setTheme(name === "theme:dark");
@@ -15316,7 +15323,7 @@ function newNames(r) { r = r || {}; return [r.names, r.frames, r.braces, r.areas
 // asked one while the engineer made an edit had that edit refused with "The last change is still being made", and each made the
 // forms' lists be read again.
 const onlyAsks = new Set(["definition_data", "extra_definitions", "structure_definitions", "property_definitions", "sap_object_data", "sap_foundation_properties", "design_menu"]);
-async function hmRun(tool, args, quiet) {
+async function hmRun(tool, args, quiet, join) { // join: undone together with the step before it
   if (onlyAsks.has(tool) && !Object.keys(args || {}).length) {
     try { const j = await hmPost({tool, args: {}}); if ("rev" in j) { hm.state = j; hmMended(); } return j; }
     catch (e) { return {ok: false, error: "The Modeler could not be reached: " + e.message}; }
@@ -15327,7 +15334,7 @@ async function hmRun(tool, args, quiet) {
   hm.busy = true; document.body.classList.add("hmbusy");
   const lenBefore = tool === "set_display_units" ? String(modelU().length).toLowerCase() : "";
   let j;
-  try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: steps} : {tool, args: args || {}}); }
+  try { j = await hmPost(tool === "undo" || tool === "redo" ? {[tool]: steps} : {tool, args: args || {}, ...(join ? {join: true} : {})}); }
   catch (e) { j = {ok: false, error: "The Modeler could not be reached: " + e.message}; }
   finally { hm.busy = false; document.body.classList.remove("hmbusy"); }
   if (j.ok && (tool === "new_model" || tool === "open_model_file")) { archForget(); etn.alive = false; clearTimeout(etn.aliveTimer); } // Model Alive is of the model it was turned on for (2027-01-02)
@@ -15496,7 +15503,7 @@ function etgDesignMenu() {
     return [["View/Revise Preferences...", a("pref")], 0,
       ["View/Revise Overwrites...", "m:over:" + kind, "", !fr || no], ...(extra.bracing ? [["Lateral Bracing...", a("bracing"), "", !fr || no]] : []), 0,
       ["Select Design Groups...", a("groups"), "", no], ["Select Design Combinations...", a("combos"), "", no], 0,
-      ["Start Design/Check", "eng:design", run || "", !live || !ran || no], ["Interactive Design", a("interactive"), "", !has], 0,
+      ["Start Design/Check", "eng:design:" + kind, run || "", !live || !ran || no], ["Interactive Design", a("interactive"), "", !has], 0,
       ...(extra.beam ? [["Display Beam Design...", a("beam"), "", !has]] : []), ["Display Design Info...", a("info"), info || "", !has && (no || kind === "joist")], 0, // ETABS 23.2 opens it before any design, joists aside (Design/01, 02, Composite-Column-submenu)
       ...(extra.noNull ? [] : [["Make Auto Select Section Null...", a("null"), "", !has]]), ["Change Design Section...", a("change"), "", !has && (!fr || no)],
       ...(extra.copy ? [["Copy Design...", a("copy"), "", !has], ["Paste Design...", a("paste"), "", !has]] : []),
@@ -15514,7 +15521,7 @@ function etgDesignMenu() {
       ["Assign Pier Sections...", [["Simplified C & T Design", "m:etg:pierSimple:shear_wall", "", !hmSelected("a").length], ["Uniform Reinforcing...", "m:etg:pierUniform:shear_wall", "", !hmSelected("a").length], ["General Reinforcing...", "m:etg:pierGeneral:shear_wall", "", !hmSelected("a").length]], "", !piers || !(fr || hmSelected("a").length)], 0,
       ["View/Revise Pier Overwrites...", a("pierOver"), "", !piers || !(fr || hmSelected("a").length)], ["View/Revise Spandrel Overwrites...", a("spandrelOver"), "", !piers || ![...sel].map(objOf).some(o => o && o.spandrel)], 0,
       ["Select Design Combinations...", a("combos"), "", !piers], 0,
-      ["Start Design/Check", "eng:design", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
+      ["Start Design/Check", "eng:design:shear_wall", "Shift+F10", !live || !ran], ["Interactive Design", a("interactive"), "", !has], 0,
       ["Display Design Info...", a("info"), "Shift+Ctrl+F10", !piers], 0, ["Make Auto Select Section Null...", a("null"), "", !has], 0,
       ["Verify Analysis vs Design Section...", a("verify"), "", !has], 0, ["Reset All Overwrites...", a("resetOver"), "", !piers], ["Delete Design Results...", a("delete"), "", !has]];
   })();
@@ -15527,7 +15534,7 @@ function etgDesignMenu() {
     ["View/Revise Punching Check Overwrites...", "m:etg:punching:slab", "", !jt], 0,
     ["Select Design Combinations...", "m:etg:combos:slab"], 0,
     ["Select Stories for Design...", "m:etg:stories:slab"],
-    ["Start Design", "eng:design", "", !live || !ran], 0,
+    ["Start Design", "eng:design:slab", "", !live || !ran], 0,
     ["Display Flexural Design ...", "m:etg:info:slab", "", !flex], ["Display Punching Check", "m:etg:info:punching", "", !etgHas("punching")], ["Display Crack Widths ...", "m:etg:crack:slab", "", !flex && !ran], 0,
     ["Reset All Flexural Design Overwrites...", [["Finite Element Based...", "m:etg:resetOver:slab"], ["Strip Based...", "m:etg:resetStrips:slab"]]],
     ["Reset All Punching Overwrites...", "m:etg:resetPunching:slab"], 0, ["Delete Design Results...", "m:etg:delete:slab", "", !slabHas]];
@@ -15535,7 +15542,7 @@ function etgDesignMenu() {
   // shows where ETABS keeps a request: without one ETABS's own Start is grey, so the Run says so.
   const shellHas = etgHas("shell");
   const shell = [["View/Revise Preferences...", "m:etg:pref:shell"], ["View/Revise Design Overwrites...", "m:over:shell", "", !ar], 0,
-    ["Define Design Requests...", "m:etg:requests:shell"], ["Start Concrete Shell Design", "eng:design", "", !live || !ran],
+    ["Define Design Requests...", "m:etg:requests:shell"], ["Start Concrete Shell Design", "eng:design:shell", "", !live || !ran],
     ["Display Design Info...", "m:etg:info:shell", "", !shellHas],
     ["Reset All Concrete Shell Overwrites...", "m:etg:resetOver:shell", "", !areas.length], ["Delete Concrete Shell Design Results...", "m:etg:delete:shell", "", !shellHas]];
   const etcOn = typeof etcConnectionMenu === "function";
@@ -16960,7 +16967,7 @@ function sapDesignMenu(fm) {
     return [d.name, [["View/Revise Preferences...", "m:pref:" + d.design], ["View/Revise Overwrites...", "m:over:" + d.design, "", !fr], 0,
       ...(conc ? [] : [["Select Design Groups...", a("groups")]]), ["Select Design Combos...", a("combos")], 0,
       ...(steel ? [["Set Displacement Targets...", a("dispTargets")], ["Set Time Period Targets...", a("periodTargets")], 0] : []),
-      ["Start Design/Check of Structure", "eng:design", "Shift+F" + n, !live || !ran], [`Interactive ${short} Frame Design${other ? "..." : ""}`, a("interactive"), "", !has], 0,
+      ["Start Design/Check of Structure", "eng:design:" + d.design, "Shift+F" + n, !live || !ran], [`Interactive ${short} Frame Design${other ? "..." : ""}`, a("interactive"), "", !has], 0,
       ["Display Design Info...", a("info"), "Ctrl+Shift+F" + n, !has], 0,
       ...(conc ? [] : [["Make Auto Select Section Null...", a("null"), "", !fr]]), [`Change Design ${S}...`, a("change"), "", !fr], [`Reset Design ${S} to Last Analysis...`, a("reset"), "", !fr], 0,
       [`Verify Analysis vs Design ${S}...`, a("verify"), "", !has], ["Verify All Members Passed...", a("passed"), "", !has], 0,
@@ -16969,7 +16976,7 @@ function sapDesignMenu(fm) {
   const shell = fm.designs.find(d => d.design === "shell"), has = etgHas("shell");
   return [...fm.designs.filter(d => key[d.design]).map(sub), 0, ["Lateral Bracing", "m:etg:bracing:", "", !fr], 0, ["Overwrite Frame Design Procedure...", "m:etg:procedure:", "", !fr],
     ...(shell ? [0, ["Concrete Shell Design", [["View/Revise Preferences...", "m:pref:shell"], ["View/Revise Overwrites...", "m:over:shell", "", !ar || !(shell.overwrites || []).length], 0,
-      ["Define Design Requests...", "m:etg:requests:shell"], ["Start Concrete Shell Design", "eng:design", "Shift+F9", !live || !ran], ["Display Design Info...", "m:etg:info:shell", "Ctrl+Shift+F9", !has],
+      ["Define Design Requests...", "m:etg:requests:shell"], ["Start Concrete Shell Design", "eng:design:shell", "Shift+F9", !live || !ran], ["Display Design Info...", "m:etg:info:shell", "Ctrl+Shift+F9", !has],
       ["Reset All Concrete Shell Overwrites...", "m:etg:resetOver:shell", "", !(shell.overwrites || []).length], ["Delete Concrete Shell Design Results...", "m:etg:delete:shell", "", !has]]]] : [])];
 }
 // ---- SAP2000's View/Revise Preferences and Overwrites (the same pictures): a numbered Item and Value grid, the Item Description, the colours, and Set To Default
@@ -19192,7 +19199,7 @@ function etnAct(a) {
   if (a === "lock") {
     if (engine.running) return hmSay("The model is locked while it runs.", true);
     if (engine.res) return engineClear();
-    hm.userLock = !hm.userLock;
+    hm.userLock = !hm.userLock; syncTools();
     return hmSay(hm.userLock ? "The model is locked: it cannot be changed until Analyze > Unlock Model." : "The model is unlocked.");
   }
 }
@@ -20687,10 +20694,10 @@ async function sapPobjAfter(names) {
   const a = {objects: names};
   if (P.release === "Pinned") { a.release_i = ["M2", "M3"]; a.release_j = ["M2", "M3"]; }
   if (P.angle) a.angle = P.angle;
-  if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true), "Moment Releases or Local Axis Rotation");
+  if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true, true), "Moment Releases or Local Axis Rotation");
   if (P.offN) for (const n of names) {
     const o = frames.find(f => f.name === n); if (!o) continue;
-    const w = sapPobjNormal(o.a, o.b); if (w) say(await hmRun("move_objects", {objects: [n], dx: w[0] * P.offN, dy: w[1] * P.offN}, true), "XY Plane Offset Normal");
+    const w = sapPobjNormal(o.a, o.b); if (w) say(await hmRun("move_objects", {objects: [n], dx: w[0] * P.offN, dy: w[1] * P.offN}, true, true), "XY Plane Offset Normal");
   }
 }
 // ---- ETABS 23.2's Detailing menu and its Bar Selection and Curtailment Rule forms, from the pictures in
@@ -55734,26 +55741,26 @@ async function pobjAfter(names) {
     const a = {objects: names};
     if (pobjRel(k) === "Pinned") { a.release_i = ["M2", "M3"]; a.release_j = ["M2", "M3"]; }
     if (k === "column") { if (P.angle) a.angle = P.angle; if (P.cardinal !== 5) a.cardinal = P.cardinal; }
-    if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true), "Moment Releases, Angle or Cardinal Point");
+    if (Object.keys(a).length > 1) say(await hmRun("assign_frame_data", a, true, true), "Moment Releases, Angle or Cardinal Point");
   }
-  if (k === "column" && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true), "Plan Offset X/Y");
+  if (k === "column" && (P.offX || P.offY)) say(await hmRun("move_objects", {objects: names, dx: P.offX, dy: P.offY}, true, true), "Plan Offset X/Y");
   if (k === "joint" && P.offZ) hmSay("Plan Offset Z is not put on joints by the Engine yet; the joints are at the story level.", true);
   if ((["beam", "qbeam", "brace"].includes(k) || wallK) && P.offN) {
     // The normal is the line's direction turned 90 degrees anticlockwise in plan.
     for (const n of names) {
       const o = frames.find(f => f.name === n) || areas.find(f => f.name === n); if (!o) continue;
       const pts = o.pts || [o.a, o.b], dx = pts[1][0] - pts[0][0], dy = pts[1][1] - pts[0][1], l = Math.hypot(dx, dy); if (!l) continue;
-      say(await hmRun("move_objects", {objects: [n], dx: -dy / l * P.offN, dy: dx / l * P.offN}, true), "Plan Offset Normal");
+      say(await hmRun("move_objects", {objects: [n], dx: -dy / l * P.offN, dy: dx / l * P.offN}, true, true), "Plan Offset Normal");
     }
   }
   if (wallK && P.autoIds === "Yes") {
     const pier = P.area === "Pier", used = new Set(((hm.defs || {})[pier ? "piers" : "spandrels"] || []).map(p => p.name || p)), pre = pier ? "P" : "S";
-    let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel_data", {objects: [n], [pier ? "pier" : "spandrel"]: pre + i}, true), "Auto Pier/Spandrel IDs"); }
+    let i = 1; for (const n of names) { while (used.has(pre + i)) i++; used.add(pre + i); say(await hmRun("assign_pier_spandrel_data", {objects: [n], [pier ? "pier" : "spandrel"]: pre + i}, true, true), "Auto Pier/Spandrel IDs"); }
   }
   // Tower: another than the one of the story drawn on. Last, since the objects' names change with their story.
   if (P.tower && etTowers() && etTowers().length > 1 && k !== "joint") {
     const move = frames.concat(areas).filter(o => names.includes(o.name) && etTowerOf(o.story) !== P.tower).map(o => o.name);
-    if (move.length) say(await hmRun("edit_towers", {action: "assign", tower: P.tower, objects: move}, true), "Tower");
+    if (move.length) say(await hmRun("edit_towers", {action: "assign", tower: P.tower, objects: move}, true, true), "Tower");
   }
   if ((k === "floor" || k === "rect" || k === "qfloor") && P.local) hmSay("Local Axis is not put on new floors by the Engine yet; set it with Assign > Shell > Local Axes.", true);
 }

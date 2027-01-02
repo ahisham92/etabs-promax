@@ -56,8 +56,13 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
     public static string DefaultFolder { get; set; } =
         System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CSI ProMax", "Models");
 
+    /// <summary>Another model takes the place of this one, which has changes not saved: the model in its own units, and its file ("" when
+    /// it has none). The automatic backup keeps it (AutoSave.Leave; F22 of the full test of 0.5.3, 2027-01-02).</summary>
+    internal event Action<StructuralModel, string>? Leaving;
+
     public void Replace(StructuralModel model, string path)
     {
+        if (Unsaved && Leaving is { } leaving && !ReferenceEquals(model, Model)) leaving(ForSave, FilePath);
         _textWritten = WrittenAt(path);
         // What this model still had to say (shown in other units, a change of the chat) comes before the step to the other one.
         if (_history is not null && !_replaced && (_shown || _seen != Revision)) NoteStep("Other change", false);
@@ -80,6 +85,9 @@ public sealed class OfflineEtabs : ICsiLink, CsiProMax.Assistant.Tools.IModelDra
 
     /// <summary>A tool is at work on the model (ToolCall): what it has done so far is no step yet, and no view shows half of it.</summary>
     internal bool Editing { get; set; }
+
+    /// <summary>The call at work finishes the step before it (HandModel, "join"): they are undone together.</summary>
+    internal bool JoinStep { get; set; }
 
     /// <summary>The model as it was after the last step, for a view made on another thread. It stays as it is while the model moves on
     /// (its lists are never changed, only replaced) and is not to be changed. Its Revision is that of the step.</summary>

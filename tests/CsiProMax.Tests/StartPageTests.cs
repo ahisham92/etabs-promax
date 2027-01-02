@@ -138,6 +138,54 @@ static class StartPageTests
             }
             finally { CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
         });
+        yield return ("Automatic backup: a copy comes back in the units it was shown in, and a changed model another takes the place of goes to the earlier copies", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-backup-" + Guid.NewGuid().ToString("N")); CrashNotes.FolderOverride = folder;
+            try
+            {
+                foreach (var rescue in new[] { false, true })
+                {
+                    var link = new OfflineEtabs(); link.Recover(Small("etabs"), ""); var own = link.Model.Units.Length;
+                    link.ShowIn(new CsiProMax.Model.Units { Force = "kip", Length = "ft", Temperature = "F" });
+                    var at = link.Model.Grids[1].Coordinate;
+                    if (rescue) AutoSave.Rescue(link); else AutoSave.Save(link);
+                    var back = new OfflineEtabs();
+                    Check(CrashSafetyTests.AsAnother(() => AutoSave.TakeBack(back, Environment.ProcessId)), "the copy was not taken back");
+                    Check(back.Unsaved && back.Model.Units.Length == "ft" && back.SavedUnits?.Length == own && Math.Abs(back.Model.Grids[1].Coordinate - at) < 1e-9, $"shown in ft at {at}, back in {back.Model.Units.Length} at {back.Model.Grids[1].Coordinate}");
+                    Check(back.FilePath.Length == 0, "the note's other lines were taken for the file: " + back.FilePath);
+                }
+                string[] Earlier() => Directory.Exists(AutoSave.EarlierFolder) ? Directory.GetFiles(AutoSave.EarlierFolder) : [];
+                var window = new OfflineEtabs(); window.Leaving += AutoSave.Leave;
+                window.Replace(Small("etabs"), ""); window.Replace(Small("etabs"), ""); AutoSave.WaitForLeft();
+                Check(Earlier().Length == 0, "a model with nothing unsaved was kept");
+                window.Recover(Small("sap2000"), Path.Combine(folder, "Tower A.sdb")); window.Replace(new(), ""); AutoSave.WaitForLeft();
+                Check(Earlier() is [var kept] && Path.GetFileName(kept).StartsWith("Tower A ") && ModelFile.Load(kept) is { Target: "sap2000", Grids.Count: 6 } && !window.Unsaved, "the model left was not kept: " + string.Join(", ", Earlier()));
+            }
+            finally { CrashNotes.FolderOverride = null; if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+        });
+        yield return ("edit: what the page finishes after a drawing (join) is undone together with it", () =>
+        {
+            var link = new OfflineEtabs(Templates.ConcreteFrame("Join", [6, 6], [6, 6], 2, 3));
+            JsonObject Do(string ask) { var a = (JsonObject)JsonNode.Parse(CsiProMax.Assistant.Tools.HandModel.Handle(link, System.Text.Json.JsonDocument.Parse(ask).RootElement).ToJsonString())!; Check((bool)a["ok"]!, ask + ": " + a["error"]); return a; }
+            var beam = link.Frames()[0].Name; var before = ModelFile.ToJson(link.Model);
+            foreach (var join in new[] { true, false })
+            {
+                Do($$"""{"tool":"assign_frame_data","args":{"objects":["{{beam}}"],"angle":30} }"""); var drawn = ModelFile.ToJson(link.Model);
+                Do($$"""{"tool":"assign_frame_data","args":{"objects":["{{beam}}"],"release_i":["M2","M3"],"release_j":["M2","M3"]}{{(join ? ",\"join\":true" : "")}} }"""); var after = ModelFile.ToJson(link.Model);
+                Check(after != drawn, "nothing was assigned");
+                Do("""{"undo":true}"""); Check(ModelFile.ToJson(link.Model) == (join ? before : drawn), $"join {join}: one Undo does not give the model from before");
+                if (join) { Do("""{"redo":true}"""); Check(ModelFile.ToJson(link.Model) == after, "one Redo does not bring both back"); }
+                Do("""{"undo":true}""");
+            }
+        });
+        yield return ("toolbar: the buttons that did nothing or something else than their menu line (F40 to F49)", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
+            foreach (var (fault, text) in new[] { ("F40", "if (name === \"eng:clear\") return window.cpmLive ? act(\"m:etn:lock\") : engineClear();"), ("F41", "if (name === \"print\") return window.print();"),
+                ("F42", "[\"tnd\", \"Set Named View\", live ? \"m:etv:named\" : \"\"]"), ("F43", "[\"story\", \"Story Response Plots\", \"dlg:storyPlot\", \"story\"]"), ("F45", "...(safe ? [] : [[\"dqbr\""),
+                ("F46", "if (name === \"r:model\" && $(\"colour\").value === \"ratio\")"), ("F47", "[\"tyz\", \"Set YZ View\", \"v:yz\"]"), ("F49", "return engineRun(\"design\", name.slice(11));") })
+                Check(page.Contains(text), fault + " is back");
+        });
         yield return ("Automatic backup: the program's own Auto Save Model saves at its interval in the three programs", () =>
         {
             var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
