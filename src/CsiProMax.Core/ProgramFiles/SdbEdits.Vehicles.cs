@@ -43,7 +43,7 @@ public sealed partial class SdbEdits
         SetText(v.Field("Name")!, name);
         vehicles.Items.Add(v);
         Count(vehicles);
-        var c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+        var c = Model.Layouts.ReadRecord(VehicleClassSeed, ProvenVersion);
         SetText(c.Field("Name")!, name);
         c.Field("Vehicles")!.Items![0].Field("Vehicle")!.Number = vehicles.Items.Count;
         classes.Items.Add(c);
@@ -72,13 +72,13 @@ public sealed partial class SdbEdits
         var c = classes.Items.Find(x => x.Field("Name")?.Text == name);
         if (c is null)
         {
-            c = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version);
+            c = Model.Layouts.ReadRecord(VehicleClassSeed, ProvenVersion);
             SetText(c.Field("Name")!, name);
             classes.Items.Add(c);
             Count(classes);
         }
         var list = c.Field("Vehicles")!;
-        var seed = Model.Layouts.ReadRecord(VehicleClassSeed, Model.Version).Field("Vehicles")!.Items![0];
+        var seed = Model.Layouts.ReadRecord(VehicleClassSeed, ProvenVersion).Field("Vehicles")!.Items![0];
         list.Items = held.Select(h =>
         {
             var place = vehicles.FindIndex(v => v.Field("Name")?.Text == h.Vehicle);

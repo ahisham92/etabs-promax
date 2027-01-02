@@ -53,7 +53,7 @@ static class SapMenusTests
                 Check(box.Contains(part, StringComparison.Ordinal), "Properties of Object lacks " + part);
             Check(html.Contains("hm.sapPobj = {frame: {release: \"Continuous\", angle: 0, offN: 0}, cable: {offN: 0}, tendon: {angle: 0, offN: 0}};", StringComparison.Ordinal), "the box's defaults are not SAP2000's (Continuous, 0., 0.)");
             var after = Fn(html, "async function sapPobjAfter(names)");
-            Check(after.Contains("hmRun(\"assign_frame_data\", a, true)", StringComparison.Ordinal) && after.Contains("hmRun(\"move_objects\"", StringComparison.Ordinal), "a new frame does not get its releases, rotation and offset");
+            Check(after.Contains("hmRun(\"assign_frame_data\", a, true, true)", StringComparison.Ordinal) && after.Contains("hmRun(\"move_objects\"", StringComparison.Ordinal), "a new frame does not get its releases, rotation and offset");
             Check(html.Contains("if (program === \"sap2000\" && drawing() && /^add_/.test(tool)) await sapPobjAfter(", StringComparison.Ordinal), "sapPobjAfter is not run after a frame is drawn");
             Check(html.Contains("\"Tendon Local Axes Assignments 1 - Typical\": [{Angle: String(P.angle), AdvanceAxes: \"No\"}]", StringComparison.Ordinal), "a new tendon does not get its Local Axis Rotation");
             Check(html.Contains("const drawn = w ? points.map(c => [c[0] + w[0] * P.offN, c[1] + w[1] * P.offN, c[2]]) : points;", StringComparison.Ordinal), "a cable or tendon is not moved by its XY Plane Offset Normal");

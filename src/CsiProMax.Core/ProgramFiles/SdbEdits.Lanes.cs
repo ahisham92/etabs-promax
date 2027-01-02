@@ -74,7 +74,7 @@ public sealed partial class SdbEdits
         }
         list.Items ??= [];
         if (list.Items.Any(c => c.Field("Name")?.Text == name)) throw new InvalidDataException($"The model already has a cable section {name}.");
-        var c = Model.Layouts.ReadRecord(CableSeed, Model.Version);
+        var c = Model.Layouts.ReadRecord(CableSeed, ProvenVersion);
         SetText(c.Field("Name")!, name);
         c.Field("Material")!.Number = mat + 1;
         SetDouble(c.Field("Area")!, area);
@@ -104,7 +104,7 @@ public sealed partial class SdbEdits
             {
                 var factors = c.Field("LaneFactors");
                 if (factors is null || factors.Items is { Count: > 0 }) continue;
-                factors.Items = [Model.Layouts.ReadRecord(LaneFactorSeed, Model.Version)];
+                factors.Items = [Model.Layouts.ReadRecord(LaneFactorSeed, ProvenVersion)];
                 Count(factors);
                 c.Field("NumLaneFactors")!.Number = 1;
             }
@@ -128,7 +128,7 @@ public sealed partial class SdbEdits
             {
                 var factors = c.Field("LaneFactors");
                 if (factors?.Items is null) continue;
-                var f = Model.Layouts.ReadRecord(LaneFactorSeed, Model.Version);
+                var f = Model.Layouts.ReadRecord(LaneFactorSeed, ProvenVersion);
                 f.Items![1].Number = LaneFactor(n + 1, IsMovingCase(c));
                 factors.Items.Add(f);
                 Count(factors);
@@ -151,7 +151,7 @@ public sealed partial class SdbEdits
         var places = frames.Select(f => all.FindIndex(x => x.Field("Name")?.Text == f) is var i and >= 0 ? i : throw new InvalidDataException($"The model has no frame {f}.")).ToList();
         (double X, double Y, double Z) P(long place) { var p = points[(int)place - 1]; return (p.Field("X")!.Double, p.Field("Y")!.Double, p.Field("Z")!.Double); }
 
-        var lane = Model.Layouts.ReadRecord(LaneSeed, Model.Version);
+        var lane = Model.Layouts.ReadRecord(LaneSeed, ProvenVersion);
         var seedPoint = lane.Field("Points")!.Items![0];
         var seedFrame = lane.Field("Frames")!.Items![0];
         SetText(lane.Field("Name")!, name);
@@ -729,7 +729,7 @@ public sealed partial class SdbEdits
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
 
-        var c = Fresh(Model.Layouts.ReadRecord(CableObjectSeed, Model.Version));
+        var c = Fresh(Model.Layouts.ReadRecord(CableObjectSeed, ProvenVersion));
         var f = c.Items!;
         SetText(f[FName], name);
         f[FJointI].Number = points.IndexOf(i) + 1;

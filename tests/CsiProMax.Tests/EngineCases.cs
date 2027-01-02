@@ -362,8 +362,10 @@ static class EngineCases
         OfflineEtabs Open() { var e = new OfflineEtabs(); e.Replace((ProgramModelOpen.ReadItself(work) ?? throw new Exception("not read by CSI ProMax itself")).Model, ""); return e; }
         var (engine, saved, steps, refused) = (Open(), 0, new List<string>(), new List<string>());
         using var log = new StreamWriter(report) { AutoFlush = true };
+        var only = Environment.GetEnvironmentVariable("CPM_CASES_ONLY")?.Split('|'); // some cases alone, in the file's order
         foreach (var (name, text) in Read(program))
         {
+            if (only?.Any(o => name.Contains(o, StringComparison.OrdinalIgnoreCase)) == false) continue;
             if (ReadsOnly(text) || Replaces(text) || text.Contains("UNDO", StringComparison.Ordinal) || text.Contains("NOTIN|", StringComparison.Ordinal) || text.Contains("REFUSED|", StringComparison.Ordinal)) continue;
             var (saving, vars) = (false, new Dictionary<string, string>());
             try

@@ -47,6 +47,8 @@
     <EmbeddedResource Include="Seeds/records-etabs.txt" LogicalName="records-etabs.txt" />
     <EmbeddedResource Include="Seeds/stands-etabs.txt" LogicalName="stands-etabs.txt" />
     <EmbeddedResource Include="Seeds/layouts-sap2000.txt" LogicalName="layouts-sap2000.txt" />
+    <!-- The format number each SAP2000 version writes a record in (SapOlderRecords). -->
+    <EmbeddedResource Include="Seeds/formats-sap2000.txt" LogicalName="formats-sap2000.txt" />
     <EmbeddedResource Include="Seeds/hinges-sap2000.txt" LogicalName="hinges-sap2000.txt" />
     <EmbeddedResource Include="Seeds/drawn-sap2000.txt" LogicalName="drawn-sap2000.txt" />
     <EmbeddedResource Include="Seeds/layouts-safe.txt" LogicalName="layouts-safe.txt" />

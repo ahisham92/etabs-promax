@@ -60,7 +60,7 @@ public sealed partial class SdbEdits
         var (fi, fj) = (i.Items!, j.Items!);
         double xi = fi[JX].Double, yi = fi[JY].Double, zi = fi[JZ].Double, xj = fj[JX].Double, yj = fj[JY].Double, zj = fj[JZ].Double;
         path ??= [(TendonLinear, xj, yj, zj)];
-        var t = Model.Layouts.ReadRecord(TendonSeed, Model.Version);
+        var t = Model.Layouts.ReadRecord(TendonSeed, ProvenVersion);
         var f = t.Items!;
         SetText(f[FName], name);
         f[FJointI].Number = points0.IndexOf(i) + 1;
@@ -80,7 +80,7 @@ public sealed partial class SdbEdits
         else f[FStations].Number = (long)Math.Round(chord / f[FMaxSpacing].Double) + 2;
         frames.Add(t);
         Recount("Frames");
-        hinges.Add(Model.Layouts.ReadRecord(TendonHingeSeed, Model.Version));
+        hinges.Add(Model.Layouts.ReadRecord(TendonHingeSeed, ProvenVersion));
         Count(Hinges());
         Connect(i, FrameObject, frames.Count);
         Connect(j, FrameObject, frames.Count);
@@ -106,7 +106,7 @@ public sealed partial class SdbEdits
     /// <summary>Writes a tendon record's shape: the points SAP2000 puts on it, their lengths, its axes and its segments.</summary>
     void ShapeTendon(Value t, string name, (double X, double Y, double Z) endI, (double X, double Y, double Z) endJ, (double X, double Y, double Z) start, IReadOnlyList<(long Type, double X, double Y, double Z)> path, double maxDiscLength)
     {
-        var seed = Model.Layouts.ReadRecord(TendonSeed, Model.Version);
+        var seed = Model.Layouts.ReadRecord(TendonSeed, ProvenVersion);
         var ((xi, yi, zi), (xj, yj, zj)) = (endI, endJ);
         double dx = xj - xi, dy = yj - yi, dz = zj - zi;
         var chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);

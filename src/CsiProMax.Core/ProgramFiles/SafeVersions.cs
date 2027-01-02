@@ -49,7 +49,7 @@ public static class SafeVersions
     {
         ["SAFE"] = [1916, 2001, 2301, 2305],
         ["ETABS"] = [1914, 2001, 2120, 2301, 2305], // ETABS itself
-        ["SAP2000"] = [2622],
+        ["SAP2000"] = [2001, 2100, 2105, 2211, 2300, 2301, 2303, 2400, 2401, 2403, 2404, 2405, 2510, 2511, 2513, 2514, 2621, 2622], // each in its own records (SapOlderRecords)
     };
 
     static string? Program(ProgramFile file) => KnownOf.Keys.FirstOrDefault(k => file.Program.StartsWith(k, StringComparison.OrdinalIgnoreCase));
