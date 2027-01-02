@@ -1,0 +1,43 @@
+|Frame|DesignSect|DesignType|DesignOpt|Status|Location|PMMCombo|PMMArea|PMMRatio|VMajCombo|VMajRebar|VMinCombo|VMinRebar|ErrMsg|WarnMsg
+all|2|COL|Column|Design|No Messages|0|DCON4|0.0016||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001384|No Messages|No Messages
+all|2|COL|Column|Design|No Messages|1.5|DCON2|0.0016||DCON3 (Sp)|0.000608|DCON3 (Sp)|0.000459|No Messages|No Messages
+all|2|COL|Column|Design|No Messages|3|DCON4|0.002896||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001384|No Messages|No Messages
+all|12|COL|Column|Design|No Messages|0|DCON4|0.0016||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001385|No Messages|No Messages
+all|12|COL|Column|Design|No Messages|1.5|DCON2|0.0016||DCON3 (Sp)|0.000607|DCON3 (Sp)|0.000459|No Messages|No Messages
+all|12|COL|Column|Design|No Messages|3|DCON4|0.002766||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001385|No Messages|No Messages
+DCON1|2|COL|Column|Design|No Messages|0|DCON1|0.0016||DCON1|0.000333|DCON1|0.000333|No Messages|No Messages
+DCON1|2|COL|Column|Design|No Messages|1.5|DCON1|0.0016||DCON1|0.000333|DCON1|0.000333|No Messages|No Messages
+DCON1|2|COL|Column|Design|No Messages|3|DCON1|0.0016||DCON1|0.000333|DCON1|0.000333|No Messages|No Messages
+DCON1|12|COL|Column|Design|No Messages|0|DCON1|0.0016||DCON1|0.000333|DCON1|0.000333|No Messages|No Messages
+DCON1|12|COL|Column|Design|No Messages|1.5|DCON1|0.0016||DCON1|0.000333|DCON1|0.000333|No Messages|No Messages
+DCON1|12|COL|Column|Design|No Messages|3|DCON1|0.0016||DCON1|0.000333|DCON1|0.000333|No Messages|No Messages
+DCON2|2|COL|Column|Design|No Messages|0|DCON2|0.0016||DCON2|0.000333|DCON2|0.000333|No Messages|No Messages
+DCON2|2|COL|Column|Design|No Messages|1.5|DCON2|0.0016||DCON2|0.000333|DCON2|0.000333|No Messages|No Messages
+DCON2|2|COL|Column|Design|No Messages|3|DCON2|0.0016||DCON2|0.000333|DCON2|0.000333|No Messages|No Messages
+DCON2|12|COL|Column|Design|No Messages|0|DCON2|0.0016||DCON2|0.000333|DCON2|0.000333|No Messages|No Messages
+DCON2|12|COL|Column|Design|No Messages|1.5|DCON2|0.0016||DCON2|0.000333|DCON2|0.000333|No Messages|No Messages
+DCON2|12|COL|Column|Design|No Messages|3|DCON2|0.0016||DCON2|0.000333|DCON2|0.000333|No Messages|No Messages
+DCON3|2|COL|Column|Design|No Messages|0|DCON3|0.0016||DCON3 (Sp)|0.001533|DCON3 (Sp)|0.001384|No Messages|No Messages
+DCON3|2|COL|Column|Design|No Messages|1.5|DCON3|0.0016||DCON3 (Sp)|0.000608|DCON3 (Sp)|0.000459|No Messages|No Messages
+DCON3|2|COL|Column|Design|No Messages|3|DCON3|0.002421||DCON3 (Sp)|0.001533|DCON3 (Sp)|0.001384|No Messages|No Messages
+DCON3|12|COL|Column|Design|No Messages|0|DCON3|0.0016||DCON3 (Sp)|0.001533|DCON3 (Sp)|0.001385|No Messages|No Messages
+DCON3|12|COL|Column|Design|No Messages|1.5|DCON3|0.0016||DCON3 (Sp)|0.000607|DCON3 (Sp)|0.000459|No Messages|No Messages
+DCON3|12|COL|Column|Design|No Messages|3|DCON3|0.00239||DCON3 (Sp)|0.001533|DCON3 (Sp)|0.001385|No Messages|No Messages
+DCON4|2|COL|Column|Design|No Messages|0|DCON4|0.0016||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001384|No Messages|No Messages
+DCON4|2|COL|Column|Design|No Messages|1.5|DCON4|0.0016||DCON4 (Sp)|0.000588|DCON4 (Sp)|0.000439|No Messages|No Messages
+DCON4|2|COL|Column|Design|No Messages|3|DCON4|0.002896||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001384|No Messages|No Messages
+DCON4|12|COL|Column|Design|No Messages|0|DCON4|0.0016||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001385|No Messages|No Messages
+DCON4|12|COL|Column|Design|No Messages|1.5|DCON4|0.0016||DCON4 (Sp)|0.000589|DCON4 (Sp)|0.000441|No Messages|No Messages
+DCON4|12|COL|Column|Design|No Messages|3|DCON4|0.002766||DCON4 (Sp)|0.001533|DCON4 (Sp)|0.001385|No Messages|No Messages
+DCON5|2|COL|Column|Design|No Messages|0|DCON5|0.0016||DCON5 (Sp)|0.001355|DCON5 (Sp)|0.001302|No Messages|No Messages
+DCON5|2|COL|Column|Design|No Messages|1.5|DCON5|0.0016||DCON5 (Sp)|0.000494|DCON5 (Sp)|0.000442|No Messages|No Messages
+DCON5|2|COL|Column|Design|No Messages|3|DCON5|0.002554||DCON5 (Sp)|0.001355|DCON5 (Sp)|0.001302|No Messages|No Messages
+DCON5|12|COL|Column|Design|No Messages|0|DCON5|0.0016||DCON5 (Sp)|0.001355|DCON5 (Sp)|0.001302|No Messages|No Messages
+DCON5|12|COL|Column|Design|No Messages|1.5|DCON5|0.0016||DCON5 (Sp)|0.000493|DCON5 (Sp)|0.000441|No Messages|No Messages
+DCON5|12|COL|Column|Design|No Messages|3|DCON5|0.002525||DCON5 (Sp)|0.001355|DCON5 (Sp)|0.001302|No Messages|No Messages
+DCON6|2|COL|Column|Design|No Messages|0|DCON6|0.0016||DCON6 (Sp)|0.001355|DCON6 (Sp)|0.001302|No Messages|No Messages
+DCON6|2|COL|Column|Design|No Messages|1.5|DCON6|0.0016||DCON6 (Sp)|0.000474|DCON6 (Sp)|0.000421|No Messages|No Messages
+DCON6|2|COL|Column|Design|No Messages|3|DCON6|0.002665||DCON6 (Sp)|0.001355|DCON6 (Sp)|0.001302|No Messages|No Messages
+DCON6|12|COL|Column|Design|No Messages|0|DCON6|0.0016||DCON6 (Sp)|0.001355|DCON6 (Sp)|0.001302|No Messages|No Messages
+DCON6|12|COL|Column|Design|No Messages|1.5|DCON6|0.0016||DCON6 (Sp)|0.000475|DCON6 (Sp)|0.000423|No Messages|No Messages
+DCON6|12|COL|Column|Design|No Messages|3|DCON6|0.002569||DCON6 (Sp)|0.001355|DCON6 (Sp)|0.001302|No Messages|No Messages

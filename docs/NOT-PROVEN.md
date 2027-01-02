@@ -1022,3 +1022,8 @@ FrameObj.GetSpring and AreaObj.GetSpring (2027-01-02), which no running SAP2000 
 ## Steps offered after a Run of a small model
 
 Each step of a pushover or a history (fault 29, 2027-01-02) is right against SAP2000's own files of RS2U here, but the Run that makes them ready has not been tried with SAP2000 or ETABS open. Proven once PUSHX and LMH of RS2U offer their steps on the PC.
+
+## Every combination of a SAP2000 concrete column after a Run
+
+The way is proven by a script in SAP2000 26.3 (model DM, ACI 318-19): designed for one combination at a time, its column table has the rows of its own form. The Engine's own Run that does it has
+not been tried yet, nor another code, nor a section to be checked (PMMRatio). A model that would take over 60 s lists the governing combinations only, and the Run says so. Beams list the governing ones.
