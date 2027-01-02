@@ -209,8 +209,10 @@ static class OlderVersionTests
             // SAP2000's older ones are written in their own records since 2027-01-02, and each such save says SAP2000 has not opened one yet (SdbEdits).
             foreach (var (first, second) in new[] { ("24.2.0", "24.04"), ("21.0.0", "21.0") })
                 Check(SafeVersions.NotWritten(Of("SAP2000", first, second)) is null, $"SAP2000 {first} is written in its own version");
-            foreach (var (program, first, second) in new[] { ("ETABS", "22.06", "22.4.0") }) // ETABS itself
-                Check(SafeVersions.Proven(Of(program, first, second)) && SafeVersions.NotWritten(Of(program, first, second)) is { } why && why.Contains(program + " 2", StringComparison.Ordinal), $"{program} {first} {second}");
+            // ETABS's older ones too, each in its own records (Ahmed 2027-01-02: "save to the version it is"). A version there is no file of is still refused.
+            Check(SafeVersions.Proven(Of("ETABS", "22.06", "22.4.0")) && SafeVersions.NotWritten(Of("ETABS", "22.06", "22.4.0")) is null, "ETABS 22.4 is written in its own version"); // ETABS itself
+            foreach (var (program, first, second) in new[] { ("ETABS", "22.10", "22.9.0"), ("SAP2000", "25.2.0", "25.12") }) // ETABS itself
+                Check(!SafeVersions.Proven(Of(program, first, second)) && SafeVersions.NotWritten(Of(program, first, second)) is { } why && why.Contains(program + " 2", StringComparison.Ordinal), $"{program} {first} {second}");
             Check(SafeVersions.Proven(Of("SAP2000", "24.1.0", "24.03")), "SAP2000 24.1 has files of its own since 2026-12-31");
             Check(!SafeVersions.Proven(Of("SAP2000", "25.2.0", "25.12")) && SafeVersions.NotProvenSaid(Of("SAP2000", "25.2.0", "25.12")).Contains("no file of this version", StringComparison.Ordinal), "SAP2000 25.2 is said to be proven");
         });
