@@ -45,7 +45,7 @@ namespace CsiProMax.ProgramFiles;
 /// temperature-dependent material writes its whole block of properties once per temperature this way (P4 save,
 /// 2026-12-14); with one temperature the record is the same as with <c>L(...)</c> and an empty <c>E(...)</c>.</item>
 /// <item><c>R(...)</c> a block of a fixed size with lists inside that are nearly always empty, read as one <c>xN</c> with
-/// each empty list's 0 byte in its place; a list that has items is kept in the block's Items, its place in the bytes in its
+/// each empty list's 0 byte (an <c>N(...)</c>'s count of 0) in its place; a list that has items is kept in the block's Items, its place in the bytes in its
 /// Number (a response spectrum case's eccentricity overrides, F7 save of 2026-12-22). What is known of the block by its
 /// place in the bytes stays true with and without the lists.</item>
 /// <item><c>D(...)</c> fields that are there only when the last byte of the design preferences record read before it is 1:
@@ -71,7 +71,7 @@ public sealed partial class RecordLayouts
     /// <summary>The bytes a field of an R(...) block takes with its lists empty.</summary>
     static int BlockSize(Field f) => f.Kind switch
     {
-        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single => 4, Kind.Int64 or Kind.Double => 8,
+        Kind.Raw => f.Size, Kind.Byte or Kind.List => 1, Kind.Int16 => 2, Kind.Int32 or Kind.Single or Kind.ListNoFlag => 4, Kind.Int64 or Kind.Double => 8,
         _ => throw new FormatException($"A {f.Kind} has no place in an R(...) block."),
     };
 

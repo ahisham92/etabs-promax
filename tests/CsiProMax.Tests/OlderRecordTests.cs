@@ -57,6 +57,20 @@ static class OlderRecordTests
             Check(items.Count == 3 && items[1].Items is { Count: 4 } lists && lists[3].Items![1].Double == 0.75, "one field, its lists beside it");
         });
 
+        yield return ("older records: the objects of a model made from Revit and their ids there are kept as one field, and written back", () =>
+        {
+            var layouts = RecordLayouts.Parse("Section@1: s R(x10 N(s s)*84):RevitObjects i");
+            byte[] pairs(int n) => [.. BitConverter.GetBytes(n), .. Enumerable.Range(0, n).SelectMany(k => (byte[])[.. Text(new string('a', 36)), .. Text(new string('b', 45))])];
+            byte[] filled = [.. Text("20.3.0"), .. new byte[10], .. pairs(25), .. new byte[12], .. pairs(3), .. new byte[79 * 4], .. BitConverter.GetBytes(9)];
+            byte[] empty = [.. Text("20.3.0"), .. new byte[346], .. BitConverter.GetBytes(9)];
+            foreach (var bytes in new[] { filled, empty })
+            {
+                Check(new RecordReader(bytes, layouts, 2001).CheckSection(1, 0, bytes.Length), "the same bytes again");
+                var items = new RecordReader(bytes, layouts, 2001).ReadSection(1, 0, bytes.Length).Items!;
+                Check(items.Count == 3 && items[1].Bytes.Length == 346 && items[2].Number == 9, "one field of 346 bytes, its lists beside it");
+            }
+        });
+
         yield return ("older records: what ETABS keeps of a Revit model is carried up to its own name and version", () =>
         {
             var layouts = RecordLayouts.Parse("Section@1: b p:RevitLink s:Program s:Version");
