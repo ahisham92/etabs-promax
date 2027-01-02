@@ -69,9 +69,10 @@ public static partial class S2kReader
             var z = use("JOINT COORDINATES").GroupBy(r => S(r, "Joint")).ToDictionary(g => g.Key, g => g.First().ContainsKey("GlobalZ") ? D(g.First(), "GlobalZ") : D(g.First(), "Z"), StringComparer.OrdinalIgnoreCase);
             foreach (var g in use("JOINT CONSTRAINT ASSIGNMENTS").Where(r => z.ContainsKey(S(r, "Joint"))).GroupBy(r => S(r, "Constraint")))
             {
-                var on = g.Select(r => levels.FindIndex(l => l.Z >= z[S(r, "Joint")] - 1e-4)).Distinct().Take(2).ToList();
+                // A joint above the highest level is the top story's, as the objects on it are: a floor moved above it lost the whole story's diaphragm (2027-01-02).
+                var on = g.Select(r => levels.FindIndex(l => l.Z >= z[S(r, "Joint")] - 1e-4) is >= 0 and var at ? at : levels.Count - 1).Distinct().Take(2).ToList();
                 // "D1_Story2" whose joints are no longer at Story2 would come back as another story's.
-                if (on.Count > 1 || levels.FindIndex(l => l.Name.Length > 0 && g.Key.EndsWith("_" + l.Name, StringComparison.Ordinal)) is >= 0 and var named && (on[0] < 0 || Math.Abs(levels[named].Z - levels[on[0]].Z) > 1e-4)) cut.Add(g.Key);
+                if (on.Count > 1 || levels.FindIndex(l => l.Name.Length > 0 && g.Key.EndsWith("_" + l.Name, StringComparison.Ordinal)) is >= 0 and var named && Math.Abs(levels[named].Z - levels[on[0]].Z) > 1e-4) cut.Add(g.Key);
             }
         }
         return use("CONSTRAINT DEFINITIONS - DIAPHRAGM").Where(r => OwnDiaphragm(r) || !used.Contains(S(r, "Name")) || cut.Contains(S(r, "Name"))).Select(r => S(r, "Name")).ToHashSet(StringComparer.Ordinal);
