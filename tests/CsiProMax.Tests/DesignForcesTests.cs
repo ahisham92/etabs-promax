@@ -194,6 +194,12 @@ static class DesignForcesTests
         {
             Make(s, folder, Content(s));
             Check(Same(s, folder, cases, 3e-4) == 45, "every row was compared");
+            // a code whose factor can be changed has it in the model's text
+            var m = s.Model();
+            m.UnparsedLines["COMPOSITE DESIGN PREFERENCES"] = ["  COMPOSITEPREFERENCE  CODE \"AISC 360-05\"", "  COMPOSITEPREFERENCE  SHORED \"NO\"  %MIDDLERANGE 70  PATTERNLLF 0.6  SRLIMIT 1"];
+            File.Delete(Path.Combine(folder, "design forces.json"));
+            Make(s, folder, Content(s), m);
+            Check(JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "design forces.json")))!["tables"]!.AsObject().SelectMany(t => t.Value!.AsArray()).Single()!["pattern"]!.GetValue<double>() == 0.6, "the factor of the model's text");
         }));
 
         yield return ("design forces of an envelope turn at the station nearest to the middle of the whole member, its stiff ends too (the large model, 2027-01-01)", () =>
