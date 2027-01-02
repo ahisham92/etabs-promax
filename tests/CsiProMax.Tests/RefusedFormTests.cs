@@ -101,12 +101,13 @@ static class RefusedFormTests
             var theirs = etabs.Split('\n').Select(Plain).ToList();
             Check(ours.SequenceEqual(theirs), "not ETABS's lines: " + string.Join(" / ", ours.Except(theirs)) + " in place of " + string.Join(" / ", theirs.Except(ours)));
         });
-        yield return ("refused forms: a link of a type the Engine does not read stays as the file has it", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
+        foreach (var word in new[] { "TYPE13", "TRIPLE PENDULUM ISOLATOR" })
+        yield return ($"refused forms: a link of a type the Engine does not read stays as the file has it ({word})", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
         {
-            link().Edit(m => { PropertyDefs.SetLink(m, "CPM-TP", "GAP", new Dictionary<string, (double, double)> { ["U1"] = (5, 0) }); var lines = m.Passthrough.First(r => r.Heading == PropertyDefs.LinkHeading).Lines; for (var i = 0; i < lines.Count; i++) lines[i] = lines[i].Replace("\"GAP\"", "\"TYPE13\""); return 0; });
+            link().Edit(m => { PropertyDefs.SetLink(m, "CPM-TP", "GAP", new Dictionary<string, (double, double)> { ["U1"] = (5, 0) }); var lines = m.Passthrough.First(r => r.Heading == PropertyDefs.LinkHeading).Lines; for (var i = 0; i < lines.Count; i++) lines[i] = lines[i].Replace("\"GAP\"", $"\"{word}\""); return 0; });
             foreach (var (tool, json) in new[] { ("define_link", """{"name":"CPM-TP","type":"LINEAR","dofs":{"U1":{"stiffness":5}}}"""), ("define_table_rows", """{"table":"Link Property Definitions - Linear","name":"CPM-TP","rows":[{"U1Status":"Active","StiffU1":"7"}]}""") })
                 if (!Fails(tool, json).Contains("kept in the file as they are")) throw new Exception(tool + " changed a link the Engine can't read");
-            if (PropertyDefs.Links(link().Model).Single(l => l.Name == "CPM-TP").Type != "TYPE13") throw new Exception("its type changed");
+            if (PropertyDefs.Links(link().Model).Single(l => l.Name == "CPM-TP").Type != word) throw new Exception("its type changed");
         }));
         // Line 760 of the full test (2027-01-02): a link of the file showed ETABS's default length and area for springs and no nonlinear values, and OK wrote those.
         yield return ("refused forms: the Link Properties form shows what the file holds of a link", () => On("blank-etabs.edb", (link, Do, Fails, Save) =>
