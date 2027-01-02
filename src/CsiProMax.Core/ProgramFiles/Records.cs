@@ -485,7 +485,7 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 if (f.Kind == Kind.Table) { Need(at, 8, end); rows = Int(at); columns = Int(at + 4); at += 8; }
                 else { Need(at, 4, end); columns = Int(at); at += 4; }
                 if (rows < 0 || columns < 0 || (long)rows * columns > Math.Min(MaxCount, end - at))
-                    throw new InvalidDataException($"A list at byte {at:N0} ({f.Name}) says it holds {rows} x {columns} items; its layout is not right.");
+                    throw new InvalidDataException($"A list at byte {at:N0} ({string.Join(" < ", owners.Select(o => $"{o.Class}@{o.Format}").Append(f.Name))}) says it holds {rows} x {columns} items; its layout is not right.");
                 var items = new List<Value>(rows * columns);
                 for (var k = 0; k < rows * columns; k++)
                 {
