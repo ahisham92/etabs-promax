@@ -103,7 +103,7 @@ static class SteppedResultsTests
                 foreach (var c in stepped)
                 {
                     var n = solved.StepsOfCase(c);
-                    Check(NumericResults.StepsIn(results, [c, plain], [table]) is var told && told.Count == 1 && told[c]!.GetValue<int>() == n, $"{table}: {told.ToJsonString()}");
+                    Check(NumericResults.StepsIn(results, [c, plain], [table]) is var told && told.Count == 1 && told[c]!["at"]!.AsArray().Count == n && told[c]!["by"]!.GetValue<string>() == "Step", $"{table}: {told.ToJsonString()}");
                     var both = solved.Rows(call, c);
                     var type = both.Texts.First(t => t.Name == "StepType").Values;
                     var steps = Enumerable.Range(1, n).Select(s => solved.Step(call, c, s)).ToList();
@@ -196,7 +196,7 @@ static class SteppedResultsTests
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html"));
             string Part(string from, string to) { int a = html.IndexOf(from, StringComparison.Ordinal), b = a < 0 ? -1 : html.IndexOf(to, a, StringComparison.Ordinal); Check(b > a, $"the viewer has {from}"); return html[a..b] + "\n"; }
             var json = Path.Combine(Path.GetDirectoryName(edb)!, "steps.json"); File.WriteAllText(json, read.ToJsonString());
-            var script = "let P, drifts = new Map(), disp = new Map(), pointXyz = new Map(); const later = {modes: new Set()}, res = {}, tol = () => 1e-3, envOf = k => ({base: k}), etrUnits = () => ({f: 'kN', l: 'm'});\n"
+            var script = "let P, drifts = new Map(), disp = new Map(), pointXyz = new Map(); const later = {modes: new Set(), at: new Map()}, res = {}, tol = () => 1e-3, envOf = k => ({base: k}), etrUnits = () => ({f: 'kN', l: 'm'});\n"
                 + "const stories = [{name: 'Base', elevation: 0}, {name: 'Story1', elevation: 3.5, height: 3.5}, {name: 'Story2', elevation: 7, height: 3.5}, {name: 'Story3', elevation: 10.5, height: 3.5}];\n"
                 + Part("const isNum =", "\n") + Part("const norm = s =>", "\n") + Part("function col(fields", "\n") + Part("const caseCol =", "const objWords") + Part("let caseSteps = new Set()", "// The Engine names its objects") + Part("function readDrifts()", "const resCasesRead")
                 + Part("const casePart =", "\n") + Part("let wallReacts", "function etrReactions()") + Part("const etrWallForceTables", "\n") + Part("const etrStoryTypes", "function etrStoryResponse()");

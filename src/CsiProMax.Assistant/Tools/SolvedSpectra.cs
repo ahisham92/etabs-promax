@@ -339,6 +339,34 @@ internal sealed partial class SolvedResults
     /// <summary>What a step is called: its number, or a time history's time.</summary>
     internal double StepName(string loadCase, int step) => StepName(_y.Case(loadCase), _steps.GetValueOrDefault(loadCase), step);
 
+    /// <summary>The steps of a load case as the page names them (<see cref="NumericResults.StepsIn"/>). SAP2000 calls a history's by their time, the others by their place.</summary>
+    internal System.Text.Json.Nodes.JsonObject StepsNamed(string loadCase, int count)
+    {
+        var history = _y.Case(loadCase) is { Code: 505 or 506 or 509 };
+        return new()
+        {
+            ["by"] = history && _sap ? "Time" : "Step", ["counted"] = history && !_sap,
+            ["at"] = new System.Text.Json.Nodes.JsonArray(Enumerable.Range(0, count).Select(s => (System.Text.Json.Nodes.JsonNode)StepName(loadCase, s)).ToArray()),
+        };
+    }
+
+    /// <summary>Which step of a load case the page's name is, 1 for the first; 0 when it has no such step.</summary>
+    internal int StepAt(string loadCase, double number)
+    {
+        if (_y.Case(loadCase) is not { } c) return 0;
+        var count = HistoryOf(loadCase)?.Steps ?? c.Steps;
+        if (c.Code is 505 or 506 or 509 && !_sap) return number >= 0 && number < count ? (int)number + 1 : 0;
+        for (var s = 0; s < count; s++) if (Math.Abs(StepName(loadCase, s) - number) <= 1e-9 * Math.Max(1, Math.Abs(number))) return s + 1;
+        return 0;
+    }
+
+    /// <summary>Whether the program's result files hold a load case whose steps can be shown one by one: a pushover, a history, a load case of several.</summary>
+    internal static bool Several(string modelFile, IEnumerable<string> cases)
+    {
+        using var y = YJointResults.Open(modelFile, out _);
+        return y is not null && cases.Any(n => y.Case(n) is { HasResults: true } c && (c.Code is 502 or 505 or 506 or 509 || c.Steps > 1 && c.Kind != RunCaseKind.Modal));
+    }
+
     internal static double StepName(RunCase? c, Timed? timed, int step) => c switch
     {
         { Code: 505 or 506 or 509 } when timed is { } t => Math.Round(step * t.Size, 9),

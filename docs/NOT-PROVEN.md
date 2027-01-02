@@ -745,7 +745,8 @@ step of joints, reactions, frames (fifteen with hinges), shells, base reactions 
 
 | What is not proven | Why | What would prove it |
 | --- | --- | --- |
-| Section cuts step by step in a wind of several directions | The same sum for each step gives ETABS's own rows of a time history (1,010 rows of ten cuts, RS9B) and of three nonlinear cases (16 rows, ES3), none different (2027-01-01). A wind's are made the same way | The same of a wind of several directions |
+| Section cuts step by step in a wind of several directions | The same sum for each step gives ETABS's own rows of a time history (1,010 rows of ten cuts, RS9B) and of three nonlinear cases (16 rows, ES3), none different (2027-01-01). A wind's are made the same way; its largest and smallest, and an earthquake's of several steps, are ETABS's (W78t, 2027-01-02) | The steps themselves of a wind of several directions |
+| A section cut by a group that holds a frame with both ends, or an area with three corners or more, cut by the mesh in between; in SAP2000 also an area with one edge cut by the mesh | Left to the program: whether the joints in between count has not been seen. In ETABS those along one edge do (CUA and CUB of W78t, all 25 load cases, 2027-01-02) | One group cut of each kind |
 | SAP2000's wave loads, step by step | Can't be proven here: waves need a SAP2000 Ultimate licence, and the PC has Plus. Their results are read from SAP2000 | A PC with SAP2000 Ultimate: one small model with a wave, run there, and its files and tables sent |
 | ETABS's fast nonlinear time histories (FNA: a nonlinear modal history, links or dampers), step by step | Can't be proven here: they need a licence above Plus. The samples we have are all zero. Their results are read from ETABS | A PC with ETABS Advanced or Ultimate: one small model with a damper, run there, and its files and tables sent |
 | ETABS's layered walls and slabs | Can't be proven here: ETABS analyses them with an Ultimate licence only (2027-01-01). Their forces and stresses are read from ETABS; the way ours are made for SAP2000's layered shells is not used for them | A PC with ETABS Ultimate: one small model with a wall and a slab of several layers, run once (one-check/rx/RX7.cs draws them) |
@@ -973,7 +974,6 @@ ETABS has neither form: its Extrude is linear or radial only. Ahmed 2027-01-01: 
 
 | What | Built from | What would prove it |
 | --- | --- | --- |
-| SAP2000's Extrude: Regular Shape (Block) for two walls facing one another (its second and third direction) | The path's twist, skew, scale and bends, Make Best Shape, and Regular Shape for two floors are equal to SAP2000 joint for joint (EX1 to EX13 and EX20 to EX27, 2027-01-02); of two floors it makes nothing in the second and third direction, so a direction is taken as the one the areas face | Two walls with the second direction |
 | SAP2000's Interaction Surface of a concrete column in a model file not in kN and m, and the window's MM, PM3 and PM2 angles | The surfaces SAP2000 26.3 saved with a small model in kN and m; the numbers are taken in the file's own units, as its others are | A small model saved after its concrete design in kip and inch, and its Interaction window beside ours |
 
 ## Load tools in SAP2000 and SAFE (2026-12-31)
@@ -987,7 +987,10 @@ read as their forms showed them.
   saved them unchanged, with no message. The spectra on its form are SAP2000's own drawing: they stay empty until an input is changed and Match
   Time History is pressed there. One with a frequency range of its own
   (MATCH1, 0.5 to 10 cyc/s, 2027-01-02) reads with its range and all 1,501 points. SAP2000 leaves a matched function out of the .$2k it writes, so in our .s2k
-  it is a user time history with the same points, and the file's notes say so. The points the Engine itself makes are by its own matching, not SAP2000's.
+  it is a user time history with the same points, and the file's notes say so. Matched in the Engine with both boxes
+  on Program Default, in the frequency domain, the points are SAP2000's within 0.0001 g at all 1,501 (M1 and MATCH1, the largest 0.65 g). Not compared: the same rule
+  with a target or a record of the engineer's own, matching in the time domain (the Engine's own way), and ETABS's form, which has the same defaults here. Ss 2.2811 and S1 0.9453 of SAP2000's
+  default target are worked out from its points; its note names only the code, the zip code and the site class.
 - SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.
 
 ## A new model's .EDB and .SDB
@@ -1009,3 +1012,12 @@ SAP2000 26.3 takes no file from our line in its .ini, and then cannot open CSI P
 writes is, character for character, the one SAP2000 26.3 wrote itself on 2027-01-01 and opened CSI ProMax from; SAP2000 then started and opened CSI ProMax from its menu twice, with a normal close between (2027-01-01).
 An empty list, as on a PC where CSI ProMax is new, gets the same entry in SAP2000 26.3; that first click is not seen yet. In another SAP2000 26 or later the .ini names
 CSI ProMax then, and it opens only once SAP2000 was closed normally and started again. Other versions of SAP2000 were not tried.
+
+## Springs of a SAP2000 model read live by find_instabilities
+
+Read from the model file, as for a Run, springs on areas, frames, joints and solids were tried on RS2U's own file and on small ones. With the model open in SAP2000 the check asks
+FrameObj.GetSpring and AreaObj.GetSpring (2027-01-02), which no running SAP2000 has answered yet, and does not see solids.
+
+## Steps offered after a Run of a small model
+
+Each step of a pushover or a history (fault 29, 2027-01-02) is right against SAP2000's own files of RS2U here, but the Run that makes them ready has not been tried with SAP2000 or ETABS open. Proven once PUSHX and LMH of RS2U offer their steps on the PC.

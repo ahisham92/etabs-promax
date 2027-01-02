@@ -1782,18 +1782,19 @@ function engineWith(pack, keep) {
       if (!j.design_changed || engine.res !== res) return;
       const out = Object.keys(res.tables || {}).filter(n => famOf(n) !== null || /design|punch/.test(norm(n)));
       if (!out.length) return;
-      engine.res = {...res, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
+      engine.res = {...res, surfaces: null, tables: Object.fromEntries(Object.entries(res.tables).filter(([n]) => !out.includes(n)))};
       load({...(engine.base || P)}, true);
       if (typeof hmSay === "function") hmSay("The design settings changed: the analysis results stay, and the design's were removed. Run the design again to see them.");
     }).catch(gone);
   }
   engine.base = pack;
   if (!engine.res) { engineAskSaved(pack); return pack; }
-  const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from, deferred: (engine.res.manifest || {}).deferred}), engine: true});
+  const out = Object.assign({}, pack, {tables: Object.assign({}, pack.tables || {}), manifest: Object.assign({}, pack.manifest || {}, {analysis_run: true, results_from: engine.from, deferred: (engine.res.manifest || {}).deferred, steps: (engine.res.manifest || {}).steps}), engine: true});
   // Results from a run in other units read in the units the model is shown in (the units control at the bottom right).
   const ru = (engine.res.manifest || {}).units, mu = (pack.manifest || {}).units, rt = ru && mu ? convertTables(engine.res.tables || {}, ru, mu) : engine.res.tables || {};
   for (const [n, t] of Object.entries(rt)) if (engineKinds(t) || !out.tables[n]) out.tables[n] = t;
   if (engine.res.instabilities) out.instabilities = engine.res.instabilities;
+  if (engine.res.surfaces) out.surfaces = engine.res.surfaces; // the interaction surfaces of the Run's design (SAP2000's Interaction button stayed grey: RS2V, 2027-01-02)
   return out;
 }
 // The results kept with the model (Ahmed 2026-11-28): a model opened again exactly as it was run shows its results,
@@ -2777,7 +2778,7 @@ function sapDesignInfo(o) {
     return beam ? c + [["ftoparea", "astop"], ["fbotarea", "asbot"], ["vrebar"]].map(n => fixed(sapVal(val(r, ...n)), 11)).join("") : c + [["pmmarea", "pmmratio"], ["vmajrebar"], ["vminrebar"]].map(n => fixed(sapVal(val(r, ...n)), 14)).join(""); };
   if (!list.length) return false; const word = {steel: "Steel Stress Check", aluminum: "Aluminum Stress Check", coldformed: "Cold Formed Steel Stress Check"}[it.fam] || (beam ? "Concrete Beam Design" : "Concrete Column Design"), sec = first("designsect") || o.section || "", live = !!window.cpmLive, box = v => `<input value="${esc(v)}" disabled style="width:140px">`;
   const sheets = steel ? [["Details", ""]] : beam ? [["Summary", "Summary"], ["Flex. Details", "Flexural Details"], ["Shear Details", "Shear Details"]] : [["Summary", "Summary"], ["Flex. Details", "Flexural Details"], ["Shear Details", "Shear Details"], ["Interaction", sapSurface(sec) ? "Interaction" : null], ["Joint Shear", "Joint Shear Details"], ["B/C Details", "Beam/Column Capacity Ratio"]];
-  const d = dialog(`${word} Information${code ? ` (${code})` : ""}`, `<div style="display:grid;grid-template-columns:90px 150px 110px 1fr;gap:3px 8px;align-items:center;padding:6px 4px"><span>Frame ID</span>${box(it.label)}<span style="margin-left:12px">Analysis Section</span>${box(o.section || "")}<span>Design Code</span>${box(code)}<span style="margin-left:12px">Design Section</span>${box(sec)}</div>
+  const d = dialog(`${word} Information${code ? ` (${code})` : ""}`, `<div style="display:grid;grid-template-columns:90px 150px 110px 1fr;gap:3px 8px;align-items:center;padding:6px 4px"><span>Frame ID</span>${box(shortName(it.label))}<span style="margin-left:12px">Analysis Section</span>${box(o.section || "")}<span>Design Code</span>${box(code)}<span style="margin-left:12px">Design Section</span>${box(sec)}</div>
     <pre style="margin:8px 4px 2px;font:11px Consolas,'Courier New',monospace">${esc(head.join("\n"))}</pre><select id="siL" size="7" style="width:100%;font:11px Consolas,'Courier New',monospace;white-space:pre">${list.map((r, i) => `<option value="${i}" style="white-space:pre">${esc(line(r)).replace(/ /g, "&nbsp;")}</option>`).join("")}</select>
     <div style="display:grid;grid-template-columns:152px 1fr 152px;gap:8px;margin-top:8px;white-space:nowrap"><fieldset style="text-align:center"><legend>Modify/Show Overwrites</legend><button type="button" id="siO" ${live ? "" : "disabled"}>Overwrites</button></fieldset>
       <fieldset style="text-align:center"><legend>Display Details for Selected Item</legend><div style="display:grid;grid-template-columns:repeat(${Math.min(3, sheets.length)},auto);gap:5px;justify-content:center">${sheets.map(([l, w], i) => `<button type="button" data-sh="${i}" ${w === null ? 'disabled title="These results have no interaction surface of this section"' : ""}>${l}</button>`).join("")}</div></fieldset>
@@ -2883,7 +2884,7 @@ async function sapDesignSheet(it, o, r, part, c) {
   if (c.steel) {
     const short = {"Special Moment Frame": "SMF", "Intermediate Moment Frame": "IMF", "Ordinary Moment Frame": "OMF"}, pair = (l, k) => v(k) || pref(k) ? `${l}=${sapVal(v(k) || pref(k))}` : "", rowOf = (...x) => { const t = x.map(y => y.padEnd(18)).join("").trimEnd(); if (t) put(t); };
     put(`${c.code} ${({aluminum: "ALUMINUM", coldformed: "COLD-FORMED STEEL"}[it.fam] || "STEEL")} SECTION CHECK  (Summary for Combo and Station)`, `Units  : ${units}`, "",
-      `Frame :  ${it.label.padEnd(9)}X Mid:  ${sapVal((o.a[0] + o.b[0]) / 2).padEnd(10)}Combo:  ${combo.padEnd(16)}Design Type:  ${c.type}`, `Length:  ${sapVal(L).padEnd(9)}Y Mid:  ${sapVal((o.a[1] + o.b[1]) / 2).padEnd(10)}Shape:  ${c.sec.padEnd(16)}Frame Type:  ${short[v("framingtype")] || v("framingtype") || "-"}`, `Loc   :  ${loc.padEnd(9)}Z Mid:  ${sapVal((o.a[2] + o.b[2]) / 2).padEnd(10)}Class:  ${(v("sectclass") || "-").padEnd(16)}Princpl Rot: ${sapVal(v("majaxisang") || 0)} degrees`, "");
+      `Frame :  ${shortName(it.label).padEnd(9)}X Mid:  ${sapVal((o.a[0] + o.b[0]) / 2).padEnd(10)}Combo:  ${combo.padEnd(16)}Design Type:  ${c.type}`, `Length:  ${sapVal(L).padEnd(9)}Y Mid:  ${sapVal((o.a[1] + o.b[1]) / 2).padEnd(10)}Shape:  ${c.sec.padEnd(16)}Frame Type:  ${short[v("framingtype")] || v("framingtype") || "-"}`, `Loc   :  ${loc.padEnd(9)}Z Mid:  ${sapVal((o.a[2] + o.b[2]) / 2).padEnd(10)}Class:  ${(v("sectclass") || "-").padEnd(16)}Princpl Rot: ${sapVal(v("majaxisang") || 0)} degrees`, "");
     rowOf(pref("provision") && `Provision: ${pref("provision")}`, pref("amethod") && `Analysis: ${pref("amethod")}`); rowOf(pair("D/C Limit", "dclimit") || pair("D/C Limit", "srlimit"), (pref("somethod") && `2nd Order: ${pref("somethod")}`).padEnd(36), pref("srmethod") && `Reduction: ${pref("srmethod")}`);
     rowOf(pair("AlphaPr/Py", "alphapropy"), pair("AlphaPr/Pe", "alphapropel"), pair("Tau_b", "taub"), pair("EA factor", "eamodifier"), pair("EI factor", "eimodifier")); { const said = (l, k) => pref(k) ? `${l}?  ${pref(k)}` : ""; if (pref("seiscode")) put(said("Ignore Seismic Code", "seiscode").padEnd(36) + said("Ignore Special EQ Load", "seisload").padEnd(36) + said("D/P Plug Welded", "plugweld")); } put("");
     rowOf(v("sdc") || pref("sdc") ? `SDC: ${v("sdc") || pref("sdc")}` : "", pair("I", "impfactor"), pair("Rho", "systemrho"), pair("Sds", "systemsds")); rowOf(pair("R", "systemr"), pair("Omega0", "omega0"), pair("Cd", "systemcd")); rowOf(pair("PhiB", "phib"), pair("PhiC", "phic"), pair("PhiTY", "phity"), pair("PhiTF", "phitf")); rowOf(pair("PhiS", "phiv"), pair("PhiS-RI", "phivrolledi"), pair("PhiST", "phivt"));
@@ -2913,8 +2914,8 @@ async function sapDesignSheet(it, o, r, part, c) {
     const mat = D.get(/^framesectionproperties01/, c.sec, "material"), beam = D.row(/^framesectionproperties03/, c.sec), col2 = D.row(/^framesectionproperties02/, c.sec), ties = beam || col2 || {}, bars = sapBars(D, c.sec), said = [c.val(r, "framingtype"), ow("framingtype", "frametype")].find(x => x && !/^program determined/i.test(x)), frame = said || (pref("seiscat") === "D" ? "Sway Special" : "-"), fc = (m => D.get(/^materialproperties03b/, m, "fc")), fy = m => D.get(/^materialproperties03e/, m, "fy"), four = (a, b, e, h = "") => put((a.padEnd(34) + b.padEnd(16) + e.padEnd(16) + h).trimEnd());
     const E = sapVal(D.get(/^materialproperties02/, mat, "e1")), Fc = sapVal(fc(mat)), FyL = sapVal(fy(ties.RebarMatL)), FyC = sapVal(fy(ties.RebarMatC)), lw = D.row(/^materialproperties03b/, mat), light = lw ? sapVal(/^y/i.test(lw.LtWtConc) ? lw.LtWtFact : 1) : "-", flange = sh.bf || sh.b;
     put(`${c.code} ${kind} SECTION DESIGN  Type:${c.beam ? "" : " "}${frame}  Units: ${units}  (${part})`, "");
-    if (c.beam) { four(`Element     : ${it.label}`, `D=${sapVal(sh.d)}`, `B=${sapVal(sh.b)}`, `bf=${sapVal(flange)}`); four(`Section ID  : ${c.sec}`, `ds=${sapVal(sh.tf && flange !== sh.b ? sh.tf : 0)}`, `dct=${sapVal(beam ? beam.TopCover : "")}`, `dcb=${sapVal(beam ? beam.BotCover : "")}`); four(`Combo ID    : ${combo}`, `E=${E}`, `fc=${Fc}`, `Lt.Wt. Fac.=${light}`); four(`Station Loc : ${loc}`, `L=${sapVal(L)}`, `Fy=${FyL}`, `fys=${FyC}`); }
-    else { four(`Element     : ${it.label}`, `B=${sapVal(sh.b)}`, `D=${sapVal(sh.d)}`, `dc=${bars ? sapVal(bars.dc) : "-"}`); four(`Section ID  : ${c.sec}`, `E=${E}`, `fc=${Fc}`, `Lt.Wt. Fac.=${light}`); four(`Combo ID    : ${combo}`, `L=${sapVal(L)}`, `Fy=${FyL}`, `fys=${FyC}`); four(`Station Loc : ${loc}`, `RLLF=${sapVal(ow("rllf") || 1)}`, ""); }
+    if (c.beam) { four(`Element     : ${shortName(it.label)}`, `D=${sapVal(sh.d)}`, `B=${sapVal(sh.b)}`, `bf=${sapVal(flange)}`); four(`Section ID  : ${c.sec}`, `ds=${sapVal(sh.tf && flange !== sh.b ? sh.tf : 0)}`, `dct=${sapVal(beam ? beam.TopCover : "")}`, `dcb=${sapVal(beam ? beam.BotCover : "")}`); four(`Combo ID    : ${combo}`, `E=${E}`, `fc=${Fc}`, `Lt.Wt. Fac.=${light}`); four(`Station Loc : ${loc}`, `L=${sapVal(L)}`, `Fy=${FyL}`, `fys=${FyC}`); }
+    else { four(`Element     : ${shortName(it.label)}`, `B=${sapVal(sh.b)}`, `D=${sapVal(sh.d)}`, `dc=${bars ? sapVal(bars.dc) : "-"}`); four(`Section ID  : ${c.sec}`, `E=${E}`, `fc=${Fc}`, `Lt.Wt. Fac.=${light}`); four(`Combo ID    : ${combo}`, `L=${sapVal(L)}`, `Fy=${FyL}`, `fys=${FyC}`); four(`Station Loc : ${loc}`, `RLLF=${sapVal(ow("rllf") || 1)}`, ""); }
     put(""); const aci = pref("phicspiral") !== "" && pref("phivjoint") !== "", phis = aci ? (c.beam ? [["Phi(Bending):", "phit"], ["Phi(Shear):", "phiv"], ["Phi(Seis Shear):", "phivseismic"], ["Phi(Torsion):", "phiv"]] : [["Phi(Compression-Spiral):", "phicspiral"], ["Phi(Compression-Tied):", "phictied"], ["Phi(Tension Controlled):", "phit"], ["Phi(Shear):", "phiv"], ["Phi(Seismic Shear):", "phivseismic"], ["Phi(Joint Shear):", "phivjoint"]]).map(([l, k]) => [l, pref(k)]) : t ? t.fields.map((f, i) => [f + ":", t.rows[0][i]]).filter(([f]) => /^(phi|gamma)/i.test(f)) : [];
     phis.forEach(([f, x], i) => put((f.padEnd(c.beam ? 18 : 25) + sapVal(x).padEnd(9) + (!i && !c.beam && aci ? "Overstrength Factor: 1.25" : "")).trimEnd())); put("", "");
     const no = n => Array(n).fill("-"), H = (...x) => x.map(y => y.split("|")), sub1 = (...x) => { const at = out.length; table(...x); out[at + 1] = "   " + out[at + 1]; };
@@ -3068,6 +3069,8 @@ function caseKey(t, r, c, stepType, stepNum) {
   // A modal case gives one shape per mode: each mode is its own "case" here, as the program lists them.
   const st = stepType >= 0 ? String(r[stepType]) : "", sn = stepNum >= 0 ? String(r[stepNum]) : "";
   if (/mode/i.test(st) && sn) return r[c] + " · Mode " + parseInt(sn, 10);
+  // A step read when it was picked, by the number its rows have: a pushover's first step is 0, a history's steps are times.
+  const at = /^(step|time)/i.test(st) && sn !== "" && later.at.get(String(r[c])); if (at && at.has(parseFloat(sn))) return at.get(parseFloat(sn));
   // A linear static case of several steps (a wind of 12 directions) is shown step by step beside its largest and smallest, as the programs do.
   if ((later.modes.size || caseSteps.size) && /^step/i.test(st) && sn) { const k = r[c] + " · Step " + parseInt(sn, 10); if (later.modes.has(k) || caseSteps.has(k)) return k; }
   return String(r[c]);
@@ -3172,13 +3175,25 @@ function readDrifts() {
 }
 const resCasesRead = mode => { mode = mode || res.mode; return mode === "shell" ? [...shellRes.keys()] : mode === "strips" ? (etrStripTable() ? tableCases(etrStripTable()) : []) : mode === "forces" ? [...forces.keys()] : mode === "reactions" ? [...reacts.keys()] : mode === "deformed" || mode === "contour" ? [...disp.keys()] : [...new Set([...drifts.keys(), ...disp.keys(), ...forces.keys()])]; };
 // A table read when it is shown offers every load case and combination of the model, read or not yet.
-const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mode); return laterFor(mode).length ? [...new Set([...had, ...laterCases()])] : had; };
+const resCases = mode => { mode = mode || res.mode; const had = resCasesRead(mode); const l = laterFor(mode); return !l.length ? had : l.every(n => later.whole.has(n)) ? [...new Set([...had, ...[...later.modes].filter(k => had.includes(casePart(k).base) || had.includes(k))])] : [...new Set([...had, ...laterCases()])]; };
 
 // ---- A large model's joint and member results, read when they are shown (Ahmed 2026-11-28: "Read them when I open
 // them"; 23:36: the results must be pulled so the licence is freed). The run's pack names them (manifest "deferred");
 // the Engine reads one for the load case shown from the analysed copy (POST run {"later":[tables],"cases":[case]}). ----
-const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set(), modes: new Set(), quiet: false, stop: false, timer: 0, rows: 0, largest: 0, tried: new Set(), why: new Map()};
-function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); later.modes = new Set(); clearTimeout(later.timer); later.timer = 0; later.quiet = false; later.stop = false; later.rows = later.largest = 0; later.tried = new Set(); later.why = new Map(); }
+const later = {names: new Set(), got: new Map(), asking: new Set(), unproven: new Set(), modes: new Set(), at: new Map(), whole: new Set(), quiet: false, stop: false, timer: 0, rows: 0, largest: 0, tried: new Set(), why: new Map()};
+// The steps of a load case, each a case of its own in the forms: "PUSHX · Step 4", "LMH · Time 0.05" (SAP2000), a history's by their place in ETABS.
+function laterSteps(x, s) {
+  const at = new Map(); later.at.set(x, at);
+  (s.at || []).forEach((n, i) => { const k = `${x} \u00B7 ${s.by} ${s.counted ? i : n}`; at.set(+n, k); later.modes.add(k); });
+}
+// A small model's tables are all in the pack, with the largest and smallest of a pushover or a history; its steps are read when they are picked, as a large
+// model's are (fault 29 of the 0.5.2 test, 2027-01-02). Not in a browser: they stay beside the run.
+function laterSmall() {
+  const s = window.cpmLive && P && P.manifest && P.manifest.steps; later.whole = new Set((s && s.tables) || []);
+  for (const n of later.whole) later.names.add(n); for (const [x, v] of Object.entries((s && s.cases) || {})) laterSteps(x, v);
+}
+const isStepCase = c => /^(Step|Time)$/.test(casePart(c).by);
+function laterReset() { later.names = new Set((P && P.manifest && P.manifest.deferred) || []); later.got = new Map(); later.asking = new Set(); later.unproven = new Set(); later.modes = new Set(); later.at = new Map(); laterSmall(); clearTimeout(later.timer); later.timer = 0; later.quiet = false; later.stop = false; later.rows = later.largest = 0; later.tried = new Set(); later.why = new Map(); }
 // The modes a modal case has beyond the ones its rows came for are offered by name, and read when picked (2026-12-24).
 // ETABS's Options > Animation Sound and SAP2000's Options > Sound: a low, quiet tone that swells as the mode shape moves
 // and fades by itself when the animation stops (Ahmed 2026-12-31). NOT PROVEN: what the programs' own sound is like.
@@ -3228,7 +3243,7 @@ function resOpen(mode, open, want) {
   const c = want || (all.includes(now) && !modal.includes(now) ? now : all.find(c => !modal.includes(c)) || all[0]), then = () => { if (want ? modeCases().length : resRead(mode)) open(); };
   if (c && !laterAsk(laterFor(mode), c, then) && window.cpmLive) { let n = 0; const wait = setInterval(() => { if (++n > 600 || resRead(mode)) { clearInterval(wait); then(); } }, 200); } // asked for already: it opens when it comes
 }
-const laterHave = (name, c) => { const g = later.got.get(name); return !!g && g.has(c); };
+const laterHave = (name, c) => { if (later.whole.has(name) && !isStepCase(c)) return true; const g = later.got.get(name); return !!g && g.has(c); };
 function laterGot(name, c) { let g = later.got.get(name); if (!g) later.got.set(name, g = new Set()); g.add(c); }
 // Asks the Engine for tables not read yet for a case; then reads them into the views and calls then(). False when nothing is asked.
 // "quiet": asked ahead of being shown (laterAhead), so nothing is said, the view is left as it is, and the Engine opens no program for it.
@@ -3284,7 +3299,7 @@ function laterAsk(names, c, then, quiet) {
       }
     }
     // So is each step of a wind of several directions: read when it is picked (2026-12-31).
-    for (const [x, count] of Object.entries(j.steps || {})) for (let m = 1; m <= count; m++) later.modes.add(x + " \u00B7 Step " + m);
+    for (const [x, s] of Object.entries(j.steps || {})) if (!later.at.has(x)) laterSteps(x, s);
     readDisplacements(got); readForces(got); readReactions(got); readShells(got);
     if (ahead) { if (later.modes.size !== modesHad) syncResults(); laterAhead(); return; }
     pointsDirty = true; colourDirty = true; panes.forEach(p => p.diagSig = null);
@@ -9793,8 +9808,8 @@ function sapCaseNames(list) {
 }
 // The top of every form: Case/Combo Name and Multivalued Options. own: the words of the envelope's choices.
 // A time history's saved times, for Display Deformed Shape: the shape at one of them is taken from the steps the run gave, one at a time.
-const sapTimes = name => { const m = program === "sap2000" && /hist/i.test(sapCaseKind(name)) && dispSteps.get(name); return m && m.size > 1 ? [...m.keys()].sort((a, b) => a - b).map(n => ({base: name, by: "Time", n: String(n)})) : []; };
-function sapTimePut(k) { const c = casePart(k); if (c.by !== "Time") return; for (const o of [...disp.keys()]) if (o !== k && casePart(o).by === "Time") disp.delete(o); const at = (dispSteps.get(c.base) || new Map()).get(+c.n); if (at) disp.set(k, at); }
+const sapTimes = name => { const own = later.at.get(name), all = own && /hist/i.test(sapCaseKind(name)) ? [...own.values()].map(casePart).filter(k => k.by === "Time") : []; if (all.length) return all; const m = program === "sap2000" && /hist/i.test(sapCaseKind(name)) && dispSteps.get(name); return m && m.size > 1 ? [...m.keys()].sort((a, b) => a - b).map(n => ({base: name, by: "Time", n: String(n)})) : []; };
+function sapTimePut(k) { const c = casePart(k); if (c.by !== "Time" || later.at.has(c.base)) return; for (const o of [...disp.keys()]) if (o !== k && casePart(o).by === "Time") disp.delete(o); const at = (dispSteps.get(c.base) || new Map()).get(+c.n); if (at) disp.set(k, at); }
 const sapTop = own => `<fieldset><legend>Case/Combo</legend><div class="sr2"><span>Case/Combo Name</span><select id="srC"></select>${own[0][1] === "Envelope (Max or Min)" ? `<span class="srSec">Time History Display Type</span><select class="srSec" disabled><option>Relative Displacement</option></select>` : ""}</div></fieldset>
   <fieldset id="srM"><legend>Multivalued Options</legend>${own.map(([v, l]) => `<label><input type="radio" name="srV" value="${v}"> ${l}</label>`).join("")}<div class="sr2"><label><input type="radio" name="srV" value="step"> <span id="srW">Step</span></label><span class="srU"><input type="number" id="srN" step="1" value="1"><span class="srSec">sec</span></span></div></fieldset>`;
 const sapFoot = `<div style="display:flex;flex-direction:column;gap:6px;align-items:center;margin-top:10px"><button type="button" id="srR" style="width:232px">Reset Form to Default Values</button><button type="button" id="srO" style="width:232px">Reset Form to Current Window Settings</button></div>`;
@@ -9835,15 +9850,16 @@ function sapDeformedForm() {
         <label><input type="radio" name="srY" value="multi"> Multiple Steps</label><div class="sr2" style="padding-left:18px"><span>Start <span class="srT">Step</span></span><span class="srU"><input type="number" id="sr1" step="any"><span class="srSec">sec</span></span><span>End <span class="srT">Step</span></span><span class="srU"><input type="number" id="sr2" step="any"><span class="srSec">sec</span></span><span><span class="srT">Step</span> Increment</span><span class="srU"><input type="number" id="sr3" step="any"><span class="srSec">sec</span></span></div></fieldset>
       <fieldset><legend>Hinge State Colored Dots Are For</legend><div class="srg"><label><input type="radio" name="srH" value="B"> B, C, D and E Points</label><label><input type="radio" name="srH" value="IO"> IO, LS and CP Acceptance Points</label></div></fieldset></div></div>`, 780,
     (d, first, set) => { const o = first ? sapRFirst() : sapR, c = !first && now(); set("srS", !first && res.userScale ? "user" : "auto"); q(d, "#srF").value = first ? "" : res.userScale || ""; q(d, "#srK").checked = c; q(d, "#srP").value = c ? res.comp : "UX"; q(d, "#srQ").checked = o.smooth; sapRangePut(d, !c, set);
-      q(d, "#srG").checked = !first && !!res.ghost; q(d, "#srU").checked = first || res.cubic !== false; set("srY", o.kind); q(d, "#srD").value = String(o.deg); q(d, "#srZ").checked = o.pos; q(d, "#sr1").value = o.from; q(d, "#sr2").value = o.to; q(d, "#sr3").value = o.by; set("srH", o.dots); if (range) grey(); },
+      q(d, "#srG").checked = !first && !!res.ghost; q(d, "#srU").checked = first || res.cubic !== false; set("srY", o.kind); q(d, "#srD").value = String(o.deg); q(d, "#srZ").checked = o.pos; q(d, "#sr1").value = o.from; q(d, "#sr2").value = o.to; q(d, "#sr3").value = o.by; d.stepsOf = first ? "" : o.of; set("srH", o.dots); if (range) grey(); },
     (d, got) => { res.userScale = got("srS") === "user" ? Math.abs(parseFloat(q(d, "#srF").value)) || 0 : 0; res.ghost = q(d, "#srG").checked; res.cubic = q(d, "#srU").checked; const c = q(d, "#srK").checked;
-      Object.assign(sapR, {smooth: q(d, "#srQ").checked, kind: got("srY"), deg: +q(d, "#srD").value, pos: q(d, "#srZ").checked, from: +q(d, "#sr1").value, to: +q(d, "#sr2").value, by: Math.max(1e-6, Math.abs(+q(d, "#sr3").value)) || 1, dots: got("srH")}); res.hingeDots = sapR.dots === "IO" ? "acc" : "bcde";
+      Object.assign(sapR, {smooth: q(d, "#srQ").checked, kind: got("srY"), deg: +q(d, "#srD").value, pos: q(d, "#srZ").checked, from: +q(d, "#sr1").value, to: +q(d, "#sr2").value, by: Math.max(1e-6, Math.abs(+q(d, "#sr3").value)) || 1, dots: got("srH"), of: q(d, "#srC").value}); res.hingeDots = sapR.dots === "IO" ? "acc" : "bcde";
       res.defContour = c; res.range = c ? sapRange(d, got) : null; if (!c) return "deformed"; res.comp = q(d, "#srP").value; return "contour"; });
   range = sapRangeWire(d, () => !q(d, "#srK").checked);
   grey = () => { const c = q(d, "#srK").checked, multi = q(d, "[name=srY][value=multi]").checked; q(d, "#srP").disabled = q(d, "#srQ").disabled = !c; range(); q(d, "#srF").disabled = !q(d, "[name=srS][value=user]").checked; q(d, "#srD").disabled = q(d, "#srZ").disabled = multi; for (const i of ["#sr1", "#sr2", "#sr3"]) q(d, i).disabled = !multi; };
-  d.cased = st => { const steps = st.length && st[0].by !== "Mode", times = steps && st[0].by === "Time"; q(d, "[name=srY][value=multi]").disabled = !steps; q(d, `[name=srY][value=${steps ? "multi" : "single"}]`).checked = true; d.querySelectorAll(".srT").forEach(x => { x.textContent = steps ? st[0].by : ""; }); for (const i of ["#sr1", "#sr2", "#sr3"]) if (!steps) q(d, i).value = ""; else if (q(d, i).value === "") q(d, i).value = i === "#sr2" ? st[st.length - 1].n : times ? i === "#sr1" ? st[0].n : +(st[1].n - st[0].n).toPrecision(6) : 1; d.querySelectorAll("[name=srH]").forEach(x => { x.disabled = !steps || times; }); grey(); };
+  // Each load case starts as SAP2000 offers it: a history 0 to 1 s by 0.1 s, also when it runs to 5 s, a pushover of 40 steps 1 to 1 by 1 (LMH and PUSHX of RS2W, 2027-01-02).
+  d.cased = st => { const steps = st.length && st[0].by !== "Mode", times = steps && st[0].by === "Time"; q(d, "[name=srY][value=multi]").disabled = !steps; q(d, `[name=srY][value=${steps ? "multi" : "single"}]`).checked = true; d.querySelectorAll(".srT").forEach(x => { x.textContent = steps ? st[0].by : ""; }); for (const i of ["#sr1", "#sr2", "#sr3"]) if (!steps) q(d, i).value = ""; else if (q(d, i).value === "" || d.stepsOf !== st[0].base) q(d, i).value = times ? {"#sr1": 0, "#sr2": 1, "#sr3": 0.1}[i] : 1; d.stepsOf = steps ? st[0].base : ""; d.querySelectorAll("[name=srH]").forEach(x => { x.disabled = !steps || times; }); grey(); };
   d.querySelectorAll("#srK,[name=srS],[name=srY]").forEach(x => { x.onchange = grey; });
-  d.cased(sapTimes(q(d, "#srC").value).length ? sapTimes(q(d, "#srC").value) : resCases("deformed").filter(k => casePart(k).base === q(d, "#srC").value && casePart(k).by).map(casePart)); return d;
+  d.cased(sapTimes(q(d, "#srC").value).length ? sapTimes(q(d, "#srC").value) : resCases("deformed").filter(k => casePart(k).base === q(d, "#srC").value && casePart(k).by).map(casePart).sort((a, b) => a.n - b.n)); return d;
 }
 // Display > Show Forces/Stresses > Frames/Cables/Tendons (F8).
 // Display Frame Forces/Stresses. With Stress: its six components, the Stress Point (largest, smallest, both, or a point of the section) and the Plot Type; an S11
@@ -14248,7 +14264,7 @@ function fillTables() {
   for (const t of Object.values(P.tables)) tables[t.name] = {...t, group: groupOf(t.name)};
   // Tables read when they are shown: listed, and read for the load case picked.
   for (const n of later.names) if (!tables[n]) tables[n] = {name: n, fields: [], rows: [], group: "Analysis results"};
-  for (const n of later.names) if (tables[n]) tables[n].later = true;
+  for (const n of later.names) if (tables[n] && !later.whole.has(n)) tables[n].later = true;
   const firstResult = Object.keys(P.tables).sort()[0];
   if (!tables[tCur]) tCur = firstResult || Object.keys(tables)[0] || "";
   listTables(); if (!$("dock").hidden) pickTable(tCur);
@@ -15067,7 +15083,8 @@ function instLocal() {
     summary: errors ? `${errors} error(s) found by the light check.` : warnings ? `No errors; ${warnings} warning(s).` : "The light check found nothing.",
     notes: ["This pack was made before the full check: only supports, floating parts, members of no length and doubled members were looked at. Make the pack again with CSI ProMax, or open the model in the Modeler, for the full check (releases, sections, mechanisms, load cases and mass)."]};
 }
-document.addEventListener("keydown", e => { if (e.key === "F7" && !(window.cpmLive && program === "etabs") && !e.ctrlKey && !e.altKey && !(e.target.closest && e.target.closest("input, textarea, select"))) { e.preventDefault(); act("inst"); } });
+// F7 is the joint reactions' key in SAP2000 (resultKey): both windows opened on each other there (RS2W, 2027-01-02).
+document.addEventListener("keydown", e => { if (e.key === "F7" && !(window.cpmLive && program === "etabs") && !(program === "sap2000" && P && resHave().reactions) && !e.ctrlKey && !e.altKey && !(e.target.closest && e.target.closest("input, textarea, select"))) { e.preventDefault(); act("inst"); } });
 // No browser menu (Back, Refresh, Save as, Print) anywhere in the window, as in the programs; text boxes keep theirs.
 document.addEventListener("contextmenu", e => { if (!(e.target.closest && e.target.closest("textarea, input:not([type=checkbox]):not([type=radio]):not([readonly])"))) e.preventDefault(); });
 window.cpmLoad = load;
@@ -42754,11 +42771,12 @@ async function hmSapFromFile(kind, f, after) {
   on(); sapGraph(q(d, "#sfG"), pts, q(d, "#sfXY"));
 }
 
-// ---- Time History > Matched to Response Spectrum: an acceleration record changed until its response spectrum follows a
-// target spectrum. Frequency domain: the record's Fourier amplitudes are scaled by target/record spectrum over the
-// frequency range, again and again; time domain: the same correction applied in Number of Recursions passes, each one
-// raised to 1/Recursion Factor so the record changes gently. "Program Default" is SAP2000's own spectrum and record:
-// the Engine uses the ASCE 7-16 form's default spectrum and a fixed 20 s, 0.01 s record of its own.
+// ---- Time History > Matched to Response Spectrum: an acceleration record changed so that its response spectrum follows a
+// target spectrum. Frequency domain, as SAP2000 26.3 does it (its MATCH1 and M1, every point within 0.0001 g, 2027-01-02): ONE
+// correction, the record's Fourier amplitudes times target / the record's own 5% spectrum between f1 and f2, the rest left as it is.
+// Periods are taken down to SAP2000's own grid (4,096 from 0.01 to 10 s), and the target keeps the value of the point before: no line between points.
+// Time domain: not compared with SAP2000 yet. The correction in Number of Recursions passes, each one raised to 1/Recursion Factor.
+// "Program Default" is SAP2000's own spectrum and record (its notes beside the two boxes).
 const sapMatch = {
   fft(re, im, inv) {
     const n = re.length;
@@ -42788,15 +42806,34 @@ const sapMatch = {
     return peak * w2;
   },
   spectrum(acc, dt, periods, z) { return periods.map(T => sapMatch.sa(acc, dt, T, z)); },
-  // SAP2000's default record stands in as a fixed synthetic one (seeded noise, built up, strong, then dying away).
-  defaultRecord() {
-    let s = 12345; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, dt = 0.01, n = 2000, out = [];
-    let y1 = 0, y2 = 0;
-    for (let i = 0; i < n; i++) { const t = i * dt, env = t < 2 ? (t / 2) ** 2 : t < 8 ? 1 : Math.exp(-0.35 * (t - 8)), e = (rnd() - 0.5) * 2;
-      const y = 1.6 * y1 - 0.8 * y2 + e; y2 = y1; y1 = y; out.push(0.12 * env * y); }
-    return out.map((v, i) => [Math.round(i * dt * 1e9) / 1e9, v]);
+  // SAP2000's default record: El Centro 1940, north-south (Peknold's version), 1,501 points at 0.02 s in g, as SAP2000's Convert to User Defined gives it
+  // (MATCH2U, 2027-01-02). In 1e-7 g, base 36.
+  elCentro: "0 1d81 rwm 891 wue 1n3l 2bxa 1h8h l6y -99j s7q 1va1 2wra 1kph 72m x0p gve 28d y2u 1vid 2rcu 3ok1 -qna -54kn -24q2 wpl 14k6 3jxd 5ybq 8djd 58v2 25dx 21yy 2029 1wna -10vz -3zp6 -6xdz -787m -c8qv -9ppu -75vj -6v3e -6jhz -68pu -5x4f -8u2y -bpgf -emey -hhsf -eoqa -bu33 -910y -943b -98qq -56vz -168e 2w09 6w9y ay4p ez66 j10x 9ol2 ef9 -8xxu -i80v -rkgq -10ujr -robm -ifqn -j2wq -johr -kbnu -jyiv -jnqq -kavb -kzky -rmrb -gegi -54kn 63q6 hdm1 slwu 13vsp 1f43i 1b5dd 175ty 1373t z6sm v82h yl6u 120o1 sbvq iooh 8zw6 -nm7 -ac3e -jzan -to2y -13ba7 -1d02i -1mn9r -1wc22 -1hlxz -12y6q -o82n -9jjm 56kh jv3i ykft 1d8yu 1rz2x 1dpxy zhm9 l8ha 70xd -787m -lfrj -zpoa -1dx87 -1s6d6 -vvf 1qd6u 1bzgp xk5i j6fd 4r46 -9mlz 3x0u hi8p v1vi 18n3d 14njy 10qdd thjq mab5 f29a 7v0p mky -6k9r -17gu 472p 9jye dvu9 i652 mi0x cn2e 2sx5 -721e -gvev -7mve 1o3p axc6 26jl -6l2a -fbuv -o3gq -wthj -o8v6 -fmnr -721e 1js5 -dm5e -sqvr -17wfe -qqcn -9mmq 7jg1 onxq 15u0h qcw6 axcx -4izm -jyiv -5pfe 8l95 mtku 1149d o66u bah5 -1nqy 2aeh 67l2 a6cp e2ri 4ch5 -5fea -f5on -8tb6 -2ekv m1i 3ok1 6pby -4vbb -ghjm -s26v -13nne -uqn3 -lug2 -cwnz -418q 4wjd -2516 -94v3 -4m2q -10b 4huu -341j -ariy -ie73 -q1oi -xnkv -15b2a -1cxqf -12wn6 -st73 -is3u -8pfj 1bw2 bf3t lg72 vivd kw4u abr5 -atu b17t mbty xo15 18yna 1kauh 10fjq gl29 -3a8i -n3y7 -16z8y -ejb3 dvti 3lgx -6qgq -h0tb -rbz6 -11mbr -1by9e -1m8lz -xz6a -9oxb ekie 12vj5 uzk6 n5y1 faqu 7gcx kpym y0dl 1b97i 138nd v5qe n4eh f1hi 70xd e8xq lij5 srba m6g9 fk06 8z55 2cp2 -485z 9ieu nakp 1115i mcmh 7lqm -73k7 -ltoa -fjkn -9b22 -31q7 36se -4c0v -bvne -jegn -qyuy -yho7 -161aq -vntj -lcp6 -az7z -n6a -45un -7qqa -b993 -8ypm -6ncv -67y2 -5rpz 5e9i 3t6p 4qce 5pux w5e -3vtj -8pga -dgq7 -56wq 359l bfuu 5841 -117u -78yn -175q 4vrl 1g7m -1xzn -5duq -8rqv -c7zu -3wlb 4dzy zn5 -2g56 -fz7 1ig6 12vt lt6 6bl -15du -2fcn roa 404p 77um agdt 6idy 2lz5 -1bk2 -57nr 2yau 2dhl 1rbm 16th 1qh2 2by1 -1hkq -597b -92ki -cucn -gnpu -kfhz -dbci -65lz ydy 84a1 3se6 -h7n -4t0q 3uq9 cgw6 816x 3jwm -vn3 -5d2y -9s0f -4fwi xy1 6ao6 3ao1 3vha 4hvl 1p0a -121n -3v2i -6ltb -3y5m -1957 1ecy -5dtz -c782 -8nvz -55d6 -1l9b 1x16 u8p -a4u -1cxb -2hoq -5ljr -8qzu -bvmn -9dde -6tj3 -ex7u -c1sv -97yy -6cjz -3iq2 -ndv 26iu 51xt 7vrq ar6p 583a -a43 -5taa -n8b 4huu 9nu1 eszy cdtt 9xue 7jg1 772u 6wap 6jxi 6zdt 7d92 7th5 2vzi -202n -6xeq -6evb -6ndm -6tj3 -5k0y -485z -2ynu -1n6r -342a -4iyv 393q b3j5 iwdi qq15 yivi ruxd l4me ego9 7r52 12t1 w86 r8d kkq -co6f -pyle -137fb -pt6y -cddj 10s2 ego9 ruwm hyg1 8166 ez6x lvmm -7izr -10z76 -th47 -m1e2 -ejb3 -73ky -7t0v -8ja2 -13a3 6bfy drzd l65y smpd coly -374n -j582 -z1qf -d2uy 8xll 3bf2 -296f -7vcy -dgq7 -j2wq -bmdb -47ey 394h ao2u i4m9 ar5y 3g2h -3wm2 -b8hb -il5u -ehrj -afya -6cjz -2aqq 1skt -oeq 6ds1 de2m -hfz -edxe -8nvz -2zfm 2qlt 1pxm 6hmx b852 51xt -15xa -7c1r -dju2 -jqt3 -pyle -i3e7 -a9s2 -2fcn 5e9i d9gp 8mry 41o9 9jye f31t klby q4fd dlse 14i5 -beoa -6o4n -1zxu 2pu1 7esm 71p5 6nse 6bgp 9nta d2ip geva jtkp capy 4u81 -2omq 1h2x 5l7i 9qx5 3cym -2zev -9dde -fqin -8k1u -1c8b 5tp2 d1qx 7uzy 2pu1 -2gwy -7m2v -1gf2 4r4x axc6 h54h etrq ck01 a8na 7yvl 5niu chop jb1a q5yx lktq h19l cgw6 7xc1 3c6u -16wn -5rqq -abav -evoa -jf8f -o0dm -oo9z -pej6 -q2fj -qrwy -zcjb -17yqq -xnkv -neru -d4dr -2vkq 7fl5 hoe6 g9hl eszy de3d iq7a o3w9 tf8e q4fd mr9i jfop g2iu h6o1 i986 je55 dazi 79ex 166i -4vbb -bnxm -8mcf -5mca -2jzb -4cte -642f -ddnu -7izr -1qam -albz -7t1m -4zxz -787m -40g7 -u72 2dhl 5jny 34ht n76 -1s7b zjm 3t6p 6kpa 9dsx 4n9a -2mn -4tsi -9jiv -7t1m -60zb -4ai2 -2ifr -5982 -7xnj -ano2 -cl3b -ekve -gian -ihay -keq7 -dgqy -6gev i9e 7io9 9fbq bdk9 6t6u 29mp -2aqq -6uav -beoa eyp c7mu 4a5t -3po2 -bn53 -2kru 6iep fkry onyh figm 6ejt -2rpu 2lz5 7y32 7k7t 73zq 3zcx tde r01 -4oe2 -a21j -fi1u -kvpb -qaxu -htd3 -9clm -usj 7lqm g3bd ok2u go5d 8qmu uh1 lqe enl -btc2 a5kx b6li c9yx dazi edl5 felq 5tpt -3tiy -deev -n1nm -wmjj -qzmq -lb4v -fo82 -9zq7 -4cte 1bzl 6zd2 1uw5 -3b0a -8emn -dklu -73k7 -ohi 5s69 2keu -mjb po2 23gh 3g1q 4tg9 91fq da8h hi7y 7h4p -2ljm -2sgv -30z6 -ba0v -5g62 eyp 694m c4kh hyfa 3rn5 -afya -4f3z 1jj2 7k7t -14x6 -9s0f -ihay -ewfb -bd4q -7t0v -49qa -p07 2ufy 6ejt 2cp2 -1nnf -5pfe -16tv 3ana 7th5 c9y6 6sft 18vq -48xr -fou 3fap -26vu -7s93 -defm -a87r -73ky -akk7 -e34i -hk3r -aofu -3r6v 34h2 a1q1 gxdy a74h 3f9y -3azj -81u 2ws1 5zva 93rt c6v2 84a1 403y -2jv -46n6 -wc3 2cp2 5mrt 8w1a 3x1l -1382 -1utr -7zzm -e33r -5ksq 2z3d bhee k1ah cliu 5841 -27nm -9l2f -2bii -3zof -5pfe -7ctj -5d2y -3brb -1che -25bj -2zfm 37kx 9d0e 7fl5 4huu 1l65 -1cy2 -49pj 1n02 7kzl 7axq 72gx 6rna 55sp 3id2 24dt ony -pjn 4pkm -452v -d236 -lwqn -gtw2 -bpgf -6lu2 -1hmr 3lg6 472p 4qce 5byx 3vha -ez3 -4qpe -ku7 3jwm 7pm9 buim g089 da7q amk1 7wji -akr 9ura 8rfd 7mie 6j6h 7rwu 9289 aa6u bki9 alri 9nu1 8p3a 7r5t 6sf2 1bzl -45ve -9lu7 -f3e2 -kjcv -gm6a -cmmv -8ooi -4pwv -rvq 37kx 25r2 14yt 2ze -xez -1zee -2j7j -39gq -3ywn -4p5u -238j h3q 32y9 po2 -1m13 -3zp6 -1k97 tde 38cp 5lza 27bd -19pe -4p53 -9im 472p 8mry 62z5 3hla xbt exy -1s3 -k36 -10vz -1j72 -1zzv -2igi -2zev -3r7m -4hfb -59zu -607j -6ss2 -7izr -910y -agpb -7mve -4rgf -1xjq xv9 3rme 1jpd -pya -2xvb 2swe 8m0x edke acix 69we 28ux -1tdq -5u1b -9wnu -6r7r -3mky -gin 2nhy 5reh 8tpy bxmh 6yla 21lt -2x4a -31q7 -37x6 -3dav -910y -5qy7 -2hoq smd 41ni 7bq9 6ok6 627d 694m 6hmx 6nse ujt -50qi -attj -86xm -5ign -2vkq -6pv 2gjy 550x 7rwu 29mp -3b0a -8taf -ed5m -b5e7 -7z7u -4qon -1kia 1nep 4tfi 81yp 8kgm 95bd 9nta a7w9 aqe6 9rox 8qmu 66u1 3koe 10n9 -1l4i -8c7 12v2 2fsx 3qum -fo3 -4nma -8utz -d2uy -h9av -f0ay -coy7 -afya -85db -5hpm -2sgv -51i 2kfl 57bi 7wk9 ak7y 6ds1 26iu -1zav -66ei -acuf -ek3m -aedz -6a9e -25bj 1yym 64ip a8na 5afd a2y -4odb -9o6a -en5z -aofu -6o4n -2pei 1all 58v2 9969 d7we h87l l6xq duap 6gue -vbz -898y -fl47 -cv56 -a3l3 -7dm2 -6wm7 -6hz6 -60zb -uqi 4d8x nyy -306n -6ox6 -acuf -e2cq -az7z -7xoa -4ujj -1t86 19wl 4bom 5sy1 78me 8pvt a5k6 bmtl 7kyu 3jxd 3gti 3g2h 3cym 1m91 -6cq -1xdf 5di 29mp 4cge 6gv5 8jou 7h4p 6czi 5afd 6lh2 7xc1 98dq al0h bw26 d8ox -14rm -fghj -dldm -bnwv -9ssy -7vc7 -7w4q -7vc7 -7vcy -3ryn auq 4esh 8hdi cljl 7mie 2p29 -2aqq -786v -c782 -9mlz -74cq -4jqn -216a j1x -g8a -1dun -2d22 -3azj -2kru -1t1v -12zq -b9r ev6 4jp -7a2 2gkp 51x2 7pm9 abqe czfl fkry 64ip -3e3e -cucn -avdu -8u27 -6v3e -6po7 -6l2a -6fn3 -3zp6 -1iv7 wm2 3dr5 5sxa 8ag9 6dra 4hvl 4zlq 5jop 61eu 6kq1 72g6 2ybl -17gu -5bin -4qpe -43jb -3iq2 -2vjz -2pei -2hnz -d7y 1svx 3x0u 63qx 8846 ae2h 8166 5pux 3cym 11sx -1b0m -3mk7 -1od6 b3t 28u6 48m9 661i -129z -8cc2 -4zxz -1p7q 1n6d 4y26 1j5x -1x8m -5caf -8sje -c77b -69hm -9yj 5oam bnld 7otq 3rn5 -7l6 -452v -83ui -4vbb -1ooa 1jml 4qce 7yvl b51y edl5 hkja 6n1d -4cte -fabb -q9ea -ii1z -at2i -31q7 4o12 cfdd k54m rwgx 7qda -ce5b -aaju -8653 -62jm -3y4v -1um6 -7t0v -dt3e -d7gv -cmnm -c113 -d0jm -dz8v -9xfm -5u1b -1s5a 2b69 6czi 6qw9 737y 7gcx 7som 9t8h bsz2 dtix fshq ht1l 7qda -2bhr -cexu -a21j -7pyi -5d27 -30z6 -7m2v -c8rm -gtvb -diai -a5wf -6v3e -3ipb -81u 1zr5 46a6 6ds1 8jou aryh cxva f64x hc1q -e7b -i5qa -f1tr -bzia -8vlr -bd4q -dsav -g9tu -iprr -l7aq -ek2v -7yg2 -1bgj 5aem bwup iihi p5pd vrc6 ipg9 5lza -7gof -kjdm -f787 -9wnu -4jqn r22 63qx beba -zkr -df7e -pt67 -lcp6 -gun3 -ce62 -7wvr -3geq 11nd 5i4e a06h efvq ixxt neeu rwgx nkl2 j9ih exmm anbt 8l8e 6kq1 4imm 2i49 1o06 vmp 1o6 -qpb -1knu -2d1b -1od6 -y3z -9fu gtd 15hi -1rib -4pxm -7nmf -am4i -dj1j -atua -82a7 -5d2y -2man 3da 11sx 1yqa 2xjt 3txq 4soh 1vya -z1b -3vua -6qfz -4w3u -2zev -14rm rm9 2mq6 4ind 32xi 1o99 8b2 1s45 3ana 4u81 3nri 2jnt 1cyy 2z3d 4imm 64ip 7otq 9apt 7esm 5kgh 3oja 1tqh -29i -1wof -9wi 1edp 31dy 4e0p 5p2e 71p5 8dim 9q5d 7som 5wsx 3zc6 23rl 6ge -2u0f -5wde -8x5b -6102 -339r -7fm 2pu1 5lza 3n0h 1m5i -d1n -2dtu -4csn -6e4a -8d33 -58ga -22gr 123a 48m9 7cha 4esh 1ftq -1hv3 -4hg2 -7f4v -5pfe -3ywn -29yy -izj -51i ahl ofm 13yp 24wi 37kx 1ouq 7sd -1av2 r01 2rcu 4tg9 6t6u 8va9 5sxa 2s5d -aiq -3azj -6e4a -9ew7 -7qqa -61r3 -4dl6 -2olz -10wq oat 2bxa 24jd 1veu 1nvd 1etm 2nip 3vha 5495 6bfy 7kzl 5ybq 4e0p 2s4m -7b9z -1cmy -1baz -1bmu -1adn -1amq -19dj -19pe -18df -18pa -17g3 -17p6 -16fz -16ru -15fv -15rq -14fr -14rm -13if -13ri -12ib -12u6 -11i7 -11u2 -10kv -10ty -zkr -zwm -ykn -ywi -xnb -xwe -wn7 -wz2 -vn3 -vyy -upr -uyu -tpn -u1i -spj -t1e",
+  defaultRecord() { return sapMatch.elCentro.split(" ").map((v, i) => [Math.round(i * 2) / 100, parseInt(v, 36) / 1e7]); },
+  // SAP2000's default target: ASCE 7-10, US zip code 94704, Site Class C, TL 8 s (its note). Fa 1.0 and Fv 1.3 are Tables 11.4-1 and 11.4-2, the shape is 11.4.5;
+  // Ss and S1 of the zip code are worked out from SAP2000's own matched points, the periods too.
+  defaultTarget() {
+    const S = 2 / 3 * 2.2811, D = 2 / 3 * 1.3 * 0.9453, Ts = D / S;
+    return [0, Ts / 5, Ts, ...RS.range(0.8, 2, 0.2), ...RS.range(2.5, 10, 0.5)].map(t => [t, t === 0 ? 0.4 * S : t <= Ts ? S : t <= 8 ? D / t : D * 8 / (t * t)]);
+  },
+  // The value at the last point at or before T.
+  held(rows, T) { let v = rows[0][1]; for (const [t, y] of rows) { if (t > T) break; v = y; } return v; },
+  once(rec, target, opt) {
+    const dt = rec[1][0] - rec[0][0], acc = rec.map(p => p[1]), z = opt.damping || 0.05, half = 0.5 / dt;
+    const f1 = opt.range === "User" ? opt.f1 : 0.1, f2 = opt.range === "User" ? opt.f2 : 100, step = Math.log(1000) / 4095, own = new Map();
+    const ref = T => { const k = Math.min(4095, Math.max(0, Math.floor(Math.log(T / 0.01) / step + 1e-9))); if (!own.has(k)) own.set(k, sapMatch.sa(acc, dt, 0.01 * Math.exp(k * step), z)); return own.get(k); };
+    let n = 1; while (n < acc.length * 2) n <<= 1;
+    const re = new Array(n).fill(0), im = new Array(n).fill(0); acc.forEach((v, i) => re[i] = v);
+    sapMatch.fft(re, im, false);
+    for (let k = 1; k <= n / 2; k++) { const f = k / (n * dt); if (f < f1 || f > f2) continue;
+      const own1 = ref(1 / f), r = own1 > 0 ? sapMatch.held(target, 1 / f) / own1 : 1; re[k] *= r; im[k] *= r; if (k < n / 2) { re[n - k] *= r; im[n - k] *= r; } }
+    sapMatch.fft(re, im, true);
+    const cur = acc.map((_, i) => re[i]), spec = []; for (let f = Math.min(f2, half); f >= f1 / 1.0001; f /= 1.06) spec.push(1 / f);
+    const matched = sapMatch.spectrum(cur, dt, spec, z), before = sapMatch.spectrum(acc, dt, spec, z);
+    return {th: cur.map((v, i) => [rec[i][0], Math.round(v * 1e7) / 1e7]), spec: spec.map((T, i) => [T, matched[i]]), specRef: spec.map((T, i) => [T, before[i]]), f1, f2};
   },
   run(rec, target, opt) {
+    if (opt.method !== "Time") return sapMatch.once(rec, target, opt);
     const dt = rec[1][0] - rec[0][0], acc = rec.map(p => p[1]), z = opt.damping || 0.05;
     const tgt = T => RS.interp(target, T);
     const tMin = Math.max(target[0][0] || 0.02, 2 * dt), tMax = target[target.length - 1][0];
@@ -42804,7 +42841,7 @@ const sapMatch = {
     const periods = []; for (let f = f1; f <= f2 * 1.0001; f *= 1.08) periods.push(1 / f);
     let n = 1; while (n < acc.length * 2) n <<= 1;
     let cur = acc.slice();
-    const passes = opt.method === "Time" ? Math.max(1, Math.round(opt.recur || 5)) : 8, power = opt.method === "Time" ? 1 / Math.max(1, opt.factor || 2) : 1;
+    const passes = Math.max(1, Math.round(opt.recur || 5)), power = 1 / Math.max(1, opt.factor || 2);
     for (let it = 0; it < passes; it++) {
       const sp = sapMatch.spectrum(cur, dt, periods, z), ratio = periods.map((T, i) => sp[i] > 0 ? Math.pow(tgt(T) / sp[i], power) : 1);
       const re = new Array(n).fill(0), im = new Array(n).fill(0); cur.forEach((v, i) => re[i] = v);
@@ -42884,8 +42921,8 @@ async function hmSapMatched(f, after, a, io) {
   const d = dialog("Time History Matched to Response Spectrum", `<fieldset style="margin:0"><div style="display:flex;align-items:center;gap:10px;justify-content:center"><span>Time History Function Name</span><input id="sfN" value="${esc(name)}" style="width:220px"></div></fieldset>
     <fieldset><legend>Method to Use for Spectral Matching</legend><div style="display:flex;justify-content:space-around">${rb("sfMM", "Frequency", "Spectral Matching in Frequency Domain", opt.method === "Frequency")}${rb("sfMM", "Time", "Spectral Matching in Time Domain", opt.method === "Time")}</div></fieldset>
     <fieldset><legend>Choose Input Response Spectrum and Reference Time History</legend><div class="g2" style="grid-template-columns:auto 200px 1fr auto 110px">
-      <span>Target Response Spectrum</span><select id="sfTR">${opts([["", "Program Default"], ...rsList.map(x => x.name)], vals.TargetRS && vals.TargetRS !== "Program Default" ? vals.TargetRS : "")}</select><span title="The spectrum the record is matched to">&#9432;</span><span>Response Spectrum Acceleration Units</span><select id="sfRU">${opts(accU, vals.RSAccUnits || "g Units")}</select>
-      <span>Reference Acceleration Time History</span><select id="sfRT">${opts([["", "Program Default"], ...thList.map(x => x.name)], vals.RefAccTH && vals.RefAccTH !== "Program Default" ? vals.RefAccTH : "")}</select><span title="The record that is changed to match">&#9432;</span><span>Time History Acceleration Units</span><select id="sfTU">${opts(accU, vals.RefTHAccUnits || "g Units")}</select></div></fieldset>
+      <span>Target Response Spectrum</span><select id="sfTR">${opts([["", "Program Default"], ...rsList.map(x => x.name)], vals.TargetRS && vals.TargetRS !== "Program Default" ? vals.TargetRS : "")}</select><span title="The spectrum the record is matched to. Program Default: ASCE 7-10 for US zip code 94704, Site Class C, long-period transition period 8 sec.">&#9432;</span><span>Response Spectrum Acceleration Units</span><select id="sfRU">${opts(accU, vals.RSAccUnits || "g Units")}</select>
+      <span>Reference Acceleration Time History</span><select id="sfRT">${opts([["", "Program Default"], ...thList.map(x => x.name)], vals.RefAccTH && vals.RefAccTH !== "Program Default" ? vals.RefAccTH : "")}</select><span title="The record that is changed to match. Program Default: El Centro 1940, north-south component (Peknold version), at 0.02 sec.">&#9432;</span><span>Time History Acceleration Units</span><select id="sfTU">${opts(accU, vals.RefTHAccUnits || "g Units")}</select></div></fieldset>
     <div style="display:flex;gap:10px"><fieldset style="flex:1;margin:0"><legend>Target/Matched Response Spectrum</legend><div id="sfG1"></div></fieldset><fieldset style="flex:1.4;margin:0"><legend>Reference/Spectrally Matched Acceleration Time History</legend><div id="sfG"></div></fieldset></div>
     <div style="display:flex;gap:8px;margin-top:8px">
       <fieldset style="margin:0"><legend>Resp. Spec. Plot Axes Options</legend><div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">${rb("sfAx", "LL", "X Lin - Y Lin", true)}${rb("sfAx", "LgL", "X Lin - Y Log")}${rb("sfAx", "GL", "X Log - Y Lin")}${rb("sfAx", "GG", "X Log - Y Log")}</div></fieldset>
@@ -42897,10 +42934,10 @@ async function hmSapMatched(f, after, a, io) {
   const pick = nm => (d.querySelector(`[name=${nm}]:checked`) || {}).value;
   const load = () => {
     const tr = q(d, "#sfTR").value, rt = q(d, "#sfRT").value;
-    const ts = tr ? (rsList.find(x => x.name === tr) || {}).points || [] : SAP_RS["ASCE 7-16"].calc(Object.fromEntries(SAP_RS["ASCE 7-16"].items.filter(i => i.k).map(i => [i.k, String(i.def ?? "")]))).pts;
+    const ts = tr ? (rsList.find(x => x.name === tr) || {}).points || [] : sapMatch.defaultTarget();
     const g = 9.80665 * ({mm: 1000, cm: 100, m: 1, in: 39.3701, ft: 3.28084}[(P.model.units && P.model.units.length || "m").toLowerCase()] || 1);
-    target = ts.map(p => [p[0], p[1] / (q(d, "#sfRU").value === "g Units" ? 1 : g)]);
-    ref = (rt ? (thList.find(x => x.name === rt) || {}).points || [] : sapMatch.defaultRecord()).map(p => [p[0], p[1] / (q(d, "#sfTU").value === "g Units" ? 1 : g)]);
+    target = ts.map(p => [p[0], p[1] / (!tr || q(d, "#sfRU").value === "g Units" ? 1 : g)]);
+    ref = (rt ? (thList.find(x => x.name === rt) || {}).points || [] : sapMatch.defaultRecord()).map(p => [p[0], p[1] / (!rt || q(d, "#sfTU").value === "g Units" ? 1 : g)]);
     q(d, "#sfRU").disabled = !tr; q(d, "#sfTU").disabled = !rt;
   };
   const scale = (pts, ax) => pts.filter(p => (!/^G/.test(ax) || p[0] > 0) && (!/L$|G$/.test(ax) || ax === "LL" || ax === "GL" || p[1] > 0)).map(p => [/^G/.test(ax) ? Math.log10(p[0]) : p[0], ax === "LgL" || ax === "GG" ? Math.log10(p[1]) : p[1]]);
@@ -49150,6 +49187,8 @@ function workspaceGet() {
 }
 const workspaceSend = () => hmPost({workspace: workspaceGet()}).catch(() => null);
 async function workspaceLoad() {
+  // The finished run's window ("Analysis Complete") is of the model before: it stayed open over the next one (the PC's test, 2027-01-02).
+  const ran = etn.last; if (ran && ran.win && !etn.running) { if (ran.win.isConnected) ran.win.close(); ran.win = null; }
   const j = await hmPost({workspace: true}).catch(() => null), w = j && j.workspace;
   if (!w || w.v !== 1) return;
   if (w.theme && (w.theme === "dark") !== darkTheme()) setTheme(w.theme === "dark");

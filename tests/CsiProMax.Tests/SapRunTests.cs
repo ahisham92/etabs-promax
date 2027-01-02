@@ -153,6 +153,29 @@ static class SapRunTests
             }
             finally { try { Directory.Delete(here, true); } catch (IOException) { } }
         });
+
+        yield return ("etabs's own run: a section cut by a group through a wall cut by the mesh along the cut counts the mesh's joints between the group's (CUA and CUB of W78t, ETABS 23.2, 2027-01-02)", () =>
+        {
+            var here = Path.Combine(Path.GetTempPath(), "cpm-etabs-cut-wall-" + Guid.NewGuid().ToString("N")[..8]);
+            try
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples/solved-cut-wall.zip"), here);
+                var model = new OfflineEtabs(OfflineEtabs.Load(Path.Combine(here, "W78.e2k")));
+                model.ShowIn(new() { Force = "N", Length = "mm" });
+                var solved = SolvedResults.Early(Path.Combine(here, "W78.EDB"), Directory.CreateDirectory(Path.Combine(here, "results")).FullName, SolvedResults.CasesOf(model.Model), model.Model.LoadCases.DistinctBy(c => c.Name).ToDictionary(c => c.Name, EarlyResults.LoadsOf), "N", "mm", out var why) ?? throw new Exception(why);
+                solved.Give(model.Model);
+                var theirs = File.ReadAllLines(Path.Combine(here, "cuts.txt")).Select(l => l.Split((char)9)).ToList();
+                var made = EarlyCuts.Make(solved, model, CsiProgram.Etabs, theirs.Select(r => r[1]).Distinct().ToList(), new HashSet<string>())!.Rows.ToDictionary(r => $"{r[0]}|{r[1]}|{r[4]}");
+                foreach (var r in theirs)
+                {
+                    var ours = made[$"{r[0]}|{r[1]}|{r[4]}"];
+                    for (var i = 5; i < 14; i++)
+                        Check(Math.Abs(Num(r[i]) - Num(ours[i])) <= (i is > 7 and < 11 ? 0.51 : 0.011) + 1e-8 * Math.Abs(Num(r[i])), $"{r[0]} {r[1]} {r[4]}, value {i - 4}: ETABS {r[i]}, made {ours[i]}");
+                }
+                Check(theirs.Count == 32, "32 rows compared, not " + theirs.Count);
+            }
+            finally { try { Directory.Delete(here, true); } catch (IOException) { } }
+        });
     }
 
     /// <summary>Solids that are shaken and loaded in time histories, and load cases whose loads have a range of steps or repeat: RS10.</summary>
@@ -215,7 +238,7 @@ static class SapRunTests
             {
                 // a load case of several steps is asked for a step at a time, as the Engine's page does, and for its largest and smallest
                 var many = g.Any(r => r[st] is "Step" or "Time"); var order = g.Select(r => r[st + 1]).Distinct().OrderBy(Num).ToList();
-                var asked = many ? order.Select((x, i) => (Name: $"{g.Key} \u00B7 Step {i + 1}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
+                var asked = many ? order.Select(x => (Name: $"{g.Key} \u00B7 {g.First(r => r[st + 1] == x && r[st] is ("Step" or "Time"))[st]} {x}", Rows: g.Where(r => r[st + 1] == x).ToList())).ToList() : [(g.Key, g.ToList())];
                 foreach (var (ask, own) in asked)
                 {
                     var notes = new List<string>(); var served = new List<string>();

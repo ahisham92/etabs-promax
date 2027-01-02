@@ -718,15 +718,16 @@ public static class EngineRun
                 else
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
-                    connections = designed["ran"] is JsonArray did && did.Any(k => k?.ToString() == "connection");
-                    surfaces = program.Key == CsiProgram.Sap2000.Key && designed["ran"] is JsonArray kindsRan && kindsRan.Any(k => k?.ToString() == "concrete");
+                    connections = Designed(designed, "connection");
+                    surfaces = program.Key == CsiProgram.Sap2000.Key && Designed(designed, "concrete");
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
                     lock (Gate)
                     {
                         // SAP2000 names a kind the model has no frames of in "notes".
                         if (designed["notes"] is JsonArray { Count: > 0 } told) Lines.Add("Designs that did not run: " + string.Join("; ", told.Select(x => x?.ToString())) + ".");
                         if (nothing.Count > 0) Lines.Add($"{program.Name} found nothing to design for: {string.Join(", ", nothing)}.");
-                        foreach (var n in undone) { Lines.Add("Not designed. " + n + "."); _short.Add("Not designed. " + n); }
+                        foreach (var n in undone) { Lines.Add("NOT DESIGNED: " + n + "."); _short.Add("NOT DESIGNED: " + n); }
+                        foreach (var t in designed["menu_times"] as JsonArray ?? []) { Lines.Add("Picked in the program's menu. " + t); Trace(folder, Lines[^1]); }
                     }
                     mon.End("design", undone.Count > 0 ? "warning" : "done", undone.Count > 0 ? "not designed: " + string.Join("; ", undone.Select(n => n.Split(':')[0])) : nothing.Count > 0 ? "nothing to design for: " + string.Join(", ", nothing) : "");
                 }
@@ -796,12 +797,12 @@ public static class EngineRun
                 wantedCalls = window.Link.Tables().Where(t => !t.Empty && Pack.Later(t)).Select(t => NumericResults.CallFor(t.Name)).OfType<string>().Distinct().ToList();
                 if (wantedCalls.Count > 0)
                 {
-                    numeric = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, [.. caseNames, .. whole], what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt")) { Combinations = whole.ToHashSet(StringComparer.Ordinal), Defs = ranCombos };
+                    numeric = Numbers(mon, program, folder, copyName, stamp, [.. caseNames, .. whole]);
+                    (numeric.Combinations, numeric.Defs) = (whole.ToHashSet(StringComparer.Ordinal), ranCombos);
                     // The joint results from the program's own result files when they are the program's (Ahmed 2026-12-06,
                     // our own reader, RunResults): checked against one load case read through the API first (YJointResults).
                     // SAP2000 26.3 writes the same files (a small model of our own, every result the same, 2026-12-23).
                     // SAFE is made on the same engine and has not been proven: every load case of it is checked (SolvedResults).
-                    if (YFromFiles()) { numeric.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (numeric.Spectra, numeric.Histories, numeric.StepLoads, numeric.Bends) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed), SolvedResults.StepLoadsOf(analysed), SolvedResults.BendsOf(analysed)); }
                     try
                     {
                         var served = numeric.Fast(window.Link, wantedCalls);
@@ -994,8 +995,11 @@ public static class EngineRun
             }
             // The results are read by now: whatever goes wrong in checking them is said, and never throws them away (2026-12-23).
             catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) { Lines.AddRange(comboLines); Lines.Add("The results check could not be made: " + ex.Message); _short.AddRange((numeric?.Missing ?? []).Select(m => "Not read: " + m)); _short.Add("The results check could not be made: " + ex.Message); } }
+            // A small model's tables hold the largest and smallest of a pushover or a history, as a large model's do, but only a large model's steps were kept
+            // to be shown: after a Run of RS2U the forms offered no step of PUSHX or LMH (fault 29, 2027-01-02). Each is worked out when it is picked.
+            var stepper = numeric is null && !CheckLoss && !_cancel && copyName is not null && stamp is not null ? Steps(mon, window.Link, program, folder, copyName, stamp, built.Content) : numeric;
             // Every step of a wind or seismic load of several, worked out from the result files (Ahmed 2026-12-31): after the check, as the program was asked for the largest and smallest only.
-            if (numeric is not null && copyName is not null && !_cancel)
+            if (stepper is not null && copyName is not null && !_cancel)
                 try
                 {
                     if (SolvedResults.Of(NumericResults.Folder(folder, copyName)) is { } worked && built.Content["tables"] is JsonObject read)
@@ -1008,33 +1012,40 @@ public static class EngineRun
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The steps of the load cases of several could not be worked out: " + ex.Message); }
             // The steel connections are in the model the program saves and nowhere else: saved once all else is read, so nothing read above depends on it.
+            // ETABS said it has nothing to design them for: there is none to wait for (the Run of W78r at the PC, 2027-01-02, waited 3 minutes and then warned).
+            if (connections && window is ScratchProgram asked2 && asked2.Answered().Any(NoConnectionCombos))
+            {
+                connections = false;
+                lock (Gate) Lines.Add($"{program.Name} has no design load combinations selected for the steel connection design, so there is no connection to show.");
+            }
             if (connections && !_cancel)
                 try
                 {
                     Say("Saving the run copy to read the steel connection design");
-                    var copy = window.Link.Info().File;
+                    // ETABS may name its working .$et here (SAP2000 its .$2k), which is no saved model: it was waited for 3 minutes and then given up (W78r and W78s at the PC, 2027-01-02).
+                    var copy = CsiTools.ModelFileOf(window.Link.Info().File, program);
                     var before = File.GetLastWriteTimeUtc(copy);
                     StartNote(copy);
                     window.Link.Save();
                     // The program answers before the file is whole: waited for, or the run said "no connection" of a file that had them all (2026-12-31).
-                    var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(3), () => _cancel).Count;
+                    var held = ProgramFiles.ConnectionResults.ReadSaved(copy, before, TimeSpan.FromSeconds(10), ConnectionWait(copy), () => _cancel).Count;
                     if (_cancel) { }
                     else if (held > 0 && Pack.AddConnectionsAfterRun(program, copy, built.Content) is { Count: > 0 } names) built = built with { Tables = [.. built.Tables, .. names] };
                     else lock (Gate) { Lines.Add(held > 0 ? $"The saved model holds {held} steel connections, but they could not be put with the results." : $"{program.Name} ran the steel connection design and its saved model holds no connection, so there is none to show."); if (held > 0) _short.Add("Not read: Steel Connection Design"); }
                 }
-                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); _short.Add("Not read: Steel Connection Design"); } }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The steel connection design could not be read: " + ex.Message); Trace(folder, Lines[^1]); _short.Add("Not read: Steel Connection Design"); } }
             // SAP2000's interaction surfaces of its concrete columns are in the model it saves and nowhere else, as the connections are.
             if (surfaces && !_cancel)
                 try
                 {
                     Say("Saving the run copy to read the columns' interaction surfaces");
-                    var copy = window.Link.Info().File;
+                    var copy = CsiTools.ModelFileOf(window.Link.Info().File, program);
                     var before = File.GetLastWriteTimeUtc(copy);
                     StartNote(copy);
                     window.Link.Save();
                     Pack.AddSurfaces(ProgramFiles.SapInteraction.ReadSaved(copy, before, TimeSpan.FromMinutes(3), () => _cancel), built.Content);
                 }
-                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); }
+                catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException) { lock (Gate) { Lines.Add("The columns' interaction surfaces could not be read: " + ex.Message); Trace(folder, Lines[^1]); } }
             // Every element of a large model's shells, of which a few were checked so far: after all else is read, saved and made, as
             // ETABS did not come back from it for over 10 minutes once, and the tables asked of it next were lost (2027-01-01).
             if (numeric is not null && !_cancel)
@@ -1220,6 +1231,61 @@ public static class EngineRun
             }
             Cuts(Path.Combine(EarlyResults.Folder(folder, copyName), copyName + ScratchProgram.ModelExtension(program)), program, designing, folder);
         }, why => { lock (Gate) Lines.Add(why); }, designing, Put(_made, program, folder));
+    }
+
+    /// <summary>What reads a run's joint and member results into the folder beside its copy, with what the model says of its load cases.</summary>
+    private static NumericResults.Writer Numbers(RunMonitor mon, CsiProgram program, string folder, string copyName, string stamp, IReadOnlyList<string> cases)
+    {
+        var w = new NumericResults.Writer(NumericResults.Folder(folder, copyName), AnalysedStampOf(folder, copyName) ?? stamp, cases, what => mon.Progress("results", what), Path.Combine(folder, "results read trace.txt"));
+        if (YFromFiles()) { w.YModel = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program)); if (_model?.Model is { } analysed) (w.Spectra, w.Histories, w.StepLoads, w.Bends) = (SolvedResults.SpectraOf(analysed), SolvedResults.TimesOf(analysed), SolvedResults.StepLoadsOf(analysed), SolvedResults.BendsOf(analysed)); }
+        return w;
+    }
+
+    /// <summary>
+    /// The steps of a small model's pushovers, histories and load cases of several, made ready beside its run copy and named in the pack ("steps"), so that the
+    /// Engine's forms offer them as they do a large model's: worked out from the program's own result files when they are picked, and set against the program for a
+    /// load case of each kind here. Null, and nothing said, for a model with no such load case.
+    /// </summary>
+    private static NumericResults.Writer? Steps(RunMonitor mon, ICsiLink link, CsiProgram program, string folder, string copyName, string stamp, JsonObject pack)
+    {
+        try
+        {
+            var file = Path.Combine(folder, copyName + ScratchProgram.ModelExtension(program));
+            if (!YFromFiles() || pack["tables"] is not JsonObject read || pack["manifest"] is not JsonObject manifest) return null;
+            var off = EtabsTools.CasesWithoutResults(link);
+            var cases = NumericResults.Shown(link.LoadCases(), _model!.Model.LoadCases.Select(c => c.Name)).Where(c => !off.Contains(c)).ToList();
+            if (cases.Count == 0 || !SolvedResults.Several(file, cases)) return null;
+            var held = read.Select(t => t.Key).Where(n => NumericResults.CallFor(n) is not null).ToList();
+            if (held.Count == 0) return null;
+            Say("Making the steps of the pushovers and histories ready to show");
+            var w = Numbers(mon, program, folder, copyName, stamp, cases);
+            var served = w.Fast(link, held.Select(n => NumericResults.CallFor(n)!));
+            if (served.Count > 0) w.Prove(link, first: false);
+            var said = new List<string>();
+            var ready = w.Finish(link, said);
+            foreach (var line in w.SolvedNotes.Concat(said)) Trace(folder, line);
+            var tables = held.Where(n => ready.Contains(NumericResults.CallFor(n)!)).ToList();
+            // A load case whose rows are every step already, as the model's own table options ask, keeps them as they are.
+            var own = tables.SelectMany(n => WithSteps(read[n] as JsonObject)).ToHashSet(StringComparer.Ordinal);
+            var steps = new JsonObject();
+            foreach (var n in tables)
+                foreach (var (c, s) in NumericResults.StepsIn(NumericResults.Folder(folder, copyName), cases.Where(c => !own.Contains(c)), [n]))
+                    if (!steps.ContainsKey(c)) steps[c] = s!.DeepClone();
+            if (steps.Count == 0) return w;
+            manifest["steps"] = new JsonObject { ["tables"] = new JsonArray(tables.Select(n => (JsonNode)n).ToArray()), ["cases"] = steps };
+            lock (Gate) Lines.Add($"Each step of {string.Join(", ", steps.Select(s => s.Key).Take(6))}{(steps.Count > 6 ? ", ..." : "")} can be picked in the result forms: it is worked out from {program.Name}'s result files when it is shown.");
+            return w;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) Lines.Add("The steps of the pushovers and histories could not be made ready, so their largest and smallest values are shown: " + ex.Message); return null; }
+    }
+
+    /// <summary>The load cases a table of the pack has row by row for each step.</summary>
+    private static IEnumerable<string> WithSteps(JsonObject? t)
+    {
+        if (t?["fields"] is not JsonArray fields || t["rows"] is not JsonArray rows) return [];
+        var f = fields.Select(x => x?.ToString() ?? "").ToList();
+        int type = f.IndexOf("StepType"), of = f.IndexOf("OutputCase");
+        return type < 0 || of < 0 ? [] : rows.OfType<JsonArray>().Where(r => r.Count > Math.Max(type, of) && r[type]?.ToString() is { } s && (s.StartsWith("Step", StringComparison.OrdinalIgnoreCase) || s == "Time")).Select(r => r[of]?.ToString() ?? "").Distinct();
     }
 
     /// <summary>The pier, spandrel, wall and story forces made from the result files beside whatever comes next, and put with the results on the model (Ahmed 2026-12-31).</summary>
@@ -1807,6 +1873,16 @@ public static class EngineRun
         try { File.Delete(LeftFile(copy)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
+
+    /// <summary>Whether a kind of design ran, as run_design answers it: SAP2000's names them "designed", the others' "ran". Its interaction surfaces were never read
+    /// after a Run for that (RS2V at the PC, 2027-01-02).</summary>
+    internal static bool Designed(JsonNode? answer, string kind) => (answer?["ran"] ?? answer?["designed"]) is JsonArray did && did.Any(k => k?.ToString() == kind);
+
+    /// <summary>True for ETABS's box that the steel connection design has no combinations.</summary>
+    internal static bool NoConnectionCombos(string box) => box.Contains("No design load combinations have been selected", StringComparison.OrdinalIgnoreCase) && box.Contains("connection", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>How long the saved model is waited for: by its size, 30 s for a small one and 3 minutes for 30 MB and more.</summary>
+    internal static TimeSpan ConnectionWait(string copy) => TimeSpan.FromSeconds(Math.Min(180, 30 + (File.Exists(copy) ? new FileInfo(copy).Length : 0) / 200_000d));
 
     /// <summary>True when the run copy was saved by someone after the run that left it, false when it is as it was left, null when no run noted it (versions to 0.5.2, or a run cut off).</summary>
     internal static bool? SavedSince(string copy)
