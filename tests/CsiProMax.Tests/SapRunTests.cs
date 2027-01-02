@@ -757,6 +757,41 @@ static class SapRunTests
         }, "solved-sap-pattern"));
         yield return ("sap2000's own run: layered, thick and thin shells warmed, strained and bent by a joint pattern at one corner, in linear and nonlinear cases, are SAP2000's own (RS27, 26.3, 2027-01-01)", () =>
             Each10((folder, model, solved) => Rarer("RS27", folder, solved, ["W1", "W1H", "W2", "W3", "W3A", "W3H", "W3T", "W3TH", "WB", "WM", "WP", "WPT", "WS", "WST"], null, rounded: true), "solved-sap-bent"));
+        yield return ("sap2000's own run: joints on area springs keep what a case with P-delta starts from, where it goes on from one without (RS27's NV, 26.3, 2027-01-02)", () =>
+            Each10((folder, model, solved) =>
+            {
+                Check(solved.Take("JointReact") is null, "the reactions are not worked out"); solved.GiveNonlinearRows(1, 1);
+                var (f, given) = Table(folder, "SpringReact"); int same = 0; var odd = new List<string>();
+                foreach (var g in given.GroupBy(r => r[1]))
+                {
+                    var read = solved.Rows("JointReact", g.Key); string[] elm = read.Texts.First(t => t.Name == "Elm").Values, step = read.Texts.First(t => t.Name == "StepType").Values;
+                    var at = Enumerable.Range(0, read.Rows).ToDictionary(i => elm[i].Trim() + step[i].Trim(), i => i);
+                    for (var c = 3; c < 9; c++)
+                    {
+                        var v = read.Numbers.First(t => t.Name == f[c]).Values;
+                        foreach (var r in g) if (Math.Abs(v[at[r[0] + r[2]]] - Num(r[c])) <= 1e-9 + 1.01 * Half(r[c])) same++; else odd.Add($"{g.Key} {r[0]} {r[2]} {f[c]}: {v[at[r[0] + r[2]]]:R}, SAP2000 gave {r[c]}");
+                    }
+                }
+                Console.WriteLine($"      RS27 reactions: {same:N0} same, {odd.Count} differ");
+                Check(odd.Count == 0 && same > 1_000, $"{odd.Count} differ{Few(odd)}");
+            }, "solved-sap-bent"));
+        yield return ("samples: no model file in them says whose PC it was saved on (Ahmed's repository is public, 2027-01-02)", () =>
+        {
+            foreach (var zip in Directory.GetFiles(Path.Combine(SourceText.Root(), "tests/CsiProMax.Tests/samples"), "*.zip"))
+            {
+                using var all = System.IO.Compression.ZipFile.OpenRead(zip);
+                foreach (var entry in all.Entries.Where(e => Path.GetExtension(e.Name).ToLowerInvariant() is ".sdb" or ".edb" or ".fdb"))
+                {
+                    using var from = entry.Open(); using var whole = new MemoryStream(); from.CopyTo(whole); var b = whole.ToArray();
+                    var at = b.AsSpan().IndexOf(new byte[] { 0x1F, 0x8B, 8, 0, 0, 0, 0, 0 });
+                    if (at < 0) continue;
+                    using var open = new System.IO.Compression.GZipStream(new MemoryStream(b, at, b.Length - at), System.IO.Compression.CompressionMode.Decompress); using var plain = new MemoryStream(); open.CopyTo(plain);
+                    var text = System.Text.Encoding.Latin1.GetString(plain.GetBuffer(), 0, (int)plain.Length);
+                    for (var i = -1; (i = text.IndexOf(@"\Users\", i + 1, StringComparison.OrdinalIgnoreCase)) >= 0;)
+                        Check(text.AsSpan(i + 7).StartsWith("engineer", StringComparison.Ordinal), $"{Path.GetFileName(zip)} {entry.Name} has a user's folder in it: put \"engineer\" in its place, of the same length");
+                }
+            }
+        });
         yield return ("sap2000's own run: pressure on the edges of three-cornered planes, thick shells bent in nonlinear cases, warmed layered shells in time histories and frames that hardly change along their length are SAP2000's own (RS31, 26.3, 2027-01-02)", () =>
             Each10((folder, model, solved) =>
             {
