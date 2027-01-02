@@ -112,6 +112,7 @@ internal sealed class EarlyResults : IDisposable
                             string? still = "there is too little memory or disk for copies of them";
                             if (FinishedFiles.Room(runFolder, now.Values.Sum(f => f.Item1)) && Make(edb, Folder(runFolder, copyName), program, model.Model, stamp, out still, now, _stop.Token) is { } made)
                             {
+                                Copies = true;
                                 ready(Pack(model, program, made, comments, modelStamp, designing: designing)); said = true;
                                 _shown.Set();
                                 var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -151,6 +152,9 @@ internal sealed class EarlyResults : IDisposable
 
     /// <summary>Takes its folder away, once the Run's own results are shown.</summary>
     public void Remove() => Remove(_at);
+
+    /// <summary>Whether its files are copies, which take room on the disk, and not second names of the program's own.</summary>
+    public bool Copies { get; private set; }
 
     /// <summary>The result files of the model, each with its size and time.</summary>
     private static Dictionary<string, (long, DateTime)> Seen(string edb)

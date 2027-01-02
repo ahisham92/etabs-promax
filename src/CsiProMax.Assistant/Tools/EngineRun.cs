@@ -822,6 +822,7 @@ public static class EngineRun
                             }
                             Say($"The joint and member results are shown; proving them against {program.Name}");
                             Cuts(numeric.YModel, program, kinds.Count > 0, folder);
+                            if (early is { Copies: true } copies) _made.Afterwards(() => { copies.Dispose(); copies.Remove(); });
                             numeric.Prove(window.Link, first: true);
                         }
                     }

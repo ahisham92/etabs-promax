@@ -1854,8 +1854,25 @@ function columnRows(t) {
   const made = new Array(t.count), parts = [{from: 0, to: t.count, columns: t.columns, order: null}];
   const row = i => { const p = parts.find(x => i >= x.from && i < x.to); if (!p) return undefined; const k = i - p.from, cell = c => !c ? "" : c.names ? c.names[c.at[k]] : c.one !== undefined ? c.one : figures(c.values[k], c.digits);
     return p.order ? p.order.map(x => x < 0 ? "" : cell(p.columns[x])) : p.columns.map(cell); };
+  // The same rows with their numbers as numbers, not written out first: 3.8 million rows of a large building's modes held the whole window for a minute
+  // (the PC's large Run, 2027-01-02). "written": the columns that are wanted as they are written (a step's number), each said once for the rows it repeats in.
+  const plain = function* (written) {
+    for (const p of parts) {
+      const n = p.columns.length, last = new Array(n), said = new Array(n), of = p.order || p.columns.map((c, i) => i);
+      for (let k = 0; k < p.to - p.from; k++) {
+        const r = new Array(of.length);
+        for (let i = 0; i < of.length; i++) {
+          const c = of[i] < 0 ? null : p.columns[of[i]];
+          if (!c) r[i] = ""; else if (c.names) r[i] = c.names[c.at[k]]; else if (c.one !== undefined) r[i] = c.one;
+          else { const v = c.values[k]; if (!written.includes(i)) r[i] = v; else { if (v !== last[i]) { last[i] = v; said[i] = figures(v, c.digits); } r[i] = said[i]; } }
+        }
+        yield r;
+      }
+    }
+  };
   return new Proxy(made, {
     get(a, n) {
+      if (n === "plain") return plain;
       if (n === "addColumns") return (more, order) => { const from = a.length; a.length = from + more.count; parts.push({from, to: a.length, columns: more.columns, order}); };
       if (typeof n === "string" && a[n] === undefined && n.charCodeAt(0) >= 48 && n.charCodeAt(0) <= 57) return row(+n); // not kept: a whole table of them is what this is there to avoid
       return a[n];
@@ -2233,7 +2250,7 @@ function load(pack, keep, moved) {
   syncUnits();
   $("story").innerHTML = stories.slice().reverse().map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join("");
   $("line").innerHTML = elevLines().map(g => `<option value="${esc(g.dir + g.label)}">${esc(g.label)}</option>`).join("");
-  laterReset(); readCaseSteps(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
+  laterReset(); { const h = $("hint"); if (h && /not proven/i.test(h.textContent)) hmSay(""); } /* said of results that are replaced now (the PC's large Run, 2027-01-02) */ readCaseSteps(); readRunNames(); readRatios(); readDisplacements(); readMarks(); readForces(); readReactions(); readDrifts(); readMesh(); readShells(); derivePushover(); res.rw = null; if (res.comp === rwSoil) rwSoilRead(); if (plotSpec && !P.tables[plotSpec.table]) plotSpec = null; syncResults();
   $("drop").style.display = "none";
   const overWas = [...selO];
   if (!still) {
@@ -3118,7 +3135,7 @@ function readDisplacements(only) {
     // A joint's movement, with its rotations as its turn: the members are drawn bent by them.
     const moved = r => { const d = [parseFloat(r[x]) || 0, parseFloat(r[y]) || 0, parseFloat(r[z]) || 0]; if (turned) d.turn = turn.map(i => parseFloat(r[i]) || 0); return d; };
     if (u >= 0 && c >= 0 && x >= 0 && y >= 0 && z >= 0)
-      for (const r of t.rows) {
+      for (const r of t.rows.plain ? t.rows.plain([sn]) : t.rows) {
         const k0 = caseKey(t, r, c, st, sn); if (had0 && had0.has(k0) && had0.get(k0).has(nm(r))) continue;
         const own = stepped && k0 !== String(r[c]), k = stepped ? String(r[c]) : k0;
         if (st >= 0 && /min/i.test(r[st])) continue;
@@ -3162,7 +3179,7 @@ function readReactions(only) {
     if (u < 0 || c < 0) continue;
     const idx = [["FX", "F1"], ["FY", "F2"], ["FZ", "F3"], ["MX", "M1"], ["MY", "M2"], ["MZ", "M3"]].map(k => col(t.fields, ...k)); // SAP2000: F1..M3
     const nm = jointNamer(t, u);
-    for (const r of t.rows) { if (st >= 0 && /min/i.test(r[st])) continue; const k = caseKey(t, r, c, st, sn); let m = reacts.get(k); if (!m) reacts.set(k, m = new Map()); m.set(nm(r), idx.map(i => i >= 0 ? parseFloat(r[i]) || 0 : 0)); }
+    for (const r of t.rows.plain ? t.rows.plain([sn]) : t.rows) { if (st >= 0 && /min/i.test(r[st])) continue; const k = caseKey(t, r, c, st, sn); let m = reacts.get(k); if (!m) reacts.set(k, m = new Map()); m.set(nm(r), idx.map(i => i >= 0 ? parseFloat(r[i]) || 0 : 0)); }
   }
 }
 function readDrifts() {
@@ -3301,7 +3318,8 @@ function laterAsk(names, c, then, quiet) {
       if (res.case === x && count > 0) res.case = x + " \u00B7 Mode 1"; // the modal case has no shape of its own: its first mode is shown
       for (const n of names) if (got[n]) {
         const f = got[n].fields.map(norm), st = f.indexOf("steptype"), sn = f.findIndex(q => q === "stepnum" || q === "stepnumber");
-        if (st >= 0 && sn >= 0) new Set(got[n].rows.map(r => /mode/i.test(r[st]) ? parseInt(r[sn], 10) : 0)).forEach(m => { if (m) mark(n, x + " \u00B7 Mode " + m); });
+        const seen = new Set(); if (st >= 0 && sn >= 0) for (const r of got[n].rows.plain ? got[n].rows.plain([sn]) : got[n].rows) if (/mode/i.test(r[st])) seen.add(r[sn]);
+        new Set([...seen].map(m => parseInt(m, 10))).forEach(m => { if (m) mark(n, x + " \u00B7 Mode " + m); });
       }
     }
     // So is each step of a wind of several directions: read when it is picked (2026-12-31).
