@@ -84,6 +84,30 @@ static class SteppedResultsTests
             foreach (var t in Calls) try { Console.WriteLine("      " + Compare(tables, t, solved)); } catch (Exception e) { wrong.Add(e.Message); }
             Check(wrong.Count == 0, string.Join("\n      ", wrong));
         }));
+        yield return ("mesh tables: ETABS's list of the joints of its mesh is made from the Run's own files, row by row (fault F105, 2027-01-02)", () => Each((edb, tables, model, solved) =>
+        {
+            TableData? T(string n) => File.Exists(Path.Combine(tables, n + ".txt")) && File.ReadAllLines(Path.Combine(tables, n + ".txt")).Select(l => l.Split('\t')).ToList() is var l ? new TableData(l[0], [.. l.Skip(1)]) : null;
+            if (T(MeshTables.Joints) is not { } theirs || T("Area Assignments - Summary") is not { } areas || T("Frame Assignments - Summary") is not { } frames) return;
+            // the centres of mass get new names in every run, and this table is of another: they are found by their place
+            var m = solved.Members;
+            string Place(double x, double y, double z) => FormattableString.Invariant($"{Math.Round(x, 2) + 0.0:F2} {Math.Round(y, 2) + 0.0:F2} {Math.Round(z, 2) + 0.0:F2}");
+            string Own(int j) => Place(m.Xyz[3 * j] * solved.LengthScale, m.Xyz[3 * j + 1] * solved.LengthScale, m.Xyz[3 * j + 2] * solved.LengthScale);
+            string At(string[] r) => Place(Number(r[5]), Number(r[6]), Number(r[7]));
+            var same = theirs.Rows.Select(r => r[1] + " " + At(r)).ToHashSet(); var ours0 = m.JointNames.Select((n, j) => n.Trim() + " " + Own(j)).ToHashSet();
+            var free = Enumerable.Range(0, m.JointNames.Count).Where(j => !same.Contains(m.JointNames[j].Trim() + " " + Own(j))).GroupBy(Own).ToDictionary(g => g.Key, g => new Queue<string>(g.Select(j => m.JointNames[j].Trim())));
+            foreach (var r in theirs.Rows.Where(r => !ours0.Contains(r[1] + " " + At(r))).ToList()) if (free.TryGetValue(At(r), out var names) && names.Count > 0) { var to = names.Dequeue(); if (r[4] == r[1]) r[4] = to; r[1] = to; }
+            Check(free.Values.All(q => q.Count == 0), "no place in the table: " + string.Join("; ", free.Where(q => q.Value.Count > 0).Select(q => q.Key + " " + string.Join(",", q.Value))));
+            var own = new TableData(["Story", "Label", "UniqueName"], [.. theirs.Rows.Where(r => r[2] == "Joint").Select(r => new[] { r[0], r[3], r[1] })]);
+            var levels = theirs.Rows.Where(r => r[2] == "Joint").GroupBy(r => r[0]).Select(g => (g.Key, g.Max(r => Number(r[7])))).ToList();
+            var made = solved.Mesh(levels, areas, frames, own, model.Info().Length, out var why) ?? throw new Exception(why);
+            var ours = made[MeshTables.Joints];
+            Check(ours.Fields.SequenceEqual(theirs.Fields), string.Join(",", ours.Fields));
+            var off = ours.Rows.Select(r => string.Join(" ", r)).Except(theirs.Rows.Select(r => string.Join(" ", r))).ToList();
+            var left = theirs.Rows.Select(r => string.Join(" ", r)).Except(ours.Rows.Select(r => string.Join(" ", r))).ToList();
+            Check(off.Count == 0 && left.Count == 0 && ours.Rows.Count == theirs.Rows.Count, $"{off.Count} of {ours.Rows.Count} rows are not ETABS's: {string.Join("; ", off.Take(5))}; not made: {string.Join("; ", left.Take(5))}");
+            Check(made[MeshTables.Areas].Rows.Count == solved.Members.Shells.Count && made[MeshTables.Frames].Rows.Count == solved.Members.Frames.Count + solved.Members.Ties.Count, "an element without a row");
+        }));
+
         yield return ("stepped load cases: base reactions, piers, walls, stories and drifts of every step are the program's own (CPM_STEPS)", () => Each((edb, tables, model, solved) =>
         {
             var steps = new Dictionary<string, List<string[]>>();

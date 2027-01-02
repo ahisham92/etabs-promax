@@ -437,6 +437,9 @@ public static class PropertyTools
         return s;
     }
 
+    static bool HasHinge(StructuralModel m, string label, string story) => PropertyDefs.HingesOf(m, label, story).Count > 0
+        || m.LineOn(label, story)?.Tables?.Any(t => t.Value.Count > 0 && t.Key.StartsWith("Frame Hinge Assigns ", StringComparison.OrdinalIgnoreCase) && !t.Key.Contains("Overwrites", StringComparison.OrdinalIgnoreCase)) == true;
+
     private static JsonNode AssignFrames(JsonElement a, ICsiLink e)
     {
         var link = Offline(e);
@@ -463,6 +466,14 @@ public static class PropertyTools
         if (hingeLines is not null && m0.Target == "sap2000" && hingeLines.Any(x => x.TrimStart().StartsWith("AUTOHINGETYPE", StringComparison.OrdinalIgnoreCase)))
             throw new ToolInputException("SAP2000 26.3 has no FEMA 356 auto hinge (Assign > Frame > Hinges offers ASCE 41-17, ASCE 41-13 and Idealized Flexural), so these lines are not its own: give 'hinges' (M3 on a concrete beam is saved as ASCE 41-17's), its own hinge table in 'tables', or a user defined hinge (HINGEPROP).");
         var tables = AssignRows(a);
+        // A composite beam's or column's and a joist's overwrites are kept in the design the frame has: one designed another way was refused
+        // at the save, with no word of what to do (the form test, 2027-01-02).
+        if (m0.Target == ProgramOptions.Etabs)
+            foreach (var (words, design) in new[] { ("Composite Beam Design Overwrites - ", "Composite Beam Design"), ("Composite Column Design Overwrites - ", "Composite Column Design"), ("Steel Joist Design Overwrites - ", "Steel Joist Design") })
+                if (tables?.Any(t => t.Value.Count > 0 && t.Key.StartsWith(words, StringComparison.OrdinalIgnoreCase)) == true)
+                    foreach (var (label, story) in objects)
+                        if (m0.LineOn(label, story) is { } line && (DesignChoices.ProcedureOf(line) ?? (ObjectIds(m0).GetValueOrDefault(new(EdbObjectIds.Kind.Frame, label, story))?.Guid is { Length: > 0 } guid ? EdbModel.WorkedOut(guid, line.Section)?.Procedure : null)) is { } has && has != design)
+                            throw new ToolInputException($"{label} at {story} has {has}, so {design} has no overwrites for it: give it that design first in Design > Overwrite Frame Design Procedure.");
         var unique = UniqueName(a, m0, objects, EdbObjectIds.Kind.Frame);
         Dictionary<string, double>? fixity = Has(a, "partial_fixity") ? Values(a, "partial_fixity", true).ToDictionary(kv => kv.Key.Trim().ToUpperInvariant(), kv => kv.Value, StringComparer.Ordinal) : null;
         var reverse = a.Text("reverse", "").Trim().ToLowerInvariant();
@@ -483,6 +494,11 @@ public static class PropertyTools
         if (m0.Target != ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals(AssignTables.Nonprismatic, StringComparison.OrdinalIgnoreCase)) == true
             && objects.FirstOrDefault(o => m0.FrameSections.Find(s => s.Name == m0.LineOn(o.Item1, o.Item2)?.Section)?.Shape != "Nonprismatic") is { Item1: { } plain })
             throw new ToolInputException($"{plain} has no nonprismatic section: nonprismatic parameters are for frames of a nonprismatic section. Assign one first.");
+        // Hinge overwrites are about a frame's hinges: on a frame without one they were refused only at the save (form test, 2027-01-02).
+        if (m0.Target == ProgramOptions.Sap2000 && tables?.Any(t => t.Value.Count > 0 && t.Key.Equals("Frame Hinge Assigns 09 - Hinge Overwrites", StringComparison.OrdinalIgnoreCase)) == true && hinges is not { Count: > 0 } && hingeLines is not { Count: > 0 }
+            && !tables.Any(t => t.Value.Count > 0 && t.Key.StartsWith("Frame Hinge Assigns 0", StringComparison.OrdinalIgnoreCase) && !t.Key.Contains("Overwrites", StringComparison.OrdinalIgnoreCase))
+            && objects.FirstOrDefault(o => !HasHinge(m0, o.Item1, o.Item2)) is { Item1: { } bare } none)
+            throw new ToolInputException($"{bare}@{none.Item2} has no hinge: hinge overwrites are for frames with hinges. Assign its hinges first (Assign > Frame > Hinges).");
         // The programs keep this ratio for columns only, so on a beam or brace it was refused at the save (Model-A's B1, 2026-12-24).
         if (m0.Target != ProgramOptions.Sap2000 && tables?.FirstOrDefault(t => t.Key.Equals("Frame Assignments - Rebar Ratio For Creep Analysis", StringComparison.OrdinalIgnoreCase)).Value is [var creep]
             && (creep.GetValueOrDefault("RebarOpt") ?? "").StartsWith("User", StringComparison.OrdinalIgnoreCase) && objects.FirstOrDefault(o => m0.Line(o.Item1)?.Kind != LineKind.Column) is { Item1: { } other })
@@ -607,7 +623,7 @@ public static class PropertyTools
                     var words = ModelEdit.AreaAssignDefaults(AreaKind.Null);
                     for (var k = 0; k < words.Count; k += 2) if (PropertyDefs.Value(x.Extra, words[k]) is null) PropertyDefs.Put(x.Extra, words[k], words[k + 1]);
                 }
-                if (tables is not null) AssignTables.Set(x, tables);
+                if (tables is not null) { AssignTables.Set(x, tables); if (m.Target is "" or "etabs" or "safe") SurfaceLoads.Take(m, x, tables.Keys); }
                 if (unique is not null) x.UniqueName = unique;
             }
             return (JsonNode)new JsonObject { ["assigned"] = objects.Count };
@@ -874,6 +890,8 @@ public static class PropertyTools
         var ksSi = layer1.Length > 1 && double.TryParse(layer1[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var k1) ? k1 : 18000;
         var ks = a.TryGetProperty("ks", out _) ? a.Number("ks") : ksSi / fk * lm * lm * lm;
         var material = a.Text("material", prop.GetValueOrDefault("Material") ?? "4000Psi");
+        // A model without SAP2000's 4000Psi (an older file, one in metric units): its own first concrete, as a footing can't be saved without its material (2027-01-02). // SAP2000 itself
+        if (a.Text("material").Length == 0 && name.Length == 0 && !link.Model.Materials.Exists(x => x.Name.Equals(material, StringComparison.OrdinalIgnoreCase)) && link.Model.Materials.Find(x => x.IsConcrete) is { } concrete) material = concrete.Name;
         return Core(() => link.Edit(m =>
         {
             var (now, said) = kind == "strip"
@@ -1307,6 +1325,13 @@ public static class PropertyTools
         return new(words.Select(w => KeyValuePair.Create(w.Key, (JsonNode?)w.Value)));
     }
 
+    // The rows an area's loads make, beside those of its assignments.
+    private static JsonNode WithLoads(Dictionary<string, List<Dictionary<string, string>>> loads, JsonNode tables)
+    {
+        foreach (var (table, rows) in loads) tables[table] = JsonSerializer.SerializeToNode(rows);
+        return tables;
+    }
+
     private static JsonNode TablesOf(Assign a) => JsonSerializer.SerializeToNode(AssignTables.Shown(a)) ?? new JsonObject();
 
     private static JsonObject Numbers_(Dictionary<string, double> d) => new(d.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
@@ -1507,7 +1532,7 @@ public static class PropertyTools
                         ["diaphragm"] = ar.Diaphragm ?? "", ["opening"] = PropertyDefs.Value(ar.Extra, "OPENING") is { } op && op.Trim('"').Equals("Yes", StringComparison.OrdinalIgnoreCase),
                         ["angle"] = Num(PropertyDefs.Value(ar.Extra, "ANG")), ["mesh"] = PropertyDefs.Value(ar.Extra, "OBJMESHTYPE")?.Trim('"') ?? "",
                         ["pier"] = PropertyDefs.Value(ar.Extra, "PIER")?.Trim('"') ?? "", ["spandrel"] = PropertyDefs.Value(ar.Extra, "SPANDREL")?.Trim('"') ?? "", ["groups"] = GroupsOf(m, "AREA", label, story),
-                        ["tables"] = TablesOf(ar),
+                        ["tables"] = m.Target is "" or "etabs" or "safe" ? WithLoads(SurfaceLoads.Rows(m, ar), TablesOf(ar)) : TablesOf(ar),
                     }, EdbObjectIds.Kind.Shell, label, story, ar));
                 else if (kind is "" or "joint" && m.PointOn(label, story) is { } p)
                     list.Add(With(new JsonObject { ["object"] = x, ["kind"] = "joint", ["restraint"] = p.Restraint ?? "", ["spring"] = PropertyDefs.Value(p.Extra, "SPRINGPROP") ?? "", ["diaphragm"] = p.Diaphragm ?? "", ["groups"] = GroupsOf(m, "POINT", label, story), ["tables"] = TablesOf(p) }, EdbObjectIds.Kind.Joint, label, story, p));

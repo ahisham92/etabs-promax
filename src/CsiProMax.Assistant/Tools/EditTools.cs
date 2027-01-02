@@ -517,7 +517,9 @@ public static class EditTools
             {
                 var made = SapTemplates.AddTo(m, form);
                 SapFoundations.Take(m, made.Model);
-                return (JsonNode)new JsonObject { ["joints"] = made.Joints, ["frames"] = made.Frames, ["areas"] = made.Areas, ["coordinate_system"] = made.System };
+                var said = new JsonObject { ["joints"] = made.Joints, ["frames"] = made.Frames, ["areas"] = made.Areas, ["coordinate_system"] = made.System };
+                if (kind == SapPipesPlates.Kind && SapPipesPlates.NotProven(form) is { } note) said["note"] = note;
+                return (JsonNode)said;
             }));
         }
         return Core(() => link.Edit(m =>

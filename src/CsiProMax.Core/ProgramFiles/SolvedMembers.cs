@@ -169,6 +169,8 @@ public sealed class SolvedMembers
     /// <summary>The frame elements of the model's own frames (the ties ETABS makes along mesh edges are left out), with their place in the file.</summary>
     public List<(int Index, Frame Frame)> Frames { get; } = [];
     public List<Shell> Shells { get; } = [];
+    /// <summary>The frame elements that are no frame of the model, by their place in the file: the ties ETABS makes along mesh edges, "@LC-45-3-1" for the third edge of shell element 45.</summary>
+    public List<(int Index, string Name, int I, int J)> Ties { get; } = [];
     /// <summary>
     /// Whether a frame ends at each joint: one of the model's own, or one of the ties ETABS makes along mesh edges, which
     /// hold a wall's corner as well (Ahmed's large model, 2026-12-23: 4,741 wall elements differed until they counted).
@@ -472,7 +474,8 @@ public sealed class SolvedMembers
         for (var k = 0; k < frames.Count; k++)
         {
             if (ReadFrame(b, frames[k].At, frames[k].Size) is { } f) { Frames.Add((k, f)); Framed[f.I] = true; Framed[f.J] = true; continue; }
-            var (_, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
+            var (tie, q) = Str(b, frames[k].At + 16); // a tie: its two joints, as ReadFrame has them
+            if (I32(b, q + 9) == 2 && I32(b, q + 13) is var i1 && I32(b, q + 17) is var j1 && i1 > 0 && j1 > 0 && i1 <= Framed.Length && j1 <= Framed.Length) Ties.Add((k, tie.Trim(), i1 - 1, j1 - 1));
             if (I32(b, q + 9) == 2) foreach (var j in (ReadOnlySpan<int>)[I32(b, q + 13) - 1, I32(b, q + 17) - 1]) if (j >= 0 && j < Framed.Length) Framed[j] = true;
         }
         // a link ends at a corner as a frame does: those that tie a released edge to its joints get ETABS's tie too (XR0WB to XR8WB and XS0WB to XS4WB of RX7L, ETABS 23.2, 2027-01-01)

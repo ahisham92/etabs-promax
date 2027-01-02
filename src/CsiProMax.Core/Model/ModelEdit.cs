@@ -231,6 +231,9 @@ public static class ModelEdit
         if (corners.Count < 3) throw new ArgumentException("A slab needs at least 3 corners.");
         m.RequireStory(story, 0);
         var names = corners.Select(c => m.PointAt(c.X, c.Y).Name).ToList();
+        // A corner given again right after itself is one corner; what is then no more than a line is said here, not at the save (a line extruded by 0, full test of 0.5.3, 2027-01-02).
+        names = names.Where((n, i) => n != names[(i + names.Count - 1) % names.Count]).ToList();
+        if (names.Distinct().Count() < 3) throw new ArgumentException("The corners lie on one line or at one place, so the area has no size. Give it a distance.");
         return m.AssignArea(AreaKind.Floor, names, names.Select(_ => 0).ToList(), "F", story, section, diaphragm);
     }
 
@@ -344,6 +347,16 @@ public static class ModelEdit
         var names = corners.Select((c, k) => m.PointAt(c.X, c.Y, places[k].Below).Name).ToList();
         return m.AssignArea(kind, names, levels.Select(l => top - l).ToList(), kind == AreaKind.Wall ? "W" : "F", m.Stories[top].Name,
             kind == AreaKind.Wall && upright && wallSection is { Length: > 0 } ? wallSection : section, null);
+    }
+
+    /// <summary>The object a new area on a story is drawn with: the one of the same plan that stands on other stories, whose label the programs
+    /// give it too, or a new one. With a label of its own the save was refused ("label F41 on floor bay F24": a slab divided or meshed on
+    /// two stories, the sweep of every menu line, 2027-01-02).</summary>
+    internal static AreaObject AreaShape(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string story, string prefix, string not = "")
+    {
+        var like = m.Areas.Find(a => a.Label != not && a.Kind == kind && a.PointNames.SequenceEqual(names) && a.StoriesBelow.SequenceEqual(below) && m.AreaOn(a.Label, story) is null);
+        if (like is null) m.Areas.Add(like = new AreaObject { Label = NextName(m.Areas.Select(a => a.Label).Append(not), prefix), Kind = kind, PointNames = names, StoriesBelow = below });
+        return like;
     }
 
     private static AreaAssign AssignArea(this StructuralModel m, AreaKind kind, List<string> names, List<int> below, string prefix, string story, string section, string? diaphragm)

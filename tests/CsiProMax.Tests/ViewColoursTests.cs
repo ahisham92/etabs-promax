@@ -269,6 +269,29 @@ static class ViewColoursTests
                 + "console.log(p.length, w.length, p.every((x, i) => x.every((v, k) => typeof v === 'number' ? Math.abs(v - parseFloat(w[i][k])) <= 1e-5 * Math.abs(v) : v === w[i][k])), p[2][2], p[0][3]);";
             if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "5 5 true 0.3 1234.5678", "rows: " + said);
         });
+        yield return ("views: the cases of a large result and the rows of one of them are found without writing out the others (Show Tables and the shell stresses of the large building, F122 and F123, 2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("function figures(", StringComparison.Ordinal); var b = html.IndexOf("\nfunction engineSelected(", a, StringComparison.Ordinal);
+            Check(a >= 0 && b > a, "viewer.html lost the rows of a large table");
+            // Two cases of four rows: joint, case, step number, value; the second came with its columns in another order and without a step.
+            var js = html[a..b] + "\nlet wrote = 0; const f0 = figures; figures = (v, d) => { wrote++; return f0(v, d); };"
+                + "const r = columnRows({count: 4, columns: [{names: ['a', 'b'], at: [0, 1, 0, 1]}, {one: 'Mode'}, {values: [1, 1, 2, 2], digits: 6}, {values: [1.5, 2.5, 3.5, 4.5], digits: 6}]});"
+                + "r.addColumns({count: 2, columns: [{values: [7, 8], digits: 6}, {names: ['a', 'b'], at: [0, 1]}, {one: 'Dead'}]}, [1, 2, -1, 0]);"
+                + "const cases = [...r.changes([1, 2])].map(x => x[1] + x[2]), later = [...r.changes([1, 2], 4)].map(x => x[1] + x[2]), few = wrote;"
+                + "const rows = k => [...r.where([1, 2, -1], x => x[1] + x[2] === k, [0, 3])].map(x => x[0] + x[3]).join('/');"
+                + "console.log(cases.join(), later.join(), few, rows('Mode2'), rows('Dead'), rows('Live') === '');";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "Mode1,Mode2,Dead Dead 2 a3.5/b4.5 a7/b8 true", "rows: " + said);
+            foreach (var part in new[] { "for (const r of rowsWhere(t, [c, st, sn], r => design ||", "for (const r of rowsWhere(t1, [c, st, sn]", "for (const r of t.rows.changes([c, st, sn])) out.add(", "head = t.rows.slice(0, 300);" }) Check(html.Contains(part), "viewer.html lost " + part);
+        });
+        yield return ("views: the numbers under Story Response Plots are never the same twice (F124, 2027-01-02)", () =>
+        {
+            var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var a = html.IndexOf("    const e = Math.max(...ticks.map(Math.abs)), p10 =", StringComparison.Ordinal); var b = html.IndexOf('\n', Math.Max(a, 0));
+            Check(a >= 0 && b > a, "viewer.html lost the numbers of a story plot");
+            var js = "const say = ticks => {" + html[a..b] + " return ticks.map(v => (v / sc).toFixed(2)).join() + (sc !== 1 ? 'E' + pw : ''); };\nconsole.log([[0, 0.002, 0.004, 0.006], [0, 0.5, 1], [0, 20000], [0, 0.00002]].map(say).join(' '));";
+            if (SpectrumFormCurveTests.Node(js) is { } said) Check(said.Trim() == "0.00,2.00,4.00,6.00E-3 0.00,0.50,1.00 0.00,2.00E4 0.00,2.00E-5", "numbers: " + said);
+        });
         yield return ("views: SAP2000's contour scale goes by a half from 3 on: 45 for -453.013 to 133.836, and the steps of its other pictures", () =>
         {
             var html = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");

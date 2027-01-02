@@ -67,8 +67,8 @@ static class ToolProgramsTests
                 var hidden = EngineCases.Read(p).Select(c => c.Name.Split(' ')[0]).Where(t => !ToolPrograms.Has(p, t)).Distinct().ToList();
                 Check(hidden.Count == 0, $"{p}: cases of hidden tools: {string.Join(", ", hidden)}");
             }
-            // SAFE has no curved objects or ETABS's own Draw items; SAP2000 keeps its curved frames.
-            Check(!ToolPrograms.Has(ProgramOptions.Safe, "set_curve") && ToolPrograms.Has(ProgramOptions.Sap2000, "set_curve") && !ToolPrograms.Has(ProgramOptions.Safe, "etabs_objects") && !ToolPrograms.Has(ProgramOptions.Sap2000, "etabs_objects"), "set_curve / etabs_objects");
+            // SAFE has ETABS's curved objects (2027-01-02) and none of its own Draw items; SAP2000 keeps its curved frames.
+            Check(ToolPrograms.Has(ProgramOptions.Safe, "set_curve") && ToolPrograms.Has(ProgramOptions.Sap2000, "set_curve") && !ToolPrograms.Has(ProgramOptions.Safe, "etabs_objects") && !ToolPrograms.Has(ProgramOptions.Sap2000, "etabs_objects"), "set_curve / etabs_objects");
         });
 
         yield return ("tool programs: the chat's list follows the open model's program, and a call that changes it asks the chat to list again", () =>

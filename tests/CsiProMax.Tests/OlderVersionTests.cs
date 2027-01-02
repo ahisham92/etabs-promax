@@ -52,6 +52,40 @@ static class OlderVersionTests
             Check(Written(SapOlderRecords.Down(Pattern(1), layouts, 2622)).Length == Written(SapOlderRecords.Down(Pattern(0), layouts, 2001)).Length + 1, "a joint pattern of 26.3");
             Check(Refused(() => SapOlderRecords.Down(Pattern(1), layouts, 2001), "has no place for"), "a setting 20.1 has no place for is named");
         });
+        // Hinges in the files of 20.1 to 25.0 (Ahmed's PC, a 20.1 file's six hinges, 2027-01-02): an older file's hinge comes back byte for byte, and a new one goes in as a hinge of that version.
+        yield return ("hinges go into a file of SAP2000 20.1 as it keeps them, and come out as they were (2027-01-02)", () =>
+        {
+            var layouts = RecordLayouts.Shipped("SAP2000");
+            byte[] Mark(string name, int format) => [1, (byte)name.Length, .. Encoding.ASCII.GetBytes(name), .. BitConverter.GetBytes(format)];
+            byte[] I(params int[] n) => [.. n.SelectMany(BitConverter.GetBytes)];
+            // the kind, the yield marks, a curve with its eight lists (empty or of two), and whose hinge it is
+            byte[] Curve(bool filled) => [.. Mark("S_HingeCurveData", 1), 0, .. Mark("S_HingeSSCurve", 1), .. new[] { 8, 8, 8, 4, 8, 8, 8, 8 }.SelectMany(s => filled ? (byte[])[1, .. I(2), .. new byte[2 * s]] : [0])];
+            byte[] Old(bool filled, int own, int frame) => [.. Mark("S_HingeProp", 2), 2, .. "H1"u8, .. I(6, 2), .. Mark("S_HingeNLProp", 2), .. I(9, 1), 1, 0, .. new byte[60], .. Curve(filled), .. new byte[28], .. I(0, own, own, frame), 0, 1];
+            byte[] New(bool filled, int own, int frame) => [.. Mark("S_HingeProp", 3), 2, .. "H1"u8, .. I(6, 2), .. Mark("S_HingeNLProp", 3), .. I(9, 1), 0, 0, 1, 0, .. new byte[60], .. Curve(filled), .. new byte[32], .. I(0, own, own + 1, frame, 1), 1, 0, 1];
+            foreach (var filled in new[] { false, true })
+                foreach (var own in new[] { 0, 1 })
+                {
+                    var (old, made) = (Old(filled, own, own * 7), New(filled, own, own * 7));
+                    var read = new RecordReader(old, RecordLayouts.Parse("Section@1: o", File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Core", "Seeds", "layouts-sap2000.txt"))), 2001).ReadSection(1, 0, old.Length);
+                    var up = SapOlderRecords.Up(read.Items![0], layouts, 2001);
+                    Check(up.Format == 3 && up.Items![1].Bytes.Length == made.Length - (2 + 11 + 4 + 3), $"read as the newest's: {up.Items![1].Bytes.Length} of {made.Length}");
+                    Check(up.Items![1].Bytes.SequenceEqual(made[20..]), "the newest's bytes");
+                    Check(Written(SapOlderRecords.Down(up, layouts, 2001)).SequenceEqual(old), "back as it was");
+                }
+            // Up to 25.1.0 an object has 4 end settings, and a solid's table a row for each and one more; a real 20.1 solid's record ends with a 1 and its place.
+            Value Solid() => layouts.ReadRecord(Convert.FromHexString(SdbEdits.SolidRecordS02), SdbEdits.ProvenVersion);
+            var solids = SapOlderRecords.Down(new Value { Kind = RecordLayouts.Kind.List, Items = [Solid(), Solid()] }, layouts, 2001);
+            var second = Written(solids.Items![1]);
+            Check(second.AsSpan().EndsWith((byte[])[1, .. I(4), 1, 1, 1, 1, 1, .. I(5), .. I(6), .. new byte[120 + 83], .. I(1), .. I(2)]), "a new solid in a 20.1 file");
+            Check(Written(SapOlderRecords.Down(Solid(), layouts, 2511)).AsSpan().IndexOf((byte[])[.. I(11), .. I(6)]) > 0, "today's table from 25.1.1 on");
+            var link = layouts.ReadRecord(Convert.FromHexString(SdbEdits.LinkRecordP19a), SdbEdits.ProvenVersion);
+            var older = SapOlderRecords.Down(link, layouts, 2001);
+            Check(older.Items![10].Items!.Count == 4 && SdbEdits.IsPlainLink(older), "a 20.1 link is read as a link");
+            // SAP2000 26.3 stops at a hinge's results without their last three numbers.
+            Value Nothing() => new() { Kind = RecordLayouts.Kind.List };
+            var results = new Value { Kind = RecordLayouts.Kind.Record, Class = "S_FrameHingeResult", Format = 3, Items = [Nothing(), Nothing(), Nothing(), Nothing(), new() { Kind = RecordLayouts.Kind.Raw, Bytes = new byte[28] }] };
+            Check(Written(SapOlderRecords.Down(results, layouts, 2001)).SequenceEqual((byte[])[.. Mark("S_FrameHingeResult", 2), .. new byte[32], 1, .. I(3), .. new byte[24]]), "a new hinge's results");
+        });
         // Areas 1 and 4 deleted took the bar sizes of 1 and 4 square inches with them, as both have a column "Area" (a CSI example with joints by radius and angle, 2027-01-02).
         yield return ("a bar size's or a section's Area is a size, not SAP2000's area of that number (2027-01-02)", () =>
         {

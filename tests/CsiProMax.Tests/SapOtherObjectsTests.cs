@@ -583,7 +583,8 @@ static class SapOtherObjectsTests
 
             // Radial: a quarter turn in 3 steps about Z through the area's first corner; then Delete Source.
             var before = Physical.Areas(link.Model).Count();
-            Run(link, "extrude_areas_to_solids", new { areas = new[] { name }, mode = "radial", axis = "Z", cx = c[0].X - 10, cy = c[0].Y, cz = 0.0, angle = 30.0, number = 3, total_rise = 0.0, delete_source = true });
+            // A floor turned about Z needs a rise: without one its solids have no volume and are refused in the form (2027-01-02).
+            Run(link, "extrude_areas_to_solids", new { areas = new[] { name }, mode = "radial", axis = "Z", cx = c[0].X - 10, cy = c[0].Y, cz = 0.0, angle = 30.0, number = 3, total_rise = 3.0, delete_source = true });
             var turned = SapOtherObjects.List(link.Model).Where(o => o.Kind == "solid").Skip(2).ToList();
             Check(turned.Count == 3, "three radial solids");
             var lastSolid = turned[2].Points;

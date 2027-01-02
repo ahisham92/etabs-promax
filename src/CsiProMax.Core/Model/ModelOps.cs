@@ -1079,8 +1079,9 @@ public static partial class ModelOps
         foreach (var ol in outlines)
         {
             var names = ol.Select(p => m.PointAt(p.X, p.Y, Below(p.X, p.Y)).Name).ToList();
-            var na = new AreaObject { Label = ModelEdit.NextName(m.Areas.Select(a => a.Label), Prefix(first.Label, "F")), Kind = first.Kind, PointNames = names, StoriesBelow = names.Select(_ => 0).ToList(), Extra = [.. first.Extra] };
-            m.Areas.Add(na);
+            var had = m.Areas.Count;
+            var na = m.AreaShape(first.Kind, names, [.. names.Select(_ => 0)], story, Prefix(first.Label, "F"));
+            if (m.Areas.Count > had) na.Extra = [.. first.Extra];
             var g = Clone(assign); g.Label = na.Label; m.AreaAssigns.Add(g);
             foreach (var l in loads) { var c = Clone(l); c.Object = na.Label; m.AreaLoads.Add(c); }
             made.Add(new Obj(false, na.Label, story));

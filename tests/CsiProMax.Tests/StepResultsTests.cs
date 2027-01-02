@@ -207,7 +207,7 @@ static class StepResultsTests
 
         yield return ("envelopes: Min and Absolute Max are the program's own rows, by station, and Absolute Max keeps the sign", () => Same("""
             const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
-            """ + "\n" + Columns(html) + Cut(html, "const envWords = [", "// Makes the shown part") + """
+            """ + "\n" + Columns(html) + Line(html, "function rowsWhere(") + Cut(html, "const envWords = [", "// Makes the shown part") + """
             const t = {name: "Element Forces - Beams", fields: "UniqueName|OutputCase|CaseType|StepType|StepNumber|Station|P|M3".split("|"), rows: ["1|ENV|C|Max||0|5|10", "1|ENV|C|Max||3|1|4", "1|ENV|C|Min||0|-2|-30", "1|ENV|C|Min||3|-1|2", "1|Dead|L|||0|7|7"].map(r => r.split("|"))};
             const P = {tables: {}}, show = k => envRows(t, k).rows.map(r => r.join("|")).join(";");
             console.log([[...envCases(t)].join(), show("ENV · Min"), show("ENV · Absolute Max"), envOf("ENV · Absolute Max").base, envOf("Modal · Mode 2").part].join("\n"));
