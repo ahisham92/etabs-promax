@@ -116,10 +116,10 @@ public static class PackTables
         System.Text.RegularExpressions.Regex.IsMatch(ResultTools.Norm(name), "^(joint|point|frame|line|beam|shell|area|slab|wall|surface|floor|tendon)loads?");
 
     /// <summary>
-    /// The tables ETABS needs minutes for on a large building: the mesh's, the punching's and the piers' design forces (65 to 466 s each, fault F105,
+    /// The tables ETABS needs minutes for on a large building: the mesh's, the joints' masses, the punching's and the piers' design forces (65 to 466 s each, fault F105,
     /// 2027-01-02). They are read after every other, the preferences and overwrites too: what is asked for while ETABS is busy comes back empty.
     /// </summary>
-    public static bool Slow(string name) => ResultTools.Norm(name) is var n && (IsMeshTable(n) || n.Contains("punchingsheardata", StringComparison.Ordinal) || n.StartsWith("designforcespier", StringComparison.Ordinal) || n.StartsWith("designforcesspandrel", StringComparison.Ordinal));
+    public static bool Slow(string name) => ResultTools.Norm(name) is var n && (IsMeshTable(n) || n.Contains("punchingsheardata", StringComparison.Ordinal) || n == "assembledjointmasses" || n.StartsWith("designforcespier", StringComparison.Ordinal) || n.StartsWith("designforcesspandrel", StringComparison.Ordinal));
 
     /// <summary>
     /// The tables to take beyond <paramref name="already"/>, in the order they are read: results first (smaller kinds

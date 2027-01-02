@@ -826,6 +826,7 @@ public static class EngineRun
             }
             var (connections, surfaces, columnsToo, lists) = (false, false, false, false);
             DateTime? designFrom = null; // a run copy saved after this has the design in it
+            var slabs = !mustAnalyse; // whether the program may hold a slab design: this Run's, or an earlier one on the analysis it kept
             var savedCopy = ""; // the run copy as it was saved for the connections, with every result in it
             if (kinds.Count > 0)
             {
@@ -861,6 +862,7 @@ public static class EngineRun
                 {
                     // A kind that did not run is said, here and in the Run Report: an empty design table alone does not tell why.
                     connections = Designed(designed, "connection");
+                    slabs |= Designed(designed, "slab");
                     surfaces = columnsToo = program.Key != CsiProgram.Safe.Key && Designed(designed, "concrete");
                     lists = program.Key == CsiProgram.Etabs.Key && (Designed(designed, "steel") || Designed(designed, "composite"));
                     var (nothing, undone) = DesignResults.Outcome(designed, k => Kinds[program.Key].FirstOrDefault(x => x.Kind == k).Name ?? k);
@@ -974,11 +976,15 @@ public static class EngineRun
                     catch (Exception ex) when (ex is EtabsException or InvalidOperationException) { lock (Gate) Lines.Add("The joint and member results could not be shown first, so they come with the rest: " + ex.Message); }
                 }
             }
+            WorkedTables? proofs = null;
             if (need > 0)
             {
                 Say("Reading the story, modal and design results first");
                 try
                 {
+                    // The base, story and drift tables from the Run's own files here too: they were read whole for the first results, and asked for again by the
+                    // rest of the reading, which takes them from the files (the large building on bda278511, 2027-01-02: 95 s and 17 s).
+                    if (!CheckLoss && numeric is not null && copyName is not null && program.Key == CsiProgram.Etabs.Key) Pack.Worked = proofs = new WorkedTables(_made.Made, program, ranCombos);
                     var watchFirst = System.Diagnostics.Stopwatch.StartNew();
                     // The joint and member tables read by numbers are named in it, so the Engine shows each load case as it
                     // comes into the results folder, while the rest are read (Ahmed 2026-12-02: "see things fast").
@@ -995,6 +1001,7 @@ public static class EngineRun
                     }
                 }
                 catch (Exception ex) when (ex is EtabsException or InvalidOperationException or IOException) { lock (Gate) Lines.Add("The first results could not be read on their own, so they come with the rest: " + ex.Message); }
+                finally { Pack.Worked = null; }
                 Say(readLater ? "Reading the other results; the joint and member results are read when you open them" : "Reading every other result table");
             }
             Pack.Built built;
@@ -1034,15 +1041,16 @@ public static class EngineRun
             var ownTables = need > 0 && !CheckLoss && numeric is not null && copyName is not null && DiaphragmTable.Can(window.Link, SolvedResults.Of(NumericResults.Folder(folder, copyName)));
             if (ownTables) Pack.Made = DiaphragmTable.Is;
             if (window.Link is ComEtabs slow) slow.BusyLimit = TimeSpan.FromMinutes(15); // what a large model's program is still working out is waited for (F105)
-            WorkedTables? proofs = null;
             if (need > 0 && !CheckLoss && numeric is not null && copyName is not null && program.Key == CsiProgram.Etabs.Key)
             {
                 Pack.Meshed = SolvedResults.Of(NumericResults.Folder(folder, copyName));
-                Pack.Worked = proofs = new WorkedTables(_made.Made, program, ranCombos);
+                Pack.Worked = proofs ??= new WorkedTables(_made.Made, program, ranCombos);
                 Pack.WallForces = true;
                 Pack.Punching = (link, t) =>
                 {
                     string? said = null;
+                    // Without a slab design there is no punching: ETABS lists the table all the same, and took 40 s to give it without a row (the large building, 2027-01-02). // ETABS itself
+                    if (!slabs) { Trace(folder, "punching: no slab design in this Run, so the table has no rows and is not asked for"); return new TableData([], []); }
                     try { return designFrom is { } from ? PunchingTable.Make(link, t, from, out said) : null; }
                     finally { if (said is not null) Trace(folder, "punching: " + said); }
                 };
