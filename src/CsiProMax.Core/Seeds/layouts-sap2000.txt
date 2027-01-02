@@ -188,7 +188,7 @@ S_SOLIDOBJECTS@3: s:Name s:Guid L(i):Joints i:Property i L(d):Weights L(d):Centr
 # second (02-04; 0 in every file before). A link from joint I to joint J keeps both and a 0, its property's place.
 S_NLLINKOBJECTS@2: s:Name s:Guid L(i):Joints i:Property i d d b b L(b) L(b) x9 i:Number o o M(d) M(d) x45/53
 S_NLLINKOBJECTS@3: s:Name s:Guid L(i):Joints i:Property i d d b b L(b) L(b) x9 i:Number o o M(d) M(d) x53
-S_AREAOBJECTS@6: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 o:RebarRatio x8 A(s:Guid2 i i s b s:Guid3 i i s i i i d d d d i i s:Guid4 Z(x3 i s i d d d Z(N(s:Guid i i s i:Face L(s:Guid i i s x29 o:Top o:Bottom x50 L(o):Messages b):Stations)):ConcreteShellDesign b) Y(b)) -o:Hinge   # SAP2000 26.0: the area's concrete shell design, its overwrites and its results, inside the area
+S_AREAOBJECTS@6: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x45 i i:Number2 o:RebarRatio x8 A(s:Guid2 Y(i i s b s:Guid3 i i s i i i d d d d i i s:Guid4 Z(x3 i s i d d d Z(N(s:Guid i i s i:Face L(s:Guid i i s x29 o:Top o:Bottom x50 L(o):Messages b):Stations)):ConcreteShellDesign b) Y(b))) -o:Hinge   # SAP2000 26.0: the area's concrete shell design, its overwrites and its results, inside the area; ~NothingObject~ alone where the area has none
 S_ConcreteShellDesignLayer@1: x196
 S_ConcreteShellDesignMessage@1: i s:Text
 S_AREAOBJECTS@3: s:Name x120 s:Guid i i:NumJoints L(i):Joints L(o):EdgeReleases i:Section i L(d) d d b b L(b) L(b) L(b) x9 i:Number o M(d) M(d) x20 L(d) x16 L(d) x33/45 i i:Number2 A(b i) -o:RebarRatio -x8 -o:Hinge

@@ -523,7 +523,8 @@ public sealed class RecordReader(byte[] data, RecordLayouts layouts, int version
                 // The byte named Results two before that one says the same when the Run designed them and no overwrite is the user's
                 // (DE8-16, CW1-10 and CW2-17 of 2026-12-31: 13, 12 and 12 beams; such a file could not be opened).
                 // After a record named by a GUID, only when there is none (a SAP2000 area with no concrete shell design, DM of 2027-01-01).
-                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 } or { Kind: Kind.GuidRecord, Class: NothingObject })
+                // After a text, only when it names something: a SAP2000 26.0 area whose concrete shell design is a GUID, not ~NothingObject~ (2027-01-02).
+                if (output.Count == 0 || !(output[^1] is { Kind: Kind.Present, Items: null } or { Kind: Kind.Int32, Number: not 0 } or { Kind: Kind.GuidRecord, Class: NothingObject } or { Kind: Kind.Text, Text: not NothingObject })
                     && !(output is [.., { Kind: Kind.Byte, Number: 1 }, { Kind: Kind.List }])
                     && !(output is [.., { Kind: Kind.Byte, Name: "Results", Number: 1 }, { Kind: Kind.Byte }, { Kind: Kind.Byte }, { Kind: Kind.List }]))
                 {
