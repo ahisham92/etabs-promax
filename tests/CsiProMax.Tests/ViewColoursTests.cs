@@ -239,6 +239,9 @@ static class ViewColoursTests
             m.FrameSections.Add(new() { Name = "2L", Lines = [["SHAPE", "\"Steel Double Angle\"", "D", "4", "B", "2.5", "TF", "0.5", "TW", "0.25", "DIS", "0.5"]] });
             var sent = new CsiProMax.Assistant.Etabs.OfflineEtabs(m).FrameSizes().Single(s => s.Name == "2L");
             Check((sent.Depth, sent.Width, sent.Flange, sent.Web, sent.Gap) == (4, 2.5, 0.5, 0.25, 0.5), "sent: " + sent);
+            // From a .SDB the fillet stands in the row of the section's own table (EXTR.sdb, 2027-01-02).
+            m.FrameSections.Add(new() { Name = "W", Lines = [["SHAPE", "\"Steel I/Wide Flange\"", "D", "0.4", "B", "0.3", "TF", "0.02", "TW", "0.01"]], Tables = new() { ["Steel I/Wide Flange"] = [new() { ["SectionName"] = "W", ["FilletRad"] = "0.03" }] } });
+            sent = new CsiProMax.Assistant.Etabs.OfflineEtabs(m).FrameSizes().Single(s => s.Name == "W"); Check(sent.Gap == 0.03, "fillet: " + sent);
         });
 
         // CPM_SAP_SHAPES: SAP2000 26.3's own save of a channel, a tee, an angle, a double angle, a pipe and a box (c-sap-shapes.sdb, 2026-12-31). No .sdb is in the repo.
