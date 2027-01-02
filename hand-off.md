@@ -87,6 +87,7 @@ Left open with Ahmed's agreement, to be fixed later. They show in the Engine's f
 
 *Other*
 - ETABS minimised by hand while it analyses can give no values for its combinations. The Engine then shows its own, marked "not proven".
+- After a very large Run the Engine can keep a lot of memory (23 GB was seen on a building with 762,926 equations). Results are not affected. Closing the Engine should free it; the cause is not found yet.
 - SAP2000: shells with an almost flat corner (39 of 120,365 in a large model) are read from SAP2000, as their last digits would differ. A large model lists its first modes, and a later one when you pick it. No value is wrong or missing.
 - SAP2000: a frame whose section changes by 0.1% to 1% along its length, with a load along it, is still read from SAP2000, so its values are right and come later in the Run.
 
