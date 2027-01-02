@@ -145,12 +145,14 @@ internal static class ModelView
         using var request = System.Text.Json.JsonDocument.Parse(body);
         var element = request.RootElement.Clone();
         var tool = element.ValueKind == System.Text.Json.JsonValueKind.Object && element.TryGetProperty("tool", out var tv) && tv.ValueKind == System.Text.Json.JsonValueKind.String ? tv.GetString() : null;
-        var answer = await dispatcher.InvokeAsync(app =>
+        System.Text.Json.Nodes.JsonObject Do(CsiProMax.ETABS.EtabsApp app)
         {
             CrashNotes.Doing = CrashNotes.Words(tool); // what a crash report says the window was doing
             try { return HandModel.Handle(app.Link, element); }
             finally { CrashNotes.Doing = ""; }
-        }).ConfigureAwait(false);
+        }
+        // A save of a large model takes half a minute: beside the window's thread, so the window goes on answering (F126, 2027-01-02).
+        var answer = await (tool is "save_model" or "save_model_as" ? dispatcher.InvokeAsideAsync(Do) : dispatcher.InvokeAsync(Do)).ConfigureAwait(false);
         // An edit unlocks the model: a run's pack of it is removed at once (EngineRun.Changed does nothing when it did not change).
         if (await dispatcher.InvokeAsync(app => app.Link as OfflineEtabs).ConfigureAwait(false) is { } edited) _ = Task.Run(() => EngineRun.Changed(edited));
         return (Encoding.UTF8.GetBytes(answer.ToJsonString()), "application/json");
