@@ -33,7 +33,7 @@ public static class FromStructural
             var type = s.Get("MODELINGTYPE") ?? (string.Equals(s.Get("PROPTYPE"), "Deck", StringComparison.OrdinalIgnoreCase) ? "Membrane" : "ShellThin");
             a.ShellProps[s.Name] = new ShellProp(s.Name, s.Material.Length > 0 ? s.Material : s.Get("CONCMATERIAL"), s.Thickness,
                 type.Contains("Membrane", StringComparison.OrdinalIgnoreCase) ? "Membrane" : type.Contains("Plate", StringComparison.OrdinalIgnoreCase) ? "Plate" : "Shell",
-                s.Get("PROPTYPE") ?? "Slab");
+                s.Get("PROPTYPE") ?? "Slab", Plane: m.DefinitionTables?.GetValueOrDefault(DefineTables.SapAreaSections)?.Exists(r => r.GetValueOrDefault("Section") == s.Name && r.GetValueOrDefault("AreaType") == "Plane") == true);
         }
 
         // Joints: every plan point on every story an object or an assignment puts it on.

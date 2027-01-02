@@ -1035,7 +1035,8 @@ public static class Pack
         return [.. tables.Select(t => t.Key).Where(t => !before.Contains(t))];
     }
 
-    /// <summary>SAP2000's interaction surfaces of its designed concrete columns, for the Interaction window of a column's design details: kN and m, eight figures.</summary>
+    /// <summary>The interaction surfaces of the designed concrete columns, for the Interaction window of a column's design details: kN and m, nine figures.
+    /// Each list is kept as the text it is written as, not a node a number: a section has 19,008 (low memory, Ahmed 2027-01-02).</summary>
     internal static void AddSurfaces(IReadOnlyList<ProgramFiles.SapInteractionSurface> found, JsonObject content)
     {
         if (found.Count == 0) return;
@@ -1048,7 +1049,7 @@ public static class Pack
             };
         content["surfaces"] = all;
 
-        static JsonArray List(double[] values) => new([.. values.Select(v => (JsonNode)(Math.Abs(v) < 1e-9 ? 0 : double.Parse(v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture)))]);
+        static JsonNode List(double[] values) => JsonNode.Parse("[" + string.Join(",", values.Select(v => Math.Abs(v) < 1e-9 ? "0" : v.ToString("G9", System.Globalization.CultureInfo.InvariantCulture))) + "]")!;
     }
 
     /// <summary>What to do in the program to have a family's results in the next pack.</summary>

@@ -218,7 +218,9 @@ internal static class ModelView
                 var png = await app.Dispatcher.InvokeAsync(() =>
                 {
                     if (what == "screen") return CsiProMax.Tools.ScreenGrab.ScreenPng();
-                    var w = app.Windows.OfType<WebWindow>().FirstOrDefault(x => x.IsActive) ?? app.Windows.OfType<WebWindow>().FirstOrDefault()
+                    // The model stands in the main window; a window of its own (the big 3D view) only when it is the one in front (F99 of the full test of 0.5.3, 2027-01-02).
+                    var w = app.Windows.OfType<WebWindow>().FirstOrDefault(x => x.IsActive) ?? (System.Windows.Window?)app.Windows.OfType<MainWindow>().FirstOrDefault(x => x.HasModelView)
+                        ?? app.Windows.OfType<WebWindow>().FirstOrDefault()
                         ?? throw new InvalidOperationException("The Engine's window was not found.");
                     return CsiProMax.Tools.ScreenGrab.WindowPng(new System.Windows.Interop.WindowInteropHelper(w).Handle);
                 });

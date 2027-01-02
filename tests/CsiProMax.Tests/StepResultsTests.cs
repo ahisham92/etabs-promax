@@ -158,15 +158,15 @@ static class StepResultsTests
 
         // A case of several steps: each step is of one moment, so it adds up; the largest and smallest of them do not, nor do a spectrum's (2027-01-01).
         yield return ("section cut: one step of a case adds up, its largest and smallest do not", () => Same("""
-            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
+            const norm = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), window = {}, program = "sap2000", laterLike = () => [], laterHave = () => true, runName = (k, n) => n, meshPts = new Map(), pointXyz = new Map([["1", [0, 0, 0]], ["2", [0, 0, 3]]]);
             let caseSteps = new Set(["EQ \u00B7 Step 1", "EQ \u00B7 Step 2"]); const later = {modes: new Set(), at: new Map()};
             """ + "\n" + Columns(html) + Cut(html, "function caseKey(", "// The Engine names its objects") + Cut(html, "function etsCutElements(", "// ETABS's Integrated Forces") + """
             const F = "UniqueName|FrameElm|Joint|OutputCase|CaseType|StepType|StepNumber|F1|F2|F3|M1|M2|M3".split("|");
             const t = {name: "Element Joint Forces - Frame", fields: F, rows: ["9|9|1|EQ|LinStatic|Step By Step|1|1|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|1|-1|0|0|0|0|0", "9|9|1|EQ|LinStatic|Step By Step|2|7|0|0|0|0|0", "9|9|2|EQ|LinStatic|Step By Step|2|-7|0|0|0|0|0",
-              "9|9|1|EQ|LinStatic|Max||9|0|0|0|0|0", "9|9|1|SPX|LinRespSpec|Max||3|0|0|0|0|0", "9|9|1|Dead|LinStatic|||5|0|0|0|0|0"].map(r => r.split("|"))};
+              "9|9|1|EQ|LinStatic|Max||9|0|0|0|0|0", "9|9|1|SPX|LinRespSpec|Max||3|0|0|0|0|0", "9|9|1|Dead|LinStatic|||5|0|0|0|0|0", "9|9|1|DL|LinStatic|Single Value|0|6|0|0|0|0|0"].map(r => r.split("|"))};
             const P = {tables: {[t.name]: t}}, tablesLike = () => [t], show = k => { const r = etsCutElements(k); return r.why ? "no" : r.els.map(e => e.f.map(f => f[0]).join("/")).join(); };
-            console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "EQ", "SPX"].map(show).join());
-            """, "7/-7,1/-1,5,no,no"));
+            console.log(["EQ \u00B7 Step 2", "EQ \u00B7 Step 1", "Dead", "DL", "EQ", "SPX"].map(show).join());
+            """, "7/-7,1/-1,5,6,no,no"));
 
         // SAP2000's Load Functions and the output location inside a shell (its forms of RS4 and RS2N, 2027-01-01): numbers worked by hand.
         yield return ("plot functions: SAP2000's load functions and a place inside a shell", () => Same("""

@@ -419,6 +419,9 @@ static class EtabsFileMenuTests
             Check(v.Contains("hmRun(\"write_picture_file\"", StringComparison.Ordinal) && v.Contains("fetch(\"capture\"", StringComparison.Ordinal), "the picture is not written, or the screen is not asked of the Engine's window");
             var host = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Panel", "Host", "ModelView.cs"));
             Check(host.Contains("path == \"capture\" ? CaptureAsync(body)", StringComparison.Ordinal) && host.Contains("OperatingSystem.IsWindows()", StringComparison.Ordinal), "the Engine's window takes no screen picture, or not only on Windows");
+            Check(host.Contains("OfType<MainWindow>().FirstOrDefault(x => x.HasModelView)", StringComparison.Ordinal), "the Engine's main window is not found for its picture (F99, 2027-01-02)");
+            // Alt+F4 after a click in a view showed the undeformed shape and kept the window (F101, 2027-01-02).
+            Check(v.Contains("e.key !== \"F4\" || !e.altKey", StringComparison.Ordinal) && v.Contains("k === \"F4\" && !e.altKey", StringComparison.Ordinal), "Alt+F4 does not close the Engine");
         });
 
         yield return ("ETABS File > Capture Picture: write_picture_file writes the picture's bytes, and only picture types", () =>
