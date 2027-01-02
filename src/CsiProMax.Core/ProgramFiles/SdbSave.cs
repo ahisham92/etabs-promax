@@ -1392,8 +1392,6 @@ public static partial class SdbSave
         // (X, Y, Z); one whose system the model has not is left to be refused by name (Ahmed 2026-12-23).
         Plain(file);
         Plain(engine);
-        // ALL holds every object by itself: a file of 20.1 lists some of them in it, which says nothing (2027-01-02).
-        foreach (var t in new[] { file, engine }) if (t.TryGetValue("GROUPS 2 - ASSIGNMENTS", out var inAll) && inAll.Exists(r => S(r, "GroupName") == "ALL")) t["GROUPS 2 - ASSIGNMENTS"] = [.. inAll.Where(r => S(r, "GroupName") != "ALL")];
         // SAP2000 before 23 keeps no acceptance criteria with a material: the ones a new material starts with say nothing there (22.1, 2027-01-02).
         const string acceptance = "MATERIAL PROPERTIES 09 - ACCEPTANCE CRITERIA";
         if (!file.ContainsKey(acceptance) && file.ContainsKey("MATERIAL PROPERTIES 01 - GENERAL") && engine.TryGetValue(acceptance, out var limits))
@@ -2238,6 +2236,8 @@ public static partial class SdbSave
             // saves D01-D03 show: pile model, 2026-12-06).
             bool Own(Dictionary<string, string> r) => addedPatterns is { Count: > 0 } && (table.StartsWith("LOAD CASE", StringComparison.OrdinalIgnoreCase) || table.StartsWith("CASE -", StringComparison.OrdinalIgnoreCase) || table.StartsWith("AUTO COMBINATION OPTION DATA", StringComparison.OrdinalIgnoreCase))
                 && addedPatterns.Any(p => r.Values.Contains(p, StringComparer.Ordinal));
+            // ALL holds every object by itself: a file of 20.1 lists some of them in it, which says nothing (2027-01-02).
+            if (table.Equals("GROUPS 2 - ASSIGNMENTS", StringComparison.OrdinalIgnoreCase)) { gone = [.. gone.Where(r => S(r, "GroupName") != "ALL")]; added = [.. added.Where(r => S(r, "GroupName") != "ALL")]; }
             foreach (var r in gone) if (!Own(r) && !Plain(table, r) && !Untouched(table, r)) list.Add($"only in the file: {table}: {Row(r)}");
             foreach (var r in added) if (!Own(r) && !Plain(table, r)) list.Add($"only in the Engine: {table}: {Row(r)}");
         }
