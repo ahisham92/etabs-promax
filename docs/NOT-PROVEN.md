@@ -969,7 +969,6 @@ ETABS has neither form: its Extrude is linear or radial only. Ahmed 2027-01-01: 
 
 | What | Built from | What would prove it |
 | --- | --- | --- |
-| SAP2000's Extrude: Regular Shape (Block) for two walls facing one another (its second and third direction) | The path's twist, skew, scale and bends, Make Best Shape, and Regular Shape for two floors are equal to SAP2000 joint for joint (EX1 to EX13 and EX20 to EX27, 2027-01-02); of two floors it makes nothing in the second and third direction, so a direction is taken as the one the areas face | Two walls with the second direction |
 | SAP2000's Interaction Surface of a concrete column in a model file not in kN and m, and the window's MM, PM3 and PM2 angles | The surfaces SAP2000 26.3 saved with a small model in kN and m; the numbers are taken in the file's own units, as its others are | A small model saved after its concrete design in kip and inch, and its Interaction window beside ours |
 
 ## Load tools in SAP2000 and SAFE (2026-12-31)
@@ -983,7 +982,10 @@ read as their forms showed them.
   saved them unchanged, with no message. The spectra on its form are SAP2000's own drawing: they stay empty until an input is changed and Match
   Time History is pressed there. One with a frequency range of its own
   (MATCH1, 0.5 to 10 cyc/s, 2027-01-02) reads with its range and all 1,501 points. SAP2000 leaves a matched function out of the .$2k it writes, so in our .s2k
-  it is a user time history with the same points, and the file's notes say so. The points the Engine itself makes are by its own matching, not SAP2000's.
+  it is a user time history with the same points, and the file's notes say so. Matched in the Engine with both boxes
+  on Program Default, in the frequency domain, the points are SAP2000's within 0.0001 g at all 1,501 (M1 and MATCH1, the largest 0.65 g). Not compared: the same rule
+  with a target or a record of the engineer's own, matching in the time domain (the Engine's own way), and ETABS's form, which has the same defaults here. Ss 2.2811 and S1 0.9453 of SAP2000's
+  default target are worked out from its points; its note names only the code, the zip code and the site class.
 - SAFE: the same tools were used on two of SAFE's own files, saved and read back right by our reader. Not opened in SAFE.
 
 ## A new model's .EDB and .SDB
