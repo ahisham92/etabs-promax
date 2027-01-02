@@ -351,11 +351,13 @@ public static class FieldTest
         // Tools > CSI ProMax in each program: put right where it may be, as at every start, then read as it stands.
         IReadOnlyList<ToolsMenu.Entry> menus = [];
         o.Progress?.Invoke("reading Tools > CSI ProMax in each program's settings");
-        try { menus = ToolsMenu.Repair(o.InstallFolder, o.SettingsRoot); }
+        // A PC without the AI has the Engine alone, with nothing in the Tools menus (Ahmed 2027-01-02): none is added for a test.
+        var inMenus = o.SettingsRoot is not null || CsiProMax.AiMode.Saved();
+        try { if (inMenus) menus = ToolsMenu.Repair(o.InstallFolder, o.SettingsRoot); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the lists below still show what is there */ }
         var plugIns = PlugInLists(o.SettingsRoot);
 
-        PcFieldSteps.Run(ctx, o.InstallFolder ?? AppContext.BaseDirectory, plugIns, o.Full ? [target, work] : [target], menus);
+        PcFieldSteps.Run(ctx, o.InstallFolder ?? AppContext.BaseDirectory, inMenus ? plugIns : [], o.Full ? [target, work] : [target], menus);
         // The window and chat checks are not modelling: the modelling-only test leaves them out.
         if (!o.Modelling) WindowAndChat(ctx, o, left);
         else if (left.Count > 0) ctx.Step("test copies an earlier run left open are closed", () => string.Join("; ", left));
@@ -401,7 +403,7 @@ public static class FieldTest
         }
 
         // The scratch programs rewrite their settings file when they close: CSI ProMax must still be in each Tools menu.
-        if (o.Full)
+        if (o.Full && inMenus)
         {
             try
             {

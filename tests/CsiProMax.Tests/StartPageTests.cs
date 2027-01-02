@@ -130,7 +130,7 @@ static class StartPageTests
                 Check(!(bool)Post("""{"on":false,"minutes":5}""")["on"]! && AutoSavePrefs.Load() is { Enabled: false, IntervalMinutes: 5 }, "it was not turned off");
                 foreach (var text in new[] { "", "{ \"", "null", "{\"IntervalMinutes\":9999}" }) { File.WriteAllText(Path.Combine(folder, "backup.json"), text); Check(AutoSavePrefs.Load() is { Enabled: true, IntervalMinutes: 1 or 240 }, "a damaged setting stops the backup: " + text); }
 
-                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = Path.Combine(folder, "modeler.cpm");
+                var link = new OfflineEtabs(); link.Recover(Small("sap2000"), ""); var file = AutoSave.CopyFile;
                 AutoSave.SaveSoon(link).GetAwaiter().GetResult();
                 Check(File.Exists(file) && ModelFile.Load(file).Grids.Count == 6, "no copy was written");
                 AutoSave.Save(new OfflineEtabs());

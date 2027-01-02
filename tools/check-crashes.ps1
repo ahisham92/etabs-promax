@@ -73,7 +73,7 @@ $runs = @(
         Check (Wait-For 60 { $p.HasExited }) '[none] the window opens and closes'
         Check (@(Get-ChildItem -LiteralPath $d -Filter 'open-*.json' -ErrorAction SilentlyContinue).Count -eq 0) '[none] a normal end leaves no note of a crash' } }
     @{ Kind = 'freeze'; Do = { param($p, $d)
-        Check (Wait-For 60 { (Copies $d | Where-Object { $_.Name -eq 'modeler-rescue.cpm' }).Count -gt 0 -or $p.HasExited }) '[freeze] the watch looks while the window is frozen'
+        Check (Wait-For 60 { (Copies $d | Where-Object { $_.Name -like 'modeler-*-rescue.cpm' }).Count -gt 0 -or $p.HasExited }) '[freeze] the watch looks while the window is frozen'
         Check ((Has-Change $d) -and -not ((Said $d) -like '*answers again*')) '[freeze] the unsaved change is copied before the window answers again'
         Check (Wait-For 30 { $p.HasExited }) '[freeze] the window goes on and closes as it should'
         Check ((Said $d) -like '*answers again*') '[freeze] the window answers again'

@@ -314,7 +314,7 @@ static class EngineLookTests
         yield return ("engine look: the status bar has a Cancel while a run goes, which asks and ends only the run's own program", () =>
         {
             Check(page.Contains("<button id=\"sbCancel\" hidden") && page.Contains("b.hidden = !v; b.disabled = false; }};"), "the button does not come and go with the run");
-            Check(page.Contains("$(\"sbCancel\").onclick = () => etnAskCancel();") && page.Contains("if (c) c.onclick = () => etnAskCancel(mon.model_file || run.file);"), "the status bar and the run window do not cancel the same way");
+            Check(page.Contains("$(\"sbCancel\").onclick = () => etnAskCancel();") && page.Contains("if (c) c.onclick = () => st.waiting ? enginePost({cancel: true}).catch(() => {}) : etnAskCancel(mon.model_file || run.file);"), "the status bar and the run window do not cancel the same way");
             var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src", "CsiProMax.Assistant", "Tools", "EngineRun.cs"));
             Check(run.Contains("window is ScratchProgram sp ? sp.Kill()"), "Cancel ends something else than the window the run opened");
         });

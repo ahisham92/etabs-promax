@@ -41,7 +41,16 @@ public static class EngineRun
     /// True while an Analyze > Run is going: the updater waits for it before this window switches to a newer version,
     /// so an update never cuts a run short (Ahmed 2026-11-28, update button in the Engine during his real-model run).
     /// </summary>
-    public static bool IsRunning { get { lock (Gate) return _running; } }
+    public static bool IsRunning { get { lock (Gate) return _running || _waiting is not null; } }
+
+    // ---- One Run at a time for each program, over all Engine windows (RunTurns, Ahmed 2027-01-02) ----
+    /// <summary>The Run of this window that waits for its turn: how it was asked, and the model it is of.</summary>
+    private sealed record Waiting(OfflineEtabs Model, int Opens, CsiProgram Program, Func<JsonObject> Go) { public Timer? Look { get; set; } public bool Starting { get; set; } }
+    private static Waiting? _waiting;
+    /// <summary>This window's place in the line, from the moment Run is pressed until the program has closed.</summary>
+    private static RunTurns? _turn;
+    /// <summary>Runs something on the window's thread, where the model is read (App sets it; without a window it runs at once).</summary>
+    internal static Action<Action> OnWindow { get; set; } = work => work();
     private static int _startRevision;
     /// <summary>The stamp of the model as the run started (ModelFile.Stamp), kept in its pack: the model opened again as it was shows the results again.</summary>
     private static string? _startStamp;
@@ -154,6 +163,96 @@ public static class EngineRun
         var unknown = kinds.Where(k => !Kinds[program.Key].Any(x => x.Kind == k)).ToList();
         if (unknown.Count > 0) return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} has no {string.Join(", ", unknown)} design." };
         if (!analyse && kinds.Count == 0) return new JsonObject { ["ok"] = false, ["error"] = "Nothing was asked: tick the analysis or a design." };
+        if (!InstalledHere(program, apiFile)) return NotInstalled(program);
+        lock (Gate)
+        {
+            if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
+            if (_waiting is not null) return new JsonObject { ["ok"] = false, ["error"] = $"A Run of this model is waiting for its turn already ({_phase})." };
+            _turn?.Dispose();
+            _turn = RunTurns.Take(program.Key, model.FilePath);
+            var before = _turn.Before();
+            if (before.Count > 0)
+            {
+                Cleared();
+                _mon = new RunMonitor(program) { SourceFile = model.FilePath };
+                _program = program.Name; _model = null; // what is shown now stays of the model as it is, until the Run really starts
+                var wait = new Waiting(model, model.Opens, program, () => StartNow(model, program, analyse, kinds, apiFile, selected, keepOpen, stopOnErrors, install));
+                _waiting = wait;
+                SayWaiting(program, before);
+                wait.Look = new Timer(_ => LookForTurn(wait), null, 1000, 1000);
+                return new JsonObject { ["ok"] = true, ["program"] = program.Name, ["file"] = "", ["waiting"] = _phase, ["analyses"] = analyse, ["keep_open"] = keepOpen ?? KeepOpenSetting() };
+            }
+        }
+        var started = StartNow(model, program, analyse, kinds, apiFile, selected, keepOpen, stopOnErrors, install);
+        if (started["ok"]?.GetValue<bool>() != true) GiveTurn();
+        return started;
+    }
+
+    private static bool InstalledHere(CsiProgram program, Func<CsiProgram, string>? apiFile) =>
+        apiFile is null && InstallsOf(program).Count > 0 || File.Exists((apiFile ?? (p => EtabsApi.FindApiFile(p)))(program));
+
+    private static JsonObject NotInstalled(CsiProgram program) => new() { ["ok"] = false, ["error"] = $"{program.Name} is not installed on this PC, so the model cannot be run here. Save it (File > Save) and open the {(program.Key == "etabs" ? ".e2k" : program.Key == "sap2000" ? ".s2k" : ".f2k")} on a PC with {program.Name}, or run it there and open its review pack with File > Import > Results." };
+
+    /// <summary>The next Run in the line may start, in this window or another.</summary>
+    private static void GiveTurn() { lock (Gate) { _turn?.Dispose(); _turn = null; } }
+
+    private static void Cleared()
+    {
+        Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _more = null; _made = new(); _early = null; _lost = null; _probe = null; _done = false; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+    }
+
+    private static void SayWaiting(CsiProgram program, IReadOnlyList<RunTurns.Ticket> before)
+    {
+        var said = RunTurns.Says(program.Name, before);
+        if (said == _phase) return;
+        _phase = said; Lines.Add(said); _mon?.Wait(said);
+    }
+
+    /// <summary>Every second while a Run waits: when nobody is before it any more, it starts, with the model as it is then.</summary>
+    private static void LookForTurn(Waiting wait)
+    {
+        lock (Gate)
+        {
+            if (!ReferenceEquals(_waiting, wait) || wait.Starting || _turn is not { } turn) return;
+            if (wait.Model.Opens != wait.Opens) { StopWaiting(wait, "Another file was opened in this window while the Run waited, so it was taken out of the line."); return; }
+            var before = turn.Before();
+            if (before.Count > 0) { SayWaiting(wait.Program, before); return; }
+            wait.Starting = true;
+        }
+        try
+        {
+            OnWindow(() =>
+            {
+                lock (Gate)
+                {
+                    if (!ReferenceEquals(_waiting, wait)) return; // cancelled just now
+                    if (wait.Model.Opens != wait.Opens) { StopWaiting(wait, "Another file was opened in this window while the Run waited, so it was taken out of the line."); return; }
+                }
+                JsonObject answer;
+                try { answer = wait.Go(); }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { answer = new JsonObject { ["ok"] = false, ["error"] = "The Run could not start: " + ex.Message }; }
+                lock (Gate)
+                {
+                    if (!ReferenceEquals(_waiting, wait)) return;
+                    if (answer["ok"]?.GetValue<bool>() == true) { wait.Look?.Dispose(); _waiting = null; }
+                    else StopWaiting(wait, answer["error"]?.ToString() ?? "The Run could not start.");
+                }
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { lock (Gate) if (ReferenceEquals(_waiting, wait)) StopWaiting(wait, "The Run could not start: " + ex.Message); }
+    }
+
+    /// <summary>A waiting Run leaves the line without starting. Called inside the gate.</summary>
+    private static void StopWaiting(Waiting wait, string why, bool cancelled = false)
+    {
+        wait.Look?.Dispose(); _waiting = null;
+        _turn?.Dispose(); _turn = null;
+        _error = why; Lines.Add(why); _closed = true; _done = true; _phase = cancelled ? "Cancelled" : "Stopped"; _cancel = cancelled;
+        _mon?.Stop(why, cancelled); _mon?.Finish();
+    }
+
+    private static JsonObject StartNow(OfflineEtabs model, CsiProgram program, bool analyse, IReadOnlyList<string> kinds, Func<CsiProgram, string>? apiFile, IReadOnlyList<string>? selected, bool? keepOpen, bool stopOnErrors, string? install)
+    {
         // Taken here, on the window's thread and before the lock (a large model takes a moment).
         string? startStamp;
         try { startStamp = ModelFile.Stamp(model.Model); } catch (Exception ex) when (ex is not OutOfMemoryException) { startStamp = null; }
@@ -169,8 +268,7 @@ public static class EngineRun
             var chosen = installs.Count > 1 ? CsiInstalls.Pick(installs, install, LastInstall(program)) : null;
             CsiInstalls.Choose(program, chosen);
             var api = chosen?.ApiFile ?? (apiFile ?? (p => EtabsApi.FindApiFile(p)))(program);
-            if (!File.Exists(api))
-                return new JsonObject { ["ok"] = false, ["error"] = $"{program.Name} is not installed on this PC, so the model cannot be run here. Save it (File > Save) and open the {(program.Key == "etabs" ? ".e2k" : program.Key == "sap2000" ? ".s2k" : ".f2k")} on a PC with {program.Name}, or run it there and open its review pack with File > Import > Results." };
+            if (!File.Exists(api)) return NotInstalled(program);
             var keep = keepOpen ?? KeepOpenSetting();
             var current = AnalysedNow(model, program);
             string file = "";
@@ -178,7 +276,7 @@ public static class EngineRun
             if (!current)
                 try { file = model.WriteForRun(Path.Combine(folder, RunName(model) + ".e2k")); }
                 catch (EtabsException ex) { return new JsonObject { ["ok"] = false, ["error"] = ex.Message }; }
-            Lines.Clear(); _short.Clear(); _notice = null; _error = ""; _pack = null; _first = null; _more = null; _made = new(); _early = null; _lost = null; _probe = null; _done = false; _running = true; _closed = false; _keptOpen = false; _cancel = false; _window = null; _seenNotices = 0;
+            Cleared(); _running = true;
             _mon = new RunMonitor(program) { CaseCount = CasesOf(model), SourceFile = model.FilePath };
             // The model as the instability check reads it, taken here on the window's thread; checked in the background.
             AnalysisModel? check = null;
@@ -200,7 +298,8 @@ public static class EngineRun
             var only = kinds.Count > 0 && selected is { Count: > 0 } ? Places(model, selected) : null;
             if (only is not null) Lines.Add($"The design is for the {selected!.Count} selected objects only.");
             if (file.Length > 0) _mon.ModelFile = file;
-            Post(() => { try { Work(program, folder, mustAnalyse ? file : analysed, mustAnalyse, analyse, kinds, only, keep, check, stopOnErrors); } finally { GiveBack(folder); } });
+            var turn = _turn;
+            Post(() => { try { Work(program, folder, mustAnalyse ? file : analysed, mustAnalyse, analyse, kinds, only, keep, check, stopOnErrors); } finally { turn?.Dispose(); GiveBack(folder); } }); // the next in the line may start, however this one ended
             return new JsonObject { ["ok"] = true, ["program"] = program.Name, ["file"] = file, ["analyses"] = mustAnalyse, ["keep_open"] = keep };
         }
     }
@@ -227,7 +326,7 @@ public static class EngineRun
             return Writable.GetOrAdd(at, CanWrite) ? Path.Combine(at, stem + " run")
                 : Path.Combine(OfflineEtabs.DefaultFolder, $"{stem} run {Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(own.ToUpperInvariant())))[..6]}");
         }
-        var name = Safe(model.Model.Title);
+        var name = model.Path.Length > 0 ? Safe(model.Model.Title) : RunTurns.NameFor(Safe(model.Model.Title));
         var root = model.Path.Length > 0 ? Path.GetDirectoryName(model.Path)! : OfflineEtabs.DefaultFolder;
         return Path.Combine(root, name + " run");
     }
@@ -238,7 +337,7 @@ public static class EngineRun
     /// so its run was written under that name (0.4.70 full test, 2026-11-27).
     /// </summary>
     internal static string RunName(OfflineEtabs model) =>
-        model.FilePath.Length > 0 && Path.GetFileNameWithoutExtension(model.FilePath.Replace('\\', '/')) is { Length: > 0 } own ? Safe(own) : Safe(model.Model.Title);
+        model.FilePath.Length > 0 && Path.GetFileNameWithoutExtension(model.FilePath.Replace('\\', '/')) is { Length: > 0 } own ? Safe(own) : RunTurns.NameFor(Safe(model.Model.Title));
 
     /// <summary>The program's own file (.EDB, .SDB, .FDB) the model was opened from or saved to; null when it has none, or an .e2k of its own.</summary>
     private static string? OpenedFile(OfflineEtabs model) =>
@@ -594,7 +693,7 @@ public static class EngineRun
             {
                 // The edits go into the meshed file of the earlier state, checked table by table and line by line; any
                 // difference leaves the full import in place, so nothing is lost either way.
-                var delta = MeshedDelta.Apply(window.Link, meshBase, target.ModelPath, Path.Combine(Path.GetTempPath(), "CSI ProMax mesh check"), Say);
+                var delta = MeshedDelta.Apply(window.Link, meshBase, target.ModelPath, Path.Combine(Path.GetTempPath(), "CSI ProMax mesh check", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)), Say);
                 lock (Gate) Lines.Add(delta.Applied
                     ? $"Only the edits went into the copy that already had its mesh: {delta.Said}. {program.Name} re-meshes only what changed."
                     : $"The edits went in as a full import, and the mesh is built again, because {delta.Said}.");
@@ -1576,6 +1675,11 @@ public static class EngineRun
         RunMonitor? mon;
         lock (Gate)
         {
+            if (_waiting is { } wait && !_running)
+            {
+                StopWaiting(wait, "Cancelled while it waited for its turn. Nothing was started.", cancelled: true);
+                return new JsonObject { ["ok"] = true, ["said"] = "the Run left the line, nothing was started" };
+            }
             if (!_running) return new JsonObject { ["ok"] = false, ["error"] = "No run is going." };
             _cancel = true; window = _window; mon = _mon;
         }
@@ -2443,13 +2547,21 @@ public static class EngineRun
 
     /// <summary>Analyze > Unlock Model: the results are removed (the pack and page beside the model, comments kept), and the next design analyses again.</summary>
     /// <param name="turn">The results a change was found for: when others are held by now, or another file is open, nothing is removed.</param>
-    public static JsonObject Unlock(OfflineEtabs model, string why = "the model was unlocked", int? turn = null)
+    public static JsonObject Unlock(OfflineEtabs model, string why = "the model was unlocked", int? turn = null, bool always = false)
     {
         string pack, page;
         var opens = model.Opens;
         var (folder, copyName) = (RunFolder(model), ScratchProgram.RunCopyName(RunName(model)));
+        // The same file is open in another Engine window (2027-01-02): the results on the disk are still of that file, and maybe shown there. This window lets them go and leaves them.
+        var shared = !always && CsiProMax.Host.EngineWindows.HeldBy(model.FilePath) is not null;
         lock (Gate)
         {
+            if (shared && !_running && model.Opens == opens && (turn is null || turn == _packTurn && _packOpens == opens))
+            {
+                NoneHeld();
+                if (ReferenceEquals(_analysedModel, model)) { _analysedModel = null; _analysedRevision = -1; }
+                return new JsonObject { ["ok"] = true, ["removed"] = "", ["kept"] = false, ["said"] = $"The results are no longer shown here ({why}). Their files stay, as another Engine window has this model open too." };
+            }
             if (_running) return new JsonObject { ["ok"] = false, ["error"] = $"A run in {_program} is still going ({_phase})." };
             if (model.Opens != opens || turn is { } t && (t != _packTurn || _packOpens != opens)) return new JsonObject { ["ok"] = true, ["removed"] = "", ["kept"] = false, ["opened"] = true };
             (pack, page) = _packFile.Length > 0 && ReferenceEquals(_packModel, model) && _packOpens == opens ? (_packFile, _packPage) : PackFiles(model);
@@ -2511,7 +2623,7 @@ public static class EngineRun
         bool own;
         lock (Gate) own = ReferenceEquals(_packModel, model) && _packOpens == model.Opens || _running && ReferenceEquals(_model, model);
         if (own) return;
-        Unlock(model, "they were of the file with its design sections on the wrong place");
+        Unlock(model, "they were of the file with its design sections on the wrong place", always: true);
         try { File.Delete(MeshStampFile(RunFolder(model), ScratchProgram.RunCopyName(RunName(model)))); }
         catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { }
     }
@@ -2553,7 +2665,7 @@ public static class EngineRun
         {
             var o = new JsonObject
             {
-                ["running"] = _running, ["done"] = _done, ["program"] = _program, ["phase"] = _phase, ["error"] = _error,
+                ["running"] = _running || _waiting is not null, ["waiting"] = _waiting is not null && !_running, ["done"] = _done, ["program"] = _program, ["phase"] = _phase, ["error"] = _error,
                 ["lines"] = new JsonArray(Lines.Select(l => (JsonNode)l).ToArray()), ["pack_file"] = _packFile,
                 ["probe"] = _probe?.DeepClone(),
                 ["lost"] = _lost is null ? null : new JsonArray(_lost.Select(l => (JsonNode)l).ToArray()),

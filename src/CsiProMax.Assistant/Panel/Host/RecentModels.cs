@@ -43,6 +43,7 @@ internal static class RecentModels
     private static readonly object Gate = new();
     private static List<Entry>? _list;
     private static string? _of;
+    private static DateTime _written;
 
     internal static string Dir => FolderOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CsiProMax", "Start");
     private static string FilePath => Path.Combine(Dir, "recent.json");
@@ -52,8 +53,11 @@ internal static class RecentModels
 
     private static List<Entry> Load()
     {
-        if (_list is not null && _of == Dir) return _list;
-        _of = Dir;
+        // Read again when another Engine window wrote it since: several are open at once (2027-01-02), and each keeps its models in the one list.
+        DateTime written;
+        try { written = File.GetLastWriteTimeUtc(FilePath); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { written = default; }
+        if (_list is not null && _of == Dir && written == _written) return _list;
+        _of = Dir; _written = written;
         try { _list = File.Exists(FilePath) ? JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(FilePath)) ?? [] : []; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { _list = []; } // a damaged list starts again empty
         _list.RemoveAll(e => e is null || string.IsNullOrWhiteSpace(e.Path));
@@ -66,9 +70,10 @@ internal static class RecentModels
         try
         {
             Directory.CreateDirectory(Dir);
-            var temp = FilePath + ".tmp";
+            var temp = FilePath + $".{Environment.ProcessId}.tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(_list, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(temp, FilePath, overwrite: true);
+            _written = File.GetLastWriteTimeUtc(FilePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the list is a convenience; never stop an open or a save */ }
     }

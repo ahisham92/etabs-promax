@@ -1955,7 +1955,8 @@ async function engineStart(ask) {
   if (!j.ok) return dialog("Run Analysis", `<p style="max-width:460px">${esc(j.error)}</p>`, [["OK"]], {width: 500});
   // An open object information window goes: the run's own windows stood over it, and its Cancel took no click until they were closed (fault 21, 2027-01-01).
   document.querySelectorAll(".dlg.info").forEach(w => w.close ? w.close() : w.remove());
-  engine.running = true; if (typeof syncTools === "function") syncTools();
+  engineWaits(j.waiting);
+  if (j.waiting) hmSay(j.waiting);
   const what = (ask.analyse || j.analyses ? "Analysis" : "") + (ask.kinds && ask.kinds.length ? (ask.analyse || j.analyses ? " and Design" : "Design") : "");
   engineMonitor(ask, what, j.program);
 }
@@ -1975,6 +1976,11 @@ function runProgress(mon) {
     else if (s.state === "running") done += w * (s.key === "analysis" && mon.case_count ? Math.min(0.95, (mon.case_number || 0) / mon.case_count) : 0.4);
   }
   return all ? Math.min(1, done / all) : 0;
+}
+// While a Run waits for the one of another window (Ahmed 2027-01-02: one Run at a time for each program), the model is not locked: it runs as it is when its turn comes.
+function engineWaits(waiting) {
+  const on = !waiting; if (!!engine.running === on) return;
+  engine.running = on; if (typeof syncTools === "function") syncTools();
 }
 async function engineMonitor(ask, what, prog) {
   if (etnOn()) return etnMonitor(ask, what, prog);
@@ -1999,7 +2005,7 @@ async function engineMonitor(ask, what, prog) {
   const paint = () => {
     const st = last; if (!st || !d.isConnected) return;
     const mon = st.monitor || {steps: [], log: []}, running = (mon.steps || []).find(s => s.state === "running");
-    q(d, "#rmNow").textContent = st.running ? (running ? running.name + (running.key === "analysis" && mon.case ? ` – case ${mon.case}${mon.case_count ? ` (${mon.case_number} of ${mon.case_count})` : ""}` : "") : st.phase) + "..." : mon.cancelled ? "Cancelled" : st.error ? "Stopped" : "Done";
+    q(d, "#rmNow").textContent = st.waiting ? "Waiting for its turn" : st.running ? (running ? running.name + (running.key === "analysis" && mon.case ? ` – case ${mon.case}${mon.case_count ? ` (${mon.case_number} of ${mon.case_count})` : ""}` : "") : st.phase) + "..." : mon.cancelled ? "Cancelled" : st.error ? "Stopped" : "Done";
     q(d, "#rmTime").textContent = "Elapsed " + runTime(mon.elapsed);
     const f = q(d, "#rmFill"); f.style.width = Math.round((st.running ? runProgress(mon) : 1) * 100) + "%"; f.className = st.running ? "" : st.error ? "bad" : (mon.report && !mon.report.ok) ? "bad" : "ok";
     q(d, "#rmSteps").innerHTML = (mon.steps || []).map(s => `<div class="rs ${esc(s.state)}"><span class="ri">${runIcons[s.state] || ""}</span><span class="rn">${esc(s.name)}</span><span class="rt">${s.seconds ? runTime(s.seconds) : ""}</span>${s.detail ? `<div class="rd">${esc(s.detail)}</div>` : ""}</div>`).join("");
@@ -2011,13 +2017,13 @@ async function engineMonitor(ask, what, prog) {
       : `<div class="kv">${tab === "log" ? `${esc(mon.program || "The program")}'s analysis messages appear here as it writes them${mon.log_file ? " (" + esc(mon.log_file) + ")" : ""}. Meanwhile, Run messages says what the run is doing.` : "Nothing yet."}</div>`;
     if (follow) log.scrollTop = 1e9;
     const c = btn("Cancel"); if (c) c.disabled = !st.running;
-    const s = btn("Show program window"); if (s) s.disabled = !st.running;
+    const s = btn("Show program window"); if (s) s.disabled = !st.running || !!st.waiting;
     const r = btn("Run Report"); if (r) r.disabled = st.running;
   };
   for (;;) {
     await new Promise(r => setTimeout(r, 1000));
     let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-    last = st; paint(); engineNoticeShow(st);
+    last = st; if (!st.done) engineWaits(st.waiting); paint(); engineNoticeShow(st);
     engineFirst(st, what);
     if (!st.done) continue;
     finished = true; etn.running = false;
@@ -19213,8 +19219,8 @@ function etnRunWindow(run, asLog) {
   // While it runs, the title is the program's own (ETABS's "Analyzing ( 95%): Case ( 51%) MODAL") once its run window is up.
   // After the analysis, its window is gone: the title says what the run is on then (it stood at "Analyzing (90%)" to the very end, 2027-01-01).
   const step = (mon.steps || []).find(s => s.state === "running"), past = step && (mon.steps || []).some(s => s.key === "analysis" && s.state !== "running" && s.state !== "waiting" && s.state !== "pending");
-  const title = !done && past ? step.name || "Reading the results" : !done ? (/^Analyzing/i.test(mon.screen_title || "") ? mon.screen_title : `Analyzing (${String(pct).padStart(3, " ")}%)${mon.case ? `: Case ${mon.case_count ? `(${String(Math.round(100 * (mon.case_number || 0) / mon.case_count)).padStart(3, " ")}%) ` : ""}${mon.case}` : ""}`) : ok ? "Analysis Complete" : "Analysis Incomplete";
-  const status = !done ? "Analyzing" : ok ? "Done - Analysis Complete" : "Done - Analysis Incomplete";
+  const title = st.waiting ? "Waiting for Its Turn" : !done && past ? step.name || "Reading the results" : !done ? (/^Analyzing/i.test(mon.screen_title || "") ? mon.screen_title : `Analyzing (${String(pct).padStart(3, " ")}%)${mon.case ? `: Case ${mon.case_count ? `(${String(Math.round(100 * (mon.case_number || 0) / mon.case_count)).padStart(3, " ")}%) ` : ""}${mon.case}` : ""}`) : ok ? "Analysis Complete" : "Analysis Incomplete";
+  const status = st.waiting ? "Waiting" : !done ? "Analyzing" : ok ? "Done - Analysis Complete" : "Done - Analysis Incomplete";
   // File Name is the engineer's own model; the program runs a working copy of it in the run folder, named so its window
   // is told apart from any ETABS of the engineer's (Ahmed 2026-11-28: "this should be another file").
   const own = mon.source_file || run.file || "", copy = mon.model_file || "";
@@ -19225,12 +19231,13 @@ function etnRunWindow(run, asLog) {
       <span>Start Time:</span><span>${esc(etnStamp(run.started))}</span><span>Elapsed Time:</span><span id="etnEl">${etnClock(mon.elapsed)}</span>
       <span>Finish Time:</span><span>${esc(done ? etnStamp(run.finished) : "Not Applicable")}</span><span>Run Status:</span><span>${esc(status)}</span></div>
       ${done ? "" : `<button id="etnCancel" style="align-self:center;min-width:90px">Cancel Run</button>`}</div>
+      ${st.waiting ? `<div class="rmWait" id="etnTurn">${esc(mon.waiting || st.phase || "")}</div>` : ""}
     <div class="itabs" style="margin-top:8px"><button class="on">Run 1</button></div>
     <div class="pgwrap" id="etnLog" style="height:300px;font-family:Consolas,'Courier New',monospace;font-size:11px;white-space:pre;color:#1a3a8a;background:#fff">${etnRunShown(run.st, done, asLog).map(l => l.engine ? `<span style="color:#666">${esc(l.text)}</span>` : esc(l.text)).join("\n")}</div>
     ${asLog && (mon.steps || []).length ? `<details id="etnSteps" style="margin-top:6px" ${run.stepsOpen !== false ? "open" : ""}><summary class="kv">Engine steps</summary>${etnStepsHtml(mon)}</details>` : ""}`;
   // What the program is waiting on (a box of its own, a licence) goes to the status line once, as the window has no
   // line for it.
-  if (!done && mon.waiting && mon.waiting !== run.saidWait) { run.saidWait = mon.waiting; hmSay(mon.waiting, true); }
+  if (!done && !st.waiting && mon.waiting && mon.waiting !== run.saidWait) { run.saidWait = mon.waiting; hmSay(mon.waiting, true); }
   const report = mon.report || (st.monitor || {}).report;
   const extras = () => [["Engine Steps...", () => etnStepsWindow(run)], ...(!done ? [["Show Program Window", () => { enginePost({show_program: true}).then(j => hmSay(j.ok ? j.said : j.error, !j.ok)).catch(() => {}); }]] : []),
     ...(done ? [["Show Analysis Messages...", () => etnMessages()]] : []), ...(done && report ? [["Run Report...", () => engineReport(report, run.ask)]] : [])];
@@ -19250,7 +19257,7 @@ function etnRunWindow(run, asLog) {
   const steps = q(d, "#etnSteps"); if (steps) steps.ontoggle = () => { run.stepsOpen = steps.open; };
   d.oncontextmenu = e => { e.preventDefault(); popMenu({getBoundingClientRect: () => ({left: e.clientX, bottom: e.clientY})}, extras()); };
   const c = q(d, "#etnCancel");
-  if (c) c.onclick = () => etnAskCancel(mon.model_file || run.file);
+  if (c) c.onclick = () => st.waiting ? enginePost({cancel: true}).catch(() => {}) : etnAskCancel(mon.model_file || run.file); // nothing runs yet: no question
   return d;
 }
 // Minimize and Maximize beside Close, as ETABS's run window has them (Run Analysis 1, 4; Ahmed 2026-12-15: every form
@@ -19295,7 +19302,7 @@ async function etnMonitor(ask, what, prog) {
     for (;;) {
       await new Promise(r => setTimeout(r, 1000));
       let st; try { st = await enginePost({take: true}); } catch (e) { continue; }
-      engineNoticeShow(st); engineFirst(st, what);
+      engineNoticeShow(st); engineFirst(st, what); if (!st.done) engineWaits(st.waiting);
       run.st = st; if (!st.done) { st.running = true; etnRunWindow(run); continue; }
       st.running = false; run.finished = Date.now(); etn.last = run;
       const mon = st.monitor || {};
@@ -49177,19 +49184,31 @@ function hmMended() {
 // Opens a file for the window's program. A file made for another program is not opened at once: the window asks
 // whether to convert it to its own program or to open it for the file's (Ahmed 2026-11-27), in a form of its own.
 // Gives back the answer, or the error, as hmRun does.
-async function hmOpenFile(path, d) {
-  const j = await hmRun("open_model_file", {path, for_program: program}, !!d);
+async function hmOpenFile(path, d, here) {
+  const more = here ? {here_too: true} : {};
+  const j = await hmRun("open_model_file", {path, for_program: program, ...more}, !!d);
   if (!j.ok) { if (d) formError(d, j.error); return j; }
   if (d) d.close();
   const r = j.result || {};
+  if (r.open_elsewhere) return new Promise(done => { let said = false; const f = hmOpenElsewhere(path, k => { said = true; done(k); });
+    const t = setInterval(() => { if (!f.isConnected) { clearInterval(t); setTimeout(() => { if (!said) done({ok: false, cancelled: true}); }, 0); } }, 300); });
   if (!r.needs_choice) { etfRemember(path); hmSay("Opened " + path); await workspaceLoad(); return j; }
   return new Promise(done => {
-    const go = convert => { hmRun("open_model_file", {path, for_program: program, convert}).then(async k => { if (k.ok) { hmSay(convert ? `Opened ${path}, converted from ${r.file_program} to ${r.window_program}.` : `Opened ${path} for ${r.file_program}.`); await workspaceLoad(); } done(k); }); };
+    const go = convert => { hmRun("open_model_file", {path, for_program: program, convert, ...more}).then(async k => { if (k.ok) { hmSay(convert ? `Opened ${path}, converted from ${r.file_program} to ${r.window_program}.` : `Opened ${path} for ${r.file_program}.`); await workspaceLoad(); } done(k); }); };
     const f = dialog("Open Model", `<p class="kv" style="max-width:440px;margin-top:0"><b>${esc(path.split(/[\\/]/).pop())}</b> is a ${esc(r.file_program)} model, and this window works in ${esc(r.window_program)}.</p>
       <p class="kv" style="max-width:440px">Convert it to ${esc(r.window_program)}: the menus, forms and Save follow ${esc(r.window_program)}, and nothing in the model is removed. The file itself is not changed.</p>`,
       [[`Convert to ${r.window_program}`, () => go(true)], [`Open for ${r.file_program}`, () => go(false)], ["Cancel", () => done({ok: false, cancelled: true})]], {width: 480});
     f.dataset.otherProgram = r.file_program_key || "";
   });
+}
+// The file is open in another Engine window (Ahmed 2027-01-02: as many windows as needed, each its own model): that window, or here as well.
+function hmOpenElsewhere(path, done) {
+  const go = async () => { done({ok: false, cancelled: true}); const j = await fetch("windows", {method: "POST", headers: {"Content-Type": "application/json", "X-CPM-View": "1"}, body: JSON.stringify({show: path}), cache: "no-store"}).then(r => r.json()).catch(e => ({ok: false, error: e.message})); if (!j.ok) hmSay(j.error || "That window did not answer.", true); };
+  const f = dialog("Open Model", `<p class="kv" style="max-width:460px;margin-top:0"><b>${esc(path.split(/[\\/]/).pop())}</b> is open in another Engine window.</p>
+    <p class="kv" style="max-width:460px;margin-bottom:0">Opened here too, each window has its own copy of the model. When both are changed, the one saved second is not written over the first: it asks for another name.</p>`,
+    [["Go to That Window", () => { go(); }], ["Open Here Too", () => { hmOpenFile(path, null, true).then(done); }], ["Cancel", () => done({ok: false, cancelled: true})]], {width: 500});
+  f.dataset.openElsewhere = "1";
+  return f;
 }
 // The Engine started with no file asks first which program to work in (Ahmed 2026-11-27), as each CSI program is one
 // program: the choice sets the menus, forms and look, which files File > Open shows, and the extension Save writes.
@@ -49232,7 +49251,7 @@ async function hmPendingOpen(first) {
     if (choose || first === true) {
       if (choose) choose.close();
       hmSay("Opening " + path + "...");
-      const j = await hmRun("open_model_file", {path});
+      const j = await hmRun("open_model_file", {path, here_too: true}); // the start made sure no other window has it
       if (j.ok) { etfRemember(path); hmSay("Opened " + path); await workspaceLoad(); } else hmNotOpened(path, j.error);
       return true;
     }

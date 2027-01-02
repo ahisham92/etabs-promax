@@ -29,8 +29,11 @@ internal sealed class MainWindow : Window
         // And the program and the model it works beside: several windows can be open, each for its own (Ahmed 2026-12-22).
         ShowName(ModelWatch.Current?.Title);
         void Named(string path, string title) => ShowName(title);
-        ModelWatch.Changed += Named;
-        Closed += (_, _) => ModelWatch.Changed -= Named;
+        if (!CsiProMax.App.Modeler) // the Engine names its model itself, below
+        {
+            ModelWatch.Changed += Named;
+            Closed += (_, _) => ModelWatch.Changed -= Named;
+        }
         MinWidth = 340;
         MinHeight = 420;
         if (Brand.Icon is { } icon) Icon = icon;
@@ -93,8 +96,20 @@ internal sealed class MainWindow : Window
         if (CsiProMax.App.Etabs?.Link is CsiProMax.Assistant.Etabs.OfflineEtabs offline)
         {
             AutoSave.Start(offline);
+            // Which file this window has open: in its title, and for the other Engine windows (EngineWindows). Written only when it changed.
+            void NameIt()
+            {
+                if (!CrashTest.On) EngineWindows.Say(offline.FilePath);
+                var title = WindowPlace.EngineTitle(CsiProMax.App.Product, Update.Updater.CurrentText, offline.FilePath);
+                if (Title != title) Title = title;
+            }
+            NameIt();
+            var naming = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            naming.Tick += (_, _) => NameIt();
+            naming.Start();
+            Closed += (_, _) => naming.Stop();
             // In place of a window that had changes not saved (an update): they are back before the page asks for the model.
-            var offered = CsiProMax.App.Reopened && Crashed is null && AutoSave.TakeBack(offline);
+            var offered = (CsiProMax.App.Reopened || AutoSave.ToOpen is not null) && AutoSave.TakeBack(offline, AutoSave.After);
             ContentRendered += (_, _) => { if (offered) return; offered = true; AutoSave.Offer(offline, Crashed); };
             Closed += (_, _) => AutoSave.Stop(offline);
         }
@@ -103,8 +118,8 @@ internal sealed class MainWindow : Window
         Closed += (_, _) => { Handle = IntPtr.Zero; _open = null; };
     }
 
-    /// <summary>How the Engine's last window ended, when it did not close as it should (CrashNotes; set at the start).</summary>
-    internal static CrashNotes.Ended? Crashed { get; set; }
+    /// <summary>How the Engine windows that did not close as they should ended (CrashNotes; set at the start).</summary>
+    internal static IReadOnlyList<CrashNotes.Ended> Crashed { get; set; } = [];
 
     private void ShowName(string? model) =>
         Title = WindowPlace.TitleFor(CsiProMax.App.Product, Update.Updater.CurrentText, CsiProMax.App.Modeler || CsiProMax.App.Demo ? null : Csi.Name, model);
@@ -353,7 +368,7 @@ internal sealed class MainWindow : Window
         if (CsiProMax.AiMode.On) Add(help, "_Export chats and bugs", ExportChatsAndBugs);
         Add(help, "Open _folders…", () => UserFoldersWindow.Open());
         Add(help, "Self _test", RunSelfTest);
-        Add(help, "_Tools menu of each CSI program: check and repair", CheckToolsMenus);
+        if (CsiProMax.AiMode.On) Add(help, "_Tools menu of each CSI program: check and repair", CheckToolsMenus);
         help.Items.Add(new Separator());
         Add(help, "_Field test: everything (saves a report to send)…", () => RunFieldTest(full: true));
         Add(help, "Field test: only what is _new, changed or failed…", () => RunFieldTest(full: true, retest: true));
@@ -392,13 +407,13 @@ internal sealed class MainWindow : Window
             return;
         }
         var text = on
-            ? $"Turn the AI chat on?\n\nCSI ProMax starts again with the chat, which runs on Claude Code on your own Claude plan (it offers to install it or sign in). {Csi.Name} and your model stay open."
-            : $"Turn the AI chat off on this PC?\n\nCSI ProMax starts again without it: the Modeler, the 3D view, review packs, the Viewer and updates all stay. Your chats are kept and come back when you turn it on again. {Csi.Name} and your model stay open.";
+            ? $"Turn the AI chat on?\n\nCSI ProMax starts again with the chat, which runs on Claude Code on your own Claude plan (it offers to install it or sign in). The assistant is added to the Tools menu of each CSI program as well. {Csi.Name} and your model stay open."
+            : $"Turn the AI chat off on this PC?\n\nCSI ProMax is then the Engine alone: everything in the Engine and its updates stay, and the assistant is taken out of the Tools menu of each CSI program. Your chats are kept and come back when you turn it on again. {Csi.Name} and your model stay open.";
         if (TaskDialog.Show("CSI ProMax", text, TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No, TaskDialogResult.No) != TaskDialogResult.Yes) return;
         try { CsiProMax.AiMode.Save(on); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { TaskDialog.Show("CSI ProMax", "The choice could not be saved: " + ex.Message); return; }
         if (CsiProMax.App.Restart is { } restart) restart();
-        else TaskDialog.Show("CSI ProMax", $"Saved. Close CSI ProMax and open it again from {Csi.Name}'s Tools menu to use it.");
+        else TaskDialog.Show("CSI ProMax", $"Saved. Close CSI ProMax and start CSI ProMax Engine again to use it.");
     }
 
     private static Window? _notes;
