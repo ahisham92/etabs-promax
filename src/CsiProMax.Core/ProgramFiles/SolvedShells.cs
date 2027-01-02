@@ -165,13 +165,15 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
         each.Clear();
         Span<double> uneven = stackalloc double[24];
         if (!Free(el, r, mat, factors, free, uneven, out some)) return false;
-        // in a nonlinear case SAP2000's joint forces have what bends a thick shell in another way than its linear cases (WP of RS26 and RS27, 26.3, 2027-01-01): not found yet,
-        // so those joint forces are read from the program; the forces inside are its linear cases'
-        if (Nonlinear && !listed && sec.Thick)
-        {
-            if (free[3] != 0 || free[4] != 0 || free[5] != 0) return false;
-            if (some) for (var k = 0; k < 6 * n; k++) if (k % 6 > 2 && uneven[k] != 0) return false;
-        }
+        // in a nonlinear case SAP2000's joint forces have what bends a thick shell in another way than its linear cases (ThickPlate.Held), an even bending too; the forces inside
+        // are its linear cases'. Three corners: as in its linear cases (RS31, 26.3, 2027-01-02)
+        if (Nonlinear && !listed && sec.Thick && n == 4 && !more.IsEmpty)
+            for (var a = 3; a < 6; a++)
+            {
+                if (free[a] == 0) continue;
+                for (var k = 0; k < n; k++) uneven[6 * k + a] += free[a];
+                free[a] = 0; some = true;
+            }
         return !some || Goes(n, xy, sec, mat, uneven, gone, listed, more);
     }
 
@@ -351,6 +353,12 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
             SolvedSolids.Solve(h[..(left * line)], ways);
             for (var i = 0; i < left; i++) { if (!double.IsFinite(ways[i])) return false; gone[12 * side + 3 + i] = ways[i]; }
             if (!more.IsEmpty) for (var j = 0; j < size; j++) for (var i = 0; i < left; i++) more[12 * side + j] += rest[12 * j + i + 3] * ways[i];
+            if (!more.IsEmpty && side == 1 && sec.Thick && n == 4)
+            {
+                // what the corners' own stiffness makes of those movements is put back, and what SAP2000 takes off in its place
+                if (!ThickPlate.Held(n, xy, gone.Slice(12, 12), sec, mat, none)) return false;
+                for (var j = 0; j < size; j++) { more[12 + j] -= none[j]; for (var i = 0; i < left; i++) more[12 + j] += full[12 * j + i + 3] * ways[i]; }
+            }
         }
         return true;
     }
@@ -384,6 +392,11 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
 
     /// <summary>That it is for a nonlinear case, where SAP2000 takes and lists a layered shell a little otherwise.</summary>
     public bool Nonlinear { get; init; }
+
+    /// <summary>That it is for the stresses and strains SAP2000 lists in a time history, where it takes a layered shell's loads in another way (<see cref="SolvedMembers.Shell.InHistory"/>).</summary>
+    public bool History { get; init; }
+
+    private SolvedMembers.Shell Of(int at) => History && members.Shells[at] is { InHistory: { } loads } el ? el with { Loads = loads } : members.Shells[at];
 
     /// <summary>
     /// The forces and moments an element's corners take from their joints, in global axes, six for each corner: its
@@ -673,7 +686,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
     /// </summary>
     public bool Faces(int at, double[][] u, double[] factors, Span<double> rows, bool strains = false)
     {
-        if (members.Shells[at] is not { Why: null } el || members.ShellSections[el.Section].Layers is not { } layers) return false;
+        if (Of(at) is not { Why: null } el || members.ShellSections[el.Section].Layers is not { } layers) return false;
         int top = 0, low = 0;
         for (var k = 1; k < layers.Length; k++)
         {
@@ -694,7 +707,7 @@ public sealed class SolvedShells(SolvedMembers members, bool ties = true, ThickP
 
     private bool Work(int at, double[][] u, double[] factors, Span<double> rows, int face, double z, bool strains = false, bool bare = false)
     {
-        var el = members.Shells[at];
+        var el = Of(at);
         if (el.Why is not null) return false;
         var n = el.Joints.Length;
         var sec = members.ShellSections[el.Section];

@@ -99,11 +99,27 @@ internal sealed class SolvedVaried
         {
             var t = 0.01 * piece;
             var (own, on) = start ? (I, J) : (J, I);
-            double At(double a, double b, int root = 1) { var v = Between(a, b, t, root); return Math.Abs(Math.Pow(v / a, 1.0 / root) - 1) < 1e-3 ? a : v; }
+            double At(double a, double b, int root = 1) => Kept(a, Between(a, b, t, root), root);
             var tip = own with { A = At(own.A, on.A), As2 = At(own.As2, on.As2), As3 = At(own.As3, on.As3), J = At(own.J, on.J), I22 = At(own.I22, on.I22, Root22), I33 = At(own.I33, on.I33, Root33), WeightPerLength = Between(own.WeightPerLength, on.WeightPerLength, t) };
             var ends = start ? new Ends(own, tip, Root33, Root22) { Kink = 0.99, From = 0, To = t } : new Ends(tip, own, Root33, Root22) { Kink = -0.01, From = 1 - t, To = 1 };
             return ends with { Warm = Warm };
         }
+
+        /// <summary>
+        /// The values SAP2000 works an element with: a property that changes by less than 1 part in 1000 from its one end to its other, a bending stiffness by its root, is the first
+        /// end's all along. Each property on its own, its weight as it is (21 cantilevers of RS31 to the last digit, SAP2000 26.3, 2027-01-02).
+        /// </summary>
+        public Ends Steadied() => this with { J = J with { A = Kept(I.A, J.A), As2 = Kept(I.As2, J.As2), As3 = Kept(I.As3, J.As3), J = Kept(I.J, J.J), I22 = Kept(I.I22, J.I22, Root22), I33 = Kept(I.I33, J.I33, Root33) } };
+
+        /// <summary>
+        /// Whether a bending stiffness changes so little that SAP2000's own division by that change (to the fifth power and more, for a load along the element) leaves it few digits:
+        /// up to 1 part in 1000 off in the end forces of a load along it where the root changes by 0.1% to 1%, unevenly and without a pattern; its stiffness, its weight and
+        /// its warmth are whole there (F2C of RS19, XD4C to XD7C of RS27, SAP2000 26.3, 2027-01-02).
+        /// </summary>
+        public bool Hardly => Parts is null && Kink == 0 && (Small(I.I33, J.I33, Root33) || Small(I.I22, J.I22, Root22));
+        private static bool Small(double a, double b, int root) => Math.Abs(Math.Pow(b / a, 1.0 / root) - 1) is > 1e-9 and < 1e-2;
+
+        private static double Kept(double a, double b, int root = 1) => Math.Abs(Math.Pow(b / a, 1.0 / root) - 1) < 1e-3 ? a : b;
 
         public static double Between(double a, double b, double t, int root = 1) => a == b ? a : root switch
         {
