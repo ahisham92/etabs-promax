@@ -90,8 +90,9 @@ internal static class DesignForces
             // Without a pick of the engineer's the program makes its own when the design starts.
             picked.AddRange(defs.Keys.Where(c => c.StartsWith(d.Auto, StringComparison.Ordinal) && c[d.Auto.Length..].All(char.IsAsciiDigit) && !model.Combos.Any(m => m.Name == c)).ToList());
             if (picked.Count == 0) { said.Add($"Not read: the design forces of {d.Word} design, as the combinations it took are not known."); continue; }
-            var pattern = d.Preferences is null ? 1 : // a composite beam's has no such part (RX2, 2027-01-01)
-                tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
+            // The composite beams' own preferences have no pattern factor, and ETABS takes 0.75 for them, in shear and moment (a beam with live load
+            // and fixed ends, ETABS 23.2, 2027-01-02). The steel preferences had 0.75 as well: that it is theirs is not proven. It was 1 here, after a beam without live load.
+            var pattern = tables.Where(t => t.Key.StartsWith(d.Preferences ?? "Steel Frame Design Preferences", StringComparison.OrdinalIgnoreCase)).Select(t => First(t.Value as JsonObject, "PatLLF")).FirstOrDefault(v => v is not null) ?? 0.75;
             var method = d.Preferences is null ? null : tables.Where(t => t.Key.StartsWith(d.Preferences, StringComparison.OrdinalIgnoreCase)).Select(t => RowsOf(t.Value as JsonObject, "MultiMethod").FirstOrDefault()?[0]).FirstOrDefault(v => v is not null);
             foreach (var name in names)
             {
