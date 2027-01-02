@@ -1062,6 +1062,7 @@ foreach (var (name, body) in PackSpeedTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20TargetTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs20UniqueNameTests.All()) Test(name, body);
 foreach (var (name, body) in Etabs21DesignLayoutTests.All()) Test(name, body);
+foreach (var (name, body) in OlderRecordTests.All()) Test(name, body);
 foreach (var (name, body) in FieldNewerModelTests.All()) Test(name, body);
 foreach (var (name, body) in Sap24OwnImportTests.All()) Test(name, body);
 foreach (var (name, body) in Safe20RealModelLayoutTests.All()) Test(name, body);
