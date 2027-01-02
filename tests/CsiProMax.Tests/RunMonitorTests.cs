@@ -332,6 +332,50 @@ static class RunMonitorTests
             }
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         });
+        yield return ("run copy: one that someone saved after the run is kept under another name, never written over or removed (Ahmed works in one himself, 2027-01-02)", () =>
+        {
+            foreach (var ext in new[] { ".EDB", ".sdb", ".fdb" })
+            {
+                var folder = Path.Combine(Path.GetTempPath(), "cpm-run-theirs-" + Guid.NewGuid().ToString("N")[..6]);
+                Directory.CreateDirectory(folder);
+                try
+                {
+                    var name = CsiProMax.Assistant.ScratchProgram.RunCopyName("Tower");
+                    var copy = Path.Combine(folder, name + ext);
+                    string[] Files() => [.. Directory.GetFiles(folder).Select(f => Path.GetFileName(f)!)];
+                    void Left() { File.WriteAllText(copy, "the run's"); File.WriteAllText(Path.ChangeExtension(copy, ".Y"), "results"); File.WriteAllText(EngineRun.AnalysedStampFile(folder, name), "s"); EngineRun.NoteLeft(copy); }
+                    Check(EngineRun.KeepTheirs(copy, out var said) && said == "", "no copy yet");
+                    Left();
+                    Check(EngineRun.KeepTheirs(copy, out said) && said == "" && File.Exists(copy) && Files().Length == 4, "as the run left it: nothing is kept, and it is read again: " + said);
+                    for (var turn = 1; turn <= 2; turn++) // twice within a minute: each has a name of its own
+                    {
+                        Left();
+                        File.WriteAllText(copy, "work of turn " + turn);
+                        Check(EngineRun.SavedSince(copy) is true, "another size is someone's save");
+                        Check(EngineRun.KeepTheirs(copy, out said) && said.StartsWith("Someone saved Tower (CSI ProMax run)", StringComparison.Ordinal), said);
+                        EngineRun.ClearCopy(folder, name);
+                        var kept = Directory.GetFiles(folder, "Tower (kept *" + ext);
+                        Check(kept.Length == turn && kept.Count(f => File.ReadAllText(f) == "work of turn " + turn) == 1 && kept.All(f => File.Exists(Path.ChangeExtension(f, ".Y"))), "kept with its results: " + string.Join(", ", Files()));
+                        Check(!File.Exists(copy) && EngineRun.AnalysedStampOf(folder, name) is null && !CsiProMax.Assistant.ScratchProgram.IsOwnCopy(Path.GetFileName(kept[0])), "the run starts anew, and the kept file is never taken for the run's");
+                    }
+                    Left();
+                    File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddMinutes(1));
+                    Check(EngineRun.SavedSince(copy) is true, "the same size at another time is someone's save");
+                    // Left by a version to 0.5.2, which noted nothing.
+                    Left(); File.Delete(EngineRun.LeftFile(copy));
+                    var had = Files().Length;
+                    Check(EngineRun.SavedSince(copy) is null && EngineRun.KeepTheirs(copy, out said) && said.Contains("earlier version", StringComparison.Ordinal) && File.Exists(copy) && Files().Length == had + 1, "a copy is kept and the analysis stays: " + said);
+                    File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddHours(1));
+                    Check(EngineRun.SavedSince(copy) is true, "written an hour after the run's last note: someone's");
+                    var own = Path.Combine(folder, "Tower" + ext); File.WriteAllText(own, "x");
+                    Check(EngineRun.KeepTheirs(own, out said) && said == "" && File.Exists(own), "a file without the run's mark is not looked at");
+                }
+                finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+            }
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            var guard = run.IndexOf("if (!KeepTheirs(runCopy", StringComparison.Ordinal);
+            Check(guard > 0 && guard < run.IndexOf("KeepAsBase(Path.Combine(folder, copyName!", StringComparison.Ordinal) && guard < run.IndexOf("in ClearCopy(", StringComparison.Ordinal), "looked at before the run moves or clears anything");
+        });
         yield return ("run copy: the copy an earlier run of the same model left with its mesh is opened again, not imported anew (Ahmed's real model, 2026-11-28: 12.5 min of meshing)", () =>
         {
             var name = CsiProMax.Assistant.ScratchProgram.RunCopyName("FIXED 05-CHECK COLUMNS-00 1");
@@ -625,6 +669,14 @@ static class RunMonitorTests
                 }
                 finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
             }
+        });
+        yield return ("run results: a Run takes away the earlier analysis of its own model only, never that of the model run before it in the window (the PC's test, 2027-01-02)", () =>
+        {
+            const string copy = @"/models/S1w run/S1w (CSI ProMax run).sdb";
+            Check(!EngineRun.SameRun(copy, false) && EngineRun.SameRun(copy, true) && EngineRun.SameRun("/t/cpm-field-test-1.EDB", false), "another model's analysis stays");
+            var run = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Tools/EngineRun.cs"));
+            Check(!run.Contains("before = _analysedFile;") && run.Split("before = Replaced(); _analysedModel = _model; _analysedOpens = _startOpens; _analysedOf = _startFile;").Length == 3
+                && run.Contains("_analysedOpens == _startOpens && string.Equals(_analysedOf, _startFile"), "asked before both of the places that take files away: the same opening and the same file");
         });
         yield return ("run results: an analysed copy of the same model is read again with no new analysis, and the pack keeps the model's stamp so the model opens again locked with its results (Ahmed 2026-11-28)", () =>
         {
