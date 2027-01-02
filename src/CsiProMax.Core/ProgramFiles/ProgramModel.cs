@@ -91,7 +91,7 @@ public sealed class ProgramModel
             if (taken[i - 1] is { } values)
             {
                 Turn(i, TowerRecords.Down);
-                RecordReader.Write(Safe227Records.Is(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
+                RecordReader.Write(Safe227Records.Turned(File.Program, Version) ? Safe227Records.Down(i, values) : values, data);
                 Turn(i, TowerRecords.Up);
             }
             else { var (start, end) = Bounds(i); data.Write(File.Data, start, end - start); }

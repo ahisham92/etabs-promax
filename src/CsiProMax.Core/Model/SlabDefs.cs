@@ -1208,10 +1208,11 @@ public static class SlabDefs
 
     /// <summary>Gives an area that shares its label with other stories' a label of its own, as the program does when it makes an opening of
     /// one wall of a stack: the next "A" label. Its loads and its groups' lines follow it.</summary>
+    /// (Not the label of an opening the file has, which is no area in the list: two were called A1 in a SAFE 22.7 model, 2027-01-02.)
     public static void OwnLabel(StructuralModel m, AreaAssign a)
     {
         if (!m.AreaAssigns.Exists(x => x != a && x.Label == a.Label) || m.Area(a.Label) is not { } area) return;
-        var (was, now) = (a.Label, ModelEdit.NextName(m.Areas.Select(x => x.Label), "A"));
+        var (was, now) = (a.Label, ModelEdit.NextName(m.Areas.Select(x => x.Label).Concat(OpeningLineLabels(m)), "A"));
         m.Areas.Add(new AreaObject { Label = now, Kind = AreaKind.Null, PointNames = [.. area.PointNames], StoriesBelow = [.. area.StoriesBelow], Extra = [.. area.Extra] });
         foreach (var l in m.AreaLoads.Where(l => l.Object == was && l.Story == a.Story)) l.Object = now;
         var line = new System.Text.RegularExpressions.Regex(@"(\bAREA\s+)" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(was)) + @"(\s+" + System.Text.RegularExpressions.Regex.Escape(E2k.E2kText.Quote(a.Story)) + ")");

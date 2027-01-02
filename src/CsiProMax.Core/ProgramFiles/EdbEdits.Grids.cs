@@ -388,10 +388,10 @@ public sealed partial class EdbEdits
     IEnumerable<Value> TendonStories() => (Model.Section(ObjectsSection).Items is { Count: > EdbModel.TendonList } all ? all[EdbModel.TendonList].Items ?? [] : [])
         .Select(t => t.Field("Story")).OfType<Value>();
 
-    /// <summary>The story number each design strip keeps (field 42, counted from the top as a joint's; SAFE 20.1's keeps none): it
+    /// <summary>The story number each design strip keeps (field 42, counted from the top as a joint's; SAFE 20.1's has 42 fields and keeps none, SAFE 20.3's does): it
     /// moves with a story added or deleted above it (deleting a story of the run copy with a strip under it was refused on
     /// read back, Ahmed's rerun of every option 2026-12-23).</summary>
-    IEnumerable<Value> StripStories() => IsSafe20 ? [] : (Model.Section(ObjectsSection).Items is { Count: > EdbModel.StripList } all ? all[EdbModel.StripList].Items ?? [] : [])
+    IEnumerable<Value> StripStories() => (Model.Section(ObjectsSection).Items is { Count: > EdbModel.StripList } all ? all[EdbModel.StripList].Items ?? [] : [])
         .Where(s => s.Items is { Count: > 42 }).Select(s => s.Items![42]);
 
     IEnumerable<Value> SlabRebars() => (Model.Section(ObjectsSection).Items is { Count: > SlabRebarList } all ? all[SlabRebarList].Items ?? [] : [])

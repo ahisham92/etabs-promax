@@ -45,7 +45,8 @@ public sealed partial class EdbEdits
         if (!model.File.Program.StartsWith("ETABS", StringComparison.Ordinal) // ETABS itself
             && !(SafeProven && model.File.Program.StartsWith("SAFE", StringComparison.Ordinal)))
             throw new InvalidDataException($"Record-level edits are proven only on {nameof(EdbEdits)}' own program's files, not {model.File.Program}.");
-        if (shapes is not null && shapes.Version != model.Version)
+        // SAFE's versions of one kind give each other records, and ETABS 23.2 gives SAFE 22 and 23 theirs (BlankFiles.Firsts).
+        if (shapes is not null && shapes.Version != model.Version && !(SafeVersions.Is20(shapes.File) && SafeVersions.Is20(model.File)) && !(shapes.Version == 2305 && Safe227Records.Is(model.File.Program, model.Version)))
             throw new InvalidDataException($"The file given for record shapes is version {shapes.Version}, the model {model.Version}.");
         Model = model;
         this.shapes = shapes;
@@ -363,7 +364,8 @@ public sealed partial class EdbEdits
         }
         var jointTemplates = new[] { bottom, top }.Select(story => AloneOrFramed(story) ?? JointOfColumnAlone(joints, story == baseLevel)
             ?? throw NoTemplate($"a joint of a column alone on story level {story}")).ToList();
-        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
+        // Not one without a section in SAFE: it stands in the null lines' list (SAFE 23.1, whose only columns were such, 2027-01-02).
+        bool Plain(Value f, bool strict) => Is(f, "Frame", 17) && f.Items![FKind].Number == ColumnKind && !(IsSafeFile && f.Field("Kind2")?.Number == NullLineKind2) && f.Items[FModifier].Class is null && (!strict || f.Items[FOffset].Class is null)
             && (!strict || f.Items[FRebarRatio].Class is null) && (!strict || f.Items[FPointLoads].Items is null && f.Items[FLoads].Items is null && f.Items[FLoads2].Items is null)
             && f.Items[FJoints].Items?.Count == 2 && f.Items[FCurve].Class == "CurveData" && f.Items[FAutoMesh].Class == "S_FrameAutoMesh";
         // A real model's columns all carry an insertion offset, a creep ratio record or loads (Ahmed's run copy, 2026-12-05:
@@ -1277,7 +1279,7 @@ public sealed partial class EdbEdits
         else
         {
             var design = shell.Field("SlabDesign")?.Items?.ElementAtOrDefault(3)?.Items;
-            if (IsSafe227) design = null; // SAFE 22.7's Shell@29 ends before it
+            if (Safe227Records.Turned(Model.File.Program, Model.Version)) design = null; // SAFE 22.7's Shell@29 ends before it
             else if (design is not { Count: > 8 }) throw NoTemplate("an area's slab design record");
             else
             {
@@ -1558,7 +1560,7 @@ public sealed partial class EdbEdits
                 && c.Items![18].Items is [{ Class: "LoadAssignment" } load] && load.Field("LoadType")!.Number == 1 && load.Field("LoadName")!.Number == at)
                 // A floor ETABS exported to SAFE has the loads from above in the same case (SDL holds SDL and SDL_ABOVE), so no case has one
                 // load alone: such a case is copied with its first load only (SAFE 20.3's real model, 2026-12-30).
-                ?? (SafeVersions.Is203(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
+                ?? (IsSafe20 && SafeVersions.Unchecked(Model.File) ? cases.LastOrDefault(c => Is(c, "LoadCase", 13) && c.Field("Type")!.Number == 1 && c.Items![18].Items is [{ Class: "LoadAssignment" } first, ..]
                     && c.Field("NLoads")!.Number == c.Items[18].Items!.Count && first.Field("LoadType")!.Number == 1 && first.Field("LoadName")!.Number == at) : null);
         }
         // Any other type the model has none of (Super Dead on Ahmed's run copy, 2026-12-05) is made the same way, from a
@@ -3243,7 +3245,7 @@ public sealed partial class EdbEdits
         var safe20 = SafeVersions.Is20(Model.File.Program, Model.Version);
         // SAFE 22.7 (format 23.01) keeps format 9: every combination of Ahmed's SAFE 22.7 models and of ETABS 22.7's own saves.
         // Until 2026-12-23 a new one went in as ETABS 23.2's format 10, which SAFE 22.7 does not know.
-        var combo = Blank("Combo", safe20 ? 8 : IsSafe227 ? 9 : 10);
+        var combo = Blank("Combo", safe20 ? 8 : Safe227Records.Turned(Model.File.Program, Model.Version) ? 9 : 10);
         var f = combo.Items!;
         SetText(f[0], name);
         SetText(f[1], Guid.NewGuid().ToString("D"));
@@ -4511,9 +4513,9 @@ public sealed partial class EdbEdits
         // A new model's file, its objects just taken out, has lists with nothing left in them: started again (SAFE 20.1 keeps
         // an emptied list as none at all; a new SAFE model, 2026-12-23).
         if (shapes is not null) items[index].Items ??= [];
-        // An ETABS file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
+        // An ETABS or SAFE file with no area, or no frame, has no list of them at all: an empty one until it is written, where it stays none
         // unless something came in (a beam deleted, or a first floor drawn, in a model of beams alone: Ahmed 2026-12-31).
-        else if (!IsSafeFile && (section == ObjectsSection && index is ShellList or FrameList or JointList || section == BaysSection && Bare)) Model.Started(items[index]);
+        else if (section == ObjectsSection && index is ShellList or FrameList or JointList || !IsSafeFile && section == BaysSection && Bare) Model.Started(items[index]);
         return items[index].Items ?? throw NoTemplate(what);
     }
 

@@ -108,6 +108,8 @@ public static class ProgramModelOpen
                 ? $"the file is only read, never changed: a changed model is saved as its text file{CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)}"
                 : CsiProMax.ProgramFiles.EdbEdits.Writes(file.Program)
                 ? "a run in that version takes the edits straight into a copy of it"
+                    + (CsiProMax.ProgramFiles.SafeVersions.Unchecked(file) ? $", and a save writes them into it in its own version, not checked in {program.Name} {version} yet" : "")
+                    + CsiProMax.ProgramFiles.SafeVersions.NotProvenSaid(file)
                 : $"edits are saved as its text file until {program.Name}'s own saves prove the writer for its file";
             return new Result(model, [$"{Path.GetFileName(path)} ({program.Name} {version}) was read by CSI ProMax itself; {saved}.", .. new[] { keptAside, panels, design, CsiProMax.ProgramFiles.EdbModel.NotShown(records) }.Where(x => x.Length > 0)]);
         }
