@@ -29,6 +29,15 @@ public sealed partial class EdbEdits
         if (shell.Field("Legs")?.Items is not { Count: 4 } legs || LegsOf(shell) is not [{ Items: { Count: 12 } g }]) return null;
         var row = new Dictionary<string, string> { ["ReinfOption"] = WallHingeBars.Layout, ["WallDesignType"] = "Pier", ["RebarMatFlex"] = material(legs[2].Number), ["RebarMatShear"] = material(legs[3].Number) };
         if (g[8].Items is not { Count: 3 } flexure || g[9].Items is not { Count: 3 } shear || flexure.Concat(shear).Any(l => l.Items is not { Count: 10 })) return null;
+        // A spandrel (the last number 2, WH5): its top bars in the first zone, its bottom ones in the third, each with its own cover.
+        if (shell.Field("LegMaterials")!.Items![^1].Number == 2)
+        {
+            var (top, bottom, ties) = (flexure[0].Items!, flexure[2].Items!, shear[0].Items!);
+            (row["WallDesignType"], row["ShearBarSizeSpand"], row["ShearBarSpacingSpand"]) = ("Spandrel", bar(ties[4].Number), N(ties[8].Double));
+            foreach (var (z, l) in new[] { ("T", top), ("B", bottom) })
+                (row["FlexBarSize" + z], row["FlexNumBars" + z], row["CoverToCenter" + z]) = (bar(l[4].Number), l[5].Number.ToString(CultureInfo.InvariantCulture), N(l[6].Double));
+            return row;
+        }
         // The cover stands with the first shear bars, which lie outermost (45 in WH2; the others kept the 40 of before).
         (row["ClearCover"], row["StartZoneSize"], row["EndZoneSize"]) = (N(shear[0].Items![6].Double), N(g[6].Double), N(g[7].Double));
         for (var k = 0; k < 3; k++)
@@ -69,19 +78,21 @@ public sealed partial class EdbEdits
         }
         if (option == WallHingeBars.Layout)
         {
-            if (S("WallDesignType") == "Spandrel") throw NoTemplate("a wall hinge's Specified Rebar Layout of a spandrel");
+            var spandrel = S("WallDesignType") == "Spandrel";
+            var mm = 1 / MillimetresPerUnit();
             var bars = Model.Section(PropertiesSection).Field("Rebars")?.Items ?? throw NoTemplate("the rebar size list");
             (int At, double Area, double Diameter) Bar(string k)
             {
                 var at = bars.FindIndex(b => b.Field("Name")?.Text == S(k));
                 return at < 0 ? throw Refused($"the reinforcement of wall {area}: there is no rebar size '{S(k)}'") : (at + 1, bars[at].Field("Area")!.Double, bars[at].Field("Diameter")!.Double);
             }
-            var flexBars = WallZones.Select(z => Bar("FlexBarSize" + z)).ToArray();
-            var shearBars = WallZones.Select(z => Bar("ShearBarSize" + z)).ToArray();
+            var flexBars = WallZones.Select(z => Bar(spandrel ? z switch { "S" => "FlexBarSizeT", "E" => "FlexBarSizeB", _ => "ShearBarSizeSpand" } : "FlexBarSize" + z)).ToArray();
+            var shearBars = WallZones.Select(z => Bar(spandrel ? "ShearBarSizeSpand" : "ShearBarSize" + z)).ToArray();
             var edge = shell.Items![SCurves].Items is { Count: > 2 } edges && edges[0].Items is { Count: > 5 } e ? e : throw NoTemplate("a wall's edges");
             double[] line = [edge[4].Items![0].Double, edge[5].Items![0].Double, edge[4].Items![1].Double, edge[5].Items![1].Double];
             var length = Math.Sqrt(Math.Pow(line[2] - line[0], 2) + Math.Pow(line[3] - line[1], 2));
             var (start, end, cover) = (D("StartZoneSize"), D("EndZoneSize"), D("ClearCover"));
+            if (spandrel) (start, end) = (length / 5, length / 5); // the zones the form starts with (WH5)
             if (start + end > length + 1e-6) throw Refused($"the reinforcement of wall {area}: its two end zones, {E2kText.Number(start)} and {E2kText.Number(end)}, are longer than the wall, {E2kText.Number(length)}");
             var property = (Model.Section(PropertiesSection).Field("Shells")?.Items ?? []).ElementAtOrDefault((int)shell.Items[SProperty].Number - 1);
             var thickness = property is null ? 0 : property.Items![4].Number == 3 ? property.Items[WallThickness].Double : property.Field("SlabThickness")!.Double;
@@ -99,15 +110,20 @@ public sealed partial class EdbEdits
             }
             g[8].Items = [.. WallZones.Select((z, k) =>
             {
-                var centre = cover + shearBars[k].Diameter + flexBars[k].Diameter / 2;
-                var (zone, spacing) = (k == 0 ? start : end, k == 1 ? D("FlexBarSpacingC") : 0);
-                var number = k == 1 ? spacing > 0 ? (int)Math.Ceiling((length - start - end) / spacing - 1e-6) : 0 : (int)D("FlexNumBars" + z);
-                // The spacing in an end zone is worked out, never given: ETABS's own is within 0.3% of this (WH2).
-                if (k != 1) spacing = number > 1 ? Math.Max(0, zone - 2 * centre) / (number - 1) : 0;
+                var centre = spandrel ? k == 0 ? D("CoverToCenterT") : k == 2 ? D("CoverToCenterB") : 66.5 * mm : cover + shearBars[k].Diameter + flexBars[k].Diameter / 2;
+                var (zone, spacing) = (k == 0 ? start : end, k == 1 ? spandrel ? 300 * mm : D("FlexBarSpacingC") : 0);
+                var number = k == 1 ? spacing > 0 ? (int)Math.Ceiling((length - start - end) / spacing - 1e-6) : 0 : (int)D("FlexNumBars" + (!spandrel ? z : k == 0 ? "T" : "B"));
+                // The spacing in an end zone is worked out, never given: what is left beside the cover, squared, over the zone (WH2 and WH5, to the last digit).
+                if (k != 1) spacing = number > 1 && zone > 0 ? (zone - centre) * (zone - centre) / zone / (number - 1) : 0;
                 return Layer(1, k + 1, flexBars[k], number, centre, spacing, false);
             })];
-            g[9].Items = [.. WallZones.Select((z, k) => Layer(2, k + 1, shearBars[k], 3, cover, D("ShearBarSpacing" + z), S("ShearRebarConfined" + z) == "Yes"))];
-            var added = WallHingeBars.Split(S(WallHingeBars.Added)).ToList();
+            // A spandrel's ties: the top and bottom ones inside their bars' cover by the tie and one and a half bar, the spacing given for the first zone and the
+            // form's own 300 and 150 mm for the others (WH5).
+            if (spandrel)
+                g[9].Items = [.. WallZones.Select((_, k) => Layer(2, k + 1, shearBars[k], 3, k == 1 ? 40 * mm : D(k == 0 ? "CoverToCenterT" : "CoverToCenterB") - shearBars[k].Diameter - 1.5 * flexBars[k].Diameter,
+                    k == 0 ? D("ShearBarSpacingSpand") : k == 1 ? 300 * mm : 150 * mm, k != 1))];
+            else g[9].Items = [.. WallZones.Select((z, k) => Layer(2, k + 1, shearBars[k], 3, cover, D("ShearBarSpacing" + z), S("ShearRebarConfined" + z) == "Yes"))];
+            var added = spandrel ? [] : WallHingeBars.Split(S(WallHingeBars.Added)).ToList();
             g[10].Number = added.Count;
             g[11].Items = added.Count == 0 ? null : [.. added.Select(b =>
             {
@@ -119,6 +135,7 @@ public sealed partial class EdbEdits
             (legs[0].Number, legs[1].Number, legs[2].Number, legs[3].Number) = (1, 0, Place(S("RebarMatFlex")), Place(S("RebarMatShear")));
             var made = NoLegs();
             (made.Items![3].Number, made.Items[4].Number, made.Items[5].Number) = (1, 3, 3);
+            made.Items[^1].Number = spandrel ? 2 : 1;
             PutLegs(made, [leg]);
             shell.Items[shell.Items.IndexOf(shell.Field("LegMaterials")!)] = Named(made, old.Name);
         }

@@ -79,6 +79,13 @@ public sealed class UndeformedGeometry
 
     static Done Change(StructuralModel m, UndeformedGeometry state, IReadOnlyDictionary<(string Point, string Story), double[]> u, Func<double[], double[]> by)
     {
+        SlabDefs.OpeningsAsAreas(m);
+        try { return Move(m, state, u, by); }
+        finally { SlabDefs.OpeningsAsLines(m); }
+    }
+
+    static Done Move(StructuralModel m, UndeformedGeometry state, IReadOnlyDictionary<(string Point, string Story), double[]> u, Func<double[], double[]> by)
+    {
         var near = Near(m);
         var was = (m.Undeformed?.Joints ?? []).ToDictionary(j => (j.Point, j.Story), j => j);
         // Every joint: the ends and corners of the objects, and what is assigned to a joint alone.
@@ -207,7 +214,8 @@ public sealed class UndeformedGeometry
         m.Lines.RemoveAll(l => lines.Keys.Any(k => k.Item1 == l.Label) && !m.LineAssigns.Exists(a => a.Label == l.Label));
         m.Areas.RemoveAll(f => areas.Keys.Any(k => k.Item1 == f.Label) && !m.AreaAssigns.Exists(a => a.Label == f.Label));
         var used = m.Lines.SelectMany(l => new[] { l.PointI, l.PointJ }).Concat(m.Areas.SelectMany(a => a.PointNames)).Concat(m.PointAssigns.Select(a => a.Point))
-            .Concat(m.PointLoads.Select(x => x.Object)).Concat((m.Links ?? []).SelectMany(k => new[] { k.PointI, k.PointJ })).ToHashSet(StringComparer.Ordinal);
+            .Concat(m.PointLoads.Select(x => x.Object)).Concat((m.Links ?? []).SelectMany(k => new[] { k.PointI, k.PointJ }))
+            .Concat(m.Passthrough.SelectMany(p => p.Lines).Where(x => Regex.IsMatch(x, @"^\s*(STRIP|TENDON|DIMENSION)")).SelectMany(x => Regex.Matches(x, "\"([^\"]*)\"").Select(g => g.Groups[1].Value))).ToHashSet(StringComparer.Ordinal); // these stay where they are
         var left = moved.Keys.Select(k => k.Point).ToHashSet(StringComparer.Ordinal);
         m.Points.RemoveAll(p => left.Contains(p.Name) && !used.Contains(p.Name));
     }

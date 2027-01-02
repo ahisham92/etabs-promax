@@ -305,6 +305,16 @@ static class RefusedFormTests
                 Alike(s, At("MG2.EDB"), "mode shape");
                 var back = Opened(Made(s, "b.EDB", new { how = "reinstate" }));
                 Check(back.Undeformed is { Kind: 0, Joints.Count: 0 } && back.Points.Count == 4 && back.Lines.Count == 8 && back.LineAssigns.Count == 16, $"back from the mode: {back.Points.Count} points, {back.Lines.Count} lines");
+                // A wall: its edges go along with its joints, and come back (a curve's fields 8 and 9 become 0, as on ETABS's frames).
+                static List<string> Walls(string file) => [.. ProgramModel.Open(file).Section(4).All("Shell").SelectMany(w => new[] { 20, 21, 22, 23, 24, 25, 26 }.Select(k => Dump(w.Items![k])).Concat(w.Items![7].Items!.SelectMany(c => c.Items!.Take(8)).Select(Dump)))];
+                var wall = Path.Combine(AppContext.BaseDirectory, "samples", "wall-hinge-bars", "WH0.EDB");
+                var plain = Opened(wall);
+                object[] up = [.. plain.Areas[0].PointNames.Distinct().Select(p => (object)new object[] { p + "@" + plain.AreaAssigns[0].Story, 3.0, 4.0, 0.0 })];
+                var tilted = Made(wall, "w.EDB", new { how = "target", @case = plain.LoadCases.First(c => !AnalysisDefs.CaseType(c).StartsWith("Modal")).Name, scale = -1.0, displacements = up });
+                var upright = Made(tilted, "v.EDB", new { how = "reinstate" });
+                Check(Opened(tilted).Undeformed!.Joints.Count == 2 && !Walls(tilted).SequenceEqual(Walls(wall)), "the wall did not move");
+                var off = Walls(wall).Zip(Walls(upright)).Where(w => w.First != w.Second).ToList();
+                Check(off.Count == 0, "the wall is not back: " + string.Join("; ", off.Take(2)));
                 var once = new OfflineEtabs(); once.Replace(Opened(At("MG0.EDB")), At("MG0.EDB"));
                 HandModel.Handle(once, JsonSerializer.SerializeToElement(new { tool = "modify_undeformed_geometry", args = new { how = "mode", @case = "Modal", mode = 2, max_displacement = 12.0, displacements = Moves(mode, 0.01) } }));
                 Check(once.Model.Undeformed is { Kind: 2 }, "not changed by hand");
@@ -325,16 +335,32 @@ static class RefusedFormTests
             Check(Said(Row(uniform)) == "HorizRebar=0.004 HorizRebarMat=A706Gr60 ReinfOption=Uniform Ratio VertRebar=0.003 VertRebarMat=A615Gr60", Said(Row(uniform)));
             Check(Row(layout) is var l && l["ClearCover"] == "45" && l["StartZoneSize"] == "1300" && l["EndZoneSize"] == "1200" && l["FlexBarSizeS"] == "25" && l["FlexNumBarsE"] == "10" && l["FlexBarSpacingC"] == "300" && l["ShearBarSpacingS"] == "150"
                 && l["ShearRebarConfinedC"] == "No" && l["ShearRebarConfinedE"] == "Yes" && l["RebarMatShear"] == "A706Gr60" && l["AddedBars"] == "A706Gr60;2500;500|;0;1", Said(l));
+            var spandrel = Opened(At("WH5.EDB"));
+            Check(Said(Row(spandrel)) == "CoverToCenterB=70 CoverToCenterT=80 FlexBarSizeB=26 FlexBarSizeT=25 FlexNumBarsB=6 FlexNumBarsT=8 RebarMatFlex=A615Gr60 RebarMatShear=A706Gr60 ReinfOption=Specified Rebar Layout ShearBarSizeSpand=16 ShearBarSpacingSpand=125 WallDesignType=Spandrel", Said(Row(spandrel)));
             // The text of each: ETABS's own lines, and read back from ours.
-            foreach (var m in new[] { uniform, layout })
+            foreach (var m in new[] { uniform, layout, spandrel })
             {
                 var text = CsiProMax.E2k.E2kWriter.Write(m, null, []);
-                Check(Said(Row(CsiProMax.E2k.E2kReader.Read(text))) == Said(Row(m)), "the .e2k loses the reinforcement: " + string.Join("\n", text.Split('\n').Where(x => x.Contains("AREAWALLHINGEREINF"))));
+                Check(Said(Row(CsiProMax.E2k.E2kReader.Read(text))) == Said(Row(m)), "the .e2k loses the reinforcement: " + string.Join("\n", text.Split('\n').Where(x => x.Contains("AREAWALLHINGEREINF"))) + "\n" + Said(Row(CsiProMax.E2k.E2kReader.Read(text))));
+                // ETABS's own line of WH5: the spacing under the cover's word, and two words run together.
+                if (m != spandrel) continue;
+                var own = System.Text.RegularExpressions.Regex.Replace(text, "FLEXTOPBARSIZE.*", "FLEXTOPBARSIZE \"25\"  FLEXTOPNUMBARS 8  FLEXTOPCOVERCENTROID 149.33333  FLEXBOTBARSIZE \"26\"  FLEXBOTNUMBARS 6FLEXBOTCOVERCENTROID 212.81667");
+                Check(text.Contains("FLEXTOPCOVERCENTROID 149.3333") && text.Contains("FLEXBOTCOVERCENTROID 212.8166") && Said(Row(CsiProMax.E2k.E2kReader.Read(own))) == Said(Row(m)), "ETABS's own lines of a spandrel: " + Said(Row(CsiProMax.E2k.E2kReader.Read(own))));
             }
             var folder = Directory.CreateTempSubdirectory("cpm-wh").FullName;
             try
             {
-                foreach (var (name, want) in new[] { ("WH1.EDB", uniform), ("WH2.EDB", layout) })
+                // A spandrel's (WH5): every number of its layout as ETABS's.
+                static List<string> Leg(Value shell) { static IEnumerable<string> All(Value v) => v.Kind == CsiProMax.ProgramFiles.RecordLayouts.Kind.Double ? [v.Name + Math.Round(v.Double, 6).ToString("R")] : [v.Name + v.Number, .. (v.Items ?? []).SelectMany(All)]; return [.. All(shell.Field("LegMaterials")!)]; }
+                {
+                    var (edits, file) = (new EdbEdits(ProgramModel.Open(At("WH0.EDB"))), Path.Combine(folder, "WH5.EDB"));
+                    edits.SetWallHingeBars("1", Row(spandrel));
+                    File.WriteAllBytes(file, edits.Model.Write());
+                    var (ours, theirs) = (Leg(Wall(file)), Leg(Wall(At("WH5.EDB"))));
+                    // ETABS left the area of the form's first size, 25, beside the bottom bars of 26; here each size has its own.
+                    Check(ours.Count == theirs.Count && ours.Zip(theirs).Where(p => p.First != p.Second).ToList() is [("530.900024", "490.899994")], $"a spandrel's layout: ours {string.Join(" ", ours.Except(theirs))} ETABS {string.Join(" ", theirs.Except(ours))}");
+                }
+                foreach (var (name, want) in new[] { ("WH1.EDB", uniform), ("WH2.EDB", layout), ("WH5.EDB", spandrel) })
                 {
                     var file = Path.Combine(folder, name);
                     var edits = new EdbEdits(ProgramModel.Open(At("WH0.EDB")));
