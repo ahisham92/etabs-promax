@@ -233,6 +233,21 @@ A material made temperature dependent, or given other temperatures, is written a
 -TN, 2026-12-23). A material made plain again keeps the one set of values it is given, as SAP2000's own does
 (steel, concrete, rebar and tendon, NPQ10 T1, 2026-12-31).
 
+## SAP2000 20 to 26.2's own files (.SDB), saved in the version they have (2027-01-02)
+
+Every drawing and edit of the sweep saves and is read back equal in files of 20.1, 21.1, 22.1, 23.3 and 26.0. SAP2000 26.3 has opened small ones of 20.1, 21.1 and 22.1.
+Not seen yet:
+
+- Hinges. A hinge property is written as the six of one 20.1 file; taken to be the same in 21 to 25.0, as no file of those with a hinge is there. Which of the last three
+  numbers is the frame's place is not known, as that file's hinges are all on frame 1.
+- An area new in a file of 26.0 has the concrete shell design settings the 65 areas of one file have.
+- A steel, concrete, aluminum or cold formed frame new in an older file has the start of 26.3's design overwrites. Equal byte for byte for steel in 25.2; for
+  concrete before 24 the two whole numbers at byte 112 are left out.
+- An extruded solid has no edge constraint in a version whose solids have no place for one.
+- SAP2000 20.0, 20.2, 21.0.2, 22.0, 23.0.2 and 23.0.4: no file of them was there; written by the nearest version's rules.
+- S_HingeProp and S_FrameHingeResult are taken to have changed in 25.1, with the hinge itself.
+- A new Dead pattern's limit state choice, and the 0 of a field whose meaning isn't known.
+
 ## SAFE 20.1's own file (.FDB)
 
 SAFE was only ever seen saving the changes in Ehab's files (branch `ehab/safe20-own-saves`). These are written from the
