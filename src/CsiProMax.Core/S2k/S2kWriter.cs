@@ -436,7 +436,7 @@ public static class S2kWriter
             // Panel zones: SAP2000's own row, or ETABS's panel zone property the joint names.
             var pz = new Dictionary<string, string>(AssignTables.Row(pa, "Joint Panel Zone Assignments"), StringComparer.Ordinal);
             if (pz.Count == 0 && AssignTables.Row(pa, "Joint Assignments - Panel Zone").GetValueOrDefault("PanelZone") is { Length: > 0 } pzName
-                && (m.DefinitionTables?.GetValueOrDefault("Panel Zone Property Definitions") ?? []).Find(r => r.GetValueOrDefault("Name") == pzName) is { } def)
+                && (m.DefinitionTables?.GetValueOrDefault(PanelZoneDefs.Table) ?? []).Concat(PanelZoneDefs.Rows(m, PanelZoneDefs.Table)).FirstOrDefault(r => r.GetValueOrDefault("Name") == pzName) is { } def)
             {
                 var src = def.GetValueOrDefault("Source") ?? "";
                 pz["PZFrom"] = src.Contains("Link", StringComparison.OrdinalIgnoreCase) ? "Link" : src.Contains("Spring", StringComparison.OrdinalIgnoreCase) || src.Contains("User", StringComparison.OrdinalIgnoreCase) ? "User" : "Elastic";
@@ -778,10 +778,11 @@ public static class S2kWriter
         // Tendon sections (Define > Section Properties > Tendon Sections), as SAP2000 26.3 saves one made by
         // PropTendon.SetProp with option 1 (strand area): pc-captures/sdb-buttons-2/Q12 (2026-12-05). The Engine's own only:
         // the ones the file had are SAP2000's own table rows (SlabDefs.SapTendonTable), written as they were below.
+        // One of no material is the blank ETABS model's Tendon1, which SAP2000's forms do not show either: it stopped the save of a new model (2027-01-02).
         // A section the form also keeps as SAP2000's own row is written once, by that row: it holds Model Tendon as Elements, the
         // colour and the modifiers (the form check of 2026-12-23: OK on S4a's TEN1 wrote it twice, and the save refused it).
         var sapTendons = (m.DefinitionTables?.GetValueOrDefault(SlabDefs.SapTendonTable) ?? []).Select(r => r.GetValueOrDefault("TendonSect")).ToHashSet();
-        var tendonRows = SlabDefs.OwnTendonSections(m).Where(t => !sapTendons.Contains(t.Name)).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
+        var tendonRows = SlabDefs.OwnTendonSections(m).Where(t => t.Material.Trim().Length > 0 && !sapTendons.Contains(t.Name)).Select(t => Row(("TendonSect", t.Name), ("ModelOpt", "Loads"), ("PreType", "Post Tension"), ("Material", t.Material),
             ("Specify", "Area"), ("Diameter", N(Math.Sqrt(4 * t.StrandArea / Math.PI))), ("Area", N(t.StrandArea)), ("Color", "Gray8Dark"),
             ("AMod", "1"), ("A2Mod", "1"), ("A3Mod", "1"), ("JMod", "1"), ("I2Mod", "1"), ("I3Mod", "1"), ("MMod", "1"), ("WMod", "1"))).ToList();
         if (tendonRows.Count > 0) Add(tables, "TENDON SECTION DEFINITIONS", tendonRows);

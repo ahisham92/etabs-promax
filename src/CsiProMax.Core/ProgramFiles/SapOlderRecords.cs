@@ -29,7 +29,12 @@ public static class SapOlderRecords
 
     /// <summary>The format a version writes a record in: the last one seen up to it. Null for a record seen only in later versions.</summary>
     public static int? FormatOf(string cls, int version) =>
-        Formats.Value.TryGetValue(cls, out var seen) && seen.LastOrDefault(s => s.Version <= version) is { Format: > 0 } own ? own.Format : null;
+        Formats.Value.GetValueOrDefault(cls) is not { } seen ? null : seen.LastOrDefault(s => s.Version <= version) is { Format: > 0 } own ? own.Format
+        // No example of that version happens to have one, though the list it stands in is there: the first format it had.
+        : seen.Length > 0 && !New.Contains(cls) ? seen[0].Format : null;
+
+    /// <summary>Records that came with a later version, as the files before it have no place for them.</summary>
+    static readonly HashSet<string> New = ["S_TendonLayoutData", "S_TendonPickData"];
 
     /// <summary>The format SAP2000 26.3 writes a record in.</summary>
     static int? NewestOf(string cls) => Formats.Value.TryGetValue(cls, out var seen) ? seen[^1].Format : null;
@@ -78,6 +83,8 @@ public static class SapOlderRecords
             {
                 v = new Value { Kind = v.Kind, Name = v.Name, Class = v.Class, Format = newest, FileFormat = own, Items = fields, After = v.After };
             }
+            // An older record says how a frame's hinges are spread by having some: they are placed one by one (5), and none is the default (1).
+            if (v.Class == "S_FrameHingeAssign" && v.Field("DistType") is { Absent: true } spread) spread.Number = Hinged(fields) ? 5 : 1;
             owner = v.Class;
         }
         if (v.Items is { } items)
@@ -111,6 +118,23 @@ public static class SapOlderRecords
         return Up(section, layouts, version);
     }
 
+    /// <summary>What of the change a version has no place for, every cause of it, for the save's message.</summary>
+    [ThreadStatic] static List<string>? missing;
+
+    static void Missing(string what) { if (missing is null) throw new InvalidDataException(what); if (!missing.Contains(what)) missing.Add(what); }
+
+    /// <summary>A section as the file's own version writes it. Everything its version has no place for is named at once.</summary>
+    public static Value DownSection(Value section, RecordLayouts layouts, int version)
+    {
+        missing = [];
+        try
+        {
+            var down = Down(section, layouts, version);
+            return missing.Count == 0 ? down : throw new InvalidDataException(string.Join("; ", missing));
+        }
+        finally { missing = null; }
+    }
+
     /// <summary>The same values as the file's own version writes them: a copy where something has to turn.</summary>
     public static Value Down(Value v, RecordLayouts layouts, int version, string? owner = null)
     {
@@ -122,10 +146,11 @@ public static class SapOlderRecords
             if (file is null)
             {
                 var own = FormatOf(cls, version);
-                if (own is null && NewestOf(cls) is not null) throw new InvalidDataException($"this file's version of SAP2000 has no {Word(cls)} to keep it in"); // SAP2000 itself
-                if (own is { } f && f < format)
+                if (own is null && NewestOf(cls) is not null) Missing($"this file's version of SAP2000 has no {Word(cls)} to keep it in"); // SAP2000 itself
+                // The same number with other fields in an older version (S_Material 2 of 21.0): one made by 26.3's has every place filled.
+                if (own is { } f && (f < format || f == format && !items.Exists(i => i.Absent) && Layout(layouts, cls, f, version, owner) is { } mine && mine.Any(x => x.Kind == Kind.Absent)))
                 {
-                    if (Misfit(layouts, cls, f, version, format, owner) is { Length: > 0 } why) throw new InvalidDataException($"how this file's version of SAP2000 keeps {Word(cls)} (format {f}) is not known field by field yet ({why})"); // SAP2000 itself
+                    if (Misfit(layouts, cls, f, version, format, owner) is { Length: > 0 } why) { Missing($"how this file's version of SAP2000 keeps {Word(cls)} (format {f}) is not known field by field yet ({why})"); return v; } // SAP2000 itself
                     items = Turned(cls, items, Layout(layouts, cls, f, version, owner)!, version);
                     file = f;
                 }
@@ -133,6 +158,16 @@ public static class SapOlderRecords
             owner = cls;
         }
         List<Value>? made = ReferenceEquals(items, v.Items) ? null : items;
+        var held = made is null && v.Class is not null && items is not null;
+        // A place this version has not got that the change filled in.
+        for (var i = 0; held && i < items!.Count; i++)
+        {
+            if (items![i] is not { Absent: true } f || f.Number == 0 && f.Class is null && f.Items is not { Count: > 0 } && f.Bytes.All(b => b == 0)) continue;
+            if (!Plain(v.Class!, i, f) && !Implied(v.Class!, i, items)) Missing($"this file's version of SAP2000 has no place for {f.Name ?? $"value {i}"} of {Word(v.Class!)}"); // SAP2000 itself
+            made ??= [.. items];
+            if (!ReferenceEquals(made, items)) items = made;
+            made[i] = new Value { Kind = f.Kind, Name = f.Name, Absent = true, After = f.After };
+        }
         for (var i = 0; i < (items?.Count ?? 0); i++)
         {
             if (items![i].Items is not { } inner) continue;
@@ -169,13 +204,13 @@ public static class SapOlderRecords
             var v = items[made.Count];
             if (f.Kind == Kind.Absent && !v.Absent)
             {
-                if (!Plain(cls, made.Count, v)) throw new InvalidDataException($"this file's version of SAP2000 has no place for {v.Name ?? $"value {made.Count}"} of {Word(cls)}"); // SAP2000 itself
+                if (!Plain(cls, made.Count, v) && !Implied(cls, made.Count, items)) Missing($"this file's version of SAP2000 has no place for {v.Name ?? $"value {made.Count}"} of {Word(cls)}"); // SAP2000 itself
                 v = RecordReader.NotThere(f.Items![0]);
             }
             else if (f.Kind == Kind.Raw && f.Pad > 0 && v.Pad == 0)
             {
                 var tail = v.Bytes.AsSpan(v.Bytes.Length - f.Pad);
-                if (tail.ContainsAnyExcept((byte)0) && !PlainTail(cls, made.Count, tail)) throw new InvalidDataException($"this file's version of SAP2000 has no place for the last settings of {Word(cls)} ({Convert.ToHexString(tail)})"); // SAP2000 itself
+                if (tail.ContainsAnyExcept((byte)0) && !PlainTail(cls, made.Count, tail)) Missing($"this file's version of SAP2000 has no place for the last settings of {Word(cls)} ({Convert.ToHexString(tail)})"); // SAP2000 itself
                 var bytes = (byte[])v.Bytes.Clone();
                 bytes.AsSpan(bytes.Length - f.Pad).Clear();
                 v = new Value { Kind = Kind.Raw, Name = v.Name, Bytes = bytes, Pad = f.Pad, After = v.After };
@@ -185,12 +220,48 @@ public static class SapOlderRecords
         return made;
     }
 
+    static bool Hinged(List<Value> assign) => assign.Exists(i => i.Name == "Hinges" && i.Items is { Count: > 0 });
+
+    /// <summary>A frame's hinges placed one by one, or none at all: the older record says so by its list, and the rest of the newer one is not used.</summary>
+    static bool Implied(string cls, int at, List<Value> items) =>
+        // The coupled model's yield stress repeats the material's own strength, which the older record has.
+        cls == "S_Material" && items[at].Name == "YieldStress" ||
+        cls == "S_FrameHingeAssign" && (!Hinged(items) || items[0].Number == 5);
+
     static Value Copy(Value v, bool absent, int pad) => new() { Kind = v.Kind, Name = v.Name, Number = v.Number, Bytes = v.Bytes, Class = v.Class, Format = v.Format, FileFormat = v.FileFormat, Items = v.Items, Rows = v.Rows, Columns = v.Columns, Depth = v.Depth, Absent = absent, Pad = pad, After = v.After };
 
     /// <summary>A value of a field only newer versions have that says no more than the older version means without it.</summary>
-    static bool Plain(string cls, int at, Value v) => v.Number == 0 && v.Class is null && v.Items is null or { Count: 0 } && v.Bytes.All(b => b == 0) || Defaults.Contains((cls, at));
+    static bool Plain(string cls, int at, Value v) => v.Number == 0 && v.Class is null && v.Items is null or { Count: 0 } && v.Bytes.All(b => b == 0) || Defaults.Contains((cls, at)) || Untouched.Value.Contains((cls, at, Said(v)));
 
-    static bool PlainTail(string cls, int at, ReadOnlySpan<byte> tail) => Tails.Contains((cls, Convert.ToHexString(tail)));
+    static bool PlainTail(string cls, int at, ReadOnlySpan<byte> tail)
+    {
+        if (Tails.Contains((cls, Convert.ToHexString(tail)))) return true;
+        foreach (var e in Ends.Value) if (e.Class == cls && e.At == at && e.Bytes.AsSpan().EndsWith(tail)) return true;
+        return false;
+    }
+
+    /// <summary>A value as text, to see whether two say the same.</summary>
+    static string Said(Value v) => v.Items is { } items ? $"{v.Class}@{v.Format}({string.Join(' ', items.Select(Said))})" : v.Class is null && v.Bytes.Length == 0 ? v.Number.ToString(CultureInfo.InvariantCulture) : Convert.ToHexString(v.Bytes);
+
+    static readonly Lazy<List<(string Class, int At, Value Value)>> Shipped = new(() =>
+    {
+        var all = new List<(string, int, Value)>();
+        void Walk(Value v)
+        {
+            for (var i = 0; i < (v.Items?.Count ?? 0); i++)
+            {
+                if (v.Class is { } cls && v.Kind is Kind.Record or Kind.RecordNoFlag && v.Class is not null) all.Add((v.Class, i, v.Items![i]));
+                Walk(v.Items![i]);
+            }
+        }
+        if (BlankFiles.Shipped("sap2000") is { } bytes) Walk(ProgramModel.Open(ProgramFile.Read(bytes)).Section(1));
+        return all;
+    });
+
+    /// <summary>What SAP2000 26.3 writes in each field of a model in which nothing was chosen (the file that ships with CSI ProMax): a new record
+    /// with the same there says no more than an older version means without the field.</summary>
+    static readonly Lazy<HashSet<(string Class, int At, string Value)>> Untouched = new(() => [.. Shipped.Value.Select(x => (x.Class, x.At, Said(x.Value)))]);
+    static readonly Lazy<List<(string Class, int At, byte[] Bytes)>> Ends = new(() => [.. Shipped.Value.Where(x => x.Value.Kind == Kind.Raw).Select(x => (x.Class, x.At, x.Value.Bytes))]);
 
     /// <summary>Fields of newer versions whose value in a new record is the program's own default, which the older version has by itself.</summary>
     static readonly HashSet<(string Class, int At)> Defaults =
@@ -199,11 +270,15 @@ public static class SapOlderRecords
         ("S_TendonLayoutData", 12), ("S_TendonLayoutData", 13), ("S_TendonLayoutData", 14), ("S_TendonLayoutData", 15), ("S_TendonLayoutData", 16),
     ];
 
+    internal const string LinkEnd = "010000000200000001000000000000000000F03F";
+
     /// <summary>The same for the end of a block of bytes: what a new record has there.</summary>
     static readonly HashSet<(string Class, string Tail)> Tails =
     [
         // A link's P-Delta and damping choices as the program first gives them.
-        ("NLLINKPROPARRAY", "010000000200000001000000000000000000F03F"),
+        ("NLLINKPROPARRAY", LinkEnd),
+        // A solid nothing was assigned to: SAP2000 26.3's own (S02 to S06) end in the two ones too.
+        ("S_SOLIDOBJECTS", new string('0', 268) + "0101"),
     ];
 
     /// <summary>Records that come with every new section and say nothing until they are used: a version without them has nothing to keep.</summary>

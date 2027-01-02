@@ -114,7 +114,9 @@ public static class SdbModel
         if (file.Sections is not null)
             throw new InvalidDataException($"A SAP2000 file with a section table (format {file.Version2}) is not read yet; files saved by SAP2000 up to 26 are.");
         var reader = new RecordReader(file.Data, RecordLayouts.For(file), RecordCoverage.FormatVersion(file));
-        return reader.ReadSection(1, 51, file.Data.Length);
+        var section = reader.ReadSection(1, 51, file.Data.Length);
+        var format = RecordCoverage.FormatVersion(file);
+        return SapOlderRecords.Is(file.Program, format) ? SapOlderRecords.UpSection(section, RecordLayouts.For(file), format) : section;
     }
 
     /// <summary>The table text of a model section already read by the SAP2000 layouts.</summary>
@@ -415,7 +417,7 @@ public static class SdbModel
         /// editable table) are written as it shows them, with that said in their source.</summary>
         void AnalysisOptions()
         {
-            if (model.Field("RunOptions") is not { Items: not null } run || run.Format != 7 || At(run, 8) is not { Kind: Kind.Raw, Bytes.Length: 63 } raw) return;
+            if (model.Field("RunOptions") is not { Items: not null } run || (run.FileFormat ?? run.Format) != 7 || At(run, 8) is not { Kind: Kind.Raw, Bytes.Length: 63 } raw) return;
             var b = raw.Bytes;
             var row = Row("ANALYSIS OPTIONS");
             Add(row, "Solver", Word("Solver", b[3], (0, "Standard"), (1, "Advanced"), (2, "Multithreaded")), "RunOptions.8 byte 3");

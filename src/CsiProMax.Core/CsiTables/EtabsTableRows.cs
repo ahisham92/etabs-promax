@@ -1015,16 +1015,9 @@ public static class EtabsTableRows
             }
         }
 
-        // ---- panel zones from the column ----
-        foreach (var (name, d) in ByName(Raw(m, "PANEL ZONE PROPERTIES"), "PANELZONE"))
-            if (d.GetValueOrDefault("PZTYPE") == "From Column" && d.Count == 4 && d.TryGetValue("PZACTIVEDIRECTIONS", out var dir) && d.TryGetValue("PZENDOFFSETSRIGID", out var rigid))
-            {
-                var r = new Dictionary<string, string> { ["Name"] = name, ["Source"] = "Column", ["ActiveDir"] = dir, ["OffsetRigid"] = YesNo(rigid), ["DblPlThick"] = Val(d, "PZDOUBLER") };
-                foreach (var k in new[] { "AxLoadRatio", "SpringMajor", "SpringMinor", "LinkProp", "Connect", "AxisSource", "AxialDir", "Axis2Angle" }) r[k] = "";
-                r["AcceptType"] = "None";
-                foreach (var k in new[] { "UserAccType", "UserIOMomMa", "UserLSMomMa", "UserCPMomMa", "UserIOMomMi", "UserLSMomMi", "UserCPMomMi", "UserIORotMa", "UserLSRotMa", "UserCPRotMa", "UserIORotMi", "UserLSRotMi", "UserCPRotMi", "Notes" }) r[k] = "";
-                add("Panel Zone Property Definitions", r);
-            }
+        // ---- panel zones ----
+        foreach (var table in new[] { PanelZoneDefs.Table, PanelZoneDefs.NonlinearTable })
+            foreach (var zone in PanelZoneDefs.Rows(m, table)) add(table, zone);
     }
 
     /// <summary>
@@ -1126,6 +1119,7 @@ public static class EtabsTableRows
                 }
             }
             if (Token(a.Extra, "PIER") is { Length: > 0 } framePier) add("Frame Assignments - Pier Labels", new() { ["UniqueName"] = u, ["PierLabel"] = framePier });
+            if (AssignTables.NonprismaticRow(a) is { } own) { own["UniqueName"] = u; add(AssignTables.Nonprismatic, own); }
             switch (Token(a.Extra, "COLSPLICEOVERWRITE"))
             {
                 case "None": add("Frame Assignments - Column Splice Overwrites", new() { ["UniqueName"] = u, ["SpliceOpt"] = "No Splice", ["SpliceHt"] = "" }); break;

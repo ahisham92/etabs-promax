@@ -229,6 +229,14 @@ public sealed partial class SdbEdits
     /// <summary>A link property's fields, or null when its record holds anything they do not say (a type no save shows, another hysteresis).</summary>
     public static LinkShape? ReadLink(Value link)
     {
+        // SAP2000 up to 26.2 writes format 3, the same but for the last 20 bytes, which 26.3 gives a link nobody chose them for (SapOlderRecords).
+        // Up to 2027-01-02 a link property of an older file was left out when the file was opened.
+        if (link.Class == "NLLINKPROPARRAY" && 3 == (link.FileFormat ?? link.Format) && link.Items is { Count: > 0 } held && held[^1] is { Kind: Kind.Raw, Bytes.Length: 62 } end)
+        {
+            var bytes = (byte[])end.Bytes.Clone();
+            Convert.FromHexString(SapOlderRecords.LinkEnd).CopyTo(bytes, 42);
+            link = new Value { Kind = link.Kind, Name = link.Name, Class = link.Class, Format = 5, Items = [.. held.Take(held.Count - 1), new Value { Kind = Kind.Raw, Name = end.Name, Bytes = bytes }] };
+        }
         if (!Is(link, "NLLINKPROPARRAY", 5)) return null;
         var (a, b, d) = (link.Items![3].Bytes, link.Items[6].Bytes, link.Items[^1].Bytes);
         var type = BinaryPrimitives.ReadInt32LittleEndian(a);
