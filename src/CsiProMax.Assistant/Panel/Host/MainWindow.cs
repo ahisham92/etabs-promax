@@ -117,6 +117,8 @@ internal sealed class MainWindow : Window
             if (Application.Current is { } app) app.SessionEnding += (_, _) => { _ending = true; AutoSave.Save(offline); };
         }
         SourceInitialized += (_, _) => Handle = new WindowInteropHelper(this).Handle;
+        // Closed while a model is being saved: the window goes once the save is done (F126, 2027-01-02).
+        Closing += (_, e) => { if (!CsiProMax.App.Dispatcher.IsAside) return; e.Cancel = true; CsiProMax.App.Dispatcher.Later(Close); };
         Closing += (_, _) => Remember();
         Closed += (_, _) => { Handle = IntPtr.Zero; _open = null; };
     }

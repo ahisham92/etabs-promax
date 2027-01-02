@@ -2590,6 +2590,9 @@ public static class EngineRun
         int turn;
         lock (Gate)
         {
+            // Save As gives the new file without results, as ETABS does (Ahmed 2027-01-02, 18:01 Cairo): those held stay with the file they were run from,
+            // and are shown again when it is opened. A model run before it was ever saved keeps them with its first name.
+            if (!_running && ReferenceEquals(_packModel, model) && _packOpens == model.Opens && _packFile.Length > 0 && _packOf.Length > 0 && !SameFile(model)) return LetGo(model);
             // Kept: the run's results are of this model as it is (the page keeps them on it); otherwise it has none to keep.
             if (_running || !ReferenceEquals(_packModel, model) || _packRevision == model.Revision || _packFile.Length == 0)
                 return new JsonObject { ["removed"] = "", ["kept"] = !_running && ReferenceEquals(_packModel, model) && _packRevision == model.Revision && _packFile.Length > 0, ["opened"] = _packModel is null && _letGo == model.Opens };

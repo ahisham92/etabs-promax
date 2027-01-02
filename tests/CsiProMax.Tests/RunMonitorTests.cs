@@ -644,6 +644,51 @@ static class RunMonitorTests
             Check(page.Contains("const modelLocked = () => !!engine.res || !!engine.running || !!hm.userLock;") && page.Contains("on('[data-act=\"eng:clear\"]', modelLocked());")
                 && page.Contains("engineWaits(j.waiting);") && page.Contains("const on = !waiting;") && page.Contains("engine.running = on;") && page.Contains("if (!(hm.userLock || engine.running) || !etnChanges(tool, args)) return false;"), "the model shows locked while it runs and with its results (Ahmed 2026-11-29)");
         });
+        yield return ("save: a model is saved beside the window's thread, nothing else starts meanwhile, and the window closes after it (F126, 2027-01-02)", () =>
+        {
+            string Host(string name) => File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Assistant/Panel/Host", name)).Replace("\r\n", "\n");
+            Check(Host("ModelView.cs").Contains("tool is \"save_model\" or \"save_model_as\" ? dispatcher.InvokeAsideAsync(Do) : dispatcher.InvokeAsync(Do)"), "the page's save goes beside the window's thread");
+            Check(Host("EtabsDispatcher.cs").Split("if (_aside) { _behind.Enqueue(Turn); return; }").Length == 3, "every other piece of work waits for it");
+            Check(Host("MainWindow.cs").Contains("if (!CsiProMax.App.Dispatcher.IsAside) return; e.Cancel = true;"), "the window waits for the save before it closes");
+        });
+        yield return ("run results: F6 and the other result forms begin with a case that was run, in SAP2000, ETABS and SAFE (F127, 2027-01-02)", () =>
+        {
+            var page = File.ReadAllText(Path.Combine(SourceText.Root(), "src/CsiProMax.Viewer/viewer.html")).Replace("\r\n", "\n");
+            var from = page.IndexOf("function casesNotRun() {", StringComparison.Ordinal); var to = page.IndexOf("const laterLike = ", from, StringComparison.Ordinal);
+            var said = SpectrumFormCurveTests.Node("let P; const allCombos = () => [\"C1\"], later = {modes: new Set()};\n" + page[from..to] + """
+                const cases = ["MODAL", "DEAD", "Live"], row = (c, s) => [c, s], table = s => ({"Load Case Definitions": {fields: ["Case", "CaseStatus"], rows: [row("MODAL", s), row("DEAD", "Finished"), row("Live", "Finished")]}});
+                const out = []; for (const p of [{tables: table("Not Run"), manifest: {}}, {tables: table("Finished"), manifest: {}}, {tables: {}, manifest: {cases_without_results: ["MODAL"]}}, {tables: {}, manifest: {cases_without_results: cases}}]) { P = {...p, model: {load_cases: cases}}; out.push(laterCases().join(",")); }
+                console.log(out.join("|"));
+                """);
+            Check(said.Trim() == "DEAD,Live,C1|MODAL,DEAD,Live,C1|DEAD,Live,C1|MODAL,DEAD,Live,C1", said);
+        });
+        yield return ("run results: Save As gives the new name without results, as ETABS does, and the first file keeps its own (Ahmed 2027-01-02)", () =>
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "cpm-run-saveas-" + Guid.NewGuid().ToString("N")[..6]);
+            Directory.CreateDirectory(folder);
+            try
+            {
+                StructuralModel Made() => Templates.ConcreteFrame("Tower", [6, 6], [5, 5], 3, 3.2, 2, 3);
+                string At(string name) => Path.Combine(folder, name + ".e2k");
+                bool Has(string name) => File.Exists(Path.Combine(folder, name + ".cpmx"));
+                var o = new OfflineEtabs();
+                string? Shown() => EngineRun.Saved(o, () => CsiProMax.Model.ModelFile.Stamp(o.Model))["pack_file"]?.ToString() is { } f ? Path.GetFileNameWithoutExtension(f) : null;
+                o.Replace(Made(), At("A"));
+                File.WriteAllBytes(Path.Combine(folder, "A.cpmx"), Pack.ZipOf(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["manifest"] = new System.Text.Json.Nodes.JsonObject { ["model_stamp"] = CsiProMax.Model.ModelFile.Stamp(o.Model) }, ["model"] = new System.Text.Json.Nodes.JsonObject(),
+                    ["comments"] = new System.Text.Json.Nodes.JsonArray(), ["tables"] = new System.Text.Json.Nodes.JsonObject(),
+                }));
+                Check(Shown() == "A", "A has its results");
+                o.SaveAs(At("D"));
+                var said = EngineRun.Changed(o);
+                Check(!said["kept"]!.GetValue<bool>() && said["removed"]!.ToString() == "" && Shown() is null && Has("A") && !Has("D"), $"D is open without results, and nothing is removed ({said.ToJsonString()})");
+                Check(!EngineRun.Changed(o)["kept"]!.GetValue<bool>(), "and stays so");
+                o.Replace(Made(), At("A")); Check(Shown() == "A", "A is opened again with its own");
+                EngineRun.Unlock(o);
+            }
+            finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+        });
         // The PC's test of 2027-01-02: a copy of the open model, with a run of its own, lost its results when it was opened.
         yield return ("run results: opening another file never removes a result file, also when it is a copy of the open one and a slow look at the first is still going; a change removes its own only", () =>
         {
